@@ -15,7 +15,7 @@ Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the 
 
 ### Set up your hub
 
-Install [Hermes Agent](https://hermes-agent.nousresearch.com/) on the host and configure a model provider. Ghost Bot uses Hermes's Python environment at `~/.hermes/hermes-agent/venv` on macOS or `%LOCALAPPDATA%\hermes\hermes-agent\venv` on Windows. You can set `HERMES_HOME` if your setup is in a different location. A fresh setup starts with a generic Assistant. If you already run Hermes or Groove Bot, use a separate OS account for an empty setup.
+Install [the Hermes Agent source distribution](https://hermes-agent.nousresearch.com/docs/getting-started/installation) on the host and configure a model provider. Ghost Bot uses Hermes's Python environment at `~/.hermes/hermes-agent/venv` on macOS or `%LOCALAPPDATA%\hermes\hermes-agent\venv` on Windows. You can set `HERMES_HOME` if your setup is in a different location. The hub was checked against Hermes commit [3b42157](https://github.com/NousResearch/hermes-agent/commit/3b421578588243f920886e6fe79a6faa87ea026e) with that environment. A store-only Hermes install may not have the required source checkout. A fresh setup starts with a generic Assistant. If you already run Hermes or Groove Bot, use a separate OS account for an empty setup.
 
 The desktop app can start the bundled hub. To use the web client, start the hub from source. If the release has Ghost-Bot-Web.zip, extract it into the checkout's `app/` directory so that `app/dist/index.html` exists, then skip the web build commands.
 
@@ -46,7 +46,7 @@ Start the hub with `bash scripts/mac/start-hub.sh` on macOS or `.\scripts\start-
    ```
 
 3. Run your own hub. To reach it securely away from home, put the host and iPhone on your own Tailscale network. On the host run `tailscale serve --bg --https 8443 http://127.0.0.1:7430`.
-4. On the host, open Settings → Phone and use its pairing link in the iPhone app under Settings → Pair with your PC. Treat the pairing link like a password.
+4. On the host, open Settings → Notifications and copy the Tailscale pairing link. In the iPhone app, open Settings → This PC → Pair with your PC, then paste it. Treat the pairing link like a password.
 5. If you use a free Apple Personal Team, reinstall when the 7-day provisioning profile expires. The public build leaves automatic updates disabled.
 
 ### Build desktop installers from source
