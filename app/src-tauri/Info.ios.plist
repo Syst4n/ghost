@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Groove talks to the hub on your own PC over the home network (plain HTTP on a private address). -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Groove Bot connects to the Groove Hub running on your PC on this network.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Groove Bot records your voice when you use dictation, and sends it to your own PC to turn it into text.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Groove Bot uses the camera when you choose to send a photo to a bot.</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>Groove Bot reads the photos you pick to send to a bot.</string>
+</dict>
+</plist>

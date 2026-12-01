@@ -1,0 +1,168 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ClipboardCopy, ClipboardPaste, Globe, HelpCircle, Monitor, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
+import { hub } from '../lib/hub'
+import { useGroove } from '../lib/store'
+import {
+  isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink,
+  type TakeoverIn, type TakeoverMode, type TakeoverTab,
+} from '../lib/takeover'
+import { Dialog } from './NewBotDialog'
+
+/**
+ * A bot's own browser (or the whole PC), live. Click and type in the picture as in a normal browser: the hub passes
+ * it on. Zoom with the buttons, Ctrl + wheel or a trackpad pinch. The bot's browser tools (or every bot's computer
+ * tools, for the whole PC) wait while this is open. After 2.5 minutes without input the stream pauses; Continue
+ * picks it up. I'm done gives it back. Same features as the iPhone viewer.
+ */
+export function TakeoverDialog({ profile, botName, fromCard, cardId, initialMode = 'browser', onClose, onDone }: {
+  profile: string; botName: string; fromCard: boolean; cardId?: string; initialMode?: TakeoverMode; onClose: () => void; onDone?: () => void
+}) {
+  const say = useGroove((s) => s.say)
+  const [mode, setMode] = useState<TakeoverMode>(initialMode)
+  const [frame, setFrame] = useState<{ src: string; w: number; h: number } | null>(null)
+  const [tabs, setTabs] = useState<{ list: TakeoverTab[]; current: string; browser: string }>({ list: [], current: '', browser: '' })
+  const [state, setState] = useState<'connecting' | 'open' | 'closed'>('connecting')
+  const [error, setError] = useState('')
+  const [paused, setPaused] = useState('')
+  const [help, setHelp] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [tick, setTick] = useState(0)
+  const link = useRef<TakeoverLink | null>(null)
+  const img = useRef<HTMLImageElement>(null)
+  const pressed = useRef(false)
+  const lastMove = useRef(0)
+  const base = useRef(0)
+  const screen = useRef<HTMLDivElement>(null)
+  const zoomRef = useRef<(f: number) => void>(() => {})
+
+  useEffect(() => {
+    setFrame(null)
+    setPaused('')
+    setError('')
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, mode, cardId)), {
+      message: (m: TakeoverIn) => {
+        if (m.type === 'frame') setFrame({ src: `data:image/jpeg;base64,${m.data}`, w: m.w, h: m.h })
+        else if (m.type === 'tabs') setTabs({ list: m.tabs, current: m.current, browser: m.browser ?? '' })
+        else if (m.type === 'clipboard') {
+          if (m.text) void navigator.clipboard.writeText(m.text).then(() => say('Copied.'), () => say('Could not copy.'))
+          else say('Nothing is selected on the page.')
+        } else if (m.type === 'idle') setPaused(m.text)
+        else if (m.type === 'error') setError(m.text)
+      },
+      state: setState,
+    })
+    link.current = l
+    l.open()
+    return () => l.finish()
+  }, [profile, mode, cardId, tick, say])
+
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = img.current?.getBoundingClientRect()
+    return r ? pagePoint(e.clientX - r.left, e.clientY - r.top, r.width, r.height) : { x: 0, y: 0 }
+  }
+  const done = () => {
+    link.current?.finish()
+    if (fromCard) void useGroove.getState().send(profile, TAKEOVER_DONE)
+    onDone?.()
+    onClose()
+  }
+  const zoomBy = (f: number) => {
+    if (zoom === 1 && img.current) base.current = img.current.clientWidth
+    setZoom((z) => Math.min(4, Math.max(1, Math.round(z * f * 100) / 100)))
+  }
+  zoomRef.current = zoomBy
+  // Ctrl + wheel and a trackpad pinch zoom the picture, not the whole app (needs a listener that may preventDefault).
+  useEffect(() => {
+    const el = screen.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => { if (e.ctrlKey) { e.preventDefault(); zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1) } }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+  const page = tabs.list.find((t) => t.id === tabs.current)
+  const where = takeoverWhere(tabs.browser, page?.url, mode)
+
+  return (
+    <Dialog title={`${botName}'s ${mode === 'desktop' ? 'PC' : 'browser'}`} onClose={onClose} wide>
+      <div className="takeover">
+        <div className="takeover-bar">
+          {mode === 'browser' && <>
+            <button className="icon-btn ghost sm" aria-label="Back" onClick={() => link.current?.send({ t: 'back' })}><ArrowLeft size={15} /></button>
+            <button className="icon-btn ghost sm" aria-label="Reload" onClick={() => link.current?.send({ t: 'reload' })}><RotateCw size={15} /></button>
+          </>}
+          {tabs.list.length > 1 ? (
+            <select className="field takeover-tabs" value={tabs.current} aria-label={mode === 'desktop' ? 'Screen' : 'Page'}
+              onChange={(e) => link.current?.send({ t: 'tab', id: e.target.value })}>
+              {tabs.list.map((t) => <option key={t.id} value={t.id}>{mode === 'desktop' ? t.title : `${tabs.browser ? `${tabs.browser} · ` : ''}${t.title || pageHost(t.url)}`}</option>)}
+            </select>
+          ) : (
+            <span className="takeover-host">{mode === 'desktop' ? <Monitor size={13} /> : <Globe size={13} />} {where}</span>
+          )}
+          <span className="takeover-tools">
+            <button className="icon-btn ghost sm" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => zoomBy(1 / 1.25)}><ZoomOut size={15} /></button>
+            <button className="icon-btn ghost sm" aria-label="Zoom in" disabled={zoom >= 4} onClick={() => zoomBy(1.25)}><ZoomIn size={15} /></button>
+            <button className="icon-btn ghost sm" aria-label="Paste from this PC" onClick={() => void navigator.clipboard.readText().then((text) => { if (text) link.current?.send({ t: 'text', text }) }, () => say('Use Ctrl+V in the picture to paste.'))}><ClipboardPaste size={15} /></button>
+            <button className="icon-btn ghost sm" aria-label="Copy the selected text" onClick={() => link.current?.send({ t: 'copy' })}><ClipboardCopy size={15} /></button>
+            <button className="pill-btn sm ghost" onClick={() => { setZoom(1); setMode(mode === 'desktop' ? 'browser' : 'desktop') }}>
+              {mode === 'desktop' ? `${botName}'s browser` : 'Whole PC'}
+            </button>
+            <button className="icon-btn ghost sm" aria-label="How this works" aria-pressed={help} onClick={() => setHelp((h) => !h)}><HelpCircle size={15} /></button>
+          </span>
+        </div>
+        {help && (
+          <div className="takeover-help">
+            Click, scroll and type in the picture as usual; paste with Ctrl+V. Zoom with the buttons, Ctrl + wheel or a trackpad pinch.
+            {mode === 'desktop' ? ' This is your whole PC: every bot waits with its mouse and keyboard while you\'re here, but can still look at the screen.' : ` ${botName}'s browser runs without a window, so it only shows up here.`}
+            {' '}After 2.5 minutes without input this pauses, so it doesn't keep streaming.
+          </div>
+        )}
+        <div className={`takeover-screen${zoom > 1 ? ' zoomed' : ''}`} ref={screen} tabIndex={0} aria-label="The bot's screen. Click and type here."
+          onKeyDown={(e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return // shortcuts stay the app's; paste comes through onPaste
+            if (isTakeoverKey(e.key)) link.current?.send({ t: 'key', key: e.key })
+            else if (e.key.length === 1) link.current?.send({ t: 'text', text: e.key })
+            else return
+            e.preventDefault()
+          }}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text')
+            if (text) link.current?.send({ t: 'text', text })
+            e.preventDefault()
+          }}>
+          {frame ? (
+            <>
+              <img ref={img} src={frame.src} alt="" draggable={false} style={zoom > 1 && base.current ? { width: base.current * zoom } : undefined}
+                onLoad={() => link.current?.send({ t: 'ack' })}
+                onContextMenu={(e) => { e.preventDefault(); link.current?.send({ t: 'click', ...at(e), button: 'right' }) }}
+                onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget.closest('.takeover-screen') as HTMLElement).focus(); pressed.current = true; link.current?.send({ t: 'down', ...at(e) }) }}
+                onPointerUp={(e) => { if (e.button !== 0) return; pressed.current = false; link.current?.send({ t: 'up', ...at(e) }) }}
+                onPointerMove={(e) => {
+                  if (Date.now() - lastMove.current < 50) return
+                  lastMove.current = Date.now()
+                  link.current?.send({ t: 'move', ...at(e), pressed: pressed.current })
+                }}
+                onWheel={(e) => {
+                  if (e.ctrlKey) return // zoom, handled above
+                  link.current?.send({ t: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY })
+                }} />
+            </>
+          ) : (
+            <div className="takeover-wait">{error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? 'Opening the PC\'s screen…' : 'Opening the bot\'s browser…')}</div>
+          )}
+          {paused && (
+            <div className="takeover-paused">
+              <strong>Paused</strong>
+              <span>{paused} {botName} still waits for you for a few minutes.</span>
+              <button className="pill-btn sm primary" onClick={() => setTick((t) => t + 1)}>Continue</button>
+            </div>
+          )}
+        </div>
+        {frame && error && <div className="takeover-note">{error}</div>}
+        <div className="takeover-foot">
+          <small>{botName} waits while you're here. What you type goes straight to the {mode === 'desktop' ? 'PC' : 'page'}, not to the chat.</small>
+          <button className="pill-btn sm primary" onClick={done}>I'm done</button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}

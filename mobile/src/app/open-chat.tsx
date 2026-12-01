@@ -1,0 +1,25 @@
+/**
+ * Where a bot's chat link lands while the app is already open (see +native-intent): close every sheet and page
+ * that's open, back to the home list, then open that bot's chat, so the chat is never drawn inside a sheet.
+ */
+import { useEffect } from 'react'
+import { View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useGroove } from '../lib/store'
+
+export default function OpenChat() {
+  const { profile } = useLocalSearchParams<{ profile?: string }>()
+  useEffect(() => {
+    const bot = profile ? decodeURIComponent(String(profile)) : ''
+    if (router.canDismiss()) router.dismissAll()  // this screen goes too
+    else router.replace('/')
+    if (!bot) return
+    // After the sheets have closed, like a tap on the bot in the list. Not cancelled on unmount: dismissAll
+    // removes this screen before the timer fires.
+    setTimeout(() => {
+      useGroove.getState().openChat(bot)
+      router.push({ pathname: '/chat/[profile]', params: { profile: bot } })
+    }, 350)
+  }, [profile])
+  return <View />
+}

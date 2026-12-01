@@ -1,1 +1,58 @@
-# ghost
+# Ghost Bot
+
+Ghost Bot is a self-hosted app for chatting with multiple Hermes Agent bots from Windows, macOS, a browser, or an iPhone. Chats, bot settings, and uploaded files live on your hub. Model providers and connectors receive the requests you send to them.
+
+## Install Ghost Bot
+
+Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the latest beta. If a platform's asset is missing, use the source instructions below.
+
+| Platform | Download or install |
+| --- | --- |
+| Windows x64 | Download the `-setup.exe` installer. Windows may warn that it is unsigned. |
+| macOS | Download the DMG marked `aarch64` for Apple silicon or `x64` for Intel. Drag Ghost Bot to Applications. The beta is ad-hoc signed and is not notarized. You can also build locally using the instructions below. |
+| iPhone | Build and install from a Mac with Xcode using the steps below. If the release has an unsigned IPA, it requires signing and provisioning before it can run. There's no App Store or TestFlight build for this beta. |
+| Web | Run your own hub and open [http://127.0.0.1:7430](http://127.0.0.1:7430) on the host. |
+
+### Set up your hub
+
+Install [Hermes Agent](https://hermes-agent.nousresearch.com/) on the host and configure a model provider. Ghost Bot uses Hermes's Python environment at `~/.hermes/hermes-agent/venv` on macOS or `%LOCALAPPDATA%\hermes\hermes-agent\venv` on Windows. You can set `HERMES_HOME` if your setup is in a different location. A fresh setup starts with a generic Assistant. If you already run Hermes or Groove Bot, use a separate OS account for an empty setup.
+
+The desktop app can start the bundled hub. To use the web client, start the hub from source. If the release has Ghost-Bot-Web.zip, extract it into the checkout's `app/` directory so that `app/dist/index.html` exists, then skip the web build commands.
+
+```sh
+git clone https://github.com/Syst4n/ghost.git
+cd ghost
+```
+
+Install Node.js 24 and pnpm 10, then run these commands from the repository root on Windows or macOS.
+
+```sh
+cd app
+pnpm install --frozen-lockfile
+pnpm build
+cd ..
+```
+
+Start the hub with `bash scripts/mac/start-hub.sh` on macOS or `.\scripts\start-hub.ps1` in Windows PowerShell. Then open [http://127.0.0.1:7430](http://127.0.0.1:7430).
+
+### Install on your iPhone
+
+1. On a Mac, install Xcode with the iOS platform, Node.js 24, and CocoaPods. Add your Apple Account in Xcode under Settings → Accounts.
+2. Plug in the iPhone and enable Developer Mode on it. From the cloned repository, run the following and choose the iPhone. If Xcode asks for a team, select your own team.
+
+   ```sh
+   cd mobile
+   npm run iphone
+   ```
+
+3. Run your own hub. To reach it securely away from home, put the host and iPhone on your own Tailscale network. On the host run `tailscale serve --bg --https 8443 http://127.0.0.1:7430`.
+4. On the host, open Settings → Phone and use its pairing link in the iPhone app under Settings → Pair with your PC. Treat the pairing link like a password.
+5. If you use a free Apple Personal Team, reinstall when the 7-day provisioning profile expires. The public build leaves automatic updates disabled.
+
+### Build desktop installers from source
+
+After installing the web dependencies above, install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. From `app/` run `pnpm tauri build` on Windows or `pnpm tauri build --config src-tauri/tauri.macos.conf.json` on macOS. Installers are under `app/src-tauri/target/release/bundle/`.
+
+### Platform limits
+
+Whole-PC control and Windows system notifications require Windows. The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.

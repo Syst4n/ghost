@@ -1,0 +1,89 @@
+/**
+ * Ghost Bot's version history, shown in Settings on the PC and the iPhone (same list on both).
+ * Add a row at the top with every new version, in short plain words.
+ */
+
+export const APP_VERSION = '0.2.4'
+/** First stable (non-beta) release. */
+export const BETA = false
+
+export interface Release { version: string; date: string; notes: string[] }
+
+export const RELEASES: Release[] = [
+  {
+    version: '0.2.4', date: '30 Nov 2026', notes: [
+      'The @ list and the redesigned Vault now on the iPhone too, matching the PC.',
+      'Gentle ease-in-out animations across the app on hover, menus and lists.',
+    ],
+  },
+  {
+    version: '0.2.3', date: '30 Nov 2026', notes: [
+      'The Vault is rebuilt: filter by type, search it, and see each site with its logo.',
+      'Bigger bot faces with bigger eyes, on the PC and the iPhone.',
+      'The @ list and the Usage page open instantly on the PC.',
+    ],
+  },
+  {
+    version: '0.2.2', date: '30 Nov 2026', notes: [
+      'The window buttons are back in the app (only the loading screen hides them).',
+      'Paste a copied image or screenshot straight into the message box on the PC.',
+      'The @ list shows every bot, your routines and your plugins, each labelled.',
+      'The bot faces follow the cursor only when it is near them, with bigger eyes.',
+    ],
+  },
+  {
+    version: '0.2.1', date: '29 Nov 2026', notes: [
+      'The PC app now shows the latest look as soon as it opens — no reinstall needed for interface updates.',
+      'Delete any message — a photo, a file or a card too — by right-click on the PC or a long press on the phone.',
+      'A long paste (or many lines) is kept as a file instead of a wall of text that could freeze the app.',
+      'The ChatGPT plan usage and the other recent changes now reach the PC, matching the phone.',
+    ],
+  },
+  {
+    version: '0.2.0', date: '28 Nov 2026', notes: [
+      'Ghost Bot: renamed, with its own look on the PC, the web and the iPhone.',
+      'Hold any reply to see the real model and thinking level that wrote it.',
+      'Usage shows your ChatGPT plan: how much of the session and weekly limits you\'ve used.',
+      'Notifications stay on the device you\'re using — the others go quiet.',
+      'Take over: the PC and browser views fit the screen, with Back, Reload and Close; bots can send a screenshot.',
+      'Voice messages record properly again. The composer stacks long messages like a normal box.',
+      'Each group shows how many bots are in it. Bots research like a sharp personal shopper.',
+      'Faster start, a security pass, and the groundwork for a Mac build.',
+    ],
+  },
+  {
+    version: '0.1.6', date: '25 Nov 2026', notes: [
+      'Ghost Bot warms chat and Library data while it opens.',
+      'Progress updates show in the conversation. Tool calls stay under Steps.',
+      'Fast and Deep have their own thinking controls. Cloud model pickers show available prices.',
+      'Sign-in cards can reopen the requested site in the shared browser.',
+    ],
+  },
+  {
+    version: '0.1.5', date: '18 Nov 2026', notes: [
+      'New ghost logo on the PC, the web and the iPhone.',
+      'Take over: a card like Grok\'s with a live picture, Skip, I\'m done and Take over.',
+      'Take over the whole PC, not just the bot\'s browser, and switch screens.',
+      'Typing on the iPhone goes straight into the page as you type. Pinch to zoom, Paste from Phone, Copy to Phone.',
+      'Shows which browser the bot uses. Pauses by itself when you stop tapping, or leave the app.',
+      'Alerts reach the iPhone whenever you\'re not looking at that bot\'s chat. Settings shows the ntfy topic.',
+      'Phone updates install only when you tap Update.',
+      'Bots reply warmly and fully. The memory keeper runs on gemma3:4b.',
+      'Swipes and hold menus feel calmer. Several bots can be pinned. Reply to one part of a message.',
+    ],
+  },
+  {
+    version: '0.1.4', date: '15–17 Nov 2026', notes: [
+      'The new iPhone app (Groove Native), updated from the PC without the Mac.',
+      'Vault, sign-in cards and the action guard: bots ask before risky actions.',
+      'Files and pictures as cards, voice messages, reactions, split reply bubbles.',
+      'Memory keeper, routines, Library, bot-to-bot conversations.',
+    ],
+  },
+  {
+    version: '0.1.3', date: '15 Nov 2026', notes: ['A big batch update that broke many things. Replaced by 0.1.4.'],
+  },
+  {
+    version: '0.1.2', date: '14 Nov 2026', notes: ['First version on the PC and in the browser: chat with all the bots, settings, Edit Bot.'],
+  },
+]

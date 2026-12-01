@@ -1,0 +1,248 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { ChevronRight, Clock, Globe, Monitor, Wrench, Check, X } from 'lucide-react'
+import { hub } from '../lib/hub'
+import { useGroove } from '../lib/store'
+import { accentVars, Avatar } from './Avatar'
+import type { ApprovalItem, ComputerItem, MetaItem, ToolItem } from '../types'
+import { BotChip } from './Markdown'
+import { activityFor } from '../lib/chat'
+import { webUrl } from '../lib/links'
+
+export { standaloneLink, webUrl } from '../lib/links'
+
+interface Preview {
+  title?: string
+  description?: string
+  image?: string | null
+  site?: string
+  favicon?: string | null
+  error?: string
+}
+const previews = new Map<string, Promise<Preview>>()
+function unfurl(url: string): Promise<Preview> {
+  if (!previews.has(url)) {
+    if (previews.size >= 200) previews.delete(previews.keys().next().value!)
+    previews.set(url, hub.rest<Preview>(`/api/unfurl?url=${encodeURIComponent(url)}`).catch(() => ({ error: 'x' })))
+  }
+  return previews.get(url)!
+}
+
+export function SiteIcon({ url }: { url: URL }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <span className="site-icon" aria-hidden="true">
+      {failed || hub.demo ? <Globe size={14} /> : (
+        <img src={hub.media(`/api/site-icon?origin=${encodeURIComponent(url.origin)}`)}
+          alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      )}
+    </span>
+  )
+}
+
+export function SharedLink({ href, label }: { href: string; label?: string }) {
+  const url = webUrl(href)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const host = url?.hostname.replace(/^www\./, '') ?? href
+  const load = () => {
+    if (!preview && url) void unfurl(url.href).then(setPreview)
+  }
+  return (
+    <a className="shared-link" href={href} target="_blank" rel="noreferrer noopener" onFocus={load} onMouseEnter={load}>
+      {url && <SiteIcon key={url.origin} url={url} />}
+      <span className="shared-link-text">
+        <strong>{label || preview?.title || host}</strong>
+        <span>{host}</span>
+      </span>
+    </a>
+  )
+}
+
+/** A link with its site icon. Hover (or focus) opens a preview card with title, summary and image. */
+export function LinkCard({ href, children }: { href: string; children: ReactNode }) {
+  const [data, setData] = useState<Preview | null>(null)
+  const [open, setOpen] = useState(false)
+  const url = webUrl(href)
+  const host = url?.hostname.replace(/^www\./, '')
+  useEffect(() => {
+    if (!open || !/^https?:\/\//i.test(href)) return
+    let active = true
+    void unfurl(href).then((preview) => { if (active) setData(preview) })
+    return () => { active = false }
+  }, [open, href])
+  return (
+    <span className="link-wrap" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}>
+      <a className="link" href={href} target="_blank" rel="noreferrer noopener">
+        {url && <SiteIcon key={url.origin} url={url} />}
+        {children}
+      </a>
+      <AnimatePresence>
+        {open && data && !data.error && data.title && (
+          <motion.span className="link-card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.05 }}>
+            {data.image && webUrl(data.image) && <img src={data.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+            <span className="link-card-body">
+              <span className="link-card-site">{data.site ?? host}</span>
+              <span className="link-card-title">{data.title}</span>
+              {data.description && <span className="link-card-desc">{data.description}</span>}
+            </span>
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
+  )
+}
+
+/** "Messaged @Ghost", "Message from @Ghost", routine and notice lines between bubbles. */
+export function MetaLine({ item }: { item: MetaItem }) {
+  if (item.variant === 'time') return <div className="meta-time">{item.text}</div>
+  if (item.variant === 'notice') return <div className="meta-line muted">{item.text}</div>
+  if (item.variant === 'routine')
+    return (
+      <div className="meta-line">
+        <Clock size={13} />
+        <span>Created routine</span>
+        <span className="routine-name">{(item.routines ?? []).join(' and ')}</span>
+      </div>
+    )
+  if (item.variant === 'relay-thread') {
+    const other = item.bots?.[0] ?? ''
+    const count = Math.max(1, item.count ?? 1)
+    return (
+      <div className="meta-line relay">
+        <button className="relay-thread" onClick={() => openRelay(other)}>
+          <span>{count} {count === 1 ? 'message' : 'messages'} with</span>
+          <RelayBot profile={other} />
+          <ChevronRight size={13} className="chev" />
+        </button>
+      </div>
+    )
+  }
+  const verb = item.variant === 'messaged' ? 'Messaged' : 'Message from'
+  const other = item.bots?.[0] ?? ''
+  // The line itself opens the conversation between the two bots.
+  return (
+    <div className="meta-line relay">
+      <button className="relay-thread" onClick={() => openRelay(other)} disabled={!other}>
+        <span>{verb}</span>
+        {(item.bots ?? []).map((b) => (
+          <RelayName key={b} profile={b} />
+        ))}
+        <ChevronRight size={13} className="chev" />
+      </button>
+    </div>
+  )
+}
+
+/** Open (or close) the conversation between the open chat's bot and `profile`. */
+function openRelay(profile: string) {
+  const { active, relay, set } = useGroove.getState()
+  if (profile && active !== profile) set({ relay: relay?.a === active && relay.b === profile ? undefined : { a: active, b: profile } })
+}
+
+function RelayBot({ profile }: { profile: string }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  if (!bot) return <span>{profile === 'teammate' || !profile ? 'a teammate' : profile}</span>
+  return (
+    <span className="relay-bot">
+      <Avatar bot={bot} size={16} rest />
+      <span style={{ color: `color-mix(in srgb, ${accentVars(bot)['--accent']} 55%, white)` }}>{bot.name}</span>
+    </span>
+  )
+}
+
+function RelayName({ profile }: { profile: string }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  if (!bot) return <span>{profile === 'teammate' ? 'a teammate' : profile}</span>
+  return (
+    <button className="relay-name" onClick={() => openRelay(profile)}>
+      <Avatar bot={bot} size={16} rest />
+      <span>{bot.name}</span>
+    </button>
+  )
+}
+
+export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
+  const [open, setOpen] = useState(false)
+  // The bot's in-between lines ride along inside the menu but don't count as steps.
+  const tools = all.filter((t) => t.name !== '__note')
+  const running = tools.some((t) => t.status === 'running')
+  if (!tools.length) return null
+  return (
+    <div className="tools">
+      <button className="tools-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Wrench size={13} />
+        <span>{running ? (tools.at(-1)?.label || activityFor(tools.at(-1)!.name, tools.at(-1)!.args)) : `${tools.length} step${tools.length > 1 ? 's' : ''}${tools.some((t) => t.status === 'error') ? ` · ${tools.filter((t) => t.status === 'error').length} failed` : ''}`}</span>
+        <ChevronRight size={13} className="chev" style={{ transform: open ? 'rotate(90deg)' : undefined }} />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div className="tools-body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}>
+            {all.map((t) => t.name === '__note' ? (
+              <div key={t.id} className="tool-line note">{t.label}</div>
+            ) : (
+              <div key={t.id} className="tool-line" aria-label={t.name}>
+                <span className={`tool-state ${t.status}`}>{t.status === 'done' ? <Check size={12} /> : t.status === 'error' ? <X size={12} /> : <span className="spinner xs" />}</span>
+                <span className="tool-name">{t.label || activityFor(t.name, t.args)}</span>
+              </div>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+const COMPUTER_LABEL: Record<ComputerItem['status'], string> = {
+  working: 'Working on the computer…',
+  control: "You're in control",
+  done: 'Finished on the computer',
+  error: 'Computer action failed',
+}
+
+export function ComputerCard({ item }: { item: ComputerItem }) {
+  return (
+    <div className={`computer-card ${item.status}`}>
+      <div className="computer-thumb">
+        <Monitor size={20} />
+        {item.status === 'working' && <span className="scan" />}
+      </div>
+      <div className="computer-text">
+        <div className="computer-title">{COMPUTER_LABEL[item.status]}</div>
+        <div className="computer-sub">{item.description}</div>
+      </div>
+    </div>
+  )
+}
+
+/** Question / approval card: option chips the user taps. */
+export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: string }) {
+  const answer = useGroove((s) => s.answer)
+  const settled = item.status !== 'open'
+  const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c)
+  return (
+    <motion.div className="ask-card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.12 }}>
+      <div className="ask-title">{item.title}</div>
+      {item.detail && <div className="ask-detail selectable">{item.detail}</div>}
+      {settled ? (
+        <div className="ask-done">
+          {item.status === 'denied' ? <X size={14} /> : <Check size={14} />}
+          <span>{item.answer ? label(item.answer) : item.status}</span>
+        </div>
+      ) : (
+        <div className="ask-choices">
+          {item.choices.map((c) => (
+            <button key={c} className={`ask-choice${c === 'deny' ? ' deny' : ''}`} onClick={() => void answer(profile, item.id, c)}>
+              {label(c)}
+            </button>
+          ))}
+        </div>
+      )}
+    </motion.div>
+  )
+}
+
+export function BotAvatarById({ profile, size = 28 }: { profile: string; size?: number }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  if (!bot) return <span style={{ width: size, height: size }} className="avatar-missing" />
+  return <Avatar bot={bot} size={size} rest />
+}

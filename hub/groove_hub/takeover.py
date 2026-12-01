@@ -1,0 +1,569 @@
+"""Browser take-over: Owner sees a bot's own browser live in the app and taps and types in it himself.
+
+For the moments a bot can't or mustn't go on alone: a password, a 2-step code, an "I'm not a robot" check.
+Hermes runs each bot's browser as a real Chrome with a DevTools port (`--remote-debugging-port=0`), and Chrome
+writes that port into `DevToolsActivePort` in its user data folder. The hub reads it, opens the page's DevTools
+connection on 127.0.0.1, streams screenshots (`Page.startScreencast`, JPEG) to one viewer over the hub's own
+token-checked WebSocket and turns the viewer's taps and keys into `Input.*` events. Nothing is patched in Hermes.
+
+While someone watches, a lease file (see guard.TAKEOVER_DIR) makes the bot's own browser and desktop tools wait.
+It is renewed while the viewer is connected, kept a few minutes after a drop (switching to an authenticator app
+on the phone closes the connection), and removed when Owner taps Done.
+
+With ?mode=desktop the same viewer drives the whole Windows desktop instead (desktop.py), and every bot's
+computer tools wait while their screenshots still work, so a bot can look at what Owner did.
+
+A viewer that sends nothing for IDLE seconds is stopped, so a forgotten phone doesn't keep streaming; the lease
+stays for GRACE like a dropped connection, and "Continue" in the app picks it up again.
+
+What the viewer sends (JSON):  {t:"click"|"down"|"up"|"move", x, y, button?}  (x, y from 0 to 1 over the picture)
+                                {t:"wheel", x, y, dx?, dy}   {t:"text", text}   {t:"key", key}   {t:"copy"}
+                                {t:"back"} {t:"reload"} {t:"tab", id}   {t:"ack"}   {t:"done"}
+What it gets:                   {type:"frame", data, w, h}   {type:"tabs", tabs, current, browser, mode}
+                                {type:"clipboard", text}   {type:"idle", text}   {type:"info"|"error", text}
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import time
+import urllib.request
+from pathlib import Path
+from threading import Lock
+from urllib.parse import quote, urlsplit
+
+from . import abilities
+from . import desktop
+from . import guard as action_guard
+from .config import profile_home
+
+RENEW = 300  # seconds the lease lasts from the viewer's last sign of life
+GRACE = 180  # how long a dropped viewer keeps the browser (switching apps on the phone drops it)
+IDLE = 150  # no tap, key or scroll for this long: the stream stops
+# What "Copy to Phone" takes: the selected text, or in a text field its selection (or all of it).
+COPY_JS = """(() => { const s = String(window.getSelection() || ''); if (s) return s;
+  const el = document.activeElement; if (!el || typeof el.value !== 'string') return '';
+  const a = el.selectionStart, b = el.selectionEnd; return (a != null && b > a) ? el.value.slice(a, b) : el.value })()"""
+
+KEYS = {  # key: (code, windowsVirtualKeyCode, text typed on keyDown)
+    "Enter": ("Enter", 13, "\r"), "Backspace": ("Backspace", 8, ""), "Tab": ("Tab", 9, ""),
+    "Escape": ("Escape", 27, ""), "Delete": ("Delete", 46, ""), "ArrowLeft": ("ArrowLeft", 37, ""),
+    "ArrowRight": ("ArrowRight", 39, ""), "ArrowUp": ("ArrowUp", 38, ""), "ArrowDown": ("ArrowDown", 40, ""),
+    "Home": ("Home", 36, ""), "End": ("End", 35, ""), "PageUp": ("PageUp", 33, ""), "PageDown": ("PageDown", 34, ""),
+}
+
+
+# --------------------------------------------------------------------------- lease
+
+def _lease_file(profile: str) -> Path:
+    return action_guard.TAKEOVER_DIR / f"{profile}.json"
+
+
+def hold(profile: str, seconds: float = RENEW, *, owner: str = "") -> None:
+    action_guard.TAKEOVER_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = _lease_file(profile).with_suffix(".tmp")
+    tmp.write_text(json.dumps({"until": time.time() + seconds, "owner": owner}), encoding="utf-8")
+    os.replace(tmp, _lease_file(profile))
+
+
+def release(profile: str) -> None:
+    with contextlib.suppress(OSError):
+        _lease_file(profile).unlink()
+
+
+def owns_shared_lease(profile: str) -> bool:
+    try:
+        data = json.loads(_lease_file(action_guard.BROWSER_LEASE).read_text(encoding="utf-8"))
+        return data.get("owner") == profile and float(data["until"]) > time.time()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def held(profile: str) -> bool:
+    return bool(action_guard.takeover_until(profile)) or owns_shared_lease(profile)
+
+
+# --------------------------------------------------------------------------- finding the bot's browser
+
+def _candidates(profile: str) -> list[Path]:
+    home = profile_home(profile)
+    dirs = [home / "browser-profile", home / "cache" / "browser" / "chromium",
+            home / "bot-desktop" / "browser-profile"]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        dirs.append(Path(local) / "GrooveBot" / "browser" / (profile or "default"))
+    with contextlib.suppress(Exception):
+        pinned = abilities.browser_state(profile).get("dir")
+        if pinned and abilities.browser_state(profile).get("mode") == "own":
+            dirs.append(Path(pinned))
+    found: dict[Path, float] = {}
+    for d in dirs:
+        for f in (d / "DevToolsActivePort", *d.glob("*/DevToolsActivePort")):
+            with contextlib.suppress(OSError):
+                if f.is_file():
+                    found[f] = f.stat().st_mtime
+    return sorted(found, key=found.__getitem__, reverse=True)
+
+
+def _get_json(port: int, path: str, timeout: float = 1.5):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=timeout) as res:  # noqa: S310 - loopback only
+        return json.loads(res.read().decode("utf-8", "replace"))
+
+
+def _port_for(marker: Path) -> int | None:
+    try:
+        port_line, browser_path, *_ = marker.read_text(encoding="utf-8-sig").splitlines()
+        port = int(port_line)
+        if urlsplit(_get_json(port, "/json/version", timeout=1.0).get("webSocketDebuggerUrl", "")).path == browser_path:
+            return port
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def shared_browser_port(profile: str) -> int | None:
+    return _port_for(abilities.browser_dir(profile) / "DevToolsActivePort")
+
+
+def browser_port(profile: str) -> int | None:
+    """Find a live Chrome owned by the profile, including Hermes' fallback browser."""
+    for marker in _candidates(profile):
+        port = _port_for(marker)
+        if port:
+            return port
+    return None
+
+
+def no_browser_reason(profile: str) -> str:
+    """A clear message for the take-over when the bot's browser can't be found (Owner, 27 Nov 2026). The common
+    cause is "own Chrome profile": Chrome locks a profile that is already open, so a second debug-enabled instance
+    can't attach, and the bot's page opens in the Chrome Groove can't see."""
+    with contextlib.suppress(Exception):
+        if abilities.browser_state(profile).get("mode") == "own":
+            return ("This bot is set to use your own Chrome profile, and Chrome locks a profile that is already open, "
+                    "so Groove can't open it for the take-over. Close Chrome first, or switch the bot to the shared "
+                    "Groove browser in its Abilities, then try again.")
+    return "The bot's browser isn't open. Ask it to open the page first, then try again."
+
+
+_signin_lock = Lock()
+
+
+def signin_page(profile: str, url: str) -> tuple[int, str | None]:
+    """Prefer a live tab on the requested site. Restore it in the shared sign-in profile if needed."""
+    host = urlsplit(url).hostname
+    with _signin_lock:
+        port = browser_port(profile)
+        shared = shared_browser_port(profile)
+        for candidate in dict.fromkeys((port, shared)):
+            if not candidate:
+                continue
+            with contextlib.suppress(OSError, ValueError):
+                for page in pages(candidate):
+                    if urlsplit(page["url"]).hostname == host:
+                        return candidate, page["id"]
+        if shared:
+            request = urllib.request.Request(f"http://127.0.0.1:{shared}/json/new?{quote(url, safe='')}", method="PUT")
+            with urllib.request.urlopen(request, timeout=5) as reply:
+                return shared, json.load(reply)["id"]
+        abilities.open_browser(profile, url, shared_signin=True)
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            shared = shared_browser_port(profile)
+            if shared:
+                ready = [page for page in pages(shared) if page["ws"]]
+                if ready:
+                    return shared, ready[0]["id"]
+            time.sleep(0.2)
+        raise RuntimeError("The shared sign-in browser did not start.")
+
+
+def pages(port: int) -> list[dict]:
+    items = _get_json(port, "/json/list")
+    return [{"id": p["id"], "title": (p.get("title") or p.get("url") or "")[:120], "url": (p.get("url") or "")[:500],
+             "ws": p.get("webSocketDebuggerUrl") or ""}
+            for p in items if p.get("type") == "page" and not str(p.get("url") or "").startswith(("devtools://", "chrome-extension://"))]
+
+
+def browser_name(port: int) -> str:
+    """"Chrome", "Edge"..., with "hidden window" for a headless one, from the browser's own version string."""
+    with contextlib.suppress(Exception):
+        info = _get_json(port, "/json/version")
+        raw = str(info.get("Browser") or "")
+        agent = str(info.get("User-Agent") or "")
+        name = "Edge" if "Edg/" in agent else "Brave" if "Brave" in raw else "Chrome" if "Chrome" in raw else raw.split("/")[0] or "Browser"
+        return f"{name} (hidden window)" if raw.startswith("Headless") or "HeadlessChrome" in agent else name
+    return "Browser"
+
+
+# --------------------------------------------------------------------------- one viewer
+
+async def _connect(url: str):
+    try:
+        from websockets.asyncio.client import connect
+    except ImportError:  # websockets before 13
+        from websockets import connect  # type: ignore[no-redef]
+    return await connect(url, max_size=None, open_timeout=5, ping_interval=None)
+
+
+class Session:
+    """One viewer driving one page of one bot's browser."""
+
+    mode = "browser"
+    active_leases: set[str] = set()
+
+    def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False):
+        self.viewer, self.profile, self.port = viewer, profile, port
+        self.page_id = page_id
+        self.lease = action_guard.BROWSER_LEASE if shared else profile
+        self.page_lock = asyncio.Lock()
+        self.browser = ""
+        self.last_input = time.time()
+        self.idled = False
+        self.cdp = None
+        self.page: dict = {}
+        self.seq = 0
+        self.waiting: dict[int, asyncio.Future] = {}
+        self.frame: tuple[str, int, int] | None = None
+        self.frame_new = asyncio.Event()
+        self.viewer_ready = asyncio.Event()
+        self.viewer_ready.set()
+        self.size = (1280, 800)
+        self.tasks: list[asyncio.Task] = []
+
+    async def call(self, method: str, params: dict | None = None, timeout: float = 10.0):
+        self.seq += 1
+        fut = asyncio.get_running_loop().create_future()
+        self.waiting[self.seq] = fut
+        await self.cdp.send(json.dumps({"id": self.seq, "method": method, "params": params or {}}))
+        try:
+            return await asyncio.wait_for(fut, timeout)
+        finally:
+            self.waiting.pop(self.seq, None)
+
+    async def tell(self, msg: dict) -> None:
+        await self.viewer.send_text(json.dumps(msg))
+
+    async def open_page(self, page_id: str | None = None) -> None:
+        async with self.page_lock:
+            await self._open_page(page_id)
+
+    async def _open_page(self, page_id: str | None) -> None:
+        tabs = [p for p in await asyncio.to_thread(pages, self.port) if p["ws"]]
+        if not tabs:
+            raise RuntimeError("The bot's browser has no page open.")
+        page = next((p for p in tabs if p["id"] == page_id), tabs[0])
+        await self.close_cdp()
+        self.page = page
+        if not self.browser:
+            self.browser = await asyncio.to_thread(browser_name, self.port)
+        self.cdp = await _connect(page["ws"])
+        self.tasks.append(asyncio.create_task(self._read_cdp(self.cdp)))
+        with contextlib.suppress(Exception):
+            await self.call("Page.bringToFront")
+        metrics = await self.call("Page.getLayoutMetrics")
+        view = metrics.get("cssLayoutViewport") or metrics.get("layoutViewport") or {}
+        self.size = (int(view.get("clientWidth") or 1280), int(view.get("clientHeight") or 800))
+        await self.call("Page.enable")
+        # A phone screen is ~400 px wide, so 1024 px frames are plenty even zoomed in and are ~40% fewer bytes than
+        # 1280 px at quality 55 — faster frames, especially over Tailscale (Owner, 27 Nov 2026: the viewer felt laggy).
+        await self.call("Page.startScreencast", {"format": "jpeg", "quality": 55, "maxWidth": 1024, "maxHeight": 1024,
+                                                 "everyNthFrame": 1})
+        await self.tell(self._tabs(tabs))
+
+    def _tabs(self, tabs: list[dict]) -> dict:
+        return {"type": "tabs", "current": self.page.get("id"), "browser": self.browser, "mode": self.mode,
+                "tabs": [{k: t[k] for k in ("id", "title", "url")} for t in tabs]}
+
+    async def _read_cdp(self, cdp) -> None:
+        with contextlib.suppress(Exception):
+            async for raw in cdp:
+                msg = json.loads(raw)
+                if "id" in msg:
+                    fut = self.waiting.get(msg["id"])
+                    if fut and not fut.done():
+                        if "error" in msg:
+                            fut.set_exception(RuntimeError(str(msg["error"].get("message") or "DevTools error")))
+                        else:
+                            fut.set_result(msg.get("result") or {})
+                elif msg.get("method") == "Page.screencastFrame":
+                    p = msg["params"]
+                    meta = p.get("metadata") or {}
+                    w, h = int(meta.get("deviceWidth") or self.size[0]), int(meta.get("deviceHeight") or self.size[1])
+                    self.size = (w, h)
+                    self.frame = (p["data"], w, h)
+                    self.frame_new.set()
+                    await cdp.send(json.dumps({"id": 0, "method": "Page.screencastFrameAck",
+                                               "params": {"sessionId": p["sessionId"]}}))
+                elif msg.get("method") == "Page.frameNavigated" and not (msg["params"].get("frame") or {}).get("parentId"):
+                    with contextlib.suppress(Exception):
+                        tabs = await asyncio.to_thread(pages, self.port)
+                        await self.tell(self._tabs(tabs))
+        if cdp is self.cdp:
+            # An authentication popup or replaced target can leave another valid tab in the same browser.
+            self.tasks.append(asyncio.create_task(self._recover_page(cdp)))
+
+    async def _recover_page(self, cdp) -> None:
+        await asyncio.sleep(0.35)
+        async with self.page_lock:
+            if cdp is not self.cdp:
+                return
+            try:
+                await self._open_page(self.page.get("id"))
+            except Exception:  # noqa: BLE001 - the viewer can close and reopen the sign-in card
+                await self.tell({"type": "error", "text": "The browser closed. Reopen the take-over card to continue."})
+
+    async def _send_frames(self) -> None:
+        """Newest frame only, and only once the viewer has shown the last one, so a slow phone never lags behind."""
+        while True:
+            await self.frame_new.wait()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.viewer_ready.wait(), 3)
+            self.frame_new.clear()
+            self.viewer_ready.clear()
+            data, w, h = self.frame
+            await self.tell({"type": "frame", "data": data, "w": w, "h": h})
+
+    async def _renew(self) -> None:
+        while True:
+            hold(self.lease, owner=self.profile)
+            await asyncio.sleep(60)
+
+    async def _idle(self) -> None:
+        """Stop streaming to a viewer nobody is using (a phone left on the take-over screen)."""
+        while True:
+            await asyncio.sleep(5)
+            if time.time() - self.last_input > IDLE:
+                self.idled = True
+                with contextlib.suppress(Exception):
+                    await self.tell({"type": "idle", "text": "Paused because nothing was tapped for a while."})
+                with contextlib.suppress(Exception):
+                    await self.viewer.close(code=4000)
+                return
+
+    def _at(self, msg: dict) -> tuple[float, float]:
+        x = min(max(float(msg.get("x") or 0), 0.0), 1.0)
+        y = min(max(float(msg.get("y") or 0), 0.0), 1.0)
+        return x * self.size[0], y * self.size[1]
+
+    async def _mouse(self, kind: str, msg: dict, **extra) -> None:
+        x, y = self._at(msg)
+        await self.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **extra})
+
+    async def handle(self, msg: dict) -> bool:
+        """One viewer message. False ends the session."""
+        t = msg.get("t")
+        if t != "ack":
+            self.last_input = time.time()
+        button = "right" if msg.get("button") == "right" else "left"
+        if t == "ack":
+            self.viewer_ready.set()
+        elif t == "done":
+            return False
+        elif t == "click":
+            await self._mouse("mouseMoved", msg)
+            await self._mouse("mousePressed", msg, button=button, clickCount=1)
+            await self._mouse("mouseReleased", msg, button=button, clickCount=1)
+        elif t in ("down", "up"):
+            await self._mouse("mousePressed" if t == "down" else "mouseReleased", msg, button=button, clickCount=1)
+        elif t == "move":
+            await self._mouse("mouseMoved", msg, button="left" if msg.get("pressed") else "none")
+        elif t == "wheel":
+            await self._mouse("mouseWheel", msg, deltaX=float(msg.get("dx") or 0), deltaY=float(msg.get("dy") or 0))
+        elif t == "text":
+            text = str(msg.get("text") or "")[:2000]
+            if text:
+                await self.call("Input.insertText", {"text": text})
+        elif t == "key":
+            key = str(msg.get("key") or "")
+            if key in KEYS:
+                code, vk, text = KEYS[key]
+                base = {"key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk}
+                await self.call("Input.dispatchKeyEvent", {"type": "keyDown" if text else "rawKeyDown", **base,
+                                                           **({"text": text} if text else {})})
+                await self.call("Input.dispatchKeyEvent", {"type": "keyUp", **base})
+        elif t == "copy":
+            got = await self.call("Runtime.evaluate", {"expression": COPY_JS,
+                                                       "returnByValue": True})
+            await self.tell({"type": "clipboard", "text": str((got.get("result") or {}).get("value") or "")[:20000]})
+        elif t == "back":
+            await self.call("Runtime.evaluate", {"expression": "history.back()"})
+        elif t == "reload":
+            await self.call("Page.reload")
+        elif t == "tab":
+            await self.open_page(str(msg.get("id") or ""))
+        elif t == "closeTab":
+            # Close the page the bot opened for this (Owner, 28 Nov 2026: a Close button in the browser toolbar), then
+            # end the viewer. The bot's browser and its other tabs stay open.
+            with contextlib.suppress(Exception):
+                await self.call("Page.close")
+            return False
+        return True
+
+    async def close_cdp(self) -> None:
+        if self.cdp is not None:
+            cdp, self.cdp = self.cdp, None
+            with contextlib.suppress(Exception):
+                await cdp.send(json.dumps({"id": 0, "method": "Page.stopScreencast"}))
+            with contextlib.suppress(Exception):
+                await cdp.close()
+
+    async def start(self) -> None:
+        await self.open_page(self.page_id)
+
+    async def run(self) -> None:
+        if self.lease in self.active_leases:
+            await self.tell({"type": "error", "text": "This browser is already open in another take-over viewer."})
+            return
+        self.active_leases.add(self.lease)
+        hold(self.lease, owner=self.profile)
+        self.tasks += [asyncio.create_task(self._send_frames()), asyncio.create_task(self._renew()),
+                       asyncio.create_task(self._idle())]
+        done = False
+        try:
+            await self.start()
+            while True:
+                try:
+                    msg = json.loads(await self.viewer.receive_text())
+                except ValueError:
+                    continue
+                except Exception:
+                    if self.idled:  # we closed it ourselves for being idle
+                        break
+                    raise
+                if not isinstance(msg, dict):
+                    continue
+                try:
+                    if not await self.handle(msg):
+                        done = True
+                        break
+                except (RuntimeError, asyncio.TimeoutError, OSError) as exc:
+                    await self.tell({"type": "error", "text": str(exc)[:200] or "The browser didn't answer."})
+        finally:
+            for task in self.tasks:
+                task.cancel()
+            await self.close_cdp()
+            self.active_leases.discard(self.lease)
+            if done:
+                release(self.lease)
+            else:
+                hold(self.lease, GRACE, owner=self.profile)  # a dropped or idle phone comes back within a few minutes, or the lease ends
+
+
+# --------------------------------------------------------------------------- the whole PC
+
+class DesktopSession(Session):
+    """The same viewer on the whole Windows desktop: screenshots out, SendInput in (desktop.py)."""
+
+    mode = "desktop"
+    FPS = 6  # smaller frames (1200 px) encode fast enough to raise this from 4, so the PC view feels less laggy
+
+    def __init__(self, viewer, profile: str):
+        super().__init__(viewer, profile, 0)
+        self.lease = action_guard.DESKTOP_LEASE
+        self.browser = "Whole PC"
+        self.last_jpeg = b""
+        self.screens: list = []
+        self.screen = 0
+
+    def _tabs_msg(self) -> dict:
+        tabs = [{"id": str(i), "title": f"Screen {i + 1}" + (" (main)" if i == 0 else ""), "url": ""} for i in range(len(self.screens))]
+        return {"type": "tabs", "current": str(self.screen), "tabs": tabs, "browser": self.browser, "mode": self.mode}
+
+    async def start(self) -> None:
+        why = desktop.unavailable()
+        if why:
+            raise RuntimeError(why)
+        self.screens = await asyncio.to_thread(desktop.screens)
+        self.tasks.append(asyncio.create_task(self._grab_loop()))
+        await self.tell(self._tabs_msg())
+
+    async def _grab_loop(self) -> None:
+        warned = False
+        while True:
+            started = time.time()
+            try:
+                rect = self.screens[self.screen] if self.screens else None
+                # 1200 px is plenty for the phone viewer and cheaper to grab/encode than 1600, so frames keep up (27 Nov 2026).
+                jpeg, w, h = await asyncio.to_thread(desktop.grab, rect, 1200, 55)
+                warned = False
+                if jpeg != self.last_jpeg:  # an unchanged screen sends nothing
+                    self.last_jpeg = jpeg
+                    self.frame = (base64.b64encode(jpeg).decode("ascii"), w, h)
+                    self.size = (w, h)
+                    self.frame_new.set()
+            except Exception:  # noqa: BLE001 - a locked screen or UAC prompt: say so once, keep trying
+                if not warned:
+                    warned = True
+                    with contextlib.suppress(Exception):
+                        await self.tell({"type": "error", "text": desktop.unavailable() or "The PC's screen can't be read right now."})
+            await asyncio.sleep(max(0.05, 1 / self.FPS - (time.time() - started)))
+
+    async def handle(self, msg: dict) -> bool:
+        t = msg.get("t")
+        if t != "ack":
+            self.last_input = time.time()
+        if t == "ack":
+            self.viewer_ready.set()
+            return True
+        if t == "done":
+            return False
+        if t == "tab":  # another screen
+            with contextlib.suppress(ValueError):
+                index = int(str(msg.get("id") or "0"))
+                if 0 <= index < len(self.screens):
+                    self.screen, self.last_jpeg = index, b""
+                    await self.tell(self._tabs_msg())
+            return True
+        rect = self.screens[self.screen] if self.screens else desktop.virtual()
+        x, y = desktop.on_desktop(float(msg.get("x") or 0), float(msg.get("y") or 0), rect)
+        button = "right" if msg.get("button") == "right" else "left"
+        if t in ("click", "down", "up", "move"):
+            await asyncio.to_thread(desktop.mouse, t, x, y, button)
+        elif t == "wheel":
+            await asyncio.to_thread(desktop.mouse, "wheel", x, y, button, float(msg.get("dx") or 0), float(msg.get("dy") or 0))
+        elif t == "text":
+            await asyncio.to_thread(desktop.type_text, str(msg.get("text") or "")[:2000])
+        elif t == "key":
+            await asyncio.to_thread(desktop.key, str(msg.get("key") or ""))
+        elif t == "copy":
+            await self.tell({"type": "clipboard", "text": (await asyncio.to_thread(desktop.copy_selection))[:20000]})
+        return True
+
+# --------------------------------------------------------------------------- a still picture for the card
+
+async def preview(profile: str, mode: str = "browser", big: bool = False) -> bytes | None:
+    """One JPEG of the bot's page (or the whole PC). Takes no lease and sends no input.
+    `big`: a full-size, higher-quality capture for sending into the chat (botctl snapshot); otherwise a small card thumbnail."""
+    if mode == "desktop":
+        if desktop.unavailable():
+            return None
+        main = (await asyncio.to_thread(desktop.screens))[0]
+        jpeg, *_ = await asyncio.to_thread(desktop.grab, main, 1600 if big else 640, 75 if big else 55)
+        return jpeg
+    port = await asyncio.to_thread(browser_port, profile)
+    if not port:
+        return None
+    tabs = await asyncio.to_thread(pages, port)
+    if not tabs:
+        return None
+    cdp = await _connect(tabs[0]["ws"])
+    quality = 80 if big else 55
+
+    async def shot() -> bytes | None:
+        await cdp.send(json.dumps({"id": 1, "method": "Page.captureScreenshot", "params": {"format": "jpeg", "quality": quality}}))
+        async for raw in cdp:
+            msg = json.loads(raw)
+            if msg.get("id") == 1:
+                data = (msg.get("result") or {}).get("data")
+                return base64.b64decode(data) if data else None
+        return None
+
+    try:
+        return await asyncio.wait_for(shot(), 8)
+    finally:
+        with contextlib.suppress(Exception):
+            await cdp.close()

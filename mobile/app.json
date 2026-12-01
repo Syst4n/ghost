@@ -1,0 +1,71 @@
+{
+  "expo": {
+    "name": "Ghost Bot",
+    "slug": "groove-bot",
+    "scheme": "groovebot",
+    "version": "0.2.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#121212",
+    "ios": {
+      "bundleIdentifier": "ai.groove.bot.native",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Ghost Bot connects to the Ghost Hub on your PC over your home network.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSMicrophoneUsageDescription": "Ghost Bot records your voice when you dictate a message, and sends it to your own PC to turn it into text."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "buildNumber": "1"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      "expo-image",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "backgroundColor": "#121212"
+        }
+      ],
+      "expo-asset",
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Ghost Bot uses the microphone when you tap the mic to speak a message. Your PC writes it out.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ghost Bot opens your photos when you choose one to send to a bot.",
+          "cameraPermission": "Ghost Bot uses the camera when you take a photo to send to a bot.",
+          "microphonePermission": "Ghost Bot uses the microphone when you tap the mic to speak a message. Your PC writes it out."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false,
+      "tsconfigPaths": true
+    },
+    "runtimeVersion": "0.1.4",
+    "updates": {
+      "enabled": false
+    }
+  }
+}

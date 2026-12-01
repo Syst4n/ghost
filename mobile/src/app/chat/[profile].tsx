@@ -1,0 +1,413 @@
+import { placeSignIns, type SignInRow } from '@shared/lib/secure'
+/** One bot's chat: a native list that starts at the newest message and a composer pinned above the keyboard. */
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps } from 'react-native'
+import { SecureAsks, SignIn, useSignIns } from '../../components/SecureAsk'
+import { FlashList, type FlashListRef } from '@shopify/flash-list'
+import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { LinearGradient } from 'expo-linear-gradient'
+import { router, useLocalSearchParams } from 'expo-router'
+import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
+import { foldRelays, groupSteps, isSilent, messageKey } from '@shared/lib/chat'
+import { filesInText } from '@shared/lib/files'
+import { splitCards } from '@shared/lib/cards'
+import { initialHidden, MORE_ROWS, AHEAD_SCREENS } from '@shared/lib/chatWindow'
+import type { Item, ToolItem } from '@shared/types'
+import { useGroove } from '../../lib/store'
+import { Avatar } from '../../components/Avatar'
+import { ApprovalCard, Bubble, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
+import { Composer } from '../../components/Composer'
+import { RevealTimes, Timed } from '../../components/Reveal'
+import { Icon } from '../../components/Icon'
+import { Glass } from '../../components/Glass'
+import { GlassButton } from '../../components/GlassButton'
+import { GlassMenu } from '../../components/GlassMenu'
+import { haptic } from '../../lib/haptics'
+import { colors, size } from '../../theme'
+
+type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
+
+/** Same visibility rules as the PC transcript: silent replies hidden, replies shown whole, tool calls grouped. */
+function rowsFor(items: Item[], deleted?: Record<string, true>): Row[] {
+  const kept: Item[] = []
+  for (const it of foldRelays(items)) {
+    if (deleted && (it.kind === 'user' || it.kind === 'assistant' || it.kind === 'incoming') && !(it.kind === 'assistant' && it.streaming) &&
+      deleted[messageKey(it.kind === 'user' ? 'user' : 'assistant', it.text)]) continue
+    if ((it.kind === 'assistant' || it.kind === 'incoming') && isSilent(it.text)) continue
+    if (it.kind === 'assistant' && (it.streaming || (!it.text.trim() && !it.image))) continue
+    kept.push(it)
+  }
+  // Keep progress messages visible between tool groups (shared lib/chat groupSteps).
+  return groupSteps(kept)
+}
+
+// React 19 passes ref as a normal prop, so the list's ref reaches the scroll view underneath.
+function ChatScroll(props: ScrollViewProps & { ref?: Ref<any> }) {
+  if (Platform.OS === 'web') return <ScrollView {...props} />
+  return <KeyboardChatScrollView {...props} keyboardLiftBehavior="whenAtEnd" />
+}
+
+export default function Chat() {
+  const { profile } = useLocalSearchParams<{ profile: string }>()
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  const chat = useGroove((s) => s.chats[profile])
+  const conn = useGroove((s) => s.conn)
+  const insets = useSafeAreaInsets()
+  const header = insets.top + 6 + size.button + 12
+  const [composerH, setComposerH] = useState(72)
+  const list = useRef<FlashListRef<Row>>(null)
+  const asksOpen = useGroove((st) => st.asks.filter((a) => a.profile === profile && a.status === 'open').length)
+  // When the composer grows (a photo in the tray, a longer message), keep the last message in view above it, but
+  // only when you are at the newest message: a swipe down that closes the keyboard also makes the composer taller
+  // (it takes back the home bar's space), and that pulled a reader who was scrolling up back to the bottom (25 Nov).
+  const lastComposerH = useRef(composerH)
+  useEffect(() => {
+    if (composerH > lastComposerH.current + 1 && atBottom.current && !touching.current) {
+      requestAnimationFrame(() => list.current?.scrollToEnd({ animated: true }))
+    }
+    lastComposerH.current = composerH
+  }, [composerH])
+  // Find in Chat: a glass field in place of the composer, with the match count and up/down.
+  const [finding, setFinding] = useState(false)
+  const [query, setQuery] = useState('')
+  const [hit, setHit] = useState(0)
+  const mounted = useRef(false)
+  const atBottom = useRef(true)
+  // A finger on the list or the list still gliding after a flick: the list never scrolls by itself then.
+  const touching = useRef(false)
+  // Messages already on screen when the chat opens stay still; only ones that arrive later animate in.
+  const seen = useRef(new Set<string>())
+  const rowsRef = useRef<Row[]>([])
+  const chatRef = useRef(chat)
+  chatRef.current = chat
+  const seeded = useRef(false)
+
+  useEffect(() => {
+    useGroove.getState().openChat(profile)
+    const t = setTimeout(() => {
+      for (const r of rowsRef.current) seen.current.add(r.id)
+      mounted.current = true
+    }, 400)
+    return () => {
+      clearTimeout(t)
+      useGroove.getState().closeChat(profile)
+    }
+  }, [profile])
+
+  const signins = useSignIns(profile)
+  const deleted = useGroove((st) => st.deleted[profile])
+  const busy = chat?.status === 'sending' || chat?.status === 'thinking' || chat?.status === 'streaming'
+  // The thinking dots are the last row (not a list footer) so the list scrolls them into view.
+  const rows = useMemo(() => {
+    const list = placeSignIns(rowsFor(chat?.items ?? [], deleted), signins, profile)
+    return busy ? [...list, { kind: 'status' as const, id: '~status' }] : list
+  }, [chat?.items, busy, deleted, signins, profile])
+  // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
+  const latestPages = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const it of rows) {
+      if (it.kind !== 'assistant' || it.streaming || !it.text) continue
+      for (const p of filesInText(splitCards(it.text).body)) if (isPagePath(p)) map.set(p.toLowerCase(), it.id)
+    }
+    return map
+  }, [rows])
+
+  // Replies that come in while you're scrolled up: a "1 new message" pill, as on the PC.
+  // (atBottom and touching are declared near the top so the composer effect can read them.)
+  // Follow new content only while you're at the bottom. Before, the list's autoscroll also fired when you were a
+  // little way up reading, and pulled you down whenever a row grew (Owner, 22 Nov: 'taking me down and up by itself').
+  const [follow, setFollow] = useState(true)
+  // Show more / Show less: hold the message still (see ClampAnchor). The list's own "stick to the bottom" is
+  // paused for a moment so it doesn't scroll away while a long message grows.
+  const [holding, setHolding] = useState(false)
+  // FlashList re-reads this option when its object changes, so keep one object per state. While you scroll (finger
+  // down or the list still gliding) it never follows the bottom: a fast flick up used to reach older rows as they
+  // were added or measured, the list saw new content while it still counted as "near the bottom", and it scrolled
+  // you back down by itself (Owner, 25 Nov).
+  const anchor = useMemo(() => (holding || !follow
+    ? { startRenderingFromBottom: true }
+    : { startRenderingFromBottom: true, autoscrollToBottomThreshold: 0.2, animateAutoScrollToBottom: true }), [holding, follow])
+  const settle = useCallback(() => {
+    touching.current = false
+    if (atBottom.current) setFollow(true)
+  }, [])
+  const keepInPlace = useCallback<KeepInPlace>((view, open, toggle) => {
+    view.measureInWindow((_x, y0, _w, h0) => {
+      setHolding(true)
+      toggle()
+      const settle = (tries: number) => requestAnimationFrame(() => view.measureInWindow((_x1, y1, _w1, h1) => {
+        const delta = open ? y1 - y0 : (y1 + h1) - (y0 + h0)
+        if (Math.abs(delta) > 1) {
+          const offset = (list.current?.getAbsoluteLastScrollOffset() ?? 0) + delta
+          list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: false })
+        }
+        if (tries > 0) settle(tries - 1)
+        else setTimeout(() => setHolding(false), 300)
+      }))
+      requestAnimationFrame(() => settle(3))
+    })
+  }, [])
+  const [unseen, setUnseen] = useState(0)
+  const [away, setAway] = useState(false)
+  const bubbleCount = rows.filter((r) => r.kind === 'assistant' || r.kind === 'incoming').length
+  const lastCount = useRef(-1)
+  useEffect(() => {
+    if (lastCount.current >= 0 && bubbleCount > lastCount.current && !atBottom.current) setUnseen((n) => n + bubbleCount - lastCount.current)
+    lastCount.current = chat?.loaded ? bubbleCount : -1
+  }, [bubbleCount, chat?.loaded])
+  rowsRef.current = rows
+  // A long chat opens with its newest few screens; older ones are added as you scroll up (shared lib/chatWindow).
+  // FlashList keeps the message you are reading in place when rows go in above it.
+  const [hidden, setHidden] = useState<number | null>(null)
+  useEffect(() => setHidden(null), [profile])
+  const start = Math.min(hidden ?? initialHidden(rows.length), rows.length)
+  useEffect(() => {
+    if (hidden === null && chat?.loaded && rows.length) setHidden(start)
+  }, [hidden, chat?.loaded, rows.length, start])
+  const shownRows = useMemo(() => (start ? rows.slice(start) : rows), [rows, start])
+  // Only your own scrolling loads more: while the list opens it passes the top on its way to the newest
+  // message, and FlashList's start callback then added every older row at once.
+  const dragged = useRef(false)
+  const adding = useRef(false)
+  useEffect(() => { dragged.current = false }, [profile])
+  useEffect(() => { adding.current = false }, [start])
+  const loadOlder = useCallback((offsetY: number, screen: number) => {
+    if (!dragged.current || adding.current || hidden === null || start <= 0 || screen <= 0) return
+    if (offsetY > AHEAD_SCREENS * screen) return
+    adding.current = true
+    setHidden(Math.max(0, start - MORE_ROWS))
+  }, [hidden, start])
+  // History that arrives after the open delay (a slow hub) is still history: mark it before it renders.
+  if (chat?.loaded && !seeded.current) {
+    seeded.current = true
+    for (const r of rows) seen.current.add(r.id)
+  }
+  const notice = conn === 'closed' ? 'Reconnecting to your PC…' : chat?.banner?.text
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!finding || q.length < 2) return [] as number[]
+    const out: number[] = []
+    rows.forEach((r, i) => { if ((r.kind === 'user' || r.kind === 'assistant' || r.kind === 'incoming') && r.text.toLowerCase().includes(q)) out.push(i) })
+    return out
+  }, [rows, query, finding])
+  const focusId = matches.length ? rows[matches[matches.length - 1 - (hit % matches.length)]!]?.id : undefined
+  const focusRef = useRef(focusId)
+  focusRef.current = focusId
+  useEffect(() => {
+    if (!matches.length) return
+    const index = matches[matches.length - 1 - (hit % matches.length)]!
+    // A match older than what is on screen: add rows down to it first; this runs again once they are in.
+    if (index < start) { setHidden(Math.max(0, index - 10)); return }
+    list.current?.scrollToIndex({ index: index - start, animated: true, viewPosition: 0.4 })
+  }, [matches, hit, start])
+  const closeFind = () => { setFinding(false); setQuery(''); setHit(0) }
+
+  const menu = [
+    { id: 'profile', label: 'View Profile', icon: 'person.crop.circle' as const, onPress: () => router.push({ pathname: '/bot/[profile]', params: { profile } }) },
+    { id: 'find', label: 'Find in Chat', icon: 'magnifyingglass' as const, onPress: () => { setHit(0); setFinding(true) } },
+    { id: 'new', label: 'Start a New Chat', icon: 'square.and.pencil' as const, disabled: busy || !chat?.items.length, onPress: () => {
+      const go = () => useGroove.getState().newChat(profile).then(() => haptic('success')).catch((e: Error) => Alert.alert('Not now', e.message))
+      if (Platform.OS !== 'ios') { void go(); return }
+      Alert.alert('Start a new chat?', `${bot?.name ?? 'The bot'} keeps this conversation on your PC and starts fresh.`, [
+        { text: 'Cancel', style: 'cancel' }, { text: 'Start New Chat', onPress: () => void go() },
+      ])
+    } },
+  ]
+
+  const renderItem = useCallback(({ item }: { item: Row }) => {
+    if (!bot) return null
+    // Every row is keyed by its message: FlashList reuses a row's component for another message as you scroll,
+    // and without a key a long message's Show more height, a card's state or a page preview carried over to the next
+    // one. The row then measured wrong, jumped, and drew on top of its neighbours (Owner, 22 Nov: stacked, flickering).
+    switch (item.kind) {
+      case 'user':
+      case 'assistant':
+      case 'incoming':
+        {
+          const fresh = mounted.current && !seen.current.has(item.id)
+          seen.current.add(item.id)
+          // Rows are keyed by their message: FlashList reuses a row's component for another message as you scroll,
+          // and without a key a long message's Show more height, a card's state or a page preview carried over to the
+          // next one; the row measured wrong, jumped and drew over its neighbours (Owner, 22 Nov: stacked, flickering).
+          const bubble = <Timed key={item.id} ts={item.ts}><Bubble item={item} bot={bot} enter={fresh} /></Timed>
+          return focusRef.current === item.id ? <View key={item.id} style={s.found}>{bubble}</View> : bubble
+        }
+      case 'meta':
+        return <MetaLine key={item.id} item={item} />
+      case 'signin':
+        return <SignIn key={item.id} card={item.card} />
+      case 'tools':
+        return <ToolRow key={item.id} tools={item.tools} />
+      case 'approval':
+        return <ApprovalCard key={item.id} item={item} profile={bot.profile} />
+      case 'error':
+        return <ErrorLine text={item.text} />
+      case 'status':
+        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} todos={chatRef.current?.todos} />
+      case 'computer':
+        return <MetaLine item={{ id: item.id, kind: 'meta', variant: 'notice', text: item.description }} />
+      default:
+        return null
+    }
+  }, [bot])
+
+  if (!bot) return <View style={s.screen} />
+
+  return (
+    <View style={s.screen}>
+      {chat?.status === 'opening' && !chat.items.length ? (
+        <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
+      ) : (
+        <RevealTimes>
+        <LatestPages.Provider value={latestPages}>
+        <ClampAnchor.Provider value={keepInPlace}>
+        <FlashList
+          ref={list}
+          data={shownRows}
+          onScrollBeginDrag={() => { dragged.current = true; touching.current = true; setFollow(false) }}
+          onScrollEndDrag={(e) => {
+            // no glide after the finger lifts: the scroll is over now; otherwise wait for the glide to end
+            const v = e.nativeEvent.velocity?.y ?? 0
+            if (Math.abs(v) < 0.05) settle()
+          }}
+          onMomentumScrollEnd={settle}
+          keyExtractor={(r) => r.id}
+          renderItem={renderItem}
+          getItemType={rowType}
+          renderScrollComponent={ChatScroll}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+            const gap = contentSize.height - contentOffset.y - layoutMeasurement.height
+            atBottom.current = gap < 140
+            if (!touching.current && atBottom.current !== follow) setFollow(atBottom.current)
+            if (atBottom.current && unseen) setUnseen(0)
+            const far = gap > layoutMeasurement.height * 0.75
+            if (far !== away) setAway(far)
+            loadOlder(contentOffset.y, layoutMeasurement.height)
+          }}
+          scrollEventThrottle={48}
+          maintainVisibleContentPosition={anchor}
+          contentContainerStyle={{ paddingTop: header + 8, paddingBottom: composerH + 16, paddingHorizontal: 14 }}
+          ItemSeparatorComponent={Gap}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={chat?.loaded ? (
+            <View style={s.hello}>
+              <Avatar bot={bot} size={72} />
+              <Text style={s.helloName}>{bot.name}</Text>
+              <Text style={s.helloRole}>{bot.description || bot.role}</Text>
+            </View>
+          ) : null}
+          ListFooterComponent={<SecureAsks profile={profile} />}
+          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}`}
+        />
+        </ClampAnchor.Provider>
+        </LatestPages.Provider>
+        </RevealTimes>
+      )}
+      {unseen > 0 && !finding && (
+        <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={[s.newPill, { bottom: composerH + 10 }]}>
+          <Pressable style={s.newPillGo} hitSlop={6} onPress={() => { haptic('selection'); setUnseen(0); list.current?.scrollToEnd({ animated: true }) }}>
+            <Icon name="arrow.down" size={13} color="#fff" />
+            <Text style={s.newPillText}>{unseen} new {unseen === 1 ? 'message' : 'messages'}</Text>
+          </Pressable>
+          <Pressable style={s.newPillX} hitSlop={8} onPress={() => setUnseen(0)} accessibilityLabel="Dismiss">
+            <Icon name="xmark" size={12} color="#fff" />
+          </Pressable>
+        </Animated.View>
+      )}
+      {/* Scrolled up: a round down arrow in the middle, just above the message box, jumps to the newest message. */}
+      {away && !unseen && !finding && (
+        <Animated.View entering={FadeIn.duration(140).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={[s.toBottomWrap, { bottom: composerH + 10 }]}>
+          <Pressable onPress={() => { haptic('selection'); list.current?.scrollToEnd({ animated: true }) }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jump to the newest message">
+            <Glass style={s.toBottom} interactive>
+              <Icon name="arrow.down" size={17} color={colors.text} />
+            </Glass>
+          </Pressable>
+        </Animated.View>
+      )}
+      {notice && (
+        <View style={[s.notice, { bottom: composerH + 6 }]}>
+          <Icon name={conn === 'closed' || chat?.banner?.kind === 'offline' ? 'wifi.slash' : 'exclamationmark.triangle'} size={13} color={colors.warn} />
+          <Text style={s.noticeText}>{notice}</Text>
+        </View>
+      )}
+      {finding ? (
+        <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 }} style={s.dock}>
+          <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)}
+            style={[s.findRow, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => setComposerH(e.nativeEvent.layout.height)}>
+            <Glass style={s.findField} interactive>
+              <Icon name="magnifyingglass" size={16} color={colors.text2} />
+              <TextInput style={s.findInput} value={query} onChangeText={(t) => { setQuery(t); setHit(0) }} autoFocus placeholder="Find in Chat"
+                placeholderTextColor={colors.text3} keyboardAppearance="dark" returnKeyType="search" autoCorrect={false}
+                onSubmitEditing={() => setHit((h) => h + 1)} submitBehavior="submit" />
+              {query.trim().length > 1 && <Text style={s.findCount}>{matches.length ? `${(hit % matches.length) + 1} of ${matches.length}` : 'None'}</Text>}
+            </Glass>
+            <GlassButton icon="chevron.up" label="Earlier match" size={size.dock} onPress={() => setHit((h) => h + 1)} />
+            <GlassButton icon="xmark" label="Done" size={size.dock} onPress={closeFind} />
+          </Animated.View>
+        </KeyboardStickyView>
+      ) : <Composer bot={bot} onHeight={setComposerH} />}
+
+      {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
+      {/* A light shade behind the header: messages dim softly as they reach the top of the phone instead of
+          going under a dark band. Owner asked for it lighter (2026-11-18). */}
+      <LinearGradient colors={['rgba(18,18,18,0.8)', 'rgba(18,18,18,0.55)', 'rgba(18,18,18,0.25)', 'rgba(18,18,18,0)']}
+        locations={[0, insets.top / (header + 40), header / (header + 40), 1]} style={[s.fade, { height: header + 40 }]} pointerEvents="none" />
+      <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+        <GlassButton icon="chevron.left" label="Back" onPress={() => router.back()} />
+        <View style={s.headCenter} pointerEvents="box-none">
+          <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
+            <Glass interactive style={s.pill}>
+              <Avatar bot={bot} size={30} />
+              <Text style={s.pillName} numberOfLines={1}>{bot.name}</Text>
+            </Glass>
+          </Pressable>
+        </View>
+        <GlassMenu icon="ellipsis" label="Chat actions" items={menu} />
+      </View>
+    </View>
+  )
+}
+
+const Gap = () => <View style={{ height: 10 }} />
+
+/** Row kinds for FlashList's size guesses. A card, a picture or a long reply is several times taller than a short
+ *  line; sharing one type made the guess for rows above wrong, so a fast scroll up into rows not yet measured made
+ *  the list jump and flicker as their real heights came in. */
+function rowType(r: Row): string {
+  if (r.kind !== 'assistant' && r.kind !== 'incoming' && r.kind !== 'user') return r.kind
+  const text = r.text ?? ''
+  const rich = /```|\.page\.(?:tsx|json)|\.(?:png|jpe?g|webp|gif|pdf|zip|docx?)\b/i.test(text) ||
+    ('images' in r && !!r.images?.length) || ('attachments' in r && !!r.attachments?.length) || ('image' in r && !!r.image)
+  return `${r.kind}${rich ? '-rich' : text.length > 700 ? '-long' : ''}`
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  fade: { position: 'absolute', top: 0, left: 0, right: 0 },
+  head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
+  headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: size.pill, borderRadius: size.pill / 2, paddingLeft: 7, paddingRight: 16, maxWidth: 220 },
+  pillName: { color: colors.text, fontSize: 17, fontWeight: '600', flexShrink: 1 },
+  found: { backgroundColor: 'rgba(245,165,36,0.14)', borderRadius: 24, margin: -4, padding: 4 },
+  dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  findRow: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },
+  findField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: size.dock, borderRadius: size.dock / 2, paddingHorizontal: 16 },
+  findInput: { flex: 1, color: colors.text, fontSize: 16, height: size.dock },
+  findCount: { color: colors.text3, fontSize: 14 },
+  hello: { alignItems: 'center', gap: 6, marginTop: 120 },
+  helloName: { color: colors.text, fontSize: 20, fontWeight: '600', marginTop: 6 },
+  helloRole: { color: colors.text3, fontSize: 15, textAlign: 'center', paddingHorizontal: 40 },
+  toBottomWrap: { position: 'absolute', alignSelf: 'center' },
+  toBottom: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  newPill: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', height: 32, borderRadius: 16, backgroundColor: '#2f7cf6',
+    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  newPillGo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 12, paddingRight: 4, height: '100%' },
+  newPillText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  newPillX: { width: 30, height: '100%', alignItems: 'center', justifyContent: 'center' },
+  notice: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.surface },
+  noticeText: { color: colors.text2, fontSize: 13, flex: 1 },
+})

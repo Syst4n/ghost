@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ghost Bot",
+  "version": "0.2.0",
+  "identifier": "ai.groove.bot",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://127.0.0.1:5183",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ghost Bot",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 400,
+        "minHeight": 560,
+        "center": true,
+        "decorations": false,
+        "disableInputAccessoryView": true,
+        "shadow": true,
+        "backgroundColor": "#121212",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; frame-src 'self' http: https: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; connect-src 'self' ipc: http://ipc.localhost http: https: ws: wss:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../../hub/groove_hub": "hub/groove_hub",
+      "../../hub/seed": "hub/seed",
+      "../../hub/tools/botctl.py": "hub/tools/botctl.py"
+    }
+  },
+  "plugins": {}
+}

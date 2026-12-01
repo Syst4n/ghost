@@ -1,0 +1,824 @@
+/* Groove's phone home and search surfaces. See MOBILE_DESIGN.md for reference and motion notes. */
+.app-surfaces {
+  display: contents;
+}
+.settings-close,
+.message-time,
+.message-reply-indicator,
+.message-swipe-actions,
+.newbot-options > summary {
+  display: none;
+}
+.phone-msg-content { display: contents; }
+
+.voice-recorder {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 64px;
+  padding: 9px;
+  touch-action: none;
+  user-select: none;
+}
+.voice-recorder .round-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.voice-cancel {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.voice-waveform {
+  display: flex;
+  flex: 1;
+  gap: 3px;
+  align-items: center;
+  height: 28px;
+  overflow: hidden;
+}
+.voice-waveform i {
+  flex: 1 1 2px;
+  min-width: 2px;
+  height: 26px;
+  border-radius: 3px;
+  background: #a6a6ab;
+  transition: transform 120ms var(--ease-out);
+}
+.voice-duration {
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  html, body, #root { overscroll-behavior: none; }
+  .app, .chat { overflow: clip; }
+  .scroll { scrollbar-width: none; }
+  .transcript { overflow-x: clip; overflow-anchor: none; }
+  .msg {
+    position: relative;
+    display: block;
+    touch-action: pan-y;
+    -webkit-touch-callout: none;
+    --message-rest: 0px;
+  }
+  .msg.message-actions-open { --message-rest: -82px; }
+  .phone-msg-content {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    justify-content: flex-start;
+    transform: translateX(var(--message-pull, var(--message-rest)));
+    transition: transform 200ms var(--ease-out);
+  }
+  .msg.user .phone-msg-content { justify-content: flex-end; }
+  .msg .phone-msg-content:not(.select-text) .selectable { user-select: none; }
+  .msg[data-dragging] .phone-msg-content { transition: none; }
+  .msg .bubble { border-radius: 20px; }
+  .msg.user .bubble {
+    background: var(--accent-bubble, #2c2c2f);
+    color: #e9e9eb;
+  }
+  .msg:is(.assistant, .incoming) .bubble {
+    background: #202022;
+    border-color: #28282b;
+    color: #e9e9eb;
+  }
+  .composer {
+    background: #28282bd9;
+    border-color: #4b4b50;
+    box-shadow: inset 0 1px 1px #ffffff1a;
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+  .composer:has(.voice-recorder) { border-radius: 28px; }
+  .composer :is(.composer-row, .voice-recorder) .round-btn {
+    border-radius: 50%;
+    color: #dedee2;
+    background: #ffffff12;
+  }
+  .composer .round-btn:is(.accent, .solid) {
+    background: color-mix(in srgb, var(--accent) 39%, #29292c);
+    color: #f4f1ee;
+  }
+  .composer :is(.composer-row, .voice-recorder) .round-btn:active {
+    scale: 0.94;
+  }
+  .msg .bubble-text, .msg .markdown { font-size: 17px; line-height: 1.4; }
+  .message-time, .message-reply-indicator {
+    display: none;
+    position: absolute;
+    z-index: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .message-time {
+    right: 0;
+    width: 76px;
+    flex-direction: column;
+    align-items: center;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .message-reply-indicator { left: 12px; }
+  .msg.message-actions-open .message-time,
+  .transcript[data-show-times] .message-time { display: flex; }
+  .transcript[data-show-times] .msg:not([data-dragging]) {
+    --message-rest: var(--times-offset, 0px);
+  }
+  .transcript[data-show-times] .phone-msg-content { transition: none; }
+  .msg[data-message-direction=right] .message-reply-indicator { display: grid; }
+  .message-swipe-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .message-swipe-actions button, .message-reaction-grid button {
+    min-width: 44px;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid var(--phone-dock-line);
+    background: var(--phone-dock-bg);
+  }
+  .message-reaction-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .message-reaction-grid button { min-width: 0; font-size: 20px; }
+  .message-menu-group {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 12px;
+    padding-inline: 14px;
+    border-radius: 17px;
+    background: #2c2c2e;
+  }
+  .message-menu-group button {
+    min-height: 48px;
+    text-align: start;
+    font-size: 16px;
+  }
+  .message-menu-group button + button { border-top: 1px solid var(--line-strong); }
+  .message-forward-row { min-height: 48px; margin-block: 4px; }
+  @media (prefers-reduced-motion: reduce) {
+    .phone-msg-content, .voice-waveform i { transition: none; }
+  }
+}
+.newbot-options-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sidebar .mobile-profile,
+.mobile-search-trigger,
+.row-time,
+.section-content[data-collapsed='true'] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  :root {
+    --phone-surface: #151515;
+    --phone-muted: #99999f;
+    --phone-edge: 18px;
+    --phone-dock-height: 44px;
+    --phone-dock-bg: rgba(45, 45, 47, 0.92);
+    --phone-dock-line: rgba(255, 255, 255, 0.1);
+    --phone-motion-press: 130ms;
+    --phone-motion-section: 210ms;
+    --phone-motion-search: 180ms;
+    --phone-ease-search: cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .app {
+    position: fixed;
+    top: var(--chat-viewport-top, 0px);
+    left: 0;
+    width: 100%;
+    height: var(--chat-viewport-height, 100dvh);
+  }
+  /* the model control is icon-only on a phone so the text field keeps the width */
+  .composer-row .tier-btn > span,
+  .composer-row .tier-btn > svg:last-child {
+    display: none;
+  }
+  .composer-row .tier-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  /* the quick model card spans the screen above the composer instead of hanging off the button */
+  .composer-row .model-pop {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+  }
+  /* while typing, the text gets its own full-width line and the controls sit on a row beneath it */
+  .composer:focus-within:not(:has(.composer-input > p.is-editor-empty:only-child)) .composer-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .composer:focus-within:not(:has(.composer-input > p.is-editor-empty:only-child)) .composer-editor {
+    order: -1;
+    flex: 1 0 100%;
+    padding: 5px 8px 0;
+  }
+  .composer:focus-within:not(:has(.composer-input > p.is-editor-empty:only-child)) .composer-row > .round-btn:first-of-type {
+    margin-right: auto;
+  }
+  .keyboard-open .composer-wrap {
+    padding-bottom: 8px;
+  }
+  .sidebar {
+    position: relative;
+    background: var(--phone-surface);
+  }
+  .sidebar-top {
+    height: 66px;
+    justify-content: space-between;
+    padding: 0 var(--phone-edge);
+  }
+  .sidebar .desktop-search,
+  .sidebar-foot .me,
+  .sidebar .featured-card {
+    display: none;
+  }
+  .sidebar .mobile-profile {
+    display: grid;
+  }
+  .sidebar .mobile-profile,
+  .sidebar-top .icon-btn,
+  .sidebar-foot .icon-btn,
+  .palette-close {
+    width: var(--phone-dock-height);
+    height: var(--phone-dock-height);
+    flex: none;
+    border: 1px solid var(--phone-dock-line);
+    border-radius: 50%;
+    background: var(--phone-dock-bg);
+    backdrop-filter: blur(14px);
+  }
+  .panel-slot {
+    width: 100%;
+  }
+  .phone-details .phone-bar {
+    height: 60px;
+    padding-top: 0;
+    justify-content: space-between;
+    z-index: 1;
+  }
+  .phone-profile-actions,
+  .phone-hero-avatar {
+    position: relative;
+  }
+  .phone-details .featured-star {
+    width: 24px;
+    height: 24px;
+    right: 1px;
+    bottom: 1px;
+    box-shadow: 0 0 0 3px #1c1c1d;
+  }
+  .phone-details .lib-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .phone-details .lib-filter {
+    flex: none;
+  }
+  .settings-page {
+    background: #1c1c1d;
+  }
+  .settings-page .page-head {
+    padding-inline: 14px;
+  }
+  .settings-page .page-head .icon-btn {
+    background: var(--phone-dock-bg);
+    border-radius: 50%;
+    width: 44px;
+    height: 44px;
+  }
+  .settings-page .settings-back-arrow {
+    display: none;
+  }
+  .settings-page .settings-close {
+    display: block;
+  }
+  .settings-page .page-section {
+    padding: 16px;
+    border-radius: 20px;
+    background: #242426;
+  }
+  .settings-page .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-page .field,
+  .phone-details .field,
+  .phone-sheet .field {
+    font-size: 16px;
+  }
+  .phone-sheet-scrim {
+    top: var(--chat-viewport-top, 0px);
+    bottom: auto;
+    height: var(--chat-viewport-height, 100dvh);
+    padding: 0 5px 3px;
+    align-items: end;
+  }
+  .phone-sheet {
+    width: 100%;
+    max-height: calc(var(--chat-viewport-height, 100dvh) - 12px - var(--safe-top));
+    padding: 14px 20px calc(18px + var(--phone-dock-safe-bottom, var(--safe-bottom)));
+    border-radius: 30px;
+    background: #202022;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sheet-grabber {
+    flex: none;
+    align-self: center;
+    width: 42px;
+    height: 5px;
+    margin: 0 0 7px;
+    border-radius: 999px;
+    background: #6b6b70;
+  }
+  .sheet-content {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    min-height: 0;
+  }
+  .phone-sheet:has(.settings-content) {
+    min-height: min(630px, calc(var(--chat-viewport-height, 100dvh) - var(--safe-top) - 12px));
+    padding-inline: 16px;
+  }
+  .phone-sheet .dialog-head {
+    justify-content: center;
+    position: relative;
+    height: 42px;
+  }
+  .phone-sheet .dialog-head > button {
+    position: absolute;
+    left: 0;
+    width: 44px;
+    height: 44px;
+    background: var(--phone-dock-bg);
+  }
+  .phone-sheet .newbot {
+    gap: 15px;
+  }
+  .phone-sheet .newbot-preview {
+    margin-block: 10px;
+  }
+  .phone-sheet .newbot-name,
+  .phone-sheet .newbot > .form-row > .label,
+  .phone-sheet .newbot-cancel {
+    display: none;
+  }
+  .phone-sheet .newbot > .form-row > input {
+    text-align: center;
+  }
+  .phone-sheet .swatches {
+    justify-content: center;
+  }
+  .phone-sheet .newbot-options > summary {
+    display: list-item;
+    color: var(--text-2);
+    padding: 8px 0;
+  }
+  .phone-sheet .dialog-foot > .primary {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .phone-chat-menu {
+    top: calc(100% + 6px);
+    right: 0;
+    transform-origin: top right;
+  }
+  .phone-attachment-menu {
+    bottom: 100%;
+    left: 0;
+  }
+  .phone-chat-menu .menu-item,
+  .phone-attachment-menu .menu-item {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .chat-head .icon-btn:is(.back, .phone-chat-actions) {
+    border-radius: 50%;
+    background: var(--phone-dock-bg);
+    border: 1px solid var(--phone-dock-line);
+  }
+  .sidebar-top .icon-btn svg {
+    width: 23px;
+    height: 23px;
+  }
+  .sidebar-list {
+    padding: 0 0 calc(var(--phone-dock-height) + 26px + var(--safe-bottom));
+    overscroll-behavior: contain;
+  }
+  .sidebar .featured-wrap {
+    padding: 23px 0 26px;
+  }
+  .sidebar .featured {
+    gap: 7px;
+    padding: 0 15px 6px;
+    background: transparent;
+  }
+  .sidebar .featured-avatar {
+    width: 86px;
+    height: 86px;
+  }
+  .sidebar .featured-avatar > :is(.avatar, .avatar-img),
+  .sidebar .row-avatar > :is(.avatar, .avatar-img) {
+    width: 100%;
+    height: 100%;
+  }
+  .sidebar .featured-star {
+    right: 1px;
+    bottom: 1px;
+    width: 21px;
+    height: 21px;
+    background: #ff9800;
+    box-shadow: 0 0 0 3px var(--phone-surface);
+  }
+  .sidebar .featured-star svg {
+    width: 11px;
+    height: 11px;
+  }
+  .sidebar .featured-name {
+    font-size: 12px;
+  }
+  .sidebar .section {
+    margin: 9px 0 12px;
+  }
+  .sidebar .section-head {
+    width: auto;
+    height: 38px;
+    padding: 0 var(--phone-edge);
+    font-size: 14px;
+    color: var(--phone-muted);
+  }
+  .sidebar .section-chev {
+    opacity: 0.57;
+  }
+  .sidebar .section-body {
+    min-height: 0;
+    padding: 0 10px;
+    overflow: hidden;
+  }
+  .sidebar .section-content {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--phone-motion-section) var(--ease-out);
+  }
+  .sidebar .section-content[data-collapsed='true'] {
+    display: grid;
+    grid-template-rows: 0fr;
+  }
+  .sidebar .row {
+    height: 72px;
+    margin: 0;
+    padding: 0 10px 0 8px;
+    gap: 14px;
+  }
+  .sidebar .row:is(.active, :hover) {
+    background: transparent;
+  }
+  .sidebar .row:active {
+    background: var(--row-active);
+  }
+  .sidebar .row-avatar {
+    width: 43px;
+    height: 43px;
+  }
+  .sidebar .row-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .sidebar .row-name {
+    font-size: 16px;
+  }
+  .sidebar .row-preview {
+    font-size: 14px;
+    color: var(--phone-muted);
+  }
+  .sidebar .row-time {
+    display: block;
+    flex: none;
+    font-size: 12px;
+    color: #77777e;
+  }
+  .sidebar-foot {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 2;
+    height: auto;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 12px 24px calc(10px + var(--safe-bottom));
+  }
+  .sidebar-foot::before {
+    position: absolute;
+    inset: -24px 0 0;
+    z-index: -1;
+    content: '';
+    background: linear-gradient(transparent, var(--phone-surface) 90%);
+    pointer-events: none;
+  }
+  .sidebar-foot .apps-menu {
+    right: auto;
+    left: 0;
+  }
+  .mobile-search-trigger,
+  .palette-input {
+    flex: 1;
+    min-width: 0;
+    height: var(--phone-dock-height);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    border: 1px solid var(--phone-dock-line);
+    border-radius: var(--r-full);
+    background: var(--phone-dock-bg);
+    backdrop-filter: blur(14px);
+    color: var(--text);
+  }
+  .mobile-search-trigger span {
+    font-size: 16px;
+    color: var(--phone-muted);
+  }
+  .palette-scrim {
+    top: var(--chat-viewport-top, 0px);
+    height: var(--chat-viewport-height, 100dvh);
+    bottom: auto;
+    padding: var(--safe-top) 0 0;
+    background: var(--phone-surface);
+  }
+  .palette {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .palette-filters {
+    display: flex;
+    flex: none;
+    gap: 7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 12px var(--phone-edge) 6px;
+  }
+  .palette-filters button {
+    min-height: 36px;
+    padding: 0 12px;
+    flex: none;
+    border-radius: var(--r-full);
+    background: #272729;
+    font-size: 13px;
+  }
+  .palette-filters button[aria-pressed='true'] {
+    background: #fafafa;
+    color: #151515;
+  }
+  .palette-list {
+    padding: 0 var(--phone-edge) 4px;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    overflow-anchor: none;
+  }
+  .palette-item {
+    min-height: 71px;
+    padding: 4px 0;
+    gap: 13px;
+  }
+  .palette-item.on {
+    background: transparent;
+  }
+  .palette-item:active {
+    background: var(--row-active);
+  }
+  .palette-icon,
+  .palette-icon > :is(.avatar, .avatar-img) {
+    width: 43px;
+    height: 43px;
+  }
+  .palette-title {
+    font-size: 16px;
+  }
+  .palette-kind {
+    margin-inline-start: auto;
+    color: #77777e;
+    font-size: 12px;
+  }
+  .palette-dock {
+    order: 1;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 8px calc(7px + var(--phone-dock-safe-bottom, var(--safe-bottom)));
+  }
+  .palette-input input {
+    font-size: 16px;
+    appearance: none;
+  }
+  .palette-close {
+    display: grid;
+    place-items: center;
+  }
+  :is(.sidebar, .palette) button {
+    touch-action: manipulation;
+  }
+  :is(.mobile-profile, .mobile-search-trigger, .palette-close, .palette-filters button):active {
+    transform: scale(0.96);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.mobile-profile, .mobile-search-trigger, .palette-close, .palette-filters button) {
+      transition: transform var(--phone-motion-press) var(--ease-out);
+    }
+    .sidebar {
+      transition: opacity var(--phone-motion-search) var(--phone-ease-search);
+    }
+    .search-open .sidebar {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar .section-content {
+      transition: none;
+    }
+  }
+}
+
+/* ───────────── roster swipe actions ───────────── */
+.swipe {
+  position: relative;
+}
+.swipe-unread,
+.swipe-actions {
+  display: none;
+}
+@media (max-width: 720px) {
+  .swipe {
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+  .swipe-front {
+    position: relative;
+    z-index: 1;
+    background: var(--phone-surface);
+    transform: translateX(var(--swipe-pull, 0px));
+    clip-path: inset(0 var(--swipe-reveal, 0px) 0 0);
+    transition: transform 240ms var(--ease-out), clip-path 240ms var(--ease-out);
+  }
+  .swipe.dragging .swipe-front,
+  .swipe.dragging .swipe-unread,
+  .swipe.dragging .swipe-actions {
+    transition: none;
+  }
+  .swipe-unread {
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    height: 44px;
+    min-width: 0;
+    width: max(0px, calc(var(--swipe-pull, 0px) - 10px));
+    opacity: var(--swipe-unread-opacity, 0);
+    margin-top: -22px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: #1a73f0;
+    color: #fff;
+    transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms linear;
+  }
+  .swipe-unread svg {
+    transition: transform 140ms var(--ease-out);
+  }
+  .swipe-actions {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    margin-top: -22px;
+    display: flex;
+    gap: 10px;
+    opacity: var(--swipe-action-opacity, 0);
+    transform: scale(var(--swipe-action-scale, 0.7));
+    transform-origin: right center;
+    transition: opacity 200ms linear, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .swipe-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #3a3a3d;
+    color: #fff;
+  }
+  .swipe-btn.danger {
+    background: #f0283c;
+  }
+  .swipe-btn:active {
+    transform: scale(0.92);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .swipe-front,
+    .swipe-unread,
+    .swipe-actions {
+      transition: none;
+    }
+  }
+}
+
+/* ───────────── phone navigation: the chat slides in over the roster ───────────── */
+@media (max-width: 720px) {
+  .app.view-chat .sidebar,
+  .app.on-page .sidebar {
+    display: flex;
+  }
+  .app.view-list:not(.on-page) .stage {
+    display: flex;
+  }
+  .app-surfaces {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .app-surfaces > .sidebar,
+  .app-surfaces > .stage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .app-surfaces > .stage {
+    z-index: 3;
+    background: var(--bg);
+    transform: translate3d(100%, 0, 0);
+    visibility: hidden;
+    box-shadow: -18px 0 40px rgba(0, 0, 0, 0.35);
+    transition: transform var(--nav-ms, 340ms) cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear var(--nav-ms, 340ms);
+    will-change: transform;
+  }
+  .app:is(.view-chat, .on-page) .app-surfaces > .stage {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--nav-ms, 340ms) cubic-bezier(0.32, 0.72, 0, 1), visibility 0s;
+  }
+  .app-surfaces > .sidebar {
+    transition: transform var(--nav-ms, 340ms) cubic-bezier(0.32, 0.72, 0, 1), opacity var(--nav-ms, 240ms) ease-out;
+    will-change: transform;
+  }
+  /* WebKit already animated this step with its own swipe: switch screens without a second slide */
+  .app.nav-instant .app-surfaces > :is(.stage, .sidebar) { transition: none !important; }
+  .app:is(.view-chat, .on-page) .app-surfaces > .sidebar {
+    transform: translate3d(-24%, 0, 0);
+    opacity: 0.68;
+    pointer-events: none;
+  }
+  .app.view-chat .chat-body:not([hidden]) {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app-surfaces > .stage,
+    .app-surfaces > .sidebar {
+      transition: none;
+    }
+  }
+}
+
+/* ───────────── new bot: the mascot reacts to every pick ───────────── */
+.newbot-preview .avatar path,
+.newbot-preview .avatar rect,
+.newbot-preview .avatar circle,
+.newbot .shape-pick .avatar path,
+.newbot .shape-pick .avatar rect,
+.newbot .shape-pick .avatar circle {
+  transition: fill 220ms var(--ease-out);
+}

@@ -1,0 +1,180 @@
+/** Map, music and product cards under a bot's reply (lib/cards.ts). iPhone twin: mobile/src/components/RichCards.tsx. */
+import { useEffect, useState } from 'react'
+import { MapPin, Music2, ShoppingBag, Zap } from 'lucide-react'
+import { hub, isTauri } from '../lib/hub'
+import { openExternal } from '../lib/open'
+import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, shortcutUrl, type AppLink, type RichCard } from '../lib/cards'
+
+/** A photo given as a path on the PC goes through the hub; a web address loads as is. */
+const imageUrl = (src?: string) => (hub.demo ? src : cardImage(src, (p) => hub.media(p), (p) => hub.localFile(p)))
+const open = (url?: string) => { if (url) void openExternal(url).catch(() => window.open(url, '_blank', 'noopener')) }
+/** On a phone the app opens (Maps, Google Maps, Waze, Spotify, Music); on the PC Spotify opens its Windows app and
+ *  the rest open on the web, since Apple Maps, Waze and Apple Music have no Windows app (Owner, 2026-11-21). */
+const phoneBrowser = () => /iPhone|iPad|Android/i.test(navigator.userAgent)
+const openApp = (l: AppLink) => {
+  if (isTauri() && l.id === 'spotify') { void openExternal(l.app).catch(() => open(l.url)); return }
+  if (phoneBrowser() || l.id === 'spotify') { window.location.href = l.app; return }
+  open(l.url)
+}
+
+function useFilled(card: RichCard): RichCard & { apple?: string } {
+  const [filled, setFilled] = useState<RichCard & { apple?: string }>(card)
+  useEffect(() => {
+    setFilled(card)
+    if (hub.demo || !needsLookup(card)) return
+    let live = true
+    hub.rest<RichCard>(lookupPath(card)).then((c) => { if (live) setFilled({ ...card, ...c }) }).catch(() => {})
+    return () => { live = false }
+  }, [JSON.stringify(card)]) // eslint-disable-line react-hooks/exhaustive-deps
+  return filled
+}
+
+const MAP_W = 460
+const MAP_H = 220
+
+function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
+  const c = useFilled(card) as typeof card
+  const [failed, setFailed] = useState(false)
+  // The map of the location comes first; a photo of the place only when the bot gave no address the map can find.
+  const hasMap = c.lat !== undefined && c.lng !== undefined
+  const picture = !hasMap && !failed ? imageUrl(c.photo) : undefined
+  const links = mapLinks(c)
+  return (
+    <div className="rich-card map-card">
+      <button className="rich-media" onClick={() => openApp(links[phoneBrowser() ? 0 : 1]!)} aria-label={`Open ${c.name} in maps`}>
+        {hasMap ? (
+          <span className="map-mosaic">
+            <span className="map-mosaic-inner">
+              {mapMosaic(c.lat!, c.lng!, MAP_W, MAP_H, 14).map((t) => (
+                <span key={t.url} className="map-tile" style={{ left: t.left, top: t.top }}>
+                  <img src={imageUrl(t.url)} alt="" loading="lazy" />
+                  <img src={imageUrl(mapLabels(t.url))} alt="" loading="lazy" />
+                </span>
+              ))}
+              <span className="map-credit">Esri, OpenStreetMap</span>
+              {/* Apple Maps style pin: a red disc with a white rim and a small pointer to the spot */}
+              <span className="map-pin"><span className="map-pin-head"><MapPin size={15} color="#fff" strokeWidth={2.4} /></span><span className="map-pin-tip" /></span>
+            </span>
+          </span>
+        ) : picture ? <img src={picture} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span className="rich-media-empty"><MapPin size={28} /></span>}
+      </button>
+      <div className="rich-body map-body">
+        <div className="map-name">{c.name}</div>
+        {c.address && c.address !== c.name && <div className="rich-sub">{c.address}</div>}
+        {c.note && <div className="rich-sub">{c.note}</div>}
+        <div className="map-actions">
+          <button className="map-btn primary" onClick={() => openApp(phoneBrowser() ? { ...links[0]!, app: links[0]!.app.replace(/[?&](ll|q)=/, '?daddr=') } : links[1]!)}>Directions</button>
+          {links.slice(1).map((l) => <button key={l.id} className="map-btn" onClick={() => openApp(l)}>{l.label}</button>)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MusicCard({ card }: { card: Extract<RichCard, { kind: 'music' }> }) {
+  const c = useFilled(card) as typeof card & { apple?: string }
+  const links = musicLinks(c)
+  return (
+    <div className="rich-card music-card">
+      <button className="music-art" onClick={() => openApp(links[0]!)} aria-label={`Play ${c.title}`}>
+        {c.artwork ? <img src={imageUrl(c.artwork)} alt="" loading="lazy" /> : <Music2 size={26} />}
+      </button>
+      <div className="rich-body">
+        <div className="rich-title">{c.title}</div>
+        <div className="rich-sub">{[c.artist, c.album].filter(Boolean).join(' · ')}</div>
+        <div className="rich-actions">
+          {links.map((l) => <button key={l.id} className="pill-btn sm" onClick={() => openApp(l)}>{l.label}</button>)}
+
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ProductCard({ card }: { card: Extract<RichCard, { kind: 'product' }> }) {
+  const [failed, setFailed] = useState(false)
+  const picture = !failed ? imageUrl(card.photo) : undefined
+  return (
+    <button className="rich-card product-card" onClick={() => open(card.url)} disabled={!card.url} aria-label={card.name}>
+      <span className="rich-media">
+        {picture ? <img src={picture} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span className="rich-media-empty"><ShoppingBag size={28} /></span>}
+      </span>
+      <span className="rich-body">
+        <span className="rich-title">{card.name}</span>
+        {(card.price || card.store) && <span className="rich-sub">{[card.price, card.store].filter(Boolean).join(' · ')}</span>}
+        {card.note && <span className="rich-sub">{card.note}</span>}
+      </span>
+    </button>
+  )
+}
+
+/** A drive from A to B in the Apple Maps style: the road on a dark map with a start dot and an end pin, the drive
+ *  time and distance, and one-tap Directions, Google Maps (avoiding tolls when asked) and Waze. */
+function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
+  const c = useFilled(card) as typeof card
+  const links = routeLinks(c)
+  const pts = c.path && c.path.length > 1 ? c.path : c.a && c.b ? [c.a, c.b] : null
+  const frame = pts ? mapFrame(pts, MAP_W, MAP_H) : null
+  return (
+    <div className="rich-card map-card route-card">
+      <button className="rich-media" onClick={() => openApp(phoneBrowser() ? links[0]! : links[1]!)} aria-label={`Directions from ${c.from} to ${c.to}`}>
+        {frame ? (
+          <span className="map-mosaic">
+            <span className="map-mosaic-inner" style={{ top: 0 }}>
+              {frame.tiles.map((t) => (
+                <span key={t.url} className="map-tile" style={{ left: t.left, top: t.top }}>
+                  <img src={imageUrl(t.url)} alt="" loading="lazy" />
+                  <img src={imageUrl(mapLabels(t.url))} alt="" loading="lazy" />
+                </span>
+              ))}
+              <svg className="route-line" width={MAP_W} height={MAP_H} viewBox={`0 0 ${MAP_W} ${MAP_H}`}>
+                <polyline points={pts!.map((p) => { const q = frame.at(p); return `${q.x},${q.y}` }).join(' ')} fill="none" stroke="#fff" strokeWidth="8" strokeLinejoin="round" strokeLinecap="round" opacity="0.9" />
+                <polyline points={pts!.map((p) => { const q = frame.at(p); return `${q.x},${q.y}` }).join(' ')} fill="none" stroke="#0a84ff" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round" />
+                {(() => { const s = frame.at(pts![0]!); return <circle cx={s.x} cy={s.y} r="7" fill="#fff" stroke="#0a84ff" strokeWidth="4" /> })()}
+                {(() => { const e = frame.at(pts![pts!.length - 1]!); return <g transform={`translate(${e.x - 14},${e.y - 38})`}><circle cx="14" cy="14" r="13" fill="#ff3b30" stroke="#fff" strokeWidth="2.5" /><path d="M9 26 L14 36 L19 26 Z" fill="#fff" /></g> })()}
+              </svg>
+              <span className="map-credit">Esri, OpenStreetMap, OSRM</span>
+            </span>
+          </span>
+        ) : <span className="rich-media-empty"><MapPin size={28} /></span>}
+      </button>
+      <div className="rich-body map-body">
+        <div className="map-name">{c.from} {'\u2192'} {c.to}</div>
+        <div className="rich-sub">{routeSummary(c)}{/toll/i.test(c.avoid ?? '') ? ' \u00b7 toll-free option in Google Maps' : ''}</div>
+        {c.note && <div className="rich-sub">{c.note}</div>}
+        <div className="map-actions">
+          {links.map((l, i) => <button key={l.id} className={`map-btn${i === 0 ? ' primary' : ''}`} onClick={() => openApp(i === 0 && !phoneBrowser() ? links[1]! : l)}>{l.label}</button>)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** One of the owner's iPhone Shortcuts. In the web app on a phone (or on a Mac) the button runs it; on Windows,
+ *  which has no Shortcuts, the card says to tap it on the iPhone. */
+function ShortcutCard({ card }: { card: Extract<RichCard, { kind: 'shortcut' }> }) {
+  const runs = phoneBrowser() || /Macintosh/i.test(navigator.userAgent)
+  return (
+    <div className="rich-card shortcut-card">
+      <span className="shortcut-icon" aria-hidden="true"><Zap size={20} fill="currentColor" /></span>
+      <div className="rich-body">
+        <div className="rich-title">{card.name}</div>
+        <div className="rich-sub">{card.note || (card.input ? `Shortcut \u00b7 ${card.input}` : 'Shortcut')}</div>
+        <div className="rich-actions">
+          {runs ? <button className="pill-btn sm" onClick={() => { window.location.href = shortcutUrl(card, '') }}>Run shortcut</button>
+            : <span className="rich-sub">Tap Run on your iPhone</span>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function RichCards({ cards }: { cards: RichCard[] }) {
+  if (!cards.length) return null
+  return (
+    <div className="rich-cards">
+      {cards.map((c, i) => c.kind === 'map' ? <MapCard key={i} card={c} /> : c.kind === 'music' ? <MusicCard key={i} card={c} />
+        : c.kind === 'route' ? <RouteCard key={i} card={c} /> : c.kind === 'shortcut' ? <ShortcutCard key={i} card={c} /> : <ProductCard key={i} card={c} />)}
+    </div>
+  )
+}
