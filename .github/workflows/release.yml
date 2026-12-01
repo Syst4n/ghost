@@ -3,6 +3,15 @@ name: Build release downloads
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing beta tag to build
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -28,6 +37,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.11.0
@@ -60,6 +71,8 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -95,6 +108,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.11.0
@@ -120,6 +135,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/download-artifact@v4
         with:
           path: downloads
@@ -130,6 +147,7 @@ jobs:
           IPHONE_RESULT: ${{ needs.iphone.result }}
         run: |
           printf '\nDesktop build status: %s\n\niPhone build status: %s\n' "$DESKTOP_RESULT" "$IPHONE_RESULT" >> .github/release-notes.md
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Ghost Bot $GITHUB_REF_NAME" --notes-file .github/release-notes.md
-          find downloads -type f -print0 | xargs -0 -r gh release upload "$GITHUB_REF_NAME" --clobber
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
+            gh release create "$RELEASE_TAG" --verify-tag --prerelease --title "Ghost Bot $RELEASE_TAG" --notes-file .github/release-notes.md
+          find downloads -type f -print0 | xargs -0 -r gh release upload "$RELEASE_TAG" --clobber
+          gh release edit "$RELEASE_TAG" --notes-file .github/release-notes.md
