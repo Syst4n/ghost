@@ -1,0 +1,94 @@
+/* Design tokens. Sizes are CSS px measured from the reference layout at 125% display scale. */
+:root {
+  /* surfaces */
+  --bg-sidebar: #0e0e0e;
+  --bg: #121212;
+  --surface: #1f1f1f;
+  --surface-hover: #262626;
+  --surface-2: #282828;
+  --surface-2-hover: #323232;
+  --chip: #1f1f1f;
+  --row-active: #202020;
+  --row-hover: #181818;
+  --bubble-top: #232323;
+  --bubble-bottom: #1b1b1b;
+  --bubble-border: #272727;
+  --line: #1c1c1c;
+  --line-strong: #2b2b2b;
+  --composer-border: #353535;
+  --overlay: rgba(0, 0, 0, 0.56);
+  --popover: #1c1c1c;
+  --popover-border: #2e2e2e;
+
+  /* text */
+  --text: #f5f5f5;
+  --text-2: #a6a6a6;
+  --text-3: #939393;
+  --text-4: #707070;
+  --code: #acacac;
+  --danger: #ff5c63;
+  --success: #3ecf8e;
+  --warn: #f5a524;
+
+  /* accent follows the open bot */
+  --accent: #905afb;
+  --accent-bubble: color-mix(in srgb, var(--accent) 84%, #000);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --on-accent: #f5f5f5;
+
+  /* type */
+  --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: 'Geist Mono Variable', 'Cascadia Code', ui-monospace, Consolas, monospace;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 19px;
+  --lh-chat: 22px;
+
+  /* layout */
+  --sidebar-w: 280px;
+  --panel-w: 320px;
+  --column-w: 960px;
+  --bubble-max: min(560px, 80cqw);
+  --control: 36px;
+  --composer-h: 44px;
+
+  /* radii */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-2xl: 20px;
+  --r-full: 9999px;
+
+  /* motion: short ease-in-out transitions across the app (Owner, 29 Nov 2026); bouncy only for reactions */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* hover, selection, menus, list items and messages ease in and out (150-250 ms); the drawer still slides.
+     --t-instant stays 0 for the few things that must snap. */
+  --t-instant: 0ms;
+  --t-fast: 150ms;
+  --t-normal: 190ms;
+  --t-slow: 200ms;
+  --t-slower: 240ms;
+  --t-drawer: 270ms;
+
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 1ms;
+    --t-normal: 1ms;
+    --t-slow: 1ms;
+    --t-slower: 1ms;
+    --t-drawer: 1ms;
+  }
+}

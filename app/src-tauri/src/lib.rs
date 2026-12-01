@@ -1,0 +1,260 @@
+//! Groove Bot desktop shell.
+//!
+//! The UI is bundled in the app. All bot work happens in the Groove Hub (a local Python server
+//! that attaches to Hermes), so the shell only: tells the UI where the hub is and its token,
+//! starts the hub when it is not running, and hosts the window.
+
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::Serialize;
+#[cfg(desktop)]
+use tauri::Emitter;
+use tauri::Manager;
+
+const HUB_PORT: u16 = 7430;
+
+#[derive(Serialize)]
+struct HubInfo {
+    url: String,
+    token: String,
+}
+
+fn state_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("GROOVE_STATE_DIR") {
+        return PathBuf::from(dir);
+    }
+    // Same places as the hub's config.py: %LOCALAPPDATA%\GrooveBot on Windows,
+    // ~/Library/Application Support/GrooveBot on a Mac.
+    if let Ok(base) = std::env::var("LOCALAPPDATA") {
+        return PathBuf::from(base).join("GrooveBot");
+    }
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support").join("GrooveBot")
+    } else {
+        home.join(".local").join("share").join("GrooveBot")
+    }
+}
+
+fn read_token() -> Option<String> {
+    let raw = std::fs::read_to_string(state_dir().join("hub-state.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value.get("token")?.as_str().map(str::to_owned)
+}
+
+fn hub_up() -> bool {
+    let addr: SocketAddr = ([127, 0, 0, 1], HUB_PORT).into();
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+/// Before starting a hub: a running hub can be slow to accept while it is busy, so look a few times
+/// (about 3 s) and start one only if it never answers. The hub normally runs on its own (watchdog).
+#[cfg(desktop)]
+fn hub_running() -> bool {
+    let addr: SocketAddr = ([127, 0, 0, 1], HUB_PORT).into();
+    (0..3).any(|i| {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok()
+    })
+}
+
+/// Where the hub's Python package lives: an explicit override, the copy bundled with the app,
+/// or the source checkout this binary was built from.
+fn hub_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("GROOVE_HUB_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    if let Ok(res) = app.path().resource_dir() {
+        let bundled = res.join("hub");
+        if bundled.join("groove_hub").is_dir() {
+            return Some(bundled);
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("hub");
+    dev.join("groove_hub").is_dir().then_some(dev)
+}
+
+/// Hermes ships its own Python environment; the hub runs on it to reuse Hermes' client library.
+fn hermes_python() -> Option<PathBuf> {
+    let home = std::env::var("HERMES_HOME")
+        .map(PathBuf::from)
+        .or_else(|_| std::env::var("LOCALAPPDATA").map(|d| PathBuf::from(d).join("hermes")))
+        .or_else(|_| std::env::var("HOME").map(|d| PathBuf::from(d).join(".hermes")))
+        .ok()?;
+    let exe = if cfg!(windows) {
+        home.join("hermes-agent").join("venv").join("Scripts").join("python.exe")
+    } else {
+        home.join("hermes-agent").join("venv").join("bin").join("python")
+    };
+    exe.is_file().then_some(exe)
+}
+
+#[cfg(desktop)]
+fn start_hub(app: &tauri::AppHandle) -> Result<(), String> {
+    if hub_running() {
+        return Ok(());
+    }
+    // Prefer the watchdog's scheduled task: Windows starts the hub itself, outside this app and outside any
+    // app package that started this app (a packaged parent sends the hub's new files to a private copy of
+    // AppData). Without the task, start the hub directly as before.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let ran = std::process::Command::new("schtasks")
+            .args(["/run", "/tn", "Groove Hub watchdog"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000)
+            .status();
+        if matches!(ran, Ok(status) if status.success()) {
+            return Ok(());
+        }
+    }
+    let dir = hub_dir(app).ok_or("hub files not found")?;
+    let python = hermes_python().ok_or("Hermes Python environment not found")?;
+    let mut cmd = std::process::Command::new(python);
+    cmd.args(["-m", "groove_hub"])
+        .current_dir(dir)
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        // Out of the app's job too, so the hub (and the phone's link to the PC) keeps running when this
+        // window freezes and Windows closes it. If the job doesn't allow that, start it the old way.
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        let base = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+        cmd.creation_flags(base | CREATE_BREAKAWAY_FROM_JOB);
+        if cmd.spawn().is_ok() {
+            return Ok(());
+        }
+        cmd.creation_flags(base);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The UI asks this on launch. Waits briefly for a hub this shell just started.
+#[tauri::command]
+async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
+    // A phone has no hub of its own: answer at once so the UI shows the pairing screen.
+    #[cfg(mobile)]
+    {
+        let _ = &app;
+        return Err("Pair this device with the Groove hub on your PC.".into());
+    }
+    #[cfg(desktop)]
+    {
+        let _ = start_hub(&app);
+    }
+    let _ = &app;
+    for _ in 0..160 {
+        if hub_up() {
+            if let Some(token) = read_token() {
+                return Ok(HubInfo { url: format!("http://127.0.0.1:{HUB_PORT}"), token });
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err("The Groove hub did not start. Is Hermes installed on this computer?".into())
+}
+
+/// `groovebot://open/<profile>`: what a notification click asks the app to open.
+fn target_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
+    args.into_iter().find_map(|arg| {
+        let rest = arg.strip_prefix("groovebot://open/")?;
+        let profile: String = rest
+            .trim_end_matches('/')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .collect();
+        (!profile.is_empty()).then_some(profile)
+    })
+}
+
+/// The bot a notification click launched the app for, if any.
+#[tauri::command]
+fn launch_target() -> Option<String> {
+    target_from_args(std::env::args())
+}
+
+/// Windows opens `groovebot://` links (notification clicks) with this executable.
+#[cfg(all(desktop, windows))]
+fn register_protocol() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    let key = r"HKCU\Software\Classes\groovebot";
+    let entries: [(&str, Option<&str>, &str); 3] = [
+        (key, None, "URL:Groove Bot"),
+        (key, Some("URL Protocol"), ""),
+        (r"HKCU\Software\Classes\groovebot\shell\open\command", None, command.as_str()),
+    ];
+    for (path, name, value) in entries {
+        let mut cmd = std::process::Command::new("reg");
+        cmd.args(["add", path]);
+        match name {
+            Some(n) => cmd.args(["/v", n]),
+            None => cmd.arg("/ve"),
+        };
+        cmd.args(["/t", "REG_SZ", "/d", value, "/f"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW);
+        let _ = cmd.status();
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        // One window: a notification click while Groove runs focuses it and opens that bot.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            if let Some(profile) = target_from_args(argv) {
+                let _ = app.emit("groove-open", profile);
+            }
+        }));
+    }
+    builder = builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "ios")]
+    {
+        builder = builder.plugin(tauri_plugin_groove_native::init());
+    }
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
+        .setup(|_app| {
+            #[cfg(all(desktop, windows))]
+            std::thread::spawn(register_protocol);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![hub_info, desktop_updates_supported, launch_target])
+        .run(tauri::generate_context!())
+        .expect("error while running Groove Bot");
+}
+
+#[tauri::command]
+fn desktop_updates_supported() -> bool {
+    cfg!(desktop)
+}

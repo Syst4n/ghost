@@ -1,0 +1,472 @@
+"""Groove action guard: one file that is both a hub module and a Hermes `pre_tool_call` shell hook.
+
+Hermes pipes every tool call a bot is about to make to this script (stdin JSON). The script decides
+from the bot's permission setting whether the call runs, needs Owner's approval, or is refused, and
+writes the decision to the audit log. "Needs approval" is answered with Hermes' own
+`{"action": "approve"}` directive, so the question appears as the normal approval card in Groove
+(and in any other Hermes surface the bot is used from).
+
+What is guarded:
+  send / buy / delete   in the browser, in connector (MCP) tools and in desktop control
+  edit_bot              changing another bot's profile (its files, `hermes -p <bot> ...`, botctl)
+  guard                 changing the guard itself (always asks, cannot be set to "allow")
+
+Owner's own approval rules (Settings > Approval rules) apply to every bot: an "Ask first" rule makes any
+matching call ask, an "Allow" rule lets a matching send/buy/delete run without asking. Ask first wins. Allow
+rules never cover changes to bots or to the guard. A rule matches when the call contains all of its words.
+
+Limits, stated plainly: this is a policy layer for a cooperating agent and against instructions
+planted in web pages. Classification is by pattern, so it can miss an oddly worded action and it can
+ask about a harmless one. It is not a sandbox: a bot with a terminal runs as the Windows user.
+
+Stdlib only and no imports from the rest of the hub: the hub copies this file next to its state
+(see `install_hook` in abilities.py) and Hermes runs that copy with its own Python.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+# Everything Hermes itself must read lives outside AppData. A hub started from a packaged (MSIX) app,
+# such as the Claude desktop app, gets a private copy of AppData\Local, so files written there are
+# invisible to Hermes and to the bots' terminals. The user's home folder is never redirected.
+SHARED_DIR = Path(os.environ.get("GROOVE_SHARED_DIR") or Path.home() / ".groovebot")
+STATE_FILE = SHARED_DIR / "abilities.json"
+DB_FILE = SHARED_DIR / "audit.db"
+# While Owner drives a bot's browser himself (take-over), the hub keeps a lease file here and the bot's own
+# browser and desktop tools wait. The lease ends by itself at "until" so a lost app can't lock a bot out.
+TAKEOVER_DIR = SHARED_DIR / "takeover"
+BROWSER_LEASE = "_shared_browser"
+DESKTOP_LEASE = "_desktop"  # lease name while Owner drives the whole PC: every bot's computer tools wait
+
+MODES = ("ask", "allow", "block")
+EDIT_MODES = ("ask", "allow", "block")
+DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "fresh", "setup": "full"}
+SETUP_MODES = ("full", "read-only")
+# "read-only" (owner's choice for a bot, 23 Nov 2026): the bot may read memory, browse, send photos and use its other
+# tools, but may not write memory or knowledge pages, change facts, or change any bot's setup (SOUL, config, skills,
+# other profiles, botctl edits, `hermes config/profile`). Routines and reminders still work.
+READONLY_PATHS = re.compile(r"knowledge|[\\/]memories[\\/]|memory\.md|user\.md|soul\.md|config\.ya?ml|[\\/]profiles[\\/]|"
+                            r"[\\/]skills[\\/]|\.groovebot|abilities\.json|hub-state\.json", re.I)
+READONLY_COMMAND = re.compile(r"botctl(\.py)?\"?\s+(remember|forget|create|set-\w+)|\bhermes(\.exe)?\"?\s+(-p\s+\S+\s+)?"
+                              r"(config|profile|profiles|skills?|setup|model|auth|memory|plugins?|mcp)\b", re.I)
+
+AUDIT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS audit (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts       REAL NOT NULL,
+  profile  TEXT NOT NULL,
+  kind     TEXT NOT NULL,
+  tool     TEXT NOT NULL DEFAULT '',
+  summary  TEXT NOT NULL DEFAULT '',
+  decision TEXT NOT NULL,
+  detail   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS audit_profile_ts ON audit (profile, ts);
+"""
+
+# --------------------------------------------------------------------------- classification
+
+BUY = re.compile(
+    r"\b(buy(?: now)?|purchase|check ?out|place (?:the |your |my )?order|order now|confirm (?:the |your )?(?:order|payment|purchase)|"
+    r"pay(?: now)?|payment|subscribe|upgrade plan|add to (?:cart|basket|bag)|book now|donate|transfer (?:money|funds)|withdraw|"
+    r"top ?up|bid)\b", re.I)
+SEND = re.compile(
+    r"\b(send|submit|post|publish|reply|tweet|retweet|repost|forward|invite)\b", re.I)
+DELETE = re.compile(
+    r"\b(delete|remove|trash|discard|erase|unsubscribe|deactivate|close (?:my |the |your )?account|"
+    r"cancel (?:my |the |your )?(?:subscription|order|booking|plan)|empty (?:trash|bin)|revoke|purge|wipe)\b", re.I)
+# A page is only changed by an interaction; reading and navigating never ask.
+BROWSER_ACT = re.compile(r"\b(click|press|submit|fill|type|type_text|keyboard|key|js|evaluate|dispatch|tap|select|upload|drag)\w*\s*\(", re.I)
+SLUG = re.compile(r"\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b")
+SLUG_SEND = re.compile(r"(?:^|_)(SEND|POST|PUBLISH|REPLY|FORWARD|INVITE|SHARE|COMMENT|TWEET|MESSAGE)(?:_|$)")
+SLUG_DELETE = re.compile(r"(?:^|_)(DELETE|REMOVE|TRASH|PURGE|ERASE|REVOKE|UNSUBSCRIBE|CANCEL)(?:_|$)")
+SLUG_BUY = re.compile(r"(?:^|_)(PAY|PURCHASE|BUY|CHECKOUT|ORDER|CHARGE|TRANSFER|REFUND|SUBSCRIBE)(?:_|$)")
+EXECUTORS = re.compile(r"execute|run_tool|call_tool|invoke", re.I)
+
+WRITE_TOOL = re.compile(r"write|patch|edit|replace|delete|remove|move|rename|append|create|save|apply", re.I)
+READ_ONLY_CMD = re.compile(
+    r"^\s*(cat|type|get-content|gc|ls|dir|get-childitem|gci|rg|grep|findstr|select-string|head|tail|more|less|wc|stat|"
+    r"test-path|get-item|tree|file)\b", re.I)
+SHELL_CHAIN = re.compile(r"[;&|>]|\$\(|`")
+# Running botctl itself (python + the hub's copy of botctl.py, nothing chained). It only talks to the hub, which
+# applies its own rules, so it is not "changing the guard" just because the tool lives next to the guard's files.
+# tag_image.py (writes a picture's details into the picture) lives there too and is just as harmless.
+BOTCTL_RUN = re.compile(
+    r"""^\s*(?:&\s+)?(?:"[^"]*python[w]?(?:\.exe)?"|'[^'\r\n]*python[w]?(?:\.exe)?'|[^\s"']*python[w]?(?:\.exe)?)\s+"""
+    r"""(?:"[^"]*[\\/]\.groovebot[\\/]tools[\\/](?:botctl|tag_image)\.py"|'[^'\r\n]*[\\/]\.groovebot[\\/]tools[\\/](?:botctl|tag_image)\.py'|[^\s"']*[\\/]\.groovebot[\\/]tools[\\/](?:botctl|tag_image)\.py)(?=\s|$)""", re.I)
+BOTCTL_WRITE = re.compile(r"botctl(?:\.py)?[\"']?\s+(set-[a-z]+|rename|hide|show-bot|delete)\b", re.I)
+# Deleting or wiping files from a terminal or code tool. Owner wants every bot to ask before any delete, so this is
+# broad on purpose: a command in command position (start, after ; & | ( then do xargs sudo -exec /c or a quote).
+_AT = r"(?:^|[;&|({\n`\"']|\b(?:then|do|else|xargs|sudo|exec|nohup|time)\s|(?<!\S)(?:-exec|/[ck])\s)\s*"
+SHELL_DELETE = re.compile(
+    _AT + r"(rm|rmdir|rd|del|erase|unlink|shred|ri|rimraf|trash|trash-put)(?=\s|$)"
+    r"|\b(remove-item|clear-content|clear-recyclebin)\b"
+    r"|\bgit\s+(?:-\S+\s+)*(?:clean\b|rm\b|reset\s+(?:\S+\s+)*--hard\b|branch\s+(?:\S+\s+)*-D\b|stash\s+(?:drop|clear)\b)"
+    r"|\bfind\b[^;|&\n]*\s-delete\b"
+    r"|\btruncate\s+-s"
+    r"|\b(?:os\.(?:remove|unlink|rmdir|removedirs)|shutil\.rmtree|send2trash)\s*\("
+    r"|\.(?:unlink|rmdir)\s*\("
+    r"|\bfs(?:\.promises)?\.(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync)\s*\("
+    r"|::delete\s*\("
+    r"|\b(?:mv|move|move-item)\b[^;|&\n]*(?:trash|recycle)"
+    r"|\b(?:mkfs(?:\.\w+)?|diskpart|format\s+[a-z]:)",
+    re.I)
+FILE_DELETE_TOOL = re.compile(r"delete|remove|unlink|trash|rmdir|rmtree", re.I)
+HERMES_OTHER = re.compile(r"\bhermes(?:\.exe)?[\"']?\s+(?:-p|--profile)[ =]+[\"']?([A-Za-z0-9_-]+)", re.I)
+HERMES_PROFILE_CMD = re.compile(r"\bhermes(?:\.exe)?[\"']?\s+profiles?\s+(delete|remove|rename|create|configure|set)\b", re.I)
+SECRET = re.compile(r"(?i)(pass(?:word|wd)?|secret|token|api[_-]?key|authorization|otp|cvv|card)([\"']?\s*[:=,]\s*[\"']?)([^\s\"',)]{3,})")
+
+
+def _text(value) -> str:
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def redact(text: str) -> str:
+    return SECRET.sub(lambda m: f"{m.group(1)}{m.group(2)}[hidden]", text)
+
+
+def _first(pattern: re.Pattern, text: str) -> str:
+    hit = pattern.search(text)
+    return hit.group(0).strip() if hit else ""
+
+
+def _norm(path: str) -> str:
+    return path.replace("\\\\", "/").replace("\\", "/").lower()
+
+
+def _other_profile(text: str, profile: str) -> str:
+    """Name of another bot whose Hermes home the text points into, else ''."""
+    flat = _norm(text)
+    for hit in re.finditer(r"hermes/profiles/([a-z0-9_-]+)(?=/|\b)", flat):
+        if hit.group(1) != profile.lower():
+            return hit.group(1)
+    if profile not in ("", "default") and re.search(r"hermes/(soul\.md|config\.yaml|\.env|auth\.json|memories/)", flat):
+        return "default"
+    return ""
+
+
+OWN_SETUP_FILES = r"((?:config\.yaml|\.env|auth\.json|gateway\.json|mcp\.json|state\.db|cron/jobs\.json)(?![\w.])|(?:hooks|plugins)/)"
+HERMES_CONFIG_SET = re.compile(r"\bhermes(?:\.exe)?[\"']?\s+(?:(?:-p|--profile)[ =]+\S+\s+)?(config\s+(set|unset|reset)|model\b|setup\b|auth\b|uninstall\b)", re.I)
+
+
+def _own_setup(text: str, profile: str) -> str:
+    """Name of a core setup file of the bot's own profile that the text points at, else ''.
+    Small local models tend to "fix" their own config and lock themselves out, so these need Owner."""
+    flat = _norm(text)
+    own = re.escape(profile.lower())
+    hit = (re.search(rf"hermes/profiles/{own}/{OWN_SETUP_FILES}", flat) if profile not in ("", "default")
+           else re.search(rf"hermes/{OWN_SETUP_FILES}", flat))
+    return hit.group(1) if hit else ""
+
+
+def _touches_guard(text: str) -> bool:
+    flat = _norm(text)
+    return bool(re.search(r"groovebot/(hub-state\.json|hooks/|hub\.db)|\.groovebot/(abilities|audit|hooks|tools|hub\.json)", flat)
+                or "shell-hooks-allowlist" in flat
+                or re.search(r"\bhooks\.(pre|post)_tool_call\b|\bhooks_auto_accept\b", flat))
+
+
+# Hermes keeps each bot's vault (saved logins, cards, addresses) under <profile>/vault/ with its key in vault.key.
+# Bots fill from it through Hermes' own vault tool, which never shows them a secret, so any other tool or command
+# that reads or changes those files, or runs the vault CLI, asks first.
+VAULT_FILES = re.compile(r"hermes/(?:profiles/[^/\s'\"]+/)?vault(?:/|\b)|\bvault\.key\b|groovebot/vault")
+VAULT_CLI = re.compile(r"\bhermes(?:\.exe)?\b(?:\s+-p\s+\S+|\s+--profile[= ]\S+)?\s+vault\b", re.I)
+
+
+def _touches_vault(tool: str, text: str, command: str) -> bool:
+    if "vault" in tool.lower():
+        return False  # Hermes' own fill tool: it fills the page itself and never returns the secret
+    return bool(VAULT_FILES.search(_norm(text)) or (command and VAULT_CLI.search(command)))
+
+
+def classify(profile: str, tool: str, args) -> tuple[str, str] | None:
+    """(kind, summary) for a call that needs a decision, else None. kind is one of
+    send | buy | delete | edit_bot | guard."""
+    tool = tool or ""
+    text = _text(args)
+    low_tool = tool.lower()
+    command = ""
+    if isinstance(args, dict):
+        command = str(args.get("command") or args.get("cmd") or args.get("script") or "")
+        if not command and "browser" not in low_tool and "computer" not in low_tool:
+            command = str(args.get("code") or "")  # code tools (execute_code) delete files too
+    shell = low_tool in ("terminal", "shell", "bash", "powershell", "execute_command", "process_manage") or bool(command)
+    writes = bool(WRITE_TOOL.search(low_tool)) or (shell and not (READ_ONLY_CMD.match(command) and not SHELL_CHAIN.search(command)))
+
+    if _touches_vault(tool, text, command):
+        return "guard", "open the vault files (saved logins and cards)"
+    runs_botctl = bool(shell and "\n" not in command and "\r" not in command and BOTCTL_RUN.match(command)
+                       and not SHELL_CHAIN.search(BOTCTL_RUN.sub("", command, count=1)))
+    if writes and _touches_guard(text) and not runs_botctl:
+        return "guard", "change Groove's approval settings"
+    if shell:
+        hit = BOTCTL_WRITE.search(command)
+        if hit:
+            return "edit_bot", "request a bot profile change"
+        other = HERMES_OTHER.search(command)
+        if other and other.group(1).lower() != profile.lower() and not re.search(r"\b(config get|status|list|show|--help)\b", command):
+            return "edit_bot", f"run Hermes as {other.group(1)}"
+        if HERMES_PROFILE_CMD.search(command):
+            return "edit_bot", "change bot profiles"
+        if HERMES_CONFIG_SET.search(command):
+            return "edit_bot", "change its own Hermes settings"
+    if writes:
+        other = _other_profile(text, profile)
+        if other:
+            return "edit_bot", f"change {other}'s profile files"
+        own = _own_setup(text, profile)
+        if own:
+            return "edit_bot", f"change its own setup ({own})"
+    if shell:
+        word = _first(SHELL_DELETE, command)
+        if word:
+            return "delete", f"delete files (matched \"{word.strip(' ;&|(`/')[:40]}\")"
+    elif FILE_DELETE_TOOL.search(low_tool) and not (low_tool.startswith("mcp") or "composio" in low_tool or SLUG.search(tool)
+                                                    or "browser" in low_tool or "computer" in low_tool):
+        return "delete", f"delete files ({tool[:40]})"
+
+    if "browser" in low_tool:
+        code = str(args.get("code") or "") if isinstance(args, dict) else text
+        if BROWSER_ACT.search(code):
+            for kind, pattern, verb in (("buy", BUY, "pay or order"), ("delete", DELETE, "delete"), ("send", SEND, "send or post")):
+                word = _first(pattern, code)
+                if word:
+                    return kind, f"{verb} in the browser (matched \"{word}\")"
+        return None
+    if "computer" in low_tool:
+        blob = text
+        for kind, pattern, verb in (("buy", BUY, "pay or order"), ("delete", DELETE, "delete"), ("send", SEND, "send or post")):
+            word = _first(pattern, blob)
+            if word:
+                return kind, f"{verb} on the desktop (matched \"{word}\")"
+        return None
+    if low_tool.startswith("mcp") or "composio" in low_tool or SLUG.search(tool):
+        slugs = [tool.upper()]
+        if EXECUTORS.search(low_tool):
+            slugs += SLUG.findall(text)
+        for slug in slugs:
+            for kind, pattern in (("buy", SLUG_BUY), ("delete", SLUG_DELETE), ("send", SLUG_SEND)):
+                if pattern.search(slug):
+                    return kind, f"{kind} through a connector ({slug[:60]})"
+    return None
+
+
+# --------------------------------------------------------------------------- Owner's approval rules
+
+MAX_RULES, RULE_LEN = 20, 1000
+# Words that say how to act, not what the action is, so "Ask first before sending any external email" means "send email".
+RULE_STOP = set("""a an the and or but if of to in on at by for from with without into onto about as is are be been do does
+did done i me my mine we our you your it its this that these those any all every each some someone something anything
+anyone thing things stuff please always never ask asks asking asked first before after allow allowed allowing automatically
+auto approval approve when whenever while run runs running use uses using bot bots let lets make makes external""".split())
+
+
+def rule_words(rule: str) -> list[str]:
+    """The words a call must contain for the rule to match, trimmed to a simple stem (sending -> send)."""
+    out = []
+    for word in re.findall(r"[a-z0-9]+", rule.lower().replace("e-mail", "email")):
+        if word in RULE_STOP or len(word) < 2:
+            continue
+        stem = re.sub(r"(ing|ed|es|s)$", "", word) if len(word) > 4 else word
+        out.append(stem if len(stem) >= 3 else word)
+    return out
+
+
+def _values(value) -> list[str]:
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _values(v)]
+    if isinstance(value, (list, tuple)):
+        return [s for v in value for s in _values(v)]
+    return [str(value)] if value is not None else []
+
+
+def call_words(tool: str, args) -> set[str]:
+    """Words in the tool name and argument values (GMAIL_SEND_EMAIL -> gmail, send, email)."""
+    text = " ".join([tool or "", *_values(args)]).lower()
+    return set(re.findall(r"[a-z0-9]+", re.sub(r"[_\-./\\]", " ", text)))
+
+
+def approval_rules(state: dict | None) -> dict[str, list[str]]:
+    raw = state.get("_rules") if isinstance(state, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
+    return {k: [str(r)[:RULE_LEN] for r in (raw.get(k) or []) if str(r).strip()][:MAX_RULES] for k in ("ask", "allow")}
+
+
+def rule_hit(rules: list[str], words: set[str]) -> str:
+    """The first rule whose words are all in the call, else ''."""
+    for rule in rules:
+        need = rule_words(rule)
+        if need and all(any(w.startswith(n) for w in words) for n in need):
+            return rule
+    return ""
+
+
+# --------------------------------------------------------------------------- settings and audit
+
+def abilities(profile: str, state: dict | None = None) -> dict:
+    if state is None:
+        try:
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+    saved = state.get(profile) if isinstance(state, dict) else None
+    merged = {**DEFAULTS, **{k: v for k, v in (saved or {}).items() if k in DEFAULTS}} if isinstance(saved, dict) else dict(DEFAULTS)
+    if merged["editBots"] not in EDIT_MODES:
+        merged["editBots"] = "ask"
+    return merged
+
+
+def audit(profile: str, kind: str, decision: str, summary: str = "", tool: str = "", detail: str = "") -> None:
+    """Append one row. Never raises: a full disk must not stop a bot or the hub."""
+    try:
+        SHARED_DIR.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(DB_FILE, timeout=3)
+        try:
+            conn.executescript(AUDIT_SCHEMA)
+            conn.execute("INSERT INTO audit (ts, profile, kind, tool, summary, decision, detail) VALUES (?,?,?,?,?,?,?)",
+                         (time.time(), profile, kind, tool[:80], redact(summary)[:300], decision, redact(detail)[:1500]))
+            conn.commit()
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        pass
+
+
+def audit_rows(profile: str | None = None, limit: int = 100) -> list[dict]:
+    try:
+        conn = sqlite3.connect(DB_FILE, timeout=3)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.executescript(AUDIT_SCHEMA)
+            sql = "SELECT id, ts, profile, kind, tool, summary, decision, detail FROM audit"
+            params: tuple = ()
+            if profile:
+                sql += " WHERE profile=?"
+                params = (profile,)
+            return [dict(r) for r in conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*params, max(1, min(limit, 500))))]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+
+
+def _load_state() -> dict:
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    return state if isinstance(state, dict) else {}
+
+
+def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: str = "") -> dict:
+    audit(profile, kind, "asked (your rule)" if rule else "asked", f'{summary} (rule: "{rule[:120]}")' if rule else summary, tool)
+    digest = hashlib.sha1(f"{tool}|{detail}".encode("utf-8", "replace")).hexdigest()[:12]
+    why = f' Your rule: "{rule[:200]}".' if rule else ""
+    return {"action": "approve", "message": f"Groove: {profile} wants to {summary}.{why}", "rule_key": f"groove:{kind}:{digest}"}
+
+
+def takeover_until(profile: str) -> float:
+    """When Owner's take-over of this bot's browser ends (epoch seconds), or 0 when he isn't using it."""
+    try:
+        until = float(json.loads((TAKEOVER_DIR / f"{profile}.json").read_text(encoding="utf-8")).get("until") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+    return until if until > time.time() else 0.0
+
+
+def decide(profile: str, tool: str, args) -> dict | None:
+    """The hook's answer for one tool call (None = let it run without comment)."""
+    low_tool = (tool or "").lower()
+    controls = "browser" in low_tool or low_tool.startswith("computer")
+    # Looking is fine while Owner drives (a screenshot shows the bot what he did); only control waits.
+    looks = "screenshot" in low_tool or "snapshot" in low_tool
+    if controls and not looks:
+        if takeover_until(DESKTOP_LEASE) and low_tool.startswith("computer"):
+            audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the PC", tool)
+            return {"action": "block", "message": "Groove: Owner is using the PC himself right now (take-over). Don't move the "
+                                                  "mouse or type until his next message says he's done. You may take a "
+                                                  "screenshot to see what he's doing. Tell him what you were about to do."}
+        if takeover_until(profile) or ("browser" in low_tool and takeover_until(BROWSER_LEASE)):
+            audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the browser", tool)
+            return {"action": "block", "message": "Groove: Owner is using your browser right now (take-over). Don't use the "
+                                                  "browser until his next message says he's done. Tell him what you were about to do."}
+    state = _load_state()
+    if abilities(profile, state).get("setup") == "read-only":
+        text = _text(args)
+        shell = low_tool in ("terminal", "shell", "bash", "powershell", "execute_code", "code")
+        # A shell command only counts as a write when it writes (redirect, copy, move, delete, set/add content,
+        # open(...,'w')); `type knowledge\money.md` to read a page is fine.
+        shell_writes = shell and re.search(r">|\b(set-content|add-content|out-file|copy|cp|move|mv|del|rm|remove-item|"
+                                           r"new-item|rename|ren|mkdir|sed\s+-i|tee|write_text|open\([^)]*['\"][wa])", text, re.I)
+        writes = (WRITE_TOOL.search(low_tool) and not shell) or shell_writes
+        memory_write = low_tool == "memory" and not re.search(r'"action"\s*:\s*"(read|search|list|view|get)"', text, re.I)
+        if memory_write or (writes and READONLY_PATHS.search(text)) or READONLY_COMMAND.search(text):
+            audit(profile, "setup", "blocked (read-only bot)", f"use {tool}", tool)
+            return {"action": "block", "message": "Groove: you are a read-only bot. You can read memory and the knowledge "
+                                                  "pages, browse and send photos, but you can't save to memory, edit "
+                                                  "knowledge or facts, or change any bot's setup. Tell the user what you "
+                                                  "would have saved or changed so they can ask another bot."}
+    rules = approval_rules(state)
+    found = classify(profile, tool, args)
+    words = call_words(tool, args) if rules["ask"] or rules["allow"] else set()
+    detail = _text(args)
+    asked_by = rule_hit(rules["ask"], words) if rules["ask"] else ""
+    if not found:
+        if asked_by:  # Owner's "Ask first" rule covers something the built-in checks let through
+            return _ask(profile, "rule", f"use {tool or 'a tool'}", tool, detail, asked_by)
+        return None
+    kind, summary = found
+    settings = abilities(profile, state)
+    mode = "ask" if kind == "guard" else settings["editBots" if kind == "edit_bot" else "actions"]
+    if summary == "request a bot profile change" and mode == "ask":
+        return None  # botctl can only queue here. The hub requires a separate approval to apply it.
+    if mode not in MODES:
+        mode = "ask"
+    if mode == "block":
+        audit(profile, kind, "blocked by setting", summary, tool)
+        what = "changing other bots" if kind == "edit_bot" else f"actions that {kind}"
+        return {"action": "block", "message": f"Groove blocked this: {profile} is not allowed {what}. "
+                                              "Tell the user; they can change it in the bot's Details > Abilities."}
+    if asked_by:
+        return _ask(profile, kind, summary, tool, detail, asked_by)
+    if mode == "allow":
+        audit(profile, kind, "allowed by setting", summary, tool)
+        return None
+    allowed_by = rule_hit(rules["allow"], words) if kind in ("send", "buy", "delete") and rules["allow"] else ""
+    if allowed_by:
+        audit(profile, kind, "allowed by your rule", f'{summary} (rule: "{allowed_by[:120]}")', tool)
+        return None
+    return _ask(profile, kind, summary, tool, detail)
+
+
+def main() -> int:
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
+    except ValueError:
+        return 0
+    if payload.get("hook_event_name") not in (None, "pre_tool_call"):
+        return 0
+    profile = str(payload.get("profile") or "default")
+    try:
+        answer = decide(profile, str(payload.get("tool_name") or ""), payload.get("tool_input"))
+    except Exception as exc:  # noqa: BLE001 - a guard bug asks the user rather than silently allowing
+        answer = {"action": "block", "message": f"Groove's action guard failed ({type(exc).__name__})."}
+    if answer:
+        sys.stdout.write(json.dumps(answer))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

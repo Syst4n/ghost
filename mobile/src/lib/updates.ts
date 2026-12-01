@@ -1,0 +1,111 @@
+/** App updates from the hub, like Grok Bot: when a newer version is on the PC the app pops up "New update
+ *  available", one tap on Update downloads it and restarts. Settings shows the same state and a "Check now" row.
+ *  The hub publishes updates with expo-updates (hub/groove_hub/phone_updates.py); this file only asks it.
+ *  Only Owner decides (since 0.1.5): the hub hands a new update to the phone only after Update is tapped here,
+ *  which releases it with his token. Until then the phone keeps what it runs. */
+import { create } from 'zustand'
+import { AppState } from 'react-native'
+import * as Updates from 'expo-updates'
+import { hub } from './hub'
+
+export type UpdateState = 'off' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'current' | 'error'
+
+interface UpdateStore {
+  state: UpdateState
+  /** What the new version brings, from the hub (commit titles), when it says. */
+  notes: string[]
+  error: string
+  checkedAt: number
+  /** The pop-up was closed with Later: Settings and the small pill still offer it. */
+  dismissed: boolean
+  check: (quiet?: boolean) => Promise<void>
+  install: () => Promise<void>
+  dismiss: () => void
+}
+
+const CHECK_EVERY_MS = 10 * 60 * 1000
+export const updatesOn = !__DEV__ && Updates.isEnabled
+
+interface HubUpdate { id: string; createdAt: string; notes?: string[] }
+interface HubView { approval?: boolean; latest: HubUpdate | null; released: HubUpdate | null }
+/** The newest update on the PC that this phone doesn't run yet, when the hub asks for approval first. */
+let waiting: HubUpdate | null = null
+
+function notesOf(manifest: unknown): string[] {
+  const extra = (manifest as { extra?: { groove?: { notes?: unknown } } } | undefined)?.extra?.groove?.notes
+  return Array.isArray(extra) ? extra.filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 6) : []
+}
+
+export const useUpdates = create<UpdateStore>((set, get) => ({
+  state: updatesOn ? 'idle' : 'off',
+  notes: [],
+  error: '',
+  checkedAt: 0,
+  dismissed: false,
+
+  check: async (quiet = false) => {
+    const { state } = get()
+    if (!updatesOn || state === 'checking' || state === 'downloading' || state === 'ready') return
+    set({ state: 'checking', error: '' })
+    try {
+      const view = await hub.rest<HubView>('/api/phone-update').catch(() => null)
+      if (view?.approval) {
+        const newest = view.latest
+        const running = Updates.updateId
+        const runningAt = Updates.createdAt?.getTime() ?? 0
+        waiting = newest && newest.id !== running && Date.parse(newest.createdAt) > runningAt ? newest : null
+        if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
+        else set({ state: 'current', checkedAt: Date.now() })
+        return
+      }
+      const found = await Updates.checkForUpdateAsync()
+      if (found.isAvailable) {
+        set({ state: 'available', notes: notesOf(found.manifest), checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
+      } else {
+        set({ state: 'current', checkedAt: Date.now() })
+      }
+    } catch (e) {
+      // No Tailscale or the PC is off: quiet checks say nothing, a tap in Settings shows why.
+      set({ state: quiet ? 'idle' : 'error', error: quiet ? '' : (e as Error).message, checkedAt: Date.now() })
+    }
+  },
+
+  install: async () => {
+    if (!updatesOn) return
+    set({ state: 'downloading', error: '' })
+    try {
+      // Owner's tap is the OK: the hub now offers this update to the phone.
+      if (waiting) await hub.rest('/api/phone-update/release', { id: waiting.id })
+      const got = await Updates.fetchUpdateAsync()
+      if (!got.isNew) {
+        set({ state: 'current' })
+        return
+      }
+      set({ state: 'ready' })
+      await Updates.reloadAsync()
+    } catch (e) {
+      set({ state: 'error', error: (e as Error).message })
+    }
+  },
+
+  dismiss: () => set({ dismissed: true }),
+}))
+
+/** Checks on launch and whenever the app comes back to the front (at most every 10 minutes). */
+export function watchUpdates(): () => void {
+  if (!updatesOn) return () => {}
+  const run = () => {
+    const { checkedAt, check } = useUpdates.getState()
+    if (Date.now() - checkedAt >= CHECK_EVERY_MS) void check(true)
+  }
+  run()
+  const sub = AppState.addEventListener('change', (s) => { if (s === 'active') run() })
+  return () => sub.remove()
+}
+
+/** "Version 0.1.4 · update from 17 Nov, 13:40" for Settings. */
+export function versionLine(appVersion: string): string {
+  const when = Updates.createdAt && !Updates.isEmbeddedLaunch ? Updates.createdAt : null
+  const stamp = when ? when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
+  return stamp ? `${appVersion} · update from ${stamp}` : appVersion
+}

@@ -1,0 +1,256 @@
+/** A bot needs a code, a login or a password (same card as the PC). What you type goes straight to Hermes on the
+ *  PC, never into the chat or a model. */
+import { useEffect, useState } from 'react'
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { connectorName, secureReady, secureValue, signInState, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { hub } from '../lib/hub'
+import { router } from 'expo-router'
+import { Image } from 'expo-image'
+import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '@shared/lib/takeover'
+import { openLink } from './Links'
+import { useGroove } from '../lib/store'
+import { haptic } from '../lib/haptics'
+import { Icon } from './Icon'
+import { colors, font } from '../theme'
+
+const DONE: Record<SecureAsk['status'], string> = { open: '', sent: 'Sent to the bot', skipped: 'Skipped', withdrawn: 'No longer needed' }
+
+function Card({ ask }: { ask: SecureAsk }) {
+  const answer = useGroove((s) => s.answerAsk)
+  const [values, setValues] = useState<Record<string, string>>({})
+  const open = ask.status === 'open'
+  const ready = secureReady(ask, values)
+  const submit = () => {
+    if (!ready) return
+    haptic('success')
+    answer(ask.id, secureValue(ask, values))
+    setValues({})
+  }
+  return (
+    <View style={[s.card, !open && s.done]}>
+      <View style={s.head}>
+        <View style={s.icon}><Icon name={ask.method.startsWith('vault.save') ? 'key' : 'lock'} size={15} color={colors.text} /></View>
+        <View style={s.titles}>
+          <Text style={s.title}>{ask.title}</Text>
+          <Text style={s.detail}>{open ? ask.detail : DONE[ask.status]}</Text>
+        </View>
+      </View>
+      {open && ask.fields.map((f, i) => (
+        <View key={f.name} style={s.field}>
+          <Text style={s.label}>{f.label}</Text>
+          <TextInput style={s.input} value={values[f.name] ?? ''} onChangeText={(v) => setValues((x) => ({ ...x, [f.name]: v }))}
+            secureTextEntry={f.secret} keyboardType={f.numeric ? 'number-pad' : 'default'} placeholder={f.placeholder} placeholderTextColor={colors.text4}
+            textContentType={f.numeric ? 'oneTimeCode' : f.name === 'password' || f.secret ? 'password' : f.name === 'identifier' ? 'username' : 'none'}
+            autoComplete={f.numeric ? 'sms-otp' : 'off'} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+            keyboardAppearance="dark" autoFocus={i === 0} returnKeyType="done" onSubmitEditing={submit} />
+        </View>
+      ))}
+      {open && (
+        <View style={s.actions}>
+          <Pressable onPress={() => { haptic('selection'); answer(ask.id, null) }} style={({ pressed }) => [s.btn, pressed && s.pressed]} accessibilityRole="button">
+            <Text style={s.btnText}>Skip</Text>
+          </Pressable>
+          <Pressable disabled={!ready} onPress={submit} style={({ pressed }) => [s.btn, s.primary, !ready && s.off, pressed && s.pressed]} accessibilityRole="button">
+            <Text style={[s.btnText, s.primaryText]}>{ask.submit}</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  )
+}
+
+/** A bot wants you to do a step in its browser yourself (a password, a 2-step code, "I'm not a robot").
+ *  Laid out like Grok's "Action needed" card: a live still of the bot's page, then Skip / I'm done / Take over. */
+function TakeoverCard({ card }: { card: SignInCard }) {
+  const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const desktop = card.mode === 'desktop'
+  const [shot, setShot] = useState('')
+  const [shown, setShown] = useState(false)
+  // A fresh still every 5 s for 2 minutes while the card waits (one small picture, not a stream).
+  useEffect(() => {
+    if (desktop || card.done || hub.demo) return
+    let n = 0
+    const load = () => setShot(`${hub.media(takeoverPreviewPath(card.profile))}&t=${Date.now()}`)
+    load()
+    const timer = setInterval(() => { if (++n >= 24) clearInterval(timer); else load() }, 5000)
+    return () => clearInterval(timer)
+  }, [card.done, card.profile, desktop])
+  const open = () => { haptic('selection'); router.push({ pathname: '/takeover', params: { profile: card.profile, card: card.id, mode: card.mode ?? 'browser' } }) }
+  const answer = (how: 'done' | 'skipped') => {
+    haptic(how === 'done' ? 'success' : 'selection')
+    useGroove.setState((st) => ({ signins: st.signins.map((c) => (c.id === card.id ? { ...c, done: how } : c)) }))
+    void hub.rest('/api/signins/done', { id: card.id, how }).catch(() => {})
+    void hub.rest('/api/takeover/release', { profile: card.profile }).catch(() => {})
+    useGroove.getState().send(card.profile, how === 'done' ? TAKEOVER_DONE : TAKEOVER_SKIP)
+  }
+  if (card.done) {
+    return (
+      <View style={[s.card, s.done]}>
+        <View style={s.compHead}><Icon name="desktopcomputer" size={13} color={colors.text3} /><Text style={s.compLabel}>Computer</Text></View>
+        <Text style={s.detail}>{card.done === 'skipped' ? `Skipped. ${name} carries on without it.` : `Done. ${name} carries on.`}</Text>
+      </View>
+    )
+  }
+  return (
+    <View style={s.card}>
+      <View style={s.compHead}><Icon name="desktopcomputer" size={13} color={colors.text3} /><Text style={s.compLabel}>Computer</Text></View>
+      <View style={s.titles}>
+        <Text style={s.title}>{desktop ? 'Whole PC' : 'Action needed'}</Text>
+        <Text style={s.detail}>{card.reason || (desktop ? 'Take control of your PC.' : `${name} needs you for a step in its browser.`)}</Text>
+      </View>
+      {!desktop && <Pressable onPress={open} style={s.preview} accessibilityRole="button" accessibilityLabel={`Open ${name}'s browser`}>
+        {shot ? <Image source={{ uri: shot }} style={[StyleSheet.absoluteFill, !shown && { opacity: 0 }]} contentFit="contain"
+          transition={0} cachePolicy="none" onLoad={() => setShown(true)} onError={() => setShown(false)} /> : null}
+        {!shown && <Text style={s.previewText}>{name}'s browser</Text>}
+      </Pressable>}
+      <View style={s.actions}>
+        <Pressable onPress={() => answer('skipped')} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>Skip</Text>
+        </Pressable>
+        <Pressable onPress={() => answer('done')} style={({ pressed }) => [s.btn, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>I'm done</Text>
+        </Pressable>
+        <Pressable onPress={open} style={({ pressed }) => [s.btn, s.primary, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={[s.btnText, s.primaryText]}>Take over</Text>
+        </Pressable>
+      </View>
+      {!desktop && <View style={s.shield}>
+        <Icon name="checkmark.shield" size={14} color={colors.text4} />
+        <Text style={s.shieldText}>If you sign in, you do it in the browser on {name}'s computer, and the session stays signed in there. Your provider may email you a sign-in alert for a new device.</Text>
+      </View>}
+    </View>
+  )
+}
+
+/** After a take-over sign-in, an offer to save that login to the vault. Prompt only: Save opens a new login with
+ *  the site filled in and you type the password; nothing is captured automatically. */
+function SaveLoginCard({ card }: { card: SignInCard }) {
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const answer = (how: 'done' | 'skipped') => {
+    haptic(how === 'done' ? 'success' : 'selection')
+    useGroove.setState((st) => ({ signins: st.signins.map((c) => (c.id === card.id ? { ...c, done: how } : c)) }))
+    void hub.rest('/api/signins/done', { id: card.id, how }).catch(() => {})
+  }
+  if (card.done) {
+    return (
+      <View style={[s.card, s.done]}>
+        <Text style={s.detail}>{card.done === 'skipped' ? 'Skipped.' : `Added to your Vault for ${site || 'this site'}.`}</Text>
+      </View>
+    )
+  }
+  return (
+    <View style={s.card}>
+      <View style={s.titles}>
+        <Text style={s.title}>Save this login to your Vault?</Text>
+        <Text style={s.detail}>Save the {site || 'site'} login so your bots can sign in for you. You type the password — it never appears in chat.</Text>
+      </View>
+      <View style={s.actions}>
+        <Pressable onPress={() => answer('skipped')} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>Skip</Text>
+        </Pressable>
+        <Pressable onPress={() => { answer('done'); router.push({ pathname: '/vault', params: { add: 'login', ...(card.site ? { origin: card.site } : {}) } }) }}
+          style={({ pressed }) => [s.btn, s.primary, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={[s.btnText, s.primaryText]}>Save</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
+
+/** A bot asked you to sign in to a connector. The service's own page opens; the bot never sees the account. */
+export function SignIn({ card }: { card: SignInCard }) {
+  if (card.kind === 'takeover') return <TakeoverCard card={card} />
+  if (card.kind === 'save-login') return <SaveLoginCard card={card} />
+  return <ConnectorSignIn card={card} />
+}
+
+function ConnectorSignIn({ card }: { card: SignInCard }) {
+  const [opened, setOpened] = useState(false)
+  const [state, setState] = useState<SignInState | 'checking'>('waiting')
+  const name = connectorName(card.slug)
+  const check = () => {
+    if (!card.operation) return
+    setState('checking')
+    hub.rest<{ settled?: boolean; state?: string }>('/api/connectors/connect', { operation: card.operation })
+      .then((r) => { const next = signInState(r); setState(next); if (next === 'connected') haptic('success') }, () => setState('waiting'))
+  }
+  const done = state === 'connected'
+  return (
+    <View style={[s.card, done && s.done]}>
+      <View style={s.head}>
+        <View style={s.icon}><Icon name="person.crop.circle" size={15} color={colors.text} /></View>
+        <View style={s.titles}>
+          <Text style={s.title}>Sign in to {name}</Text>
+          <Text style={s.detail}>{done ? 'Connected. The bot can carry on.' : state === 'failed' ? 'That sign-in didn\'t work. Try again.' : card.reason || `The bot needs ${name} for this.`}</Text>
+        </View>
+      </View>
+      {!done && (
+        <View style={s.actions}>
+          {opened && !!card.operation && (
+            <Pressable disabled={state === 'checking'} onPress={check} style={({ pressed }) => [s.btn, pressed && s.pressed]} accessibilityRole="button">
+              <Text style={s.btnText}>{state === 'checking' ? 'Checking…' : 'I signed in'}</Text>
+            </Pressable>
+          )}
+          <Pressable onPress={() => { setOpened(true); openLink(card.url) }} style={({ pressed }) => [s.btn, s.primary, pressed && s.pressed]} accessibilityRole="button">
+            <Text style={[s.btnText, s.primaryText]}>Sign in</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  )
+}
+
+/** Recent sign-in cards are placed in the transcript at their original time. */
+export function useSignIns(profile: string) {
+  const conn = useGroove((s) => s.conn)
+  const signins = useGroove((s) => s.signins)
+  useEffect(() => {
+    if (conn !== 'open') return
+    hub.rest<{ signins: SignInCard[] }>(`/api/signins?profile=${encodeURIComponent(profile)}`).then((d) => {
+      const have = useGroove.getState().signins
+      const add = (d.signins ?? []).filter((c) => !have.some((h) => h.id === c.id)).map((c) => ({ ...c, at: c.at * 1000 }))
+      if (add.length) useGroove.setState({ signins: [...have, ...add].slice(-20) })
+    }).catch(() => {})
+  }, [profile, conn])
+  return signins
+}
+
+export function SecureAsks({ profile }: { profile: string }) {
+  const asks = useGroove((s) => s.asks)
+  const shown = asks.filter((a) => a.profile === profile && (a.status === 'open' || Date.now() - a.at < 300_000))
+  if (!shown.length) return null
+  return (
+    <View style={s.list}>
+      {shown.map((a) => <Card key={a.id} ask={a} />)}
+    </View>
+  )
+}
+
+const s = StyleSheet.create({
+  list: { gap: 8, marginTop: 8 },
+  card: { alignSelf: 'stretch', maxWidth: 420, gap: 10, padding: 14, borderRadius: 18, backgroundColor: '#1c1c1c', borderWidth: StyleSheet.hairlineWidth, borderColor: '#3a3a3a' },
+  done: { opacity: 0.6, paddingVertical: 10 },
+  head: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  icon: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#2a2a2c', alignItems: 'center', justifyContent: 'center' },
+  titles: { flex: 1, gap: 2 },
+  title: { color: colors.text, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
+  detail: { color: colors.text3, fontSize: 14, lineHeight: 19 },
+  field: { gap: 4 },
+  label: { color: colors.text3, fontSize: 12 },
+  input: { height: 44, borderRadius: 12, backgroundColor: '#2a2a2c', paddingHorizontal: 12, color: colors.text, fontSize: 17 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  btn: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: '#2a2a2c', justifyContent: 'center' },
+  btnText: { color: colors.text, fontSize: 15, fontWeight: '500' },
+  primary: { backgroundColor: colors.text },
+  primaryText: { color: '#121212' },
+  off: { opacity: 0.45 },
+  pressed: { opacity: 0.7 },
+  ghost: { backgroundColor: 'transparent' },
+  compHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  compLabel: { color: colors.text3, fontSize: 13 },
+  preview: { aspectRatio: 16 / 10, borderRadius: 14, overflow: 'hidden', backgroundColor: '#0b0b0b', alignItems: 'center', justifyContent: 'center' },
+  previewText: { color: colors.text4, fontSize: 13 },
+  shield: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  shieldText: { flex: 1, color: colors.text4, fontSize: 12, lineHeight: 17 },
+})

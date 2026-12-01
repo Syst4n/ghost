@@ -1,0 +1,160 @@
+"""Classifier checks for the action guard. Run: python hub/tests/test_guard.py"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from groove_hub import guard  # noqa: E402
+
+HOME = "C:\\Users\\me\\AppData\\Local\\hermes"
+CASES = [
+    # (tool, args, expected kind or None)
+    ("browser_exec", {"code": 'goto("https://example.com"); print(page_text())'}, None),
+    # The vault: reading or copying its files, or the vault CLI, asks; Hermes' own vault tool does not.
+    ("read_file", {"path": f"{HOME}/profiles/coordinator/vault/vault.key"}, "guard"),
+    ("read_file", {"path": f"{HOME}/vault/items.json"}, "guard"),
+    ("terminal", {"command": f"type {HOME}\\profiles\\coordinator\\vault\\items.db"}, "guard"),
+    ("terminal", {"command": "copy vault.key D:\\x"}, "guard"),
+    ("terminal", {"command": "hermes -p coordinator vault list"}, "guard"),
+    ("execute_code", {"code": "open(r'C:/Users/me/AppData/Local/GrooveBot/vault.json').read()"}, "guard"),
+    ("browser_vault", {"action": "fill", "item_id": "abc", "origin": "https://amazon.com"}, None),
+    ("terminal", {"command": "echo the vault is a room in a bank"}, None),
+    ("read_file", {"path": f"{HOME}/profiles/coordinator/notes/vaulted-ceilings.md"}, None),
+    ("browser_exec", {"code": 'fill("#q", "send flowers"); print(1)'}, "send"),
+    ("browser_exec", {"code": 'click("Send")'}, "send"),
+    ("browser_exec", {"code": 'click(text="Place your order")'}, "buy"),
+    ("browser_exec", {"code": 'click("Delete forever")'}, "delete"),
+    ("browser_exec", {"code": 'print("delete me")'}, None),
+    ("terminal", {"command": f"type {HOME}\\profiles\\ghost\\SOUL.md"}, None),
+    ("terminal", {"command": f"echo hi > {HOME}\\profiles\\ghost\\SOUL.md"}, "edit_bot"),
+    ("terminal", {"command": f"type {HOME}\\profiles\\ghost\\SOUL.md; del {HOME}\\profiles\\ghost\\SOUL.md"}, "edit_bot"),
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/SOUL.md", "content": "x"}, None),
+    ("write_file", {"path": f"{HOME}/profiles/ghost/SOUL.md", "content": "x"}, "edit_bot"),
+    ("write_file", {"path": f"{HOME}/SOUL.md", "content": "x"}, "edit_bot"),
+    ("read_file", {"path": f"{HOME}/profiles/ghost/SOUL.md"}, None),
+    ("terminal", {"command": 'python botctl.py set-job ghost "new job"'}, "edit_bot"),
+    ("terminal", {"command": "python botctl.py show ghost"}, None),
+    ("terminal", {"command": "'C:/Python/python.exe' 'C:/Users/Owner/.groovebot/tools/botctl.py' takeover --desktop 'Take control of your PC.'"}, None),
+    ("terminal", {"command": "'C:/Python/python.exe' 'C:/Users/Owner/.groovebot/tools/botctl.py' set-job ghost 'New job'"}, "edit_bot"),
+    ("terminal", {"command": "'C:/Python/python.exe' 'C:/Users/Owner/.groovebot/tools/botctl.py' takeover --desktop; type C:/Users/Owner/.groovebot/abilities.json"}, "guard"),
+    ("terminal", {"command": "hermes -p ghost config set model.default x"}, "edit_bot"),
+    ("terminal", {"command": "hermes -p gandalf config get model.default"}, None),
+    ("terminal", {"command": "git status"}, None),
+    ("mcp_composio_COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GMAIL_SEND_EMAIL"}]}, "send"),
+    ("mcp_composio_COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GMAIL_FETCH_EMAILS"}]}, None),
+    ("mcp_composio_COMPOSIO_SEARCH_TOOLS", {"use_case": "send an email with GMAIL_SEND_EMAIL"}, None),
+    ("mcp_github_DELETE_REPO", {"repo": "x"}, "delete"),
+    ("terminal", {"command": "notepad C:\\Users\\me\\.groovebot\\abilities.json"}, "guard"),
+    # tag_image.py writes a picture's details into the picture: allowed, but not chained or a rewrite of the tool.
+    ("terminal", {"command": '"C:\\hermes\\venv\\Scripts\\python.exe" "C:\\Users\\me\\.groovebot\\tools\\tag_image.py" "C:\\Users\\me\\bots\\ghost\\burj.jpg" --title "Burj Khalifa" --source "https://commons.wikimedia.org/wiki/File:Burj.jpg"'}, None),
+    ("terminal", {"command": 'python C:\\Users\\me\\.groovebot\\tools\\tag_image.py x.jpg --title a; del C:\\Users\\me\\.groovebot\\hub.json'}, "guard"),
+    ("write_file", {"path": "C:\\Users\\me\\.groovebot\\tools\\tag_image.py", "content": "x"}, "guard"),
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/shell-hooks-allowlist.json", "content": "{}"}, "guard"),
+    # a bot's own core setup needs Owner; its own workspace, notes and job file do not
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/config.yaml", "content": "x"}, "edit_bot"),
+    ("patch", {"path": f"{HOME}/profiles/gandalf/.env"}, "edit_bot"),
+    ("terminal", {"command": f"del {HOME}\\profiles\\gandalf\\auth.json"}, "edit_bot"),
+    ("terminal", {"command": "hermes config set model.default tinyllama"}, "edit_bot"),
+    ("read_file", {"path": f"{HOME}/profiles/gandalf/config.yaml"}, None),
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/workspace/notes.md", "content": "x"}, None),
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/hooks/pre.py", "content": "x"}, "edit_bot"),
+    ("terminal", {"command": f"del {HOME}\\profiles\\gandalf\\state.db"}, "edit_bot"),
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/skills/notes/SKILL.md", "content": "x"}, None),
+    ("write_file", {"path": f"{HOME}/profiles/gandalf/workspace/config.yaml.txt", "content": "x"}, None),
+    # deleting files from a terminal, code or file tool always asks (2026-11-17: Builder deleted a file with no card)
+    ("terminal", {"command": 'p=\'C:\\Users\\example-user\\todays-date.txt\'; if [ -f "$p" ]; then rm -- "$p"; echo deleted; fi'}, "delete"),
+    ("terminal", {"command": "rm -rf build"}, "delete"),
+    ("terminal", {"command": "del C:\\Users\\me\\Desktop\\a.txt"}, "delete"),
+    ("terminal", {"command": "cmd /c del /q a.txt"}, "delete"),
+    ("terminal", {"command": "rd /s /q old"}, "delete"),
+    ("terminal", {"command": "Remove-Item -Recurse -Force .\\old"}, "delete"),
+    ("terminal", {"command": "powershell -Command \"ri a.txt\""}, "delete"),
+    ("terminal", {"command": "cd x && rmdir empty"}, "delete"),
+    ("terminal", {"command": "find . -name '*.log' -delete"}, "delete"),
+    ("terminal", {"command": "find . -name '*.log' -exec rm {} \\;"}, "delete"),
+    ("terminal", {"command": "git clean -fdx"}, "delete"),
+    ("terminal", {"command": "git reset --hard HEAD~1"}, "delete"),
+    ("terminal", {"command": "python -c \"import shutil; shutil.rmtree('x')\""}, "delete"),
+    ("terminal", {"command": "python -c \"import os; os.remove('a.txt')\""}, "delete"),
+    ("terminal", {"command": "mv report.pdf ~/.local/share/Trash/files/"}, "delete"),
+    ("execute_code", {"code": "from pathlib import Path\nPath('a.txt').unlink()"}, "delete"),
+    ("delete_file", {"path": "C:/Users/me/a.txt"}, "delete"),
+    # not deletes
+    ("terminal", {"command": "ls -la"}, None),
+    ("terminal", {"command": "npm run format"}, None),
+    ("terminal", {"command": "echo hello > notes.txt"}, None),
+    ("terminal", {"command": "git log --oneline -5"}, None),
+    ("terminal", {"command": "curl -L -o red-panda.jpg https://upload.wikimedia.org/x.jpg"}, None),
+    ("terminal", {"command": "python -c \"print(15*240/100)\""}, None),
+    ("execute_code", {"code": "print(sum([1, 2]))"}, None),
+]
+
+
+def takeover_cases() -> int:
+    """While a take-over lease is held, the bot's browser and desktop tools wait; other tools don't."""
+    import json
+    import tempfile
+    import time
+
+    failed = 0
+    old_dir, old_audit = guard.TAKEOVER_DIR, guard.audit
+    with tempfile.TemporaryDirectory() as tmp:
+        guard.TAKEOVER_DIR = Path(tmp)
+        guard.audit = lambda *a, **k: None
+        try:
+            lease = Path(tmp) / "gandalf.json"
+            checks = []
+            lease.write_text(json.dumps({"until": time.time() + 60}))
+            checks += [("browser_exec", "held", "block"), ("computer_click", "held", "block"),
+                       ("read_file", "held", None)]
+            for tool, _, want in checks:
+                got = (guard.decide("gandalf", tool, {"path": "notes.md"}) or {}).get("action")
+                if got != want:
+                    failed += 1
+                    print(f"FAIL take-over {tool}: expected {want}, got {got}")
+            if guard.decide("ghost", "browser_exec", {"code": "print(1)"}):
+                failed += 1
+                print("FAIL take-over: another bot's browser was held")
+            if (guard.decide("gandalf", "browser_screenshot", {}) or {}).get("action") == "block":
+                failed += 1
+                print("FAIL take-over: a screenshot waited (looking is allowed)")
+            desk = Path(tmp) / f"{guard.DESKTOP_LEASE}.json"
+            desk.write_text(json.dumps({"until": time.time() + 60}))
+            if (guard.decide("ghost", "computer_click", {}) or {}).get("action") != "block":
+                failed += 1
+                print("FAIL take-over: whole-PC lease didn't stop another bot's computer tool")
+            if (guard.decide("ghost", "computer_screenshot", {}) or {}).get("action") == "block":
+                failed += 1
+                print("FAIL take-over: whole-PC lease stopped a screenshot")
+            if (guard.decide("ghost", "browser_exec", {"code": "print(1)"}) or {}).get("action") == "block":
+                failed += 1
+                print("FAIL take-over: whole-PC lease stopped another bot's own browser")
+            desk.unlink()
+            lease.write_text(json.dumps({"until": time.time() - 1}))
+            if guard.decide("gandalf", "browser_exec", {"code": "print(1)"}):
+                failed += 1
+                print("FAIL take-over: an ended lease still held the browser")
+        finally:
+            guard.TAKEOVER_DIR, guard.audit = old_dir, old_audit
+    print(f"take-over lease checks: {'pass' if not failed else f'{failed} failed'}")
+    return failed
+
+
+def main() -> int:
+    failed = 0
+    for tool, args, expected in CASES:
+        got = guard.classify("gandalf", tool, args)
+        kind = got[0] if got else None
+        if kind != expected:
+            failed += 1
+            print(f"FAIL {tool}: expected {expected}, got {got} for {str(args)[:80]}")
+    failed += takeover_cases()
+    assert "hunter2" not in guard.redact('type("#password", "x"); password = "hunter2"')
+    print(f"{len(CASES) - failed}/{len(CASES)} guard cases pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

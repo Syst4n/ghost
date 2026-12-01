@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "ios-actions",
+  "description": "Native action menus and Share sheet on iOS",
+  "windows": ["main"],
+  "platforms": ["iOS"],
+  "permissions": ["groove-native:allow-present", "groove-native:allow-share", "groove-native:allow-record", "groove-native:allow-copy", "groove-native:allow-haptic", "groove-native:allow-back-gesture"]
+}

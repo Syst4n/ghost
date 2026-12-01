@@ -1,0 +1,118 @@
+/** Settings → Usage on the PC and the iPhone: which models the bots used, how many tokens, and what it cost.
+ *  The hub adds it up from each bot's Hermes records (`/api/usage`); this file shapes it for both apps' bars. */
+import type { KeyCheck } from './providerKey'
+
+export interface UsageModel {
+  model: string; name: string; provider: string; cost: number; input: number; output: number; sessions: number
+  bots: string[]; estimated: boolean; subscription: boolean
+}
+export interface UsageBot { profile: string; name: string; cost: number; tokens: number; sessions: number }
+export interface UsageDay { date: string; cost: number; tokens: number }
+/** One allowance window of a subscription plan (e.g. ChatGPT/Codex "Session" and "Weekly"). */
+export interface UsageWindow { label: string; usedPercent: number | null; resetAt: number | null; detail: string | null; scope: string }
+export interface Subscription {
+  available: boolean; provider?: string; plan?: string | null; title?: string
+  windows?: UsageWindow[]; fetchedAt?: number | null; reason?: string
+}
+export interface Usage {
+  days: number
+  total: { cost: number; tokens: number; sessions: number; estimated: boolean }
+  models: UsageModel[]
+  bots: UsageBot[]
+  daily: UsageDay[]
+  openrouter: KeyCheck | null
+  subscription?: Subscription
+}
+
+const PROVIDERS: Record<string, string> = {
+  openrouter: 'OpenRouter', 'openai-codex': 'ChatGPT', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google',
+  google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', custom: 'This PC', ollama: 'This PC', zai: 'Z.ai', nous: 'Nous',
+}
+const providerName = (slug: string) => PROVIDERS[slug] ?? slug
+
+export const USAGE_RANGES = [7, 30, 90] as const
+
+export const usagePath = (days: number) => `/api/usage?days=${days}&tz=${new Date().getTimezoneOffset()}`
+
+export function money(usd: number): string {
+  if (!usd) return '$0'
+  if (usd < 0.01) return '<$0.01'
+  return usd < 100 ? `$${usd.toFixed(2)}` : `$${Math.round(usd).toLocaleString('en-US')}`
+}
+
+export function tokens(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K`
+  return String(Math.round(n))
+}
+
+/** Bars show money when anything cost money, otherwise tokens (a ChatGPT subscription costs nothing per chat). */
+export const byCost = (u: Usage) => u.total.cost > 0
+
+export interface UsageBar { key: string; label: string; detail: string; value: number; display: string }
+
+export function modelBars(u: Usage): UsageBar[] {
+  const cost = byCost(u)
+  return u.models.slice(0, 12).map((m) => ({
+    key: `${m.provider}|${m.model}`,
+    label: m.name || m.model,
+    detail: [m.subscription ? `${providerName(m.provider)} subscription` : providerName(m.provider), `${tokens(m.input + m.output)} tokens`, m.bots.join(', ')].filter(Boolean).join(' · '),
+    value: cost ? m.cost : m.input + m.output,
+    display: cost ? (m.subscription && !m.cost ? 'Included' : `${m.estimated ? '~' : ''}${money(m.cost)}`) : tokens(m.input + m.output),
+  }))
+}
+
+export function botBars(u: Usage): UsageBar[] {
+  const cost = byCost(u)
+  return u.bots.slice(0, 12).map((b) => ({
+    key: b.profile, label: b.name, detail: `${b.sessions} chat${b.sessions === 1 ? '' : 's'} · ${tokens(b.tokens)} tokens`,
+    value: cost ? b.cost : b.tokens, display: cost ? money(b.cost) : tokens(b.tokens),
+  }))
+}
+
+/** One column per day; for 90 days, one per week so the columns stay readable on a phone. */
+export function dayColumns(u: Usage): { label: string; value: number; display: string }[] {
+  const cost = byCost(u)
+  const step = u.daily.length > 31 ? 7 : 1
+  const out: { label: string; value: number; display: string }[] = []
+  for (let i = 0; i < u.daily.length; i += step) {
+    const chunk = u.daily.slice(i, i + step)
+    const value = chunk.reduce((n, d) => n + (cost ? d.cost : d.tokens), 0)
+    const first = new Date(`${chunk[0]!.date}T12:00:00`)
+    out.push({
+      label: first.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+      value,
+      display: cost ? money(value) : tokens(value),
+    })
+  }
+  return out
+}
+
+export function usageHeadline(u: Usage): string {
+  const spent = byCost(u) ? `${u.total.estimated ? 'About ' : ''}${money(u.total.cost)} spent` : 'No paid usage'
+  return `${spent} · ${tokens(u.total.tokens)} tokens · ${u.total.sessions} chat${u.total.sessions === 1 ? '' : 's'}`
+}
+
+export function creditLine(c: KeyCheck | null): string {
+  if (!c || c.valid === false || c.usage == null) return ''
+  return c.limit != null ? `OpenRouter key: ${money(c.usage)} of ${money(c.limit)} used` : `OpenRouter key: ${money(c.usage)} used in total`
+}
+
+/** "resets in 3h" / "resets Tue 14:00" for a subscription window's reset time (epoch seconds), or ''. */
+export function resetLabel(resetAt: number | null | undefined): string {
+  if (!resetAt) return ''
+  const ms = resetAt * 1000 - Date.now()
+  if (ms <= 0) return 'resets now'
+  const mins = Math.round(ms / 60000)
+  if (mins < 60) return `resets in ${mins}m`
+  const hrs = ms / 3.6e6
+  if (hrs < 24) return `resets in ${Math.round(hrs)}h`
+  const when = new Date(resetAt * 1000)
+  return `resets ${when.toLocaleDateString('en-GB', { weekday: 'short' })} ${when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+/** The plan heading, e.g. "ChatGPT Plus plan" when known, else "ChatGPT subscription". */
+export function subscriptionTitle(s: Subscription): string {
+  const who = s.provider === 'openai-codex' ? 'ChatGPT' : providerName(s.provider ?? '')
+  return s.plan ? `${who} ${s.plan} plan` : `${who} subscription`
+}

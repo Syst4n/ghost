@@ -1,0 +1,191 @@
+@media (min-width: 721px) {
+  .app {
+    --caption-width: 0px;
+    --panel-w: clamp(320px, 27vw, 386px);
+  }
+  .app:has(> .win-controls) { --caption-width: 145px; }
+  /* The chat column keeps one width whether the side panel is open or not, so opening it slides your bubbles
+     and the bot's bubbles left by the same amount instead of squeezing one side. Very narrow windows keep 480px. */
+  .stage-chat { container-type: inline-size; }
+  .stage-chat .transcript-inner,
+  .stage-chat .composer-wrap,
+  .stage-chat .banner { max-width: min(var(--column-w), max(480px, calc(100cqw - var(--panel-w) - 40px))); }
+  .tauri .stage-chat[data-panel-open='false'] .head-right { right: calc(14px + var(--caption-width)); }
+  .tauri .page-head { padding-right: calc(14px + var(--caption-width)); }
+  .tauri .panel-top { padding-right: var(--caption-width); }
+  .panel-top > .icon-btn { margin-right: 10px; }
+  /* room under the tabs before the panel's content starts (Owner, 2026-11-21) */
+  .panel-hero { padding-inline: 16px; padding-bottom: 14px; flex: none; }
+  .panel-scroll { scrollbar-gutter: stable both-edges; }
+  .panel { min-height: 0; }
+
+  .head-center .bot-title {
+    gap: 7px;
+    height: 36px;
+    padding: 0 12px 0 8px;
+    background: #202020;
+    border-color: #292929;
+    font-weight: 600;
+  }
+  .head-center .bot-title:is(:hover, :focus-visible) { background: #2a2a2a; }
+  .bot-title-chevron {
+    opacity: 0;
+    width: 0;
+    margin-left: -7px;
+    color: #a3a3a3;
+    transition: width 130ms var(--ease-out), opacity 130ms var(--ease-out), margin-left 130ms var(--ease-out);
+  }
+  .bot-title:is(:hover, :focus-visible) .bot-title-chevron {
+    opacity: 1;
+    width: 15px;
+    margin-left: 0;
+  }
+
+  .composer-wrap .composer {
+    background: #202020;
+    border-color: #353535;
+    border-radius: 26px;
+  }
+  .composer-wrap .composer:focus-within { border-color: #4a4a4a; }
+  .composer .composer-row { min-height: 43px; padding: 6px 8px; }
+  .composer .round-btn { width: 30px; height: 30px; }
+  .composer .round-btn:is(.attach-trigger, .mic) {
+    background: #292929;
+    color: #999;
+  }
+  .composer .round-btn:is(.attach-trigger, .mic):hover { background: #353535; color: #ddd; }
+  .composer .round-btn:is(.accent, .solid) { background: #f3f3f3; color: #171717; }
+  .composer .round-btn:is(.accent, .solid):hover { background: #dcdcdc; }
+  .composer-input p.is-editor-empty:first-child::before { color: #838383; }
+  .chat.dropping { background: #242424; }
+  .drop-hint { inset: 0; border: 0; border-radius: 0; background: #ffffff0a; }
+  .drop-hint > span {
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: #eee;
+    color: #202020;
+    font-size: var(--fs-base);
+    font-weight: 500;
+  }
+
+  .sidebar .section-content,
+  .sidebar .section-content[data-collapsed='true'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 230ms var(--ease-out);
+  }
+  .sidebar .section-content[data-collapsed='true'] { grid-template-rows: 0fr; }
+  .sidebar .section-body { min-width: 0; min-height: 0; overflow: clip; }
+  .sidebar :is(.section, .roster-row) { position: relative; }
+  .roster-row[data-dragging='true'] { opacity: .45; }
+  .sidebar .section[data-target='group'] > .section-head { background: #2b3036; }
+  .sidebar [data-target='before']::before,
+  .sidebar [data-target='after']::after {
+    content: '';
+    position: absolute;
+    z-index: 3;
+    inset-inline: 6px;
+    height: 2px;
+    border-radius: 2px;
+    background: #6494cb;
+    pointer-events: none;
+  }
+  .sidebar [data-target='before']::before { top: 0; }
+  .sidebar [data-target='after']::after { bottom: 0; }
+  .sidebar [draggable='true'] img { -webkit-user-drag: none; }
+
+  .settings-page .settings-back-arrow { display: none; }
+  .settings-page .settings-close { display: block; }
+  .settings-page .page-inner { max-width: 580px; }
+  .settings-page .page-section {
+    background: #242424;
+    border: 1px solid #303030;
+    border-radius: 18px;
+    padding: 17px 20px;
+  }
+  .settings-page :is(.form-grid, .stat-grid) { gap: 0; }
+  .settings-page .form-row + .form-row { border-top: 1px solid #343434; margin-top: 12px; padding-top: 12px; }
+  .settings-page .phone-setting-row:hover { color: #fff; }
+
+  .chat .transcript { animation: chat-enter 85ms var(--ease-out); }
+}
+
+@keyframes chat-enter {
+  from { opacity: .72; }
+  to { opacity: 1; }
+}
+
+@media (721px <= width <= 860px) {
+  .stage-chat[data-panel-open='true'] .chat-head { right: var(--panel-w); }
+}
+
+/* When the chat area is too narrow to give the chat 480px beside the details panel (a half-screen window, a wide
+   sidebar), the panel slides over the chat instead of pushing it: pushing squeezed the bubbles into one letter
+   per line, with text drawn on top of the composer. */
+@media (min-width: 721px) {
+  @container (max-width: 880px) {
+    .stage-chat[data-panel-open='true'] > .chat { margin-right: 0; }
+    .stage-chat[data-panel-open='true'] .chat-head { right: var(--panel-w); }
+    .panel-slot.desk.open { box-shadow: -16px 0 40px rgba(0, 0, 0, 0.5); }
+  }
+}
+
+@media (max-width: 720px) {
+  .app:has(> .win-controls) { --safe-top: 49px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .section-content, .bot-title-chevron { transition: none; }
+  .chat .transcript { animation: none; }
+}
+
+.site-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  flex: none;
+}
+.link .site-icon { margin-inline-end: 5px; vertical-align: -2px; }
+.site-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 20%; }
+.shared-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(420px, 100%);
+  min-width: 0;
+  min-height: 60px;
+  padding: 11px 14px;
+  border: 1px solid var(--bubble-border);
+  border-radius: 19px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--t-fast) var(--ease-out);
+}
+.shared-link:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.shared-link .site-icon { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); }
+.shared-link .site-icon img { border-radius: inherit; }
+.shared-link .site-icon svg { width: 18px; height: 18px; }
+.shared-link-text { display: grid; min-width: 0; gap: 2px; }
+.shared-link-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-link-text > strong { font-weight: 600; color: color-mix(in srgb, var(--accent) 55%, #fff); }
+.shared-link-text > span { color: var(--text-3); font-size: var(--fs-sm); }
+
+/* A message sent while the bot was answering, handed to that answer (steering). */
+.steer-note { align-self: flex-end; margin: 2px 6px 0; font-size: 11px; color: var(--text-3, #8e8e93); }
+.local-models { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2, rgba(255,255,255,0.04)); }
+.local-models-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+/* The description takes the room and the button keeps its width; on a narrow phone the button drops below. */
+.local-models-head > div { flex: 1 1 240px; min-width: 0; }
+.local-models-head > .pill-btn { flex: none; white-space: nowrap; }
+.runaway-num { width: 70px; padding: 4px 8px; display: inline-block; text-align: right; }
+.owner-rules { display: flex; flex-direction: column; gap: 8px; }
+.owner-rules textarea { width: 100%; resize: vertical; }
+.owner-rules + .owner-rules { margin-top: 18px; }
+/* the hint above each list is read in full, never cut to two lines */
+.owner-rules > .tile-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* settings notes (GPU, iPhone updates and their error messages, memory keeper) are read in full too */
+.local-models .tile-desc, .memory-keeper .tile-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }

@@ -1,0 +1,135 @@
+name: Build release downloads
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            platform: windows-x64
+            args: --bundles nsis
+            bundle: app/src-tauri/target/release/bundle/nsis/*-setup.exe
+          - runner: macos-26
+            platform: macos-apple-silicon
+            args: --config src-tauri/tauri.macos.conf.json --target aarch64-apple-darwin --bundles dmg
+            bundle: app/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          - runner: macos-26
+            platform: macos-intel
+            args: --config src-tauri/tauri.macos.conf.json --target x86_64-apple-darwin --bundles dmg
+            bundle: app/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.11.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Install macOS Rust targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+      - name: Build desktop installer
+        working-directory: app
+        env:
+          APPLE_SIGNING_IDENTITY: '-'
+        run: pnpm tauri build ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: ${{ matrix.bundle }}
+          if-no-files-found: error
+
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx expo prebuild --platform ios --clean
+      - name: Build unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cd ios
+          workspaces=(*.xcworkspace)
+          [[ ${#workspaces[@]} -eq 1 ]]
+          workspace="${workspaces[0]}"
+          xcodebuild -workspace "$workspace" -scheme "${workspace%.xcworkspace}" -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > xcode.log 2>&1 \
+            || { tail -n 150 xcode.log; exit 1; }
+          apps=(build/Build/Products/Release-iphoneos/*.app)
+          [[ ${#apps[@]} -eq 1 ]]
+          mkdir Payload
+          cp -R "${apps[0]}" Payload/
+          zip -qry ../Ghost-Bot-iPhone-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone
+          path: mobile/Ghost-Bot-iPhone-unsigned.ipa
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.11.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: app
+      - run: zip -qr ../Ghost-Bot-Web.zip dist
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: Ghost-Bot-Web.zip
+          if-no-files-found: error
+  publish:
+    needs: [desktop, iphone, web]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+      - name: Publish beta and available downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_RESULT: ${{ needs.desktop.result }}
+          IPHONE_RESULT: ${{ needs.iphone.result }}
+        run: |
+          printf '\nDesktop build status: %s\n\niPhone build status: %s\n' "$DESKTOP_RESULT" "$IPHONE_RESULT" >> .github/release-notes.md
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Ghost Bot $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+          find downloads -type f -print0 | xargs -0 -r gh release upload "$GITHUB_REF_NAME" --clobber

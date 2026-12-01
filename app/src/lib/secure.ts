@@ -1,0 +1,107 @@
+/**
+ * Secure asks from Hermes (PC and iPhone): a bot needs a sign-in code, a login to save, the password manager's
+ * master password, a key for a skill, or the computer's admin password. Hermes sends them as JSON-RPC requests
+ * (method + id) through the hub; the card answers with result {value}. "" means skipped. What is typed goes
+ * straight to Hermes on the PC; it never enters the chat, a model or a log.
+ */
+export interface SecureField { name: string; label: string; secret: boolean; numeric?: boolean; placeholder?: string; autoComplete?: string }
+
+export interface SecureAsk {
+  id: string
+  profile: string
+  method: string
+  title: string
+  detail: string
+  fields: SecureField[]
+  submit: string
+  status: 'open' | 'sent' | 'skipped' | 'withdrawn'
+  at: number
+}
+
+const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+
+/** The card for one request, or null when Groove can't show that kind (the app then declines it). */
+export function secureAsk(profile: string, frame: { id?: unknown; method?: unknown; params?: Record<string, unknown> }): SecureAsk | null {
+  const id = frame.id === undefined || frame.id === null ? '' : String(frame.id)
+  const p = frame.params ?? {}
+  const base = { id, profile, method: String(frame.method ?? ''), status: 'open' as const, at: Date.now() }
+  if (!id) return null
+  switch (base.method.replace(/\.request$/, '')) {
+    case 'vault.code': {
+      const site = s(p.site)
+      return { ...base, title: site ? `Code for ${site}` : 'Sign-in code', detail: s(p.hint) || 'Type the code you got by text, email or your authenticator app.',
+        fields: [{ name: 'value', label: 'Code', secret: false, numeric: true, placeholder: '123456', autoComplete: 'one-time-code' }], submit: 'Send code' }
+    }
+    case 'vault.save_login': {
+      const site = s(p.site) || s(p.origin)
+      return { ...base, title: `Save a login${site ? ` for ${site}` : ''}`, detail: `Saved in the vault on your PC${s(p.origin) ? ` for ${s(p.origin)} only` : ''}. The bot never sees the password.`,
+        fields: [
+          { name: 'identifier', label: 'Email, phone or username', secret: false, autoComplete: 'username' },
+          { name: 'password', label: 'Password', secret: true, autoComplete: 'current-password' },
+        ], submit: 'Save login' }
+    }
+    case 'vault.unlock_prompt':
+      return { ...base, title: `Unlock ${s(p.display_name) || 'the password manager'}`, detail: 'Used once to unlock it on your PC. Not saved.',
+        fields: [{ name: 'value', label: 'Master password', secret: true, autoComplete: 'current-password' }], submit: 'Unlock' }
+    case 'secret':
+      return { ...base, title: s(p.env_var) ? `Key needed: ${s(p.env_var)}` : 'Key needed', detail: s(p.prompt) || 'A skill needs this to work. Saved on your PC.',
+        fields: [{ name: 'value', label: 'Value', secret: true }], submit: 'Save' }
+    case 'sudo':
+      return { ...base, title: 'Admin password needed', detail: s(p.command) ? `To run: ${s(p.command)}` : 'A command needs the computer\'s admin password. Used once, not saved.',
+        fields: [{ name: 'value', label: 'Password', secret: true, autoComplete: 'current-password' }], submit: 'Send' }
+    default:
+      return null
+  }
+}
+
+/** The answer Hermes expects for the typed values. */
+export function secureValue(ask: SecureAsk, values: Record<string, string>): string {
+  if (ask.method === 'vault.save_login') return JSON.stringify({ identifier: (values.identifier ?? '').trim(), password: values.password ?? '' })
+  if (ask.method === 'vault.code') return (values.value ?? '').replace(/\s+/g, '')
+  return values.value ?? ''
+}
+
+export const secureReady = (ask: SecureAsk, values: Record<string, string>) => ask.fields.every((f) => (values[f.name] ?? '').trim().length > 0)
+
+/** A reply frame: the value, or "" to skip. */
+export const secureReply = (id: string, value: string) => ({ jsonrpc: '2.0', id, result: { value } })
+
+/** Hermes' "no window shows this chat" answer, for asks Groove can't show. */
+export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { code: 4404, message: 'Groove can not show this request' } })
+
+/**
+ * A bot asked Owner to sign in to a connector (botctl signin): the link opens the service's own sign-in page.
+ * kind "takeover" (botctl takeover): the bot wants him to drive its browser himself for a step (see takeover.ts).
+ */
+export interface SignInCard { id: string; kind?: 'signin' | 'takeover' | 'save-login'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string; site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped' }
+
+export const connectorName = (slug: string) =>
+  ({ gmail: 'Gmail', github: 'GitHub', googledrive: 'Google Drive', googlecalendar: 'Google Calendar', notion: 'Notion', slack: 'Slack', outlook: 'Outlook' } as Record<string, string>)[slug] ??
+  slug.replace(/[-_.]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+
+/** Hermes' answer for the sign-in: connected, still waiting, or failed. */
+export type SignInState = 'waiting' | 'connected' | 'failed'
+export const signInState = (r: { settled?: boolean; state?: string }): SignInState =>
+  /connected|active|ok|success/i.test(r.state ?? '') ? 'connected' : /fail|error|denied|expired/i.test(r.state ?? '') ? 'failed' : r.settled ? 'connected' : 'waiting'
+
+
+export type SignInRow = { kind: 'signin'; id: string; card: SignInCard; ts: number }
+
+/** Cards use their creation time, not the time they were dismissed or fetched. */
+export function placeSignIns<T extends { kind: string }>(
+  rows: T[], cards: SignInCard[], profile: string,
+): (T | SignInRow)[] {
+  const timeline: (T | SignInRow)[] = rows.slice()
+  const now = Date.now()
+  const inChat = cards.filter((card) => card.profile === profile && now - card.at < 3_600_000)
+  for (const card of inChat.sort((a, b) => a.at - b.at)) {
+    const ts = card.at / 1000
+    const next = timeline.findIndex((row) => {
+      // A later user message starts a different turn. Keep the card ahead of its reply.
+      return (row.kind === 'user' || row.kind === 'assistant' || row.kind === 'incoming') &&
+        'ts' in row && typeof row.ts === 'number' && row.ts > ts
+    })
+    timeline.splice(next === -1 ? timeline.length : next, 0, { kind: 'signin', id: `signin-${card.id}`, card, ts })
+  }
+  return timeline
+}

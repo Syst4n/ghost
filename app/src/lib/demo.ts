@@ -1,0 +1,419 @@
+/**
+ * Built-in demo backend: the same REST paths and gateway methods the hub serves, answered from
+ * memory. Used when no hub is reachable (design work, the public web preview, first look on a
+ * phone before pairing). Nothing here leaves the page.
+ */
+import type { HubMessage } from './hub'
+import type { Bot, ModelPolicy, Routine } from '../types'
+
+const now = () => Date.now() / 1000
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const single = (provider: string, model: string): ModelPolicy => ({ mode: 'single', fast: { provider, model }, deep: { provider, model } })
+const auto: ModelPolicy = { mode: 'auto', fast: { provider: 'ollama', model: 'qwen2.5:3b' }, deep: { provider: 'openai-codex', model: 'gpt-5.5' } }
+
+function bot(profile: string, name: string, role: string, section: string | null, color: string, shape: string, extra: Partial<Bot> = {}): Bot {
+  return {
+    profile, name, role, section, featured: false, hidden: false, color, shape, order: 0, avatar: null,
+    description: role, model: { provider: 'openai-codex', model: 'gpt-5.5' }, models: auto, preview: null, lastActive: now(), ...extra,
+  }
+}
+
+const BOTS: Bot[] = [
+  bot('maestro', 'Maestro', 'Coordinator', null, '#E8A33D', 'crown', { featured: true }),
+  bot('echo', 'Echo', 'Personal life', 'Studio', '#3B8CF5', 'disc'),
+  bot('riff', 'Riff', 'Prompt craft', 'Ops', '#FC4C5C', 'pick'),
+  bot('scout', 'Scout', 'Shopping', 'Ops', '#9AA3AD', 'hood', { models: single('ollama', 'qwen-hauhau-9b') }),
+  bot('relay', 'Relay', 'Phone actions', 'Ops', '#6C5CE0', 'shield'),
+  bot('lumen', 'Lumen', 'Lights', 'Ops', '#F4F1EA', 'spark', { models: single('ollama', 'qwen2.5:3b') }),
+  bot('atlas', 'Atlas', 'Work', 'Work', '#C98F52', 'gem'),
+  bot('sage', 'Sage', 'Tutor', 'Work', '#905AFB', 'cloud'),
+]
+
+type Row = Record<string, any>
+const u = (text: string, ago: number): Row => ({ role: 'user', text, timestamp: now() - ago })
+const a = (text: string, ago: number, extra: Row = {}): Row => ({ role: 'assistant', text, timestamp: now() - ago, ...extra })
+
+const HISTORY: Record<string, Row[]> = {
+  maestro: [
+    u('Morning. What is on today?', 9000),
+    a('Three things on the board:\n\n1. **Atlas** has the shift summary ready.\n2. **Scout** found the air purifier at a lower price.\n3. **Lumen** will warm the desk lights at sunset.\n\nWant me to pull any of them up?', 8990),
+    u('Ask @scout for the purifier link', 8000),
+    a('', 7995, { tool_calls: [{ id: 'c1', function: { name: 'message_agent', arguments: '{"target":"scout","message":"Send the purifier link and price."}' } }] }),
+    { role: 'tool', tool_call_id: 'c1', content: '{"to":"scout","reply":"Levoit Core 400S, 749 AED, in stock. https://example.com/levoit-core-400s","status":"settled"}', timestamp: now() - 7990 },
+    a('@scout has it: Levoit Core 400S at 749 AED, in stock. I can have Scout order it when you say go.\n\nhttps://example.com/levoit-core-400s', 7985),
+    u('Send me the shift summary from @atlas', 7000),
+    a('', 6995, { tool_calls: [{ id: 'c2', function: { name: 'message_agent', arguments: '{"target":"atlas","message":"Send the shift summary file."}' } }] }),
+    { role: 'tool', tool_call_id: 'c2', content: '{"to":"atlas","reply":"Saved it: C:\\\\Users\\\\you\\\\Documents\\\\Groove\\\\Shift summary.pdf","status":"settled"}', timestamp: now() - 6990 },
+    a('Here is the shift summary from @atlas:\n\nC:\\Users\\you\\Documents\\Groove\\Shift summary.pdf', 6985),
+  ],
+  sage: [
+    u('Why would I learn prompting if I can tell an AI to write the prompt?', 4000),
+    a('You can tell an AI to write the prompt. For production work, that is already Riff\'s job, not yours.\n\nWhat you can\'t hand off is knowing whether the prompt, or the output, is what you meant. If "cinematic" and "professional" still feel like clear direction to you, they will also feel clear when an AI writes them into a longer prompt. You get a polished guess, not your taste.\n\nThe rewrite is still waiting when you want it: `Make this photo cinematic`: night, desk, record playing, lamp on.', 3990),
+  ],
+  echo: [u('What is tomorrow like?', 20000), a('Tomorrow is a 05:00 to 11:00 shift, then free. Gym is booked for 17:30.', 19990)],
+  riff: [a('Here is how this setup works, in short: tell me the job, I write the prompt, you approve it.', 50000)],
+  scout: [a('Mission complete. The Levoit order is placed and arrives Thursday.', 30000)],
+  relay: [a('Draft SMS is ready on your phone. Say send when you want it out.', 60000)],
+  lumen: [a('Both lights confirmed warm white at 40%.', 26000), a('Sunset is at 17:41 today. How should the desk lights change?\n\n```choices\nWarm white at 40%\nCandle light at 20%\nLeave them as they are\n```', 25000)],
+  atlas: [a('Yes. Silver tier members get lounge access on that fare.', 70000)],
+}
+
+const ROUTINES: Record<string, Routine[]> = {
+  maestro: [
+    { id: 'r1', name: 'Morning brief', schedule: 'Every day at 07:00', enabled: true, next: null },
+    { id: 'r2', name: 'Weekly review', schedule: 'Sundays at 18:00', enabled: false, next: null },
+  ],
+  lumen: [{ id: 'r3', name: 'Sunset warm lights', schedule: 'Every day at sunset', enabled: true, next: null }],
+}
+
+const DEMO_FILES: Record<string, { id: string; name: string; mime: string; size: number; ts: number; url: string; source: string }[]> = {
+  maestro: [{ id: 'f1', name: 'Q3 plan.pdf', mime: 'application/pdf', size: 482000, ts: Date.now() / 1000 - 86400, url: '', source: 'sent' },
+    { id: 'p1', name: 'q3-budget.page.tsx', mime: 'text/plain', size: 4200, ts: Date.now() / 1000 - 2 * 3600, url: '', source: 'made' }],
+  lumen: [{ id: 'f2', name: 'living-room.jpg', mime: 'image/jpeg', size: 1210000, ts: Date.now() / 1000 - 3 * 86400, url: '', source: 'sent' }],
+}
+
+/** Hosted apps for the demo's Connect apps screen (account-wide in Hermes). */
+const DEMO_APPS = [
+  { slug: 'gmail', name: 'Gmail', description: 'Read, search and draft email.', category: 'Productivity', logo: null, connected: true, status: 'connected', enabled: true },
+  { slug: 'google-calendar', name: 'Google Calendar', description: 'Search events and schedule meetings.', category: 'Productivity', logo: null, connected: true, status: 'connected', enabled: true },
+  { slug: 'notion', name: 'Notion', description: 'Search and update pages and databases.', category: 'Productivity', logo: null, connected: true, status: 'connected', enabled: true },
+  { slug: 'google-drive', name: 'Google Drive', description: 'Search, read and share files.', category: 'Files', logo: null, connected: false, status: null, enabled: true },
+  { slug: 'slack', name: 'Slack', description: 'Read channels and send messages.', category: 'Communication', logo: null, connected: false, status: null, enabled: true },
+  { slug: 'github', name: 'GitHub', description: 'Issues, pull requests and code search.', category: 'Developer', logo: null, connected: false, status: null, enabled: true },
+  { slug: 'spotify', name: 'Spotify', description: 'Play music and build playlists.', category: 'Media', logo: null, connected: false, status: null, enabled: true },
+]
+
+const REPLIES = [
+  'Done. I kept it short so you can scan it:\n\n- The first pass is finished and checked.\n- Nothing needed your sign-off.\n- I saved the detail to memory so the next step starts from here.',
+  'Fair point. Here is the plain version.\n\n**What changes:** only the part you named.\n\n**What stays:** everything else, including the tone you approved yesterday.\n\nSay the word and I will apply it.',
+  'Here is a quick table:\n\n| Option | Cost | Speed |\n| --- | --- | --- |\n| Local 9B | free | fast for short answers |\n| Codex | subscription | best for hard problems |\n\nI would use the local model for quick questions and Codex when reasoning matters.',
+  'On it. A small example:\n\n```python\ndef tempo(bpm: int) -> float:\n    """Seconds per beat."""\n    return 60 / bpm\n```\n\nThat is the whole idea. Want the full script?',
+]
+
+export class DemoBackend {
+  private reactions: Record<string, Record<string, { emoji: string; actor: string }[]>> = {}
+  private bots = BOTS.map((b) => ({ ...b }))
+  private sections = ['Studio', 'Ops', 'Work']
+  private turn = 0
+  private running: Record<string, boolean> = {}
+  private resetProfiles = new Set<string>()
+  private approvals = 'smart'
+  private vault: any[] = [
+    { key: 'login|amazon|https://www.amazon.ae', kind: 'login', label: 'Amazon', origin: 'https://www.amazon.ae', username: 'you@example.com', hint: 'Personal shopping', bots: [] as string[] },
+    { key: 'card|main visa|', kind: 'card', label: 'Main Visa', origin: '', brand: 'Visa', last4: '4242', exp_month: '07', exp_year: '2029', hint: 'Use for work purchases', bots: ['maestro'] },
+  ]
+
+  constructor(private emit: (msg: HubMessage) => void) {
+    for (const b of this.bots) {
+      const rows = HISTORY[b.profile] ?? []
+      const last = [...rows].reverse().find((r) => r.text)
+      b.preview = last?.text?.replace(/[*_`#|]/g, '').replace(/\s+/g, ' ').slice(0, 90) ?? null
+      if (last?.timestamp) b.lastActive = last.timestamp
+    }
+  }
+
+  async rest(path: string, body?: any): Promise<any> {
+    const url = new URL(path, 'http://demo')
+    const q = url.searchParams
+    switch (url.pathname) {
+      case '/api/roster':
+        return { sections: [...this.sections], bots: this.bots.map((item) => ({ ...item })), user: { name: 'You' } }
+      case '/api/health':
+        return {
+          hub: 'demo', hostname: 'This device', os: 'Demo',
+          hermes: { version: 'Demo data (no hub connected)', home: '', links: [] },
+          servers: { ollama: { up: true, models: ['qwen2.5:3b', 'qwen-hauhau-9b'], loaded: [] } },
+          gpu: { name: 'Demo GPU', vramTotalMiB: 8188, vramUsedMiB: 2100, utilization: 3, temperatureC: 48 },
+        }
+      case '/api/approval-rules':
+        return { rules: q.get('kind') === 'allow' ? [] : ['send email', 'git push'], max: 20 }
+      case '/api/signins':
+        return { signins: [] }
+      case '/api/router':
+        return { enabled: false, model: '' }
+      case '/api/takeover/status':
+        return { open: false, held: false }
+      case '/api/knowledge':
+        return {
+          folder: 'C:\\Users\\you\\AppData\\Local\\hermes\\knowledge',
+          pages: [
+            { name: 'index.md', title: 'What the bots know (index)', lines: 3, updated: Date.now() / 1000 - 600, path: 'C:\\knowledge\\index.md' },
+            { name: 'travel.md', title: 'Travel', lines: 4, updated: Date.now() / 1000 - 3600, path: 'C:\\knowledge\\travel.md' },
+          ],
+        }
+      case '/api/memory':
+        return {
+          enabled: body?.enabled ?? true, model: body?.model || 'bot', chosen: body?.model ?? '', models: ['qwen2.5:3b'], suggested: 'bot',
+          lastRun: Date.now() / 1000 - 600, folder: 'C:\\Users\\you\\AppData\\Local\\hermes\\knowledge',
+          recent: [{ at: Date.now() / 1000 - 600, bot: 'Ghost', line: 'shopping.md: - 2026-11-17: ASUS Dual 5070 OC ordered on amazon.ae, arrives 19 Nov [until 2026-11-26] (from: chat with Ghost, memory keeper)' }],
+          ran: body?.run ? { bot: 'Ghost', saved: [] } : null,
+        }
+      case '/api/vault':
+      case '/api/vault/item':
+      case '/api/vault/item/delete': {
+        const all = this.bots.map((b) => b.profile)
+        for (const v of this.vault) if (!v.bots.length) v.bots = [...all]
+        if (url.pathname === '/api/vault' && body) {
+          const s = body.secret ?? {}
+          const digits = String(s.card_number ?? '').replace(/\D/g, '')
+          const [m, y] = String(s.expiry ?? '').split('/')
+          const origin = body.origin ? `https://${String(body.origin).replace(/^https?:\/\//, '').split('/')[0]}` : ''
+          this.vault.push({ key: `${body.kind}|${body.label}|${origin}|${Date.now()}`, kind: body.kind, label: body.label || (digits ? `Visa •••• ${digits.slice(-4)}` : origin.replace('https://', '') || 'Home'),
+            origin, username: s.username, last4: digits.slice(-4) || undefined, brand: digits ? 'Visa' : undefined, exp_month: m, exp_year: y, city: s.city, country: s.country,
+            hint: body.hint ?? '', bots: body.bots?.length ? body.bots : all })
+        }
+        if (url.pathname === '/api/vault/item') this.vault = this.vault.map((v) => v.key === body.key ? { ...v, hint: body.hint ?? '' } : v)
+        if (url.pathname === '/api/vault/item/delete') this.vault = this.vault.filter((v) => v.key !== body.key)
+        return { ok: true, items: this.vault.map((v) => ({ ...v })), bots: all, unreachable: [] }
+      }
+      case '/api/owner-facts':
+        return { facts: [], max: 40 }
+      case '/api/owner-rules':
+        return { rules: [] }
+      case '/api/phone-update':
+      case '/api/phone-update/publish':
+        return { runtimeVersion: '0.1.4', approval: true, released: null, upToDate: true, latest: { commit: '00276e1', createdAt: new Date().toISOString() }, status: { state: 'idle' } }
+      case '/api/local-models':
+        return { hold: '30m', loaded: [{ name: 'qwen-hauhau-9b', sizeVram: 6.1 * 1024 ** 3, size: 6.4 * 1024 ** 3, expiresAt: new Date(Date.now() + 22 * 60000).toISOString(), busy: [] }] }
+      case '/api/local-models/unload':
+        return { ok: true, unloaded: ['qwen-hauhau-9b'], busy: [] }
+      case '/api/models':
+        return {
+          providers: [
+            { slug: 'ollama', name: 'Ollama (this PC)', authenticated: true, kind: 'local', models: ['qwen2.5:3b', 'qwen-hauhau-9b', 'gemma4:12b'] },
+            { slug: 'openai-codex', name: 'ChatGPT (Codex subscription)', authenticated: true, kind: 'cloud', models: ['gpt-5.5', 'gpt-5.5-codex', 'gpt-5.5-mini'] },
+            { slug: 'openrouter', name: 'OpenRouter', authenticated: false, kind: 'cloud', models: [] },
+          ],
+        }
+      case '/api/usage': {
+        const days = Number(q.get('days') ?? 30)
+        const daily = Array.from({ length: days }, (_, i) => {
+          const d = new Date(Date.now() - (days - 1 - i) * 86400000)
+          const cost = Math.round((0.05 + Math.abs(Math.sin(i * 1.7)) * 0.4) * 100) / 100
+          return { date: d.toISOString().slice(0, 10), cost, tokens: Math.round(cost * 400000) }
+        })
+        const cost = daily.reduce((n, d) => n + d.cost, 0)
+        return {
+          days, daily,
+          total: { cost, tokens: daily.reduce((n, d) => n + d.tokens, 0), sessions: days * 3, estimated: false },
+          models: [
+            { model: 'moonshotai/kimi-k3', name: 'Kimi K3', provider: 'openrouter', cost: cost * 0.6, input: 2.1e6, output: 3.2e5, sessions: days, bots: ['Pace'], estimated: false, subscription: false },
+            { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: cost * 0.4, input: 1.4e6, output: 2.1e5, sessions: days, bots: ['Lyrics', 'Gandalf'], estimated: false, subscription: false },
+            { model: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex', cost: 0, input: 3.3e6, output: 4e5, sessions: days, bots: ['Ghost'], estimated: false, subscription: true },
+          ],
+          bots: [
+            { profile: 'pace', name: 'Pace', cost: cost * 0.6, tokens: 2.4e6, sessions: days },
+            { profile: 'lyrics', name: 'Lyrics', cost: cost * 0.3, tokens: 1.2e6, sessions: days },
+            { profile: 'gandalf', name: 'Gandalf', cost: cost * 0.1, tokens: 4e5, sessions: days },
+          ],
+          openrouter: { valid: true, usage: 3.42, limit: 10, remaining: 6.58 },
+        }
+      }
+      case '/api/interim':
+        return { interim: [] }
+      case '/api/reactions':
+        return { reactions: this.reactions[q.get('profile') ?? ''] ?? {} }
+      case '/api/reactions/toggle': {
+        const map = (this.reactions[body.profile] ??= {})
+        const list = (map[body.key] ??= [])
+        const at = list.findIndex((r) => r.emoji === body.emoji && r.actor === 'user')
+        if (at >= 0) list.splice(at, 1)
+        else list.push({ emoji: body.emoji, actor: 'user' })
+        return { ok: true, on: at < 0 }
+      }
+      case '/api/messages/delete':
+        return { ok: true }
+      case '/api/routines':
+        return { routines: ROUTINES[q.get('profile') ?? ''] ?? [] }
+      case '/api/routines/toggle': {
+        const rows = ROUTINES[body.profile] ?? []
+        const row = rows.find((r) => r.id === body.id)
+        if (row) row.enabled = body.enabled
+        return { routines: rows }
+      }
+      case '/api/skills':
+        return {
+          skills: [
+            { name: 'shift-handover', description: 'Learned from chats: turn the day\u2019s notes into a handover summary.', source: 'bot', category: '', path: '' },
+            { name: 'home-lights', description: 'Control the room lights by scene or brightness.', source: 'external', category: 'home', path: '' },
+            { name: 'bag-calculator', description: 'Work out baggage allowance and excess fees.', source: 'external', category: 'work', path: '' },
+            { name: 'routines', description: 'Create, pause and edit scheduled jobs.', source: 'shared', category: 'core', path: '' },
+            { name: 'web-research', description: 'Search, read and cite sources.', source: 'shared', category: 'core', path: '' },
+          ],
+        }
+      case '/api/connectors/overview':
+        return { connectors: [
+          { name: 'composio', bots: [{ profile: 'maestro', signedIn: true }, { profile: 'scout', signedIn: false }] },
+          { name: 'gmail', bots: [{ profile: 'maestro', signedIn: true }] },
+        ] }
+      case '/api/connectors':
+        return {
+          hosted: DEMO_APPS.map((a) => ({ ...a })),
+          catalog: [],
+          plugins: [],
+          connectors: [
+            { name: 'gmail', enabled: true, transport: 'http' },
+            { name: 'notion', enabled: true, transport: 'http' },
+            { name: 'github', enabled: false, transport: 'stdio' },
+          ],
+          toolsets: [
+            { name: 'memory', label: 'Memory', enabled: true, description: 'Long-term memory' },
+            { name: 'web', label: 'Web', enabled: true, description: 'Search and read the web' },
+            { name: 'computer', label: 'Computer', enabled: false, description: 'Control this PC' },
+          ],
+        }
+      case '/api/connectors/connect': {
+        const app = DEMO_APPS.find((a) => a.slug === body.slug)
+        if (app) app.connected = true
+        return { settled: true, state: 'connected' }
+      }
+      case '/api/abilities':
+        if (body?.approvals) this.approvals = body.approvals
+        return { profile: body?.profile ?? q.get('profile') ?? 'default', approvals: { mode: this.approvals } }
+      case '/api/library':
+        return { items: DEMO_FILES[q.get('profile') ?? ''] ?? [] }
+      case '/api/unfurl':
+        return { url: q.get('url'), title: 'Levoit Core 400S Smart Air Purifier', description: 'Covers large rooms, quiet sleep mode, washable pre-filter.', site: 'example.com', image: null, favicon: null }
+      case '/api/bots': {
+        const b = this.bots.find((x) => x.profile === body.profile)
+        if (b) Object.assign(b, body.meta ?? {}, body.description !== undefined ? { description: body.description } : {})
+        this.emit({ type: 'roster' })
+        return { ok: true }
+      }
+      case '/api/bots/new': {
+        const profile = String(body.name).toLowerCase().replace(/[^a-z0-9]+/g, '-')
+        this.bots.push(bot(profile, body.name, body.role || 'Specialist', body.section ?? null, body.color ?? '#905AFB', body.shape ?? 'disc', { preview: null }))
+        this.emit({ type: 'roster' })
+        return { ok: true, profile }
+      }
+      case '/api/bots/models': {
+        const b = this.bots.find((x) => x.profile === body.profile)
+        if (b) {
+          b.models = body.models
+          b.model = body.models.mode === 'deep' ? body.models.deep : body.models.fast
+        }
+        this.emit({ type: 'roster' })
+        return { ok: true, models: body.models }
+      }
+      case '/api/bots/thinking': {
+        const b = this.bots.find((x) => x.profile === body.profile)
+        if (b && (body.tier === 'fast' || body.tier === 'deep')) b.tierThinking = { ...b.tierThinking, [body.tier]: body.level }
+        else if (b) b.thinking = body.level
+        this.emit({ type: 'roster' })
+        return { ok: true, level: body.level, note: 'all of this bot\'s chats and routines' }
+      }
+      case '/api/sections':
+        this.sections = body.sections
+        this.emit({ type: 'roster' })
+        return { ok: true, sections: this.sections }
+      case '/api/roster/move': {
+        const { id, before, section } = body
+        if (id === before) return { ok: true }
+        if (body.kind === 'group') {
+          const groups = this.sections.filter((name) => name !== id)
+          groups.splice(before ? groups.indexOf(before) : groups.length, 0, id)
+          this.sections = groups
+        } else {
+          const moving = this.bots.find((item) => item.profile === id)
+          if (!moving) return { error: 'Unknown bot' }
+          const peers = this.bots.filter((item) => item !== moving && !item.hidden && !item.featured &&
+            (this.sections.includes(item.section ?? '') ? item.section : null) === section)
+          peers.sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
+          peers.splice(before ? peers.findIndex((item) => item.profile === before) : peers.length, 0, moving)
+          Object.assign(moving, { section, featured: false })
+          peers.forEach((item, index) => { item.order = index + 1 })
+        }
+        this.emit({ type: 'roster' })
+        return { ok: true }
+      }
+      case '/api/user':
+        return { ok: true, user: body }
+      case '/api/chat/send':
+        void this.reply(body)
+        return { ok: true, inputId: `demo${this.turn}`, sessionId: body.sessionId, tier: body.tier === 'deep' ? 'deep' : 'fast', reason: 'demo', sentText: body.text }
+      default:
+        return {}
+    }
+  }
+
+  async call(profile: string, method: string, params: Record<string, any>): Promise<any> {
+    switch (method) {
+      case 'session.list':
+        return { sessions: [{ id: `demo-${profile}` }] }
+      case 'session.resume':
+        return { session_id: `demo-${profile}`, messages: this.resetProfiles.has(profile) ? [] : HISTORY[profile] ?? [], execution_generation: 1, revision: 1 }
+      case 'session.mutate':
+        if (params.operation === 'reset') this.resetProfiles.add(profile)
+        return { ok: true }
+      case 'session.interrupt':
+        this.running[profile] = false
+        return { ok: true }
+      case 'clarify.respond':
+      case 'approval.respond':
+        void this.afterChoice(profile, String(params.answer ?? params.choice))
+        return { ok: true }
+      default:
+        return {}
+    }
+  }
+
+  async upload(file: Blob, name: string) {
+    return { id: `up${Date.now()}`, name, mime: file.type || 'application/octet-stream', size: file.size, url: URL.createObjectURL(file) }
+  }
+
+  private event(profile: string, type: string, payload: Record<string, any> = {}) {
+    this.emit({ type: 'event', profile, event: { type, session_id: `demo-${profile}`, execution_generation: 1, payload } })
+  }
+
+  private async stream(profile: string, text: string) {
+    const parts = text.match(/\S+\s*|\s+/g) ?? [text]
+    for (const part of parts) {
+      if (!this.running[profile]) break
+      this.event(profile, 'message.delta', { text: part })
+      await wait(14 + Math.random() * 26)
+    }
+  }
+
+  private async reply(body: { profile: string; text: string }) {
+    const { profile, text } = body
+    this.running[profile] = true
+    HISTORY[profile] = [...(HISTORY[profile] ?? []), u(text, 0)]
+    await wait(180)
+    this.event(profile, 'message.start')
+    await wait(500)
+    const lowered = text.toLowerCase()
+    const mention = /@([\w-]+)/.exec(lowered)?.[1]
+    const target = mention && this.bots.find((b) => b.profile === mention || b.name.toLowerCase() === mention)
+    let answer = REPLIES[this.turn++ % REPLIES.length]
+    if (target && target.profile !== profile) {
+      const callId = `call${this.turn}`
+      this.event(profile, 'tool.start', { tool_name: 'message_agent', tool_call_id: callId, args: { target: target.profile, message: text } })
+      await wait(1100)
+      this.event(profile, 'tool.complete', { tool_call_id: callId, result: JSON.stringify({ to: target.profile, reply: `Got it. ${target.name} here: this is handled, details are in my chat.`, status: 'settled' }) })
+      answer = `@${target.profile} picked it up and confirmed. I will tell you when the result lands.`
+    } else if (/\b(choose|option|which)\b/.test(lowered)) {
+      this.event(profile, 'clarify.request', { prompt_id: `p${this.turn}`, question: 'Which one should I go with?', choices: ['Local model', 'Codex', 'Decide for me'] })
+      return
+    } else if (/\b(search|find|look up)\b/.test(lowered)) {
+      const callId = `call${this.turn}`
+      this.event(profile, 'tool.start', { tool_name: 'web_search', tool_call_id: callId, args: { query: text } })
+      await wait(900)
+      this.event(profile, 'tool.complete', { tool_call_id: callId, result: '3 results' })
+      answer = 'I found it. The best match is the [Levoit Core 400S](https://example.com/levoit-core-400s) at 749 AED, in stock with delivery on Thursday.'
+    }
+    await this.stream(profile, answer)
+    const stopped = !this.running[profile]
+    this.running[profile] = false
+    HISTORY[profile].push(a(answer, 0))
+    this.event(profile, 'message.complete', stopped ? { status: 'interrupted' } : { status: 'complete' })
+  }
+
+  private async afterChoice(profile: string, choice: string) {
+    this.running[profile] = true
+    await wait(300)
+    await this.stream(profile, `Going with **${choice}**. I will set it up now and report back.`)
+    this.running[profile] = false
+    this.event(profile, 'message.complete', { status: 'complete' })
+  }
+}
