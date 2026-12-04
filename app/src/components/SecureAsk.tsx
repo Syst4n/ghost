@@ -6,7 +6,7 @@ import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
 import { TakeoverDialog } from './Takeover'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '../lib/takeover'
-import { connectorName, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
+import { connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
 import { VaultAddDialog } from './Vault'
 
 const DONE: Record<SecureAsk['status'], string> = { open: '', sent: 'Sent to the bot', skipped: 'Skipped', withdrawn: 'No longer needed' }
@@ -143,6 +143,77 @@ function SaveLoginCardView({ card }: { card: SignInCard }) {
   )
 }
 
+/** A bot reached a sign-in page (botctl login). Like Grok's Secure Form: you type the login here, the hub types it
+ *  into the bot's page on your PC and presses Enter. The bot never sees it and it never goes into the chat. */
+function LoginCardView({ card }: { card: SignInCard }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const [user, setUser] = useState('')
+  const [pass, setPass] = useState('')
+  const [save, setSave] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const finish = (updated: SignInCard, message: string) => {
+    useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+    void useGroove.getState().send(card.profile, message)
+  }
+  const submit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ error?: string; filled?: string[]; saved?: boolean; note?: string }>('/api/vault/login',
+        { id: card.id, username: user, password: pass, save })
+      if (out.error) throw new Error(out.error)
+      setUser('')
+      setPass('')
+      const updated = { ...card, done: 'done' as const, filled: out.filled, saved: out.saved }
+      finish(updated, out.note ? `${LOGIN_DONE(updated)} (${out.note})` : LOGIN_DONE(updated))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const skip = () => {
+    void hub.rest('/api/vault/login', { id: card.id, skip: true }).catch(() => {})
+    finish({ ...card, done: 'skipped' }, LOGIN_SKIPPED)
+  }
+  return (
+    <form className={`secure-card${card.done ? ' done' : ''}`} autoComplete="off"
+      onSubmit={(e) => { e.preventDefault(); if (!busy && (user || pass)) void submit() }}>
+      <div className="secure-head">
+        <span className="secure-icon"><LogIn size={16} /></span>
+        <div className="secure-title">
+          <strong>{card.done === 'done' ? `Signed in to ${site}` : card.done ? 'Sign-in skipped' : `Sign in to ${site}`}</strong>
+          <small>{card.done === 'done' ? `${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done ? `${name} carries on without it.`
+            : `${card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into ${name}'s page on your PC. ${name} never sees it.`}</small>
+          {error && <small className="secure-error">{error}</small>}
+        </div>
+      </div>
+      {!card.done && (
+        <>
+          <label className="secure-field">
+            <span>Email or user name</span>
+            <input className="field" type="text" autoComplete="off" spellCheck={false} autoFocus value={user} onChange={(e) => setUser(e.target.value)} />
+          </label>
+          <label className="secure-field">
+            <span>Password</span>
+            <input className="field" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+          </label>
+          <label className="secure-check">
+            <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+            <span>Save to my Vault so bots sign in by themselves next time</span>
+          </label>
+          <div className="secure-actions">
+            <button type="button" className="pill-btn sm ghost" disabled={busy} onClick={skip}>Skip</button>
+            <button type="submit" className="pill-btn sm primary" disabled={busy || (!user && !pass)}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          </div>
+        </>
+      )}
+    </form>
+  )
+}
 /** A bot is at a checkout and asks to use your saved card there. Allow gives it that card for this one site; the
  *  card number is filled by the vault on your PC and never reaches the bot or the chat. */
 function PayCardView({ card }: { card: SignInCard }) {
@@ -190,6 +261,7 @@ function PayCardView({ card }: { card: SignInCard }) {
 /** A bot asked you to sign in to a connector. The service's own page opens; the bot never sees the account. */
 export function SignInCardView({ card }: { card: SignInCard }) {
   if (card.kind === 'pay') return <PayCardView card={card} />
+  if (card.kind === 'login') return <LoginCardView card={card} />
   if (card.kind === 'takeover') return <TakeoverCardView card={card} />
   if (card.kind === 'save-login') return <SaveLoginCardView card={card} />
   return <ConnectorSignIn card={card} />

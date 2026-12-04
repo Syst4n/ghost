@@ -64,7 +64,11 @@ export function accentVars(bot: Pick<Bot, 'color' | 'avatar' | 'avatarColor' | '
   const light = isLight(tint)
   return {
     '--accent': tint,
-    '--accent-bubble': `light-dark(color-mix(in srgb, ${tint} 16%, #eee), ${bubbleFor(tint)})`,
+    // Light mode: your messages in the bot's own color, full strength, as on the phone (Owner, 4 Dec 2026: a black
+    // bot's chat showed pale grey bubbles). The text turns dark on a light color, white on a dark one.
+    // A near-white bot is drawn black in light mode, so its bubbles are black too.
+    '--accent-bubble': `light-dark(${isPale(tint) ? '#161616' : tint}, ${bubbleFor(tint)})`,
+    '--on-accent': `light-dark(${light && !isPale(tint) ? '#161616' : '#ffffff'}, #f5f5f5)`,
     '--voice-bg': light ? '#f5f5f5' : `color-mix(in srgb, ${tint} 84%, #000)`,
     '--voice-fg': light ? '#121212' : '#f5f5f5',
   }

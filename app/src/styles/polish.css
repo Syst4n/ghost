@@ -288,6 +288,8 @@ button.rich-card:disabled { cursor: default; }
 .secure-field { display: grid; gap: 4px; }
 .secure-field > span { font-size: 12px; color: var(--text-3); }
 .secure-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.secure-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+.secure-check input { accent-color: var(--accent, currentColor); }
 
 /* ───────────── choice cards ───────────── */
 .choice-card {

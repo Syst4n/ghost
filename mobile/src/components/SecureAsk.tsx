@@ -1,8 +1,8 @@
 /** A bot needs a code, a login or a password (same card as the PC). What you type goes straight to Hermes on the
  *  PC, never into the chat or a model. */
 import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { connectorName, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
 import { hub } from '../lib/hub'
 import { router } from 'expo-router'
 import { Image } from 'expo-image'
@@ -163,6 +163,90 @@ function SaveLoginCard({ card }: { card: SignInCard }) {
   )
 }
 
+/** A bot reached a sign-in page (same card as the PC). Like Grok's Secure Form: you type the login here, the hub
+ *  types it into the bot's page on your PC and presses Enter. The bot never sees it and it never goes in the chat. */
+function LoginCard({ card }: { card: SignInCard }) {
+  const colors = useColors()
+  const s = useStyles()
+  const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const [user, setUser] = useState('')
+  const [pass, setPass] = useState('')
+  const [save, setSave] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const ready = !busy && (!!user || !!pass)
+  const finish = (updated: SignInCard, message: string) => {
+    useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+    void useGroove.getState().send(card.profile, message)
+  }
+  const submit = async () => {
+    if (!ready) return
+    haptic('success')
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ error?: string; filled?: string[]; saved?: boolean; note?: string }>('/api/vault/login',
+        { id: card.id, username: user, password: pass, save })
+      if (out.error) throw new Error(out.error)
+      setUser('')
+      setPass('')
+      const updated = { ...card, done: 'done' as const, filled: out.filled, saved: out.saved }
+      finish(updated, out.note ? `${LOGIN_DONE(updated)} (${out.note})` : LOGIN_DONE(updated))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const skip = () => {
+    haptic('selection')
+    void hub.rest('/api/vault/login', { id: card.id, skip: true }).catch(() => {})
+    finish({ ...card, done: 'skipped' }, LOGIN_SKIPPED)
+  }
+  if (card.done) {
+    return (
+      <View style={[s.card, s.done]}>
+        <Text style={s.detail}>{card.done === 'done' ? `Signed in to ${site}. ${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : `Sign-in skipped. ${name} carries on without it.`}</Text>
+      </View>
+    )
+  }
+  return (
+    <View style={s.card}>
+      <View style={s.head}>
+        <View style={s.icon}><Icon name="key" size={15} color={colors.text} /></View>
+        <View style={s.titles}>
+          <Text style={s.title}>Sign in to {site}</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into {name}'s page on your PC. {name} never sees it.</Text>
+          {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
+        </View>
+      </View>
+      <View style={s.field}>
+        <Text style={s.label}>Email or user name</Text>
+        <TextInput style={s.input} value={user} onChangeText={setUser} textContentType="username" autoComplete="off"
+          autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" keyboardAppearance={colors.scheme} returnKeyType="next" />
+      </View>
+      <View style={s.field}>
+        <Text style={s.label}>Password</Text>
+        <TextInput style={s.input} value={pass} onChangeText={setPass} secureTextEntry textContentType="password" autoComplete="off"
+          autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardAppearance={colors.scheme} returnKeyType="go" onSubmitEditing={() => void submit()} />
+      </View>
+      <View style={s.saveRow}>
+        <Text style={[s.detail, { flex: 1 }]}>Save to my Vault so bots sign in by themselves next time</Text>
+        <Switch value={save} onValueChange={(v) => { haptic('selection'); setSave(v) }} />
+      </View>
+      <View style={s.actions}>
+        <Pressable disabled={busy} onPress={skip} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>Skip</Text>
+        </Pressable>
+        <Pressable disabled={!ready} onPress={() => void submit()} style={({ pressed }) => [s.btn, s.primary, !ready && s.off, (pressed || busy) && s.pressed]} accessibilityRole="button">
+          <Text style={[s.btnText, s.primaryText]}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
 /** A bot is at a checkout and asks to use your saved card there (same card as the PC). Allow gives it that card for
  *  this one site; the vault on the PC fills the number, which never reaches the bot or the chat. */
 function PayCard({ card }: { card: SignInCard }) {
@@ -221,6 +305,7 @@ function PayCard({ card }: { card: SignInCard }) {
 /** A bot asked you to sign in to a connector. The service's own page opens; the bot never sees the account. */
 export function SignIn({ card }: { card: SignInCard }) {
   if (card.kind === 'pay') return <PayCard card={card} />
+  if (card.kind === 'login') return <LoginCard card={card} />
   if (card.kind === 'takeover') return <TakeoverCard card={card} />
   if (card.kind === 'save-login') return <SaveLoginCard card={card} />
   return <ConnectorSignIn card={card} />
@@ -304,6 +389,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   label: { color: colors.text3, fontSize: 12 },
   input: { height: 44, borderRadius: 12, backgroundColor: colors.control, paddingHorizontal: 12, color: colors.text, fontSize: 17 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  saveRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   btn: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.control, justifyContent: 'center' },
   btnText: { color: colors.text, fontSize: 15, fontWeight: '500' },
   primary: { backgroundColor: colors.text },

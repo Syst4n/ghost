@@ -35,6 +35,18 @@ export default function EditBot() {
   const [photoBusy, setPhotoBusy] = useState(false)
   if (!bot) return <Sheet title="Edit Bot" />
   const shown = photo === undefined ? bot.avatar : photo
+  // Deleting is for good, so the bot's name is typed to confirm (the hub checks it too).
+  const confirmDelete = () => {
+    haptic('selection')
+    Alert.prompt(`Delete ${bot.name}?`, `Its chats, memory and routines are removed for good, and your other bots are told it no longer exists. Type ${bot.name} to confirm.`,
+      [{ text: 'Cancel', style: 'cancel' }, {
+        text: 'Delete', style: 'destructive', onPress: (typed?: string) => {
+          hub.rest('/api/bots/delete', { profile, confirm: typed ?? '' })
+            .then(() => { haptic('success'); void useGroove.getState().loadRoster(); router.dismissAll() })
+            .catch((e: Error) => setError(e.message))
+        },
+      }], 'plain-text')
+  }
   const jobChanged = job.trim() !== (bot.description ?? '').trim()
   const changed = jobChanged || name.trim() !== bot.name || role.trim() !== (bot.role ?? '') || shape !== bot.shape || color !== bot.color
   const ready = name.trim().length > 0 && (!jobChanged || job.trim().length > 0) && !busy
@@ -136,6 +148,15 @@ export default function EditBot() {
           )
         })}
       </View>
+      {profile !== 'default' && (
+        <>
+          <Label>Danger zone</Label>
+          <Card>
+            <Row title="Delete Bot" danger chevron={false} onPress={() => confirmDelete()} />
+          </Card>
+          <Text style={s.note}>Removes the bot, its chats, memory and routines for good. Your other bots are told it no longer exists. A backup stays on your PC.</Text>
+        </>
+      )}
       {!!error && <Text style={s.error}>{error}</Text>}
     </Sheet>
   )
