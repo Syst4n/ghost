@@ -9,7 +9,7 @@ HUB_DIR="$(cd "$(dirname "$0")/../../hub" && pwd)"
 STATE="${GROOVE_STATE_DIR:-$HOME/Library/Application Support/GrooveBot}"
 LOG="$STATE/hub.log"
 
-[ -x "$PYTHON" ] || { echo "Hermes Python not found at $PYTHON. Install Hermes Agent first (see README.md)."; exit 1; }
+[ -x "$PYTHON" ] || { echo "Hermes Python not found at $PYTHON. Install Hermes Agent first (see docs/MAC-SETUP.md)."; exit 1; }
 mkdir -p "$STATE"
 PID="$(lsof -ti tcp:"$PORT" -sTCP:LISTEN || true)"
 if [ -n "$PID" ] && [ "${1:-}" = "--restart" ]; then kill "$PID"; sleep 1; PID=""; fi

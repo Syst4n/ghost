@@ -6,7 +6,7 @@
     "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#121212",
     "ios": {
       "bundleIdentifier": "ai.groove.bot.native",
@@ -38,7 +38,8 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 160,
-          "backgroundColor": "#121212"
+          "backgroundColor": "#ffffff",
+          "dark": { "backgroundColor": "#121212" }
         }
       ],
       "expo-asset",
@@ -65,7 +66,10 @@
     },
     "runtimeVersion": "0.1.4",
     "updates": {
-      "enabled": false
+      "url": "https://YOUR-PC.YOUR-TAILNET.ts.net:8443/api/phone-update/manifest",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

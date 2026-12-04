@@ -6,15 +6,18 @@
     <meta name="theme-color" content="#121212" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
+    <script src="/appearance-boot.js"></script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Ghost Bot" />
     <title>Ghost Bot</title>
     <style>
-      html, body { margin: 0; background: #121212; }
-      #boot { position: fixed; inset: 0; background: #121212; display: flex; align-items: center; justify-content: center; }
+      html { --boot-bg: #121212; color-scheme: dark; }
+      html[data-theme="light"] { --boot-bg: #fff; color-scheme: light; }
+      html, body { margin: 0; background: var(--boot-bg); }
+      #boot { position: fixed; inset: 0; background: var(--boot-bg); display: flex; align-items: center; justify-content: center; }
       #boot img { width: 120px; height: 120px; }
       #root:not(:empty) + #boot { display: none; }
     </style>

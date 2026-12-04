@@ -7,10 +7,12 @@ import { Sheet } from '../components/SheetHeader'
 import { Card, Row } from '../components/Grouped'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback } from 'react'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 import { pageDetail, type KnowledgePage } from '@shared/lib/knowledge'
 
 export default function Memory() {
+  const colors = useColors()
+  const s = useStyles()
   const [pages, setPages] = useState<KnowledgePage[] | null>(null)
   const [error, setError] = useState('')
   // Reloads when you come back from a page you edited or deleted.
@@ -32,9 +34,9 @@ export default function Memory() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 40, gap: 14 },
   hint: { color: colors.text2, fontSize: 15, lineHeight: 21 },
   error: { color: colors.warn, fontSize: 15 },
   spin: { marginTop: 24 },
-})
+}))

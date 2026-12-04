@@ -1,8 +1,8 @@
 import { ChatReads, latestReply } from './chatReads'
 import { create } from 'zustand'
 import { hub, HubError, isTauri, type ConnState, type HubMessage } from './hub'
-import { secureAsk, secureReply, type SecureAsk, type SignInCard } from './secure'
-import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, mergeInterim, messageKey, plain, previewOf, reconcile, steerTurn, uid } from './chat'
+import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from './secure'
+import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
 import { createLibraryLoader } from './library'
 import { warmProfiles } from './startup'
 import { isPhoneLayout } from './phoneLayout'
@@ -584,12 +584,12 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
     if (inflight?.streaming && inflight.assistant) items.push({ id: uid('a'), kind: 'assistant', text: inflight.assistant, streaming: true })
     patch(profile, (c) => {
       const merged = reconcile(c.items, items)
-      return {
+      return restorePrompts({
         ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true,
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
         thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
-      }
+      }, snap?.prompts)
     })
     readVisible(profile)
     scheduleSend(profile)
@@ -643,6 +643,14 @@ function handleMessage(msg: HubMessage) {
     return
   }
   const s = useGroove.getState()
+  if (msg.type === 'preview') {
+    // The newest message in a bot's chat, sent by the hub as it happens, for the chat list row.
+    const st = useGroove.getState()
+    if (st.bots.some((b) => b.profile === msg.profile && (b.lastActive ?? 0) <= msg.lastActive)) {
+      useGroove.setState({ bots: st.bots.map((b) => (b.profile === msg.profile ? { ...b, preview: msg.preview, lastActive: msg.lastActive } : b)) })
+    }
+    return
+  }
   if (msg.type === 'roster') {
     void s.loadRoster()
     return
@@ -702,7 +710,7 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'signin') {
     const st = useGroove.getState()
-    if (!st.signins.some((c) => c.id === msg.id)) useGroove.setState({ signins: [...st.signins.slice(-19), { ...msg, at: msg.at * 1000 }] })
+    useGroove.setState({ signins: upsertSignIn(st.signins, { ...msg, at: msg.at * 1000 }) })
     return
   }
   if (msg.type === 'request-done') {

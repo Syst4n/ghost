@@ -24,7 +24,7 @@ import { Glass } from '../../components/Glass'
 import { GlassButton } from '../../components/GlassButton'
 import { GlassMenu } from '../../components/GlassMenu'
 import { haptic } from '../../lib/haptics'
-import { colors, size } from '../../theme'
+import { size, useColors, themedStyles } from '../../theme'
 
 type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
 
@@ -49,6 +49,8 @@ function ChatScroll(props: ScrollViewProps & { ref?: Ref<any> }) {
 }
 
 export default function Chat() {
+  const colors = useColors()
+  const s = useStyles()
   const { profile } = useLocalSearchParams<{ profile: string }>()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const chat = useGroove((s) => s.chats[profile])
@@ -131,6 +133,8 @@ export default function Chat() {
   const settle = useCallback(() => {
     touching.current = false
     if (atBottom.current) setFollow(true)
+    // Rows waiting while the list moved (see loadOlder) go in now that it is still.
+    requestAnimationFrame(() => loadOlderRef.current(lastPos.current.y, lastPos.current.screen))
   }, [])
   const keepInPlace = useCallback<KeepInPlace>((view, open, toggle) => {
     view.measureInWindow((_x, y0, _w, h0) => {
@@ -172,12 +176,20 @@ export default function Chat() {
   const adding = useRef(false)
   useEffect(() => { dragged.current = false }, [profile])
   useEffect(() => { adding.current = false }, [start])
+  // Older rows go in only once the list is still: putting them in above you while a fast flick is still gliding
+  // moved the list under your finger and dropped you somewhere else in the chat (Owner, 4 Dec). The last position
+  // is kept so the add runs as soon as the glide ends.
+  const lastPos = useRef({ y: 0, screen: 0 })
   const loadOlder = useCallback((offsetY: number, screen: number) => {
+    lastPos.current = { y: offsetY, screen }
     if (!dragged.current || adding.current || hidden === null || start <= 0 || screen <= 0) return
     if (offsetY > AHEAD_SCREENS * screen) return
+    if (touching.current) return
     adding.current = true
     setHidden(Math.max(0, start - MORE_ROWS))
   }, [hidden, start])
+  const loadOlderRef = useRef(loadOlder)
+  loadOlderRef.current = loadOlder
   // History that arrives after the open delay (a slow hub) is still history: mark it before it renders.
   if (chat?.loaded && !seeded.current) {
     seeded.current = true
@@ -250,7 +262,7 @@ export default function Chat() {
       default:
         return null
     }
-  }, [bot])
+  }, [bot, s])
 
   if (!bot) return <View style={s.screen} />
 
@@ -340,7 +352,7 @@ export default function Chat() {
             <Glass style={s.findField} interactive>
               <Icon name="magnifyingglass" size={16} color={colors.text2} />
               <TextInput style={s.findInput} value={query} onChangeText={(t) => { setQuery(t); setHit(0) }} autoFocus placeholder="Find in Chat"
-                placeholderTextColor={colors.text3} keyboardAppearance="dark" returnKeyType="search" autoCorrect={false}
+                placeholderTextColor={colors.text3} keyboardAppearance={colors.scheme} returnKeyType="search" autoCorrect={false}
                 onSubmitEditing={() => setHit((h) => h + 1)} submitBehavior="submit" />
               {query.trim().length > 1 && <Text style={s.findCount}>{matches.length ? `${(hit % matches.length) + 1} of ${matches.length}` : 'None'}</Text>}
             </Glass>
@@ -353,7 +365,7 @@ export default function Chat() {
       {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
       {/* A light shade behind the header: messages dim softly as they reach the top of the phone instead of
           going under a dark band. Owner asked for it lighter (2026-11-18). */}
-      <LinearGradient colors={['rgba(18,18,18,0.8)', 'rgba(18,18,18,0.55)', 'rgba(18,18,18,0.25)', 'rgba(18,18,18,0)']}
+      <LinearGradient colors={[colors.bg + 'cc', colors.bg + '8c', colors.bg + '40', colors.bg + '00']}
         locations={[0, insets.top / (header + 40), header / (header + 40), 1]} style={[s.fade, { height: header + 40 }]} pointerEvents="none" />
       <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <GlassButton icon="chevron.left" label="Back" onPress={() => router.back()} />
@@ -384,7 +396,7 @@ function rowType(r: Row): string {
   return `${r.kind}${rich ? '-rich' : text.length > 700 ? '-long' : ''}`
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   fade: { position: 'absolute', top: 0, left: 0, right: 0 },
@@ -403,11 +415,11 @@ const s = StyleSheet.create({
   helloRole: { color: colors.text3, fontSize: 15, textAlign: 'center', paddingHorizontal: 40 },
   toBottomWrap: { position: 'absolute', alignSelf: 'center' },
   toBottom: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  newPill: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', height: 32, borderRadius: 16, backgroundColor: '#2f7cf6',
+  newPill: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', height: 32, borderRadius: 16, backgroundColor: colors.actionBlue,
     shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   newPillGo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 12, paddingRight: 4, height: '100%' },
   newPillText: { color: '#fff', fontSize: 14, fontWeight: '600' },
   newPillX: { width: 30, height: '100%', alignItems: 'center', justifyContent: 'center' },
   notice: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.surface },
   noticeText: { color: colors.text2, fontSize: 13, flex: 1 },
-})
+}))

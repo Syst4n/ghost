@@ -36,7 +36,7 @@ export function VaultSettings() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string>('')  // the expanded item's key
   const [busyKey, setBusyKey] = useState('')
-  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Stanly' : p)
   const load = () => hub.rest<VaultView>('/api/vault').then((v) => { setView(v); setError('') }).catch((e) => setError((e as Error).message))
   useEffect(() => { void load() }, [])
 
@@ -63,6 +63,14 @@ export function VaultSettings() {
     if (hint.trim() === item.hint) return
     try { setView(await hub.rest<VaultView>('/api/vault/item', { key: item.key, hint })) }
     catch (e) { say(`Hint not saved: ${(e as Error).message}`) }
+  }
+  const saveLimit = async (cur: 'AED' | 'USD', raw: string) => {
+    const value = Number(raw)
+    if (!view?.autoPay || raw.trim() === '' || !Number.isFinite(value) || value === view.autoPay[cur]) return
+    try {
+      const r = await hub.rest<{ autoPay: { AED: number; USD: number } }>('/api/vault/autopay', { [cur]: value })
+      setView({ ...view, autoPay: r.autoPay })
+    } catch (e) { say(`Limit not saved: ${(e as Error).message}`) }
   }
   const sub = (it: VaultItem) => it.username || it.email || (it.last4 ? `${it.brand ? it.brand + ' ' : ''}•••• ${it.last4}` : it.city) || it.origin
 
@@ -102,6 +110,22 @@ export function VaultSettings() {
         </div>
       </div>
       {error && <div className="form-error">Vault unavailable: {error}</div>}
+      {view?.autoPay && (
+        <div className="vault-autopay">
+          <span>Bots pay without asking up to</span>
+          {(['AED', 'USD'] as const).map((cur, i) => (
+            <span key={cur} className="vault-autopay-field">
+              {i > 0 && <span className="vault-autopay-or">or</span>}
+              <span>{cur}</span>
+              <input key={`${cur}-${view.autoPay![cur]}`} type="number" min={0} step={10} inputMode="decimal" defaultValue={view.autoPay![cur]}
+                aria-label={`Pay without asking up to, in ${cur}`}
+                onBlur={(e) => void saveLimit(cur, e.currentTarget.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+            </span>
+          ))}
+          <small>Above that, or any other currency, you get an Allow card. 0 means always ask.</small>
+        </div>
+      )}
       {view?.unreachable.length ? (
         <div className="tile-desc vault-warn">Couldn't reach {view.unreachable.map((u) => nameOf(u.profile)).join(', ')}. Their items may be missing here.</div>
       ) : null}

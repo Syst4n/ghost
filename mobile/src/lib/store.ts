@@ -6,12 +6,12 @@ import { ChatReads, latestReply } from '@shared/lib/chatReads'
  */
 import { create } from 'zustand'
 import { AppState } from 'react-native'
-import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, mergeInterim, previewOf, reconcile, steerTurn, uid } from '@shared/lib/chat'
+import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
 import { createLibraryLoader } from '@shared/lib/library'
 import { warmProfiles } from '@shared/lib/startup'
 import type { Attachment, Bot, ChatState, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef } from '@shared/types'
 import { hub, HubError, type ConnState, type HubMessage } from './hub'
-import { secureAsk, secureReply, type SecureAsk, type SignInCard } from '@shared/lib/secure'
+import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
 
 type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef }
 const queued = new Map<string, QueuedMessage[]>()
@@ -392,12 +392,12 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
     if (inflight?.streaming && inflight.assistant) items.push({ id: uid('a'), kind: 'assistant', text: inflight.assistant, streaming: true })
     patch(profile, (c) => {
       const merged = reconcile(c.items, items)
-      return {
+      return restorePrompts({
         ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true,
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
         thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
-      }
+      }, snap?.prompts)
     })
     readVisible(profile)
     scheduleSend(profile)
@@ -508,6 +508,14 @@ function handleMessage(msg: HubMessage) {
     if (msg.key) useGroove.setState({ deleted: { ...s.deleted, [msg.profile]: { ...(s.deleted[msg.profile] ?? {}), [msg.key]: true } } })
     return
   }
+  if (msg.type === 'preview') {
+    // The newest message in a bot's chat, sent by the hub as it happens, for the chat list row.
+    const st = useGroove.getState()
+    if (st.bots.some((b) => b.profile === msg.profile && (b.lastActive ?? 0) <= msg.lastActive)) {
+      useGroove.setState({ bots: st.bots.map((b) => (b.profile === msg.profile ? { ...b, preview: msg.preview, lastActive: msg.lastActive } : b)) })
+    }
+    return
+  }
   if (msg.type === 'roster' || msg.type === 'bot-edits') {
     void s.loadRoster()
     return
@@ -539,7 +547,7 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'signin') {
     const st = useGroove.getState()
-    if (!st.signins.some((c) => c.id === msg.id)) useGroove.setState({ signins: [...st.signins.slice(-19), { ...msg, at: msg.at * 1000 }] })
+    useGroove.setState({ signins: upsertSignIn(st.signins, { ...msg, at: msg.at * 1000 }) })
     return
   }
   if (msg.type === 'request-done') {

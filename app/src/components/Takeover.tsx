@@ -1,9 +1,10 @@
+import { copyText } from '../lib/nativeActions'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ClipboardCopy, ClipboardPaste, Globe, HelpCircle, Monitor, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import {
-  isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink,
+  isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
   type TakeoverIn, type TakeoverMode, type TakeoverTab,
 } from '../lib/takeover'
 import { Dialog } from './NewBotDialog'
@@ -14,8 +15,8 @@ import { Dialog } from './NewBotDialog'
  * tools, for the whole PC) wait while this is open. After 2.5 minutes without input the stream pauses; Continue
  * picks it up. I'm done gives it back. Same features as the iPhone viewer.
  */
-export function TakeoverDialog({ profile, botName, fromCard, cardId, initialMode = 'browser', onClose, onDone }: {
-  profile: string; botName: string; fromCard: boolean; cardId?: string; initialMode?: TakeoverMode; onClose: () => void; onDone?: () => void
+export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initialMode = 'browser', onClose, onDone }: {
+  profile: string; botName: string; fromCard: boolean; cardId?: string; site?: string; initialMode?: TakeoverMode; onClose: () => void; onDone?: () => void
 }) {
   const say = useGroove((s) => s.say)
   const [mode, setMode] = useState<TakeoverMode>(initialMode)
@@ -39,12 +40,12 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, initialMode
     setFrame(null)
     setPaused('')
     setError('')
-    const l = new TakeoverLink(hub.socket(takeoverPath(profile, mode, cardId)), {
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, mode, cardId, site)), {
       message: (m: TakeoverIn) => {
         if (m.type === 'frame') setFrame({ src: `data:image/jpeg;base64,${m.data}`, w: m.w, h: m.h })
         else if (m.type === 'tabs') setTabs({ list: m.tabs, current: m.current, browser: m.browser ?? '' })
         else if (m.type === 'clipboard') {
-          if (m.text) void navigator.clipboard.writeText(m.text).then(() => say('Copied.'), () => say('Could not copy.'))
+          if (m.text) void copyText(m.text).then(() => say('Copied.'), () => say('Could not copy.'))
           else say('Nothing is selected on the page.')
         } else if (m.type === 'idle') setPaused(m.text)
         else if (m.type === 'error') setError(m.text)
@@ -54,7 +55,7 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, initialMode
     link.current = l
     l.open()
     return () => l.finish()
-  }, [profile, mode, cardId, tick, say])
+  }, [profile, mode, cardId, site, tick, say])
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = img.current?.getBoundingClientRect()
@@ -81,6 +82,17 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, initialMode
   }, [])
   const page = tabs.list.find((t) => t.id === tabs.current)
   const where = takeoverWhere(tabs.browser, page?.url, mode)
+  // The address bar shows the page's address and opens what Owner types (Enter), like a normal browser.
+  const [addr, setAddr] = useState('')
+  const [editing, setEditing] = useState(false)
+  useEffect(() => { if (!editing) setAddr(page?.url ?? '') }, [page?.url, editing])
+  const go = () => {
+    const url = typedAddress(addr)
+    if (!url) { say('Type a web address, for example amazon.ae.'); return }
+    link.current?.send({ t: 'go', url })
+    setEditing(false)
+    screen.current?.focus()
+  }
 
   return (
     <Dialog title={`${botName}'s ${mode === 'desktop' ? 'PC' : 'browser'}`} onClose={onClose} wide>
@@ -109,6 +121,15 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, initialMode
             <button className="icon-btn ghost sm" aria-label="How this works" aria-pressed={help} onClick={() => setHelp((h) => !h)}><HelpCircle size={15} /></button>
           </span>
         </div>
+        {mode === 'browser' && (
+          <form className="takeover-address" onSubmit={(e) => { e.preventDefault(); go() }}>
+            <Globe size={13} />
+            <input className="field" value={addr} aria-label="Address" placeholder="Type a web address" spellCheck={false} autoComplete="off"
+              onFocus={(e) => { setEditing(true); e.currentTarget.select() }} onBlur={() => setEditing(false)}
+              onKeyDown={(e) => { if (e.key === 'Escape') { setEditing(false); setAddr(page?.url ?? ''); e.currentTarget.blur() } }}
+              onChange={(e) => setAddr(e.target.value)} />
+          </form>
+        )}
         {help && (
           <div className="takeover-help">
             Click, scroll and type in the picture as usual; paste with Ctrl+V. Zoom with the buttons, Ctrl + wheel or a trackpad pinch.

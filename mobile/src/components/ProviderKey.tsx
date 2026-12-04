@@ -5,10 +5,12 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { keySavedText, keyStatusText, type ProviderKeyInfo, type ProviderKeySaved } from '@shared/lib/providerKey'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
-import { Card, Label, Row, card } from './Grouped'
-import { colors, font } from '../theme'
+import { Card, Label, Row } from './Grouped'
+import { font, useColors, themedStyles } from '../theme'
 
 export function ProviderKey({ slug = 'openrouter' }: { slug?: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const [info, setInfo] = useState<ProviderKeyInfo | null>(null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -41,7 +43,7 @@ export function ProviderKey({ slug = 'openrouter' }: { slug?: string }) {
             : info?.saved ? <Pressable onPress={() => void save(true)} hitSlop={8}><Text style={s.remove}>Remove</Text></Pressable> : null} />
         <View style={s.box}>
           <TextInput style={s.input} value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false}
-            textContentType="none" keyboardAppearance="dark" placeholder={info?.saved ? 'Paste a new key to replace it' : 'Paste your key'}
+            textContentType="none" keyboardAppearance={colors.scheme} placeholder={info?.saved ? 'Paste a new key to replace it' : 'Paste your key'}
             placeholderTextColor={colors.text4} returnKeyType="done" onSubmitEditing={() => { if (key.trim()) void save(false) }} />
           <Pressable style={({ pressed }) => [s.save, (!key.trim() || busy) && s.disabled, pressed && s.pressed]} disabled={!key.trim() || busy} onPress={() => void save(false)}>
             <Text style={s.saveText}>Save</Text>
@@ -53,13 +55,13 @@ export function ProviderKey({ slug = 'openrouter' }: { slug?: string }) {
   )
 }
 
-const s = StyleSheet.create({
-  box: { flexDirection: 'row', gap: 10, padding: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: card.line },
-  input: { flex: 1, paddingHorizontal: 14, height: 44, borderRadius: 14, backgroundColor: '#1c1c1e', color: colors.text, fontFamily: font.text, fontSize: 16 },
+const useStyles = themedStyles(colors => StyleSheet.create({
+  box: { flexDirection: 'row', gap: 10, padding: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.groupLine },
+  input: { flex: 1, paddingHorizontal: 14, height: 44, borderRadius: 14, backgroundColor: colors.surface, color: colors.text, fontFamily: font.text, fontSize: 16 },
   save: { height: 44, paddingHorizontal: 18, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.text },
-  saveText: { color: '#121212', fontFamily: font.semibold, fontSize: 16, fontWeight: '600' },
+  saveText: { color: colors.onPrimary, fontFamily: font.semibold, fontSize: 16, fontWeight: '600' },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
   remove: { color: colors.danger, fontFamily: font.text, fontSize: 15 },
   note: { color: colors.text4, fontSize: 13, lineHeight: 18, marginHorizontal: 16, marginTop: 6 },
-})
+}))

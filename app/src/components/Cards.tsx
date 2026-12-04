@@ -145,7 +145,7 @@ function RelayBot({ profile }: { profile: string }) {
   return (
     <span className="relay-bot">
       <Avatar bot={bot} size={16} rest />
-      <span style={{ color: `color-mix(in srgb, ${accentVars(bot)['--accent']} 55%, white)` }}>{bot.name}</span>
+      <span style={{ color: `color-mix(in srgb, ${accentVars(bot)['--accent']} 42%, light-dark(black, white))` }}>{bot.name}</span>
     </span>
   )
 }

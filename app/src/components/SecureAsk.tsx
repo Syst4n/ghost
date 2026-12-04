@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { KeyRound, LogIn, Lock, Monitor, ShieldCheck } from 'lucide-react'
+import { CreditCard, KeyRound, LogIn, Lock, Monitor, ShieldCheck } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
 import { TakeoverDialog } from './Takeover'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '../lib/takeover'
-import { connectorName, secureReady, secureValue, signInState, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
+import { connectorName, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
 import { VaultAddDialog } from './Vault'
 
 const DONE: Record<SecureAsk['status'], string> = { open: '', sent: 'Sent to the bot', skipped: 'Skipped', withdrawn: 'No longer needed' }
@@ -95,7 +95,7 @@ function TakeoverCardView({ card }: { card: SignInCard }) {
         {!desktop && <small className="takeover-shield"><ShieldCheck size={13} /> If you sign in, you do it in the browser on {name}'s computer, and the session stays signed in there. Your provider may email you a sign-in alert for a new device.</small>}
       </>}
       {open && createPortal(
-        <TakeoverDialog profile={card.profile} botName={name} initialMode={card.mode} cardId={card.id} fromCard
+        <TakeoverDialog profile={card.profile} botName={name} initialMode={card.mode} cardId={card.id} site={card.site} fromCard
           onClose={() => setOpen(false)} onDone={() => mark('done')} />,
         document.body,
       )}
@@ -115,7 +115,7 @@ function SaveLoginCardView({ card }: { card: SignInCard }) {
     void hub.rest('/api/signins/done', { id: card.id, how }).catch(() => {})
   }
   const site = (card.site || '').replace(/^https:\/\//, '')
-  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Stanly' : p)
   return (
     <div className={`secure-card${done ? ' done' : ''}`}>
       <div className="secure-head">
@@ -143,8 +143,53 @@ function SaveLoginCardView({ card }: { card: SignInCard }) {
   )
 }
 
+/** A bot is at a checkout and asks to use your saved card there. Allow gives it that card for this one site; the
+ *  card number is filled by the vault on your PC and never reaches the bot or the chat. */
+function PayCardView({ card }: { card: SignInCard }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const answer = async (choice: 'allow' | 'deny') => {
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ done?: 'done' | 'skipped'; handle?: string; error?: string }>('/api/vault/allow', { id: card.id, choice })
+      if (out.error) throw new Error(out.error)
+      const updated = { ...card, done: out.done ?? (choice === 'allow' ? 'done' : 'skipped'), handle: out.handle || card.handle }
+      useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+      void useGroove.getState().send(card.profile, choice === 'allow' ? payAllowed(updated) : PAY_DENIED)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={`secure-card${card.done ? ' done' : ''}`}>
+      <div className="secure-head">
+        <span className="secure-icon"><CreditCard size={16} /></span>
+        <div className="secure-title">
+          <strong>{card.done === 'done' ? `Card allowed on ${site}` : card.done ? 'Payment skipped' : `Use your card on ${site}?`}</strong>
+          <small>{card.done === 'done' ? `${name} is paying ${card.reason || ''} with ${card.label || 'your card'}${card.auto ? ' (under your automatic limit)' : ''}.` : card.done ? `${name} won't pay.`
+            : `${name} wants to pay for ${card.reason || 'an order'} with ${card.label || 'your saved card'}. The card number stays in your vault; ${name} never sees it.`}</small>
+          {error && <small className="secure-error">{error}</small>}
+        </div>
+      </div>
+      {!card.done && (
+        <div className="secure-actions">
+          <button type="button" className="pill-btn sm ghost" disabled={busy} onClick={() => void answer('deny')}>Not now</button>
+          <button type="button" className="pill-btn sm primary" disabled={busy} onClick={() => void answer('allow')}>{busy ? 'Allowing…' : 'Allow'}</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** A bot asked you to sign in to a connector. The service's own page opens; the bot never sees the account. */
 export function SignInCardView({ card }: { card: SignInCard }) {
+  if (card.kind === 'pay') return <PayCardView card={card} />
   if (card.kind === 'takeover') return <TakeoverCardView card={card} />
   if (card.kind === 'save-login') return <SaveLoginCardView card={card} />
   return <ConnectorSignIn card={card} />
@@ -191,9 +236,9 @@ export function useSignIns(profile: string) {
     if (conn !== 'open') return
     // Cards a bot started before this window opened.
     hub.rest<{ signins: SignInCard[] }>(`/api/signins?profile=${encodeURIComponent(profile)}`).then((d) => {
-      const have = useGroove.getState().signins
-      const add = (d.signins ?? []).filter((c) => !have.some((h) => h.id === c.id)).map((c) => ({ ...c, at: c.at * 1000 }))
-      if (add.length) useGroove.setState({ signins: [...have, ...add].slice(-20) })
+      // New cards, and answers given on another device while this window was closed.
+      const signins = (d.signins ?? []).reduce((all, c) => upsertSignIn(all, { ...c, at: c.at * 1000 }), useGroove.getState().signins)
+      useGroove.setState({ signins })
     }).catch(() => {})
   }, [profile, conn])
   return signins

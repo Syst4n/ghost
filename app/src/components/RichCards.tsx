@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { MapPin, Music2, ShoppingBag, Zap } from 'lucide-react'
 import { hub, isTauri } from '../lib/hub'
 import { openExternal } from '../lib/open'
-import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, shortcutUrl, type AppLink, type RichCard } from '../lib/cards'
+import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, productPhoto, shortcutUrl, type AppLink, type RichCard } from '../lib/cards'
 
 /** A photo given as a path on the PC goes through the hub; a web address loads as is. */
 const imageUrl = (src?: string) => (hub.demo ? src : cardImage(src, (p) => hub.media(p), (p) => hub.localFile(p)))
@@ -91,13 +91,16 @@ function MusicCard({ card }: { card: Extract<RichCard, { kind: 'music' }> }) {
   )
 }
 
-function ProductCard({ card }: { card: Extract<RichCard, { kind: 'product' }> }) {
-  const [failed, setFailed] = useState(false)
-  const picture = !failed ? imageUrl(card.photo) : undefined
+function ProductCard({ card: given }: { card: Extract<RichCard, { kind: 'product' }> }) {
+  const card = useFilled(given) as typeof given
+  const [failed, setFailed] = useState<string | undefined>()
+  // The shop's photo for this link first; if it won't load, the bot's own photo.
+  const src = failed && failed === card.storePhoto ? card.photo : failed === card.photo ? undefined : productPhoto(card)
+  const picture = src ? imageUrl(src) : undefined
   return (
     <button className="rich-card product-card" onClick={() => open(card.url)} disabled={!card.url} aria-label={card.name}>
       <span className="rich-media">
-        {picture ? <img src={picture} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span className="rich-media-empty"><ShoppingBag size={28} /></span>}
+        {picture ? <img key={src} src={picture} alt="" loading="lazy" onError={() => setFailed(src)} /> : <span className="rich-media-empty"><ShoppingBag size={28} /></span>}
       </span>
       <span className="rich-body">
         <span className="rich-title">{card.name}</span>

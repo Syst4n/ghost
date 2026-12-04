@@ -2,7 +2,7 @@
  * The conversation between two bots, as a full page like Grok Bot's: back, the two bots' faces in a glass pill,
  * the time, each message with its sender's name above and face beside it, and a Read-only pill at the bottom.
  * Opened from "Messaged X" / "Message from X" in a chat. `by` is the bot that started the exchange, so
- * Coordinator messaging Builder and Builder messaging Coordinator are two separate conversations.
+ * Annatar messaging WitchKing and WitchKing messaging Annatar are two separate conversations.
  */
 import { useMemo, useRef } from 'react'
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
@@ -17,11 +17,13 @@ import { Glass } from '../components/Glass'
 import { GlassButton } from '../components/GlassButton'
 import { Icon } from '../components/Icon'
 import { Markdown } from '../components/Markdown'
-import { colors, size } from '../theme'
+import { size, useColors, themedStyles } from '../theme'
 
 const GAP_S = 30 * 60
 
 export default function Relay() {
+  const colors = useColors()
+  const s = useStyles()
   const { a, b, by } = useLocalSearchParams<{ a: string; b: string; by?: string }>()
   const insets = useSafeAreaInsets()
   const bots = useGroove((s) => s.bots)
@@ -58,7 +60,7 @@ export default function Relay() {
         })}
       </ScrollView>
 
-      <LinearGradient colors={[colors.bg, 'rgba(18,18,18,0.94)', 'rgba(18,18,18,0)']} locations={[0, 0.6, 1]} style={[s.fade, { height: head + 20 }]} pointerEvents="none" />
+      <LinearGradient colors={[colors.bg, colors.bg + 'f0', colors.bg + '00']} locations={[0, 0.6, 1]} style={[s.fade, { height: head + 20 }]} pointerEvents="none" />
       <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <GlassButton icon="chevron.left" label="Back" onPress={() => router.back()} />
         <View style={s.headCenter} pointerEvents="none" accessible accessibilityLabel={`${name(first)} and ${name(second)}`}>
@@ -80,7 +82,7 @@ export default function Relay() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   list: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 12, gap: 10 },
@@ -95,9 +97,9 @@ const s = StyleSheet.create({
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
   headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', height: size.pill, borderRadius: size.pill / 2, paddingHorizontal: 7 },
-  ring: { borderRadius: 17, borderWidth: 2, borderColor: 'rgba(30,30,32,0.9)' },
+  ring: { borderRadius: 17, borderWidth: 2, borderColor: colors.glass },
   back: { marginLeft: -12 },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   readOnly: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, borderRadius: 20, paddingHorizontal: 16 },
   readOnlyText: { color: colors.text2, fontSize: 15, fontWeight: '500' },
-})
+}))

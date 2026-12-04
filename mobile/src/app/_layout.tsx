@@ -2,19 +2,27 @@ import { useEffect, useState } from 'react'
 import { useFonts } from 'expo-font'
 import { Figtree_400Regular, Figtree_400Regular_Italic, Figtree_500Medium, Figtree_600SemiBold } from '@expo-google-fonts/figtree'
 import { StatusBar } from 'expo-status-bar'
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router'
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router'
 import { Image, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useGroove } from '../lib/store'
 import { UpdateBanner } from '../components/UpdateBanner'
-import { SHEET_BG } from '../components/SheetHeader'
-import { colors } from '../theme'
+import { AppearanceProvider } from '../lib/AppearanceProvider'
+import { useColors } from '../theme'
 
-const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, text: colors.text, border: colors.line, primary: colors.text } }
+
 
 export default function RootLayout() {
+  return <AppearanceProvider><Navigation /></AppearanceProvider>
+}
+
+function Navigation() {
+  const colors = useColors()
+  const base = colors.scheme === 'light' ? DefaultTheme : DarkTheme
+  const theme = { ...base, colors: { ...base.colors, background: colors.bg, card: colors.sheet, text: colors.text, border: colors.line, primary: colors.text } }
+  const status = <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
   const init = useGroove((s) => s.init)
   const startupReady = useGroove((s) => s.startupReady)
   const conn = useGroove((s) => s.conn)
@@ -26,6 +34,7 @@ export default function RootLayout() {
   // The same logo as the launch screen, in the same place, so the start looks like one screen.
   if (!waited && ((!fontsReady && !fontsFailed) || (!startupReady && conn !== 'unauthorized' && conn !== 'closed'))) return (
     <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+      {status}
       <Image source={require('../../assets/splash-icon.png')} style={{ width: 160, height: 160 }} />
     </View>
   )
@@ -34,7 +43,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <KeyboardProvider>
           <ThemeProvider value={theme}>
-            <StatusBar style="light" />
+            {status}
             {/* A native UINavigationController: the chat slides in and the edge swipe back is UIKit's own. */}
             <Stack screenOptions={{ contentStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerShadowVisible: false }}>
               <Stack.Screen name="index" options={{ title: 'Ghost Bot', headerShown: false }} />
@@ -44,29 +53,30 @@ export default function RootLayout() {
               {/* Chat and profile draw their own floating glass header (as on Grok Bot); the edge swipe back stays native. */}
               <Stack.Screen name="chat/[profile]" options={{ headerShown: false }} />
               <Stack.Screen name="bot/[profile]" options={{ headerShown: false }} />
-              <Stack.Screen name="library" options={{ title: 'Library', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="routines" options={{ title: 'Routines', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="edit-bot" options={{ title: 'Edit Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="bot-model" options={{ title: 'Model', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
+              <Stack.Screen name="library" options={{ title: 'Library', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="routines" options={{ title: 'Routines', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="edit-bot" options={{ title: 'Edit Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="bot-model" options={{ title: 'Model', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="bot-skills" options={{ title: 'Skills', presentation: 'formSheet', sheetAllowedDetents: [0.7, 1], sheetGrabberVisible: true, sheetCornerRadius: 38, headerShown: false }} />
-              <Stack.Screen name="owner-facts" options={{ title: 'About You', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="owner-rules" options={{ title: 'Rules for Every Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="approval-rules" options={{ title: 'Approval Rules', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="vault" options={{ title: 'Vault', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="takeover" options={{ title: 'Browser', presentation: 'fullScreenModal', headerShown: false, gestureEnabled: false, contentStyle: { backgroundColor: '#121212' } }} />
-              <Stack.Screen name="versions" options={{ title: 'Version history', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="usage" options={{ title: 'Usage and costs', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="memory" options={{ title: 'What the bots know', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="memory-page" options={{ title: 'Memory page', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
+              <Stack.Screen name="owner-facts" options={{ title: 'About You', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="owner-profile" options={{ title: 'Your Profile', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="owner-rules" options={{ title: 'Rules for Every Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="approval-rules" options={{ title: 'Approval Rules', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="vault" options={{ title: 'Vault', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="takeover" options={{ title: 'Browser', presentation: 'fullScreenModal', headerShown: false, gestureEnabled: false, contentStyle: { backgroundColor: colors.bg } }} />
+              <Stack.Screen name="versions" options={{ title: 'Version history', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="usage" options={{ title: 'Usage and costs', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="memory" options={{ title: 'What the bots know', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="memory-page" options={{ title: 'Memory page', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               {/* The bots' own conversation is a page that slides in, like a chat (read-only), not a sheet. */}
               <Stack.Screen name="relay" options={{ title: 'Bot conversation', headerShown: false }} />
               <Stack.Screen name="shortcut-done" options={{ headerShown: false, animation: 'none', presentation: 'transparentModal' }} />
               <Stack.Screen name="open-chat" options={{ headerShown: false, animation: 'none' }} />
-              <Stack.Screen name="viewer" options={{ title: 'File', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
+              <Stack.Screen name="viewer" options={{ title: 'File', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="share" options={{ title: 'Send to', presentation: 'formSheet', sheetAllowedDetents: [0.7, 1], sheetGrabberVisible: true, sheetCornerRadius: 38, headerShown: false }} />
-              <Stack.Screen name="settings" options={{ title: 'Settings', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="new-bot" options={{ title: 'New Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
-              <Stack.Screen name="connect-apps" options={{ title: 'Connectors & Plugins', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: SHEET_BG } }} />
+              <Stack.Screen name="settings" options={{ title: 'Settings', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="new-bot" options={{ title: 'New Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="connect-apps" options={{ title: 'Connectors & Plugins', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
             </Stack>
             <UpdateBanner />
           </ThemeProvider>

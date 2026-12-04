@@ -168,9 +168,9 @@ export class DemoBackend {
         return { ok: true, items: this.vault.map((v) => ({ ...v })), bots: all, unreachable: [] }
       }
       case '/api/owner-facts':
-        return { facts: [], max: 40 }
+        return { facts: ['His name is Owner.', 'He lives in Dubai. His time zone is Asia/Dubai (UTC+4).'], max: 40 }
       case '/api/owner-rules':
-        return { rules: [] }
+        return { rules: ['Owner lives in Dubai. Use Dubai time (Asia/Dubai) for dates, times and reminders.', 'Write in simple, plain English.'] }
       case '/api/phone-update':
       case '/api/phone-update/publish':
         return { runtimeVersion: '0.1.4', approval: true, released: null, upToDate: true, latest: { commit: '00276e1', createdAt: new Date().toISOString() }, status: { state: 'idle' } }

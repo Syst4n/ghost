@@ -1,3 +1,6 @@
+import { appearanceOptions } from '@shared/lib/appearance'
+import { useAppearancePreference } from '../lib/AppearanceProvider'
+import { Chips } from '../components/Chips'
 /**
  * Settings, laid out like Grok Bot's: a round glass X, then grouped cards. You, the apps your bots
  * can use, how much the main bot may do on its own, and the PC that runs them (pairing lives here).
@@ -14,8 +17,8 @@ import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { initials } from '../lib/initials'
 import { Sheet } from '../components/SheetHeader'
-import { Card, Label, Row, card } from '../components/Grouped'
-import { colors, font } from '../theme'
+import { Card, Label, Row } from '../components/Grouped'
+import { font, useColors, themedStyles } from '../theme'
 import { MODES, loadMode, pickMode, type Mode } from '../lib/permissions'
 import { LocalModels } from '../components/LocalModels'
 import { PhoneAlerts } from '../components/PhoneAlerts'
@@ -36,6 +39,9 @@ const UPDATE_LABEL: Record<string, string> = {
 const layout = LinearTransition.duration(220).reduceMotion(ReduceMotion.System)
 
 export default function Settings() {
+  const colors = useColors()
+  const s = useStyles()
+  const { choice, select } = useAppearancePreference()
   const conn = useGroove((s) => s.conn)
   const userName = useGroove((s) => s.userName)
   const main = useGroove((s) => s.bots.find((b) => b.featured) ?? s.bots.find((b) => b.profile === 'default'))
@@ -94,7 +100,7 @@ export default function Settings() {
     Alert.prompt('Your name', 'Bots use this when they talk to you.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Save', onPress: (v?: string) => { if (v?.trim()) void setUserName(v).then(() => haptic('success')) } },
-    ], 'plain-text', userName, 'default', { userInterfaceStyle: 'dark' })
+    ], 'plain-text', userName, 'default')
   }
 
   const chooseMode = () => pickMode(profile, main?.name ?? 'your bot', mode, setMode)
@@ -105,6 +111,8 @@ export default function Settings() {
   return (
     <Sheet title="Settings" contentStyle={s.content}>
 
+      <Label>Appearance</Label>
+      <Chips items={appearanceOptions} value={choice} onChange={select} />
       <Label>Profile</Label>
       <Card>
         <Row
@@ -117,6 +125,7 @@ export default function Settings() {
 
       <Card>
         <Row title="About you" subtitle="What every bot knows about you." onPress={() => router.push('/owner-facts')} />
+        <Row title="Your profile" subtitle="Paste a profile about you; every bot reads it." onPress={() => router.push('/owner-profile')} />
         <Row title="Time zone" subtitle="Your bots follow this phone's time zone." value={Intl.DateTimeFormat().resolvedOptions().timeZone} chevron={false} />
       </Card>
 
@@ -192,13 +201,13 @@ export default function Settings() {
         <Animated.View entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} layout={layout} style={s.pairBox}>
           <Text style={s.help}>On your PC, open Ghost Bot, then Settings, then Notifications, and copy the Tailscale pairing link (it starts with https://). Turn on Tailscale on this iPhone, then paste the link here. It works on 5G and away from home.</Text>
           <TextInput style={s.input} value={link} onChangeText={setLink} placeholder="https://your-pc.your-tailnet.ts.net:8443/#pair=…" placeholderTextColor={colors.text4}
-            autoCapitalize="none" autoCorrect={false} keyboardType="url" keyboardAppearance="dark" onSubmitEditing={() => void submit()} returnKeyType="go" />
+            autoCapitalize="none" autoCorrect={false} keyboardType="url" keyboardAppearance={colors.scheme} onSubmitEditing={() => void submit()} returnKeyType="go" />
           <View style={s.actions}>
             <Pressable style={({ pressed }) => [s.button, pressed && s.pressed]} onPress={() => void paste()} disabled={busy}>
               <Text style={s.buttonText}>Paste link</Text>
             </Pressable>
             <Pressable style={({ pressed }) => [s.button, s.primary, (!link.trim() || busy) && s.disabled, pressed && s.pressed]} onPress={() => void submit()} disabled={!link.trim() || busy}>
-              {busy ? <ActivityIndicator color="#121212" /> : <Text style={[s.buttonText, { color: '#121212' }]}>Pair</Text>}
+              {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={[s.buttonText, { color: colors.onPrimary }]}>Pair</Text>}
             </Pressable>
           </View>
           {!!error && <Text style={s.error}>{error}</Text>}
@@ -237,21 +246,21 @@ export default function Settings() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48, gap: 14 },
-  me: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#3a3a3c', alignItems: 'center', justifyContent: 'center' },
+  me: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.controlStrong, alignItems: 'center', justifyContent: 'center' },
   meText: { color: colors.text, fontFamily: font.semibold, fontSize: 16.5, fontWeight: '600' },
   toggle: { color: colors.text3, fontFamily: font.text, fontSize: 16.5 },
   updateNow: { color: '#0a84ff', fontFamily: font.semibold, fontSize: 16.5, fontWeight: '600' },
-  pairBox: { backgroundColor: card.bg, borderRadius: 22, paddingTop: 4 },
+  pairBox: { backgroundColor: colors.group, borderRadius: 22, paddingTop: 4 },
   help: { color: colors.text2, fontFamily: font.text, fontSize: 15, lineHeight: 20, padding: 16, paddingBottom: 10 },
-  input: { marginHorizontal: 16, paddingHorizontal: 14, height: 46, borderRadius: 14, backgroundColor: '#1c1c1e', color: colors.text, fontFamily: font.text, fontSize: 16.5 },
+  input: { marginHorizontal: 16, paddingHorizontal: 14, height: 46, borderRadius: 14, backgroundColor: colors.surface, color: colors.text, fontFamily: font.text, fontSize: 16.5 },
   actions: { flexDirection: 'row', gap: 10, padding: 16 },
-  button: { flex: 1, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: '#3a3a3c' },
+  button: { flex: 1, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.controlStrong },
   primary: { backgroundColor: colors.text },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
   buttonText: { color: colors.text, fontFamily: font.semibold, fontSize: 17, fontWeight: '600' },
   error: { color: colors.danger, fontFamily: font.text, fontSize: 15, paddingHorizontal: 16, paddingBottom: 16 },
   version: { color: colors.text4, fontFamily: font.text, fontSize: 13, textAlign: 'center', marginTop: 12 },
-})
+}))

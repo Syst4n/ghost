@@ -10,7 +10,7 @@ import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, 
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
-import { colors, composerButton, size as sizes } from '../theme'
+import { composerFill, size as sizes, useColors, themedStyles } from '../theme'
 import { Icon } from './Icon'
 
 type Phase = 'idle' | 'recording' | 'writing'
@@ -24,6 +24,7 @@ const clock = (ms: number) => {
 const BARS = 24
 
 function Bar({ i, level }: { i: number; level: SharedValue<number> }) {
+  const s = useStyles()
   // Same shape as the web waveform: each bar its own height, all moving with your voice.
   const style = useAnimatedStyle(() => ({ transform: [{ scaleY: 0.15 + level.value * (0.25 + ((i * 7) % 13) / 16) }] }))
   return <Animated.View style={[s.bar, style]} />
@@ -32,6 +33,8 @@ function Bar({ i, level }: { i: number; level: SharedValue<number> }) {
 export function Recorder({ onText, onSend, onActive, accent }: {
   onText: (text: string) => void; onSend: (text: string) => void; onActive: (on: boolean) => void; accent: string
 }) {
+  const colors = useColors()
+  const s = useStyles()
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true })
   const state = useAudioRecorderState(recorder, 100)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -92,7 +95,7 @@ export function Recorder({ onText, onSend, onActive, accent }: {
     return (
       <Pressable onPress={() => void start().catch((e: Error) => Alert.alert('Could not record', e.message))} hitSlop={8}
         style={({ pressed }) => [s.round, s.plain, s.gap, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
-        <Icon name="mic" size={18} color={composerButton.plainIcon} />
+        <Icon name="mic" size={18} color={colors.composerIcon} />
       </Pressable>
     )
   }
@@ -101,7 +104,7 @@ export function Recorder({ onText, onSend, onActive, accent }: {
     <View style={s.row} {...pan.panHandlers}>
       <Pressable onPress={() => void finish('stop')} disabled={writing} hitSlop={6}
         style={({ pressed }) => [s.round, s.plain, pressed && s.pressed]} accessibilityLabel="Stop recording">
-        {writing ? <ActivityIndicator size="small" color={composerButton.plainIcon} /> : <Icon name="stop.fill" size={13} color={composerButton.plainIcon} />}
+        {writing ? <ActivityIndicator size="small" color={colors.composerIcon} /> : <Icon name="stop.fill" size={13} color={colors.composerIcon} />}
       </Pressable>
       {writing ? <Text style={s.transcribing}>Transcribing…</Text> : (
         <>
@@ -116,17 +119,17 @@ export function Recorder({ onText, onSend, onActive, accent }: {
         </>
       )}
       <Pressable onPress={() => void finish('send')} disabled={writing} hitSlop={6}
-        style={({ pressed }) => [s.round, { backgroundColor: composerButton.solid(accent) }, writing && { opacity: 0.5 }, pressed && s.pressed]}
+        style={({ pressed }) => [s.round, { backgroundColor: composerFill(accent) }, writing && { opacity: 0.5 }, pressed && s.pressed]}
         accessibilityLabel="Send recording">
-        <Icon name="arrow.up" size={16} color={composerButton.solidIcon} />
+        <Icon name="arrow.up" size={16} color={colors.onMedia} />
       </Pressable>
     </View>
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   round: { width: sizes.inner, height: sizes.inner, borderRadius: sizes.inner / 2, alignItems: 'center', justifyContent: 'center' },
-  plain: { backgroundColor: composerButton.plain },
+  plain: { backgroundColor: colors.subtle },
   gap: { marginLeft: 8 },
   pressed: { transform: [{ scale: 0.94 }] },
   row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -134,6 +137,6 @@ const s = StyleSheet.create({
   cancel: { color: colors.text2, fontSize: 13, flex: 0 },
   transcribing: { flex: 1, textAlign: 'center', color: colors.text2, fontSize: 13 },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: 28, overflow: 'hidden' },
-  bar: { flex: 1, minWidth: 2, height: 26, borderRadius: 3, backgroundColor: '#a6a6ab' },
+  bar: { flex: 1, minWidth: 2, height: 26, borderRadius: 3, backgroundColor: colors.text3 },
   time: { color: colors.text2, fontSize: 11, fontVariant: ['tabular-nums'] },
-})
+}))

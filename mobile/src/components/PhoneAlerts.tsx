@@ -9,12 +9,13 @@ import * as Clipboard from 'expo-clipboard'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { Card, Label, Row } from './Grouped'
-import { colors } from '../theme'
+import { useColors } from '../theme'
 import { ntfyStatusText, topicEnds, type LastNtfy } from '@shared/lib/ntfyStatus'
 
 interface Ntfy { enabled?: boolean; topic?: string; server?: string }
 
 export function PhoneAlerts() {
+  const colors = useColors()
   const [conf, setConf] = useState<Ntfy | null>(null)
   const [last, setLast] = useState<LastNtfy | null>(null)
   const [busy, setBusy] = useState(false)

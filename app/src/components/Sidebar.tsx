@@ -5,7 +5,7 @@ import { ChevronDown, Clock, LayoutGrid, Plug, Plus, Search, Settings, Sparkles,
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { usePhoneLayout } from '../lib/phoneLayout'
-import { plain, previewDetailsOf, previewOf } from '../lib/chat'
+import { rowPreview } from '../lib/chat'
 import { Avatar, lookAt, lookAway } from './Avatar'
 import { openHomeSearch } from './SearchPalette'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
@@ -38,9 +38,9 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
   const routines = useGroove((s) => s.routines[bot.profile])
   const scheduled = routines?.filter((routine) => routine.enabled).length ?? 0
   const busy = chat && (chat.status === 'thinking' || chat.status === 'streaming' || chat.status === 'sending')
-  const latest = useMemo(() => chat?.loaded ? previewDetailsOf(chat) : null, [chat])
-  const preview = latest?.text ?? (bot.preview ? plain(bot.preview) : null) ?? bot.role
-  const lastActive = latest?.ts ?? bot.lastActive
+  const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
+  const preview = latest.text ?? bot.role
+  const lastActive = latest.ts ?? bot.lastActive
   return (
     <button className={`row look${active ? ' active' : ''}`} onClick={() => void open(bot.profile)} aria-current={active}
       onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 120)}
@@ -77,7 +77,7 @@ function Featured({ bot, active }: { bot: Bot; active: boolean }) {
   const chat = useGroove((s) => s.chats[bot.profile])
   const [hover, setHover] = useState(false)
   const hold = useBotHoldMenu(bot)
-  const preview = (chat?.loaded ? previewOf(chat) : null) ?? (bot.preview ? plain(bot.preview) : null)
+  const preview = rowPreview(chat, bot).text
   return (
     <div className="featured-wrap" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}

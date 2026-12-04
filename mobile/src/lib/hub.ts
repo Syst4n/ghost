@@ -139,12 +139,19 @@ export class HubClient {
     let interval: ReturnType<typeof setInterval> | undefined
     const failed = () => disconnect(0, true)
     const opening = setTimeout(failed, 9000)
+    // Two unanswered pings in a row (10 s each) before giving up: one slow answer from a busy hub flashed
+    // "Reconnecting to your PC" on a healthy connection (4 Dec 2026).
+    let missed = 0
     const probe = () => {
       if (!heartbeat || !this.foreground || this.ws !== ws || ws.readyState !== WebSocket.OPEN) return
       clearTimeout(response)
       try {
         ws.send('{"type":"ping"}')
-        response = setTimeout(failed, 6000)
+        response = setTimeout(() => {
+          missed += 1
+          if (missed >= 2) failed()
+          else probe()
+        }, 10000)
       } catch {
         failed()
       }
@@ -166,6 +173,7 @@ export class HubClient {
         return
       }
       clearTimeout(response)
+      missed = 0
       if (msg.type === 'hello') heartbeat = msg.heartbeat === true
       if (msg.type === 'pong') return
       if (msg.type === 'result') {

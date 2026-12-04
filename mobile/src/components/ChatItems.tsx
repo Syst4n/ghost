@@ -13,7 +13,7 @@ import type { ApprovalItem, AssistantItem, Bot, IncomingItem, MetaItem, ToolItem
 import { router } from 'expo-router'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
-import { accentFor, colors, font } from '../theme'
+import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { DocIcon } from './DocIcon'
@@ -58,6 +58,8 @@ function guessHeight(text: string) {
  * measured height only ever grows, so the box settles once and the list measures it once.
  */
 function Clamp({ max, fade, text, children }: { max: number; fade: string; text?: string; children: ReactNode }) {
+  const colors = useColors()
+  const s = useStyles()
   const [full, setFull] = useState(() => {
     const guess = text ? guessHeight(text) : 0
     return guess > max + 120 ? guess : 0
@@ -110,6 +112,8 @@ function Clamp({ max, fade, text, children }: { max: number; fade: string; text?
  */
 const REPLY_AT = 60
 function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onReply: () => void; inline?: boolean; children: ReactNode }) {
+  const colors = useColors()
+  const s = useStyles()
   const x = useSharedValue(0)
   const armed = useSharedValue(false)
   const tick = () => haptic('light')
@@ -155,8 +159,10 @@ function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onRe
 const rise = FadeInDown.springify().damping(19).stiffness(230).mass(0.9).reduceMotion(ReduceMotion.System)
 
 export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserItem | AssistantItem | IncomingItem; bot: Bot; enter: boolean }) {
+  const colors = useColors()
+  const s = useStyles()
   const mine = item.kind === 'user'
-  const accent = accentFor(bot)
+  const accent = accentFor(colors, bot)
   // The real model + thinking that produced this reply (from the hub / Hermes, not app settings); shown only when held.
   const msgInfo = item.kind === 'assistant' && item.model
     ? `${item.model.includes('/') ? item.model.slice(item.model.lastIndexOf('/') + 1) : item.model} · ${item.thinking && item.thinking !== 'none' && item.thinking !== 'off' ? `${item.thinking} thinking` : 'no thinking'}`
@@ -178,7 +184,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
   }, [mine, item.text, streamingNow])
   const parts = useMemo(() => (mine ? (item.text ? [item.text] : []) : body.trim() ? splitBubbles(body) : []), [mine, item.text, body])
   // Links take the color of the bot that wrote them: the teammate's for a handoff reply.
-  const link = accentFor(from ?? bot).link
+  const link = accentFor(colors, from ?? bot).link
   const streaming = item.kind === 'assistant' && !!item.streaming
   // Files the user sent, then files a bot saved on the PC and named in its reply (same rule as the PC).
   // (a product card's photo path belongs to its card, not to a separate file card)
@@ -310,12 +316,12 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
         </SwipeToReply>
         )
       })}
-      {/* Cards answer like messages: swipe one to reply to it (Owner, 2026-11-21). */}
-      {!mine && !streaming && cards.length > 0 && (
-        <SwipeToReply inline mine={false} onReply={() => { haptic('selection'); reply(cardSnippet(cards)) }}>
-          <RichCards cards={cards} />
+      {/* Cards answer like messages: swipe one to reply to just that card (Owner, 2026-11-21 and 2026-12-04). */}
+      {!mine && !streaming && cards.map((c, i) => (
+        <SwipeToReply key={`card-${i}`} inline mine={false} onReply={() => { haptic('selection'); reply(cardSnippet([c])) }}>
+          <RichCards cards={[c]} />
         </SwipeToReply>
-      )}
+      ))}
       {!mine && !streaming && draft && (
         <SwipeToReply inline mine={false} onReply={() => { haptic('selection'); reply(`✏️ Draft${draft.to ? ` to ${draft.to}` : ''}: ${draft.text.slice(0, 80)}`) }}>
           <DraftCard profile={profile} itemId={item.id} draft={draft} />
@@ -349,6 +355,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
 
 /** A message the bot prepared for you to send. Send tells the bot to send it as shown; Copy takes the text. */
 function DraftCard({ profile, itemId, draft }: { profile: string; itemId: string; draft: Draft }) {
+  const s = useStyles()
   const sent = useGroove((st) => {
     const items = st.chats[profile]?.items ?? []
     const at = items.findIndex((i) => i.id === itemId)
@@ -383,6 +390,8 @@ function DraftCard({ profile, itemId, draft }: { profile: string; itemId: string
 
 /** Options a bot offered. Tapping one sends it as your reply; the card then shows what you picked. */
 function Choices({ profile, itemId, options }: { profile: string; itemId: string; options: string[] }) {
+  const colors = useColors()
+  const s = useStyles()
   const chosen = useGroove((st) => {
     const items = st.chats[profile]?.items ?? []
     const at = items.findIndex((i) => i.id === itemId)
@@ -409,6 +418,8 @@ function Choices({ profile, itemId, options }: { profile: string; itemId: string
 }
 
 export function MetaLine({ item }: { item: MetaItem }) {
+  const colors = useColors()
+  const s = useStyles()
   const bots = useGroove((s) => s.bots)
   if (item.variant === 'time') return <Text style={s.time}>{item.text}</Text>
   if (item.variant === 'notice') return <Text style={s.notice}>{item.text}</Text>
@@ -431,7 +442,7 @@ export function MetaLine({ item }: { item: MetaItem }) {
         <Text style={s.metaText}>{count} {count === 1 ? 'message' : 'messages'} with</Text>
         <View style={s.metaBot}>
           {b && <Avatar bot={b} size={16} />}
-          <Text style={[s.metaStrong, b && { color: accentFor(b).link }]}>{b?.name ?? other}</Text>
+          <Text style={[s.metaStrong, b && { color: accentFor(colors, b).link }]}>{b?.name ?? other}</Text>
         </View>
         <Icon name="chevron.right" size={12} color={colors.text4} />
       </Pressable>
@@ -465,6 +476,8 @@ export function MetaLine({ item }: { item: MetaItem }) {
 
 /** A file card's second line; says so when the bot named a file that isn't on the PC (shared check: fileMissing). */
 function FileSub({ url, text }: { url: string; text: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const [missing, setMissing] = useState(false)
   useEffect(() => { let live = true; void fileMissing(url).then((m) => live && setMissing(m)); return () => { live = false } }, [url])
   return <Text style={[s.fileSub, missing && { color: colors.danger }]} numberOfLines={1}>{missing ? 'Not found on the PC: the bot didn’t save it' : text}</Text>
@@ -474,6 +487,8 @@ function FileSub({ url, text }: { url: string; text: string }) {
 // you scroll up, and each mount replayed the animation, so the step rows flickered (Owner, 2026-11-21). The open
 // state is tied to this group's id, because a recycled cell keeps its state and showed another group opened.
 export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
+  const colors = useColors()
+  const s = useStyles()
   // The bot's in-between lines ride along inside the menu but don't count as steps.
   const tools = all.filter((t) => t.name !== '__note')
   const group = all[0]?.id ?? ''
@@ -510,6 +525,8 @@ export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
 }
 
 export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const answer = useGroove((st) => st.answer)
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c)
@@ -537,6 +554,8 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
 }
 
 export function ErrorLine({ text }: { text: string }) {
+  const colors = useColors()
+  const s = useStyles()
   return (
     <View style={s.error}>
       <Icon name="exclamationmark.triangle" size={13} color={colors.danger} />
@@ -547,12 +566,14 @@ export function ErrorLine({ text }: { text: string }) {
 
 /** "Thinking", "Searching the web": what the bot is doing while a turn runs, with its own steps. */
 function Dot({ phase }: { phase: SharedValue<number> }) {
+  const s = useStyles()
   const style = useAnimatedStyle(() => ({ opacity: 0.35 + 0.65 * phase.value, transform: [{ translateY: -3 * phase.value }] }))
   return <Animated.View style={[s.dot, style]} />
 }
 
 /** Three dots that bounce in turn, in a small bubble, while the bot is thinking. */
 export function TypingDots() {
+  const s = useStyles()
   const a = useSharedValue(0)
   const b = useSharedValue(0)
   const c = useSharedValue(0)
@@ -576,6 +597,8 @@ export function TypingDots() {
 }
 
 export function StatusLine({ text, todos }: { text: string; todos?: { text: string; status: string }[] }) {
+  const colors = useColors()
+  const s = useStyles()
   const thinking = /^thinking/i.test(text) && !todos?.length
   return (
     <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={s.status}>
@@ -601,7 +624,7 @@ export function StatusLine({ text, todos }: { text: string; todos?: { text: stri
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   steer: { alignSelf: 'flex-end', marginRight: 6, marginTop: 2, fontSize: 11, color: colors.text4 },
   // several pictures: one row of up to three tiles, "+N" on the last, as on the PC
   pics: { flexDirection: 'row', gap: 4, justifyContent: 'flex-end' },
@@ -616,7 +639,7 @@ const s = StyleSheet.create({
   fileRowMine: { flexDirection: 'row-reverse' },
   fileDl: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   fileIconPdf: { backgroundColor: 'transparent' },
-  fileIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  fileIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.pressed, alignItems: 'center', justifyContent: 'center' },
   fileText: { flexShrink: 1, gap: 1 },
   fileName: { color: colors.text, fontSize: 15, fontWeight: '500' },
   fileSub: { color: colors.text3, fontSize: 12 },
@@ -646,11 +669,11 @@ const s = StyleSheet.create({
   reacts: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: -2 },
   react: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 26, paddingHorizontal: 8, borderRadius: 13, backgroundColor: colors.surface2,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.bubbleBorder },
-  reactMe: { backgroundColor: 'rgba(255,255,255,0.14)', borderColor: 'rgba(255,255,255,0.22)' },
+  reactMe: { backgroundColor: colors.pressed, borderColor: colors.glassLine },
   reactEmoji: { fontSize: 14 },
   reactCount: { color: colors.text2, fontSize: 12, fontWeight: '600' },
   swipeIcon: { position: 'absolute', left: -2, top: '50%', marginTop: -14, width: 28, height: 28, borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+    backgroundColor: colors.pressed, alignItems: 'center', justifyContent: 'center' },
   pending: { opacity: 0.72 },
   pressed: { opacity: 0.7 },
   fromRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 4 },
@@ -667,7 +690,7 @@ const s = StyleSheet.create({
   relayLine: { paddingHorizontal: 10, paddingVertical: 4 },
   relayText: { color: colors.text3, fontSize: 14 },
   relayName: { color: colors.text2, fontSize: 14 },
-  relayRow: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.05)' },
+  relayRow: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.subtle },
   tools: { alignSelf: 'flex-start', gap: 6, paddingLeft: 4 },
   toolsHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   toolsText: { color: colors.text3, fontSize: 13 },
@@ -679,8 +702,8 @@ const s = StyleSheet.create({
   askDetail: { color: colors.text2, fontSize: 14, lineHeight: 20 },
   askChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   choice: { backgroundColor: colors.surface2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
-  draft: { alignSelf: 'stretch', maxWidth: 460, marginTop: 2, borderRadius: 18, backgroundColor: '#1c1c1c', borderWidth: StyleSheet.hairlineWidth, borderColor: '#3a3a3a', overflow: 'hidden' },
-  draftHead: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#333' },
+  draft: { alignSelf: 'stretch', maxWidth: 460, marginTop: 2, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine, overflow: 'hidden' },
+  draftHead: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.groupLine },
   draftKind: { color: colors.text3, fontSize: 12, fontWeight: '600' },
   draftLine: { flexDirection: 'row', gap: 8 },
   draftLabel: { width: 56, color: colors.text3, fontSize: 14 },
@@ -688,10 +711,10 @@ const s = StyleSheet.create({
   draftStrong: { fontWeight: '600' },
   draftText: { paddingHorizontal: 14, paddingVertical: 12, color: colors.text, fontSize: 16, lineHeight: 22, fontFamily: font.text },
   draftActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 12 },
-  draftBtn: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: '#2a2a2c', justifyContent: 'center' },
+  draftBtn: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.control, justifyContent: 'center' },
   draftBtnText: { color: colors.text, fontSize: 15, fontWeight: '500' },
   draftSend: { backgroundColor: colors.text },
-  draftSendText: { color: '#121212' },
+  draftSendText: { color: colors.onPrimary },
   picks: { gap: 6, marginTop: 2, alignSelf: 'stretch', maxWidth: 420 },
   pick: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong, backgroundColor: colors.surface },
@@ -713,4 +736,4 @@ const s = StyleSheet.create({
   stepDone: { backgroundColor: colors.text3, borderColor: colors.text3 },
   stepActive: { borderColor: colors.text },
   stepText: { color: colors.text2, fontSize: 13, flexShrink: 1 },
-})
+}))

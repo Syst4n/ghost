@@ -22,6 +22,7 @@ import os
 import platform
 import re
 import secrets
+import shutil
 import unicodedata
 import socket
 import ssl
@@ -42,12 +43,13 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import HUB_VERSION, abilities, cards, catalog, desktop, knowledge_index, login_sync, local_models, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
+from . import HUB_VERSION, abilities, cards, catalog, desktop, knowledge_index, login_keeper, login_sync, local_models, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
                      load_seed, profile_home)
 from .hermes import HUB, LINKS, account_usage, complete, link, profile_model, run_hermes, save_env_key
+from .hermes import vault_worker as hermes_vault_worker
 
 log = logging.getLogger("groove.hub")
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "tailscale-user-login", "forwarded")
@@ -195,6 +197,35 @@ def _watch_interim(profile: str, event: dict) -> None:
             store.add_interim(profile, text)
 
 
+# The page each bot was last on, from its own browser tool calls: a take-over opens there instead of whatever tab
+# Chrome lists first (the shared browser holds every bot's tabs).
+LAST_PAGE: dict[str, tuple[str, float]] = {}
+_PAGE_IN_CODE = re.compile(r"(?:goto_url|new_tab|navigate|goto|open_url)\(\s*['\"](https?://[^'\"\s]+)")
+_PAGE_IN_RESULT = re.compile(r"['\"]url['\"]\s*:\s*['\"](https?://[^'\"\s]+)")
+
+
+def _watch_pages(profile: str, event: dict) -> None:
+    kind = event.get("type")
+    if kind not in ("tool.start", "tool.complete"):
+        return
+    payload = event.get("payload") if isinstance(event.get("payload"), dict) else event
+    name = str(payload.get("tool_name") or payload.get("name") or "")
+    if kind == "tool.start":
+        if not name.startswith("browser"):
+            return
+        args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+        found = [str(args["url"])] if str(args.get("url") or "").startswith("http") else _PAGE_IN_CODE.findall(str(args.get("code") or ""))
+    else:
+        found = _PAGE_IN_RESULT.findall(str(payload.get("result") or "")[:20000])
+    if found:
+        LAST_PAGE[profile] = (found[-1][:2048], time.time())
+
+
+def last_page(profile: str) -> str:
+    url, at = LAST_PAGE.get(profile, ("", 0.0))
+    return url if time.time() - at < 6 * 3600 else ""
+
+
 def _watch_local(profile: str, event: dict) -> None:
     kind = event.get("type")
     if kind == "message.start" and profile in LOCAL_OF and profile not in LOCAL.busy:
@@ -233,7 +264,8 @@ def probe_servers() -> dict:
 # ---------------------------------------------------------------------------- roster
 
 def _meta_for(row: dict, seed: dict) -> dict:
-    """Groove's display metadata for one Hermes profile: ui_meta.groove, the seed file, or neutral defaults."""
+    """Groove's display metadata for one Hermes profile: ui_meta.groove, else older Stanly Desktop
+    metadata, else the seed file, else neutral defaults."""
     groove = _profile_meta(row, seed)
     return {**groove, **STATE.get("rosterPlacement", {}).get(row["name"], {})}
 
@@ -243,7 +275,10 @@ def _profile_meta(row: dict, seed: dict) -> dict:
     groove = ui.get("groove") or {}
     if groove:
         return dict(groove)
-    return dict(seed.get("bots", {}).get(row["name"], {}))
+    seeded = dict(seed.get("bots", {}).get(row["name"], {}))
+    old = ui.get("stanly") or {}
+    merged = {**{k: old[k] for k in ("name", "role", "section", "color", "hidden") if k in old}, **seeded}
+    return merged
 
 
 async def roster_rows() -> list[dict]:
@@ -264,10 +299,20 @@ def _row_text(row: dict) -> str:
     return str(content or "")
 
 
-def remember_reply(profile: str, text: str, ts: float | None = None) -> None:
+_PREVIEW_SENDS: set = set()
+
+
+def remember_reply(profile: str, text: str, ts: float | None = None, announce: bool = True) -> None:
+    """The newest message in a bot's chat (its reply, or what Owner sent) for the chat list. Apps get it at once, so a
+    list row no longer shows an older message until the roster is fetched again (Owner, Dec 2026)."""
     flat = re.sub(r"\s+", " ", re.sub(r"[*_`#|>]", "", text or "")).strip()
     if flat and not SILENT.match(flat):
         LAST_SEEN[profile] = {"preview": flat[:120], "lastActive": ts or time.time()}
+        if announce:
+            with contextlib.suppress(RuntimeError):  # no running loop: nothing to tell yet
+                task = asyncio.get_running_loop().create_task(HUB.send({"type": "preview", "profile": profile, **LAST_SEEN[profile]}))
+                _PREVIEW_SENDS.add(task)
+                task.add_done_callback(_PREVIEW_SENDS.discard)
 
 
 def _watch_replies(profile: str, event: dict) -> None:
@@ -291,7 +336,7 @@ async def fill_last_seen() -> None:
             for msg in reversed(snap.get("messages") or []):
                 if msg.get("role") == "assistant" and msg.get("display_kind") != "hidden" and _row_text(msg).strip():
                     if not SILENT.match(_row_text(msg)):
-                        remember_reply(profile, _row_text(msg), msg.get("timestamp"))
+                        remember_reply(profile, _row_text(msg), msg.get("timestamp"), announce=False)
                         break
 
 
@@ -320,9 +365,21 @@ def _bot_view(row: dict, meta: dict, model: dict) -> dict:
         "models": meta.get("models") or {"mode": "single"},
         "thinking": meta.get("thinking") if meta.get("thinking") in THINKING else "",
         "tierThinking": _tier_thinking(meta),
-        "preview": canon.get("preview") or LAST_SEEN.get(profile, {}).get("preview"),
-        "lastActive": canon.get("last_active") or LAST_SEEN.get(profile, {}).get("lastActive") or last.get("last_active"),
+        **_latest_preview(canon, LAST_SEEN.get(profile, {}), last),
     }
+
+
+def _latest_preview(canon: dict, seen: dict, last: dict) -> dict:
+    """Hermes' canonical preview (default profile only) or the hub's own, whichever is newer: Hermes' could lag behind
+    the Bot Chat, so the list showed an older message."""
+    def when(value) -> float:
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    if seen.get("preview") and (not canon.get("preview") or when(seen.get("lastActive")) >= when(canon.get("last_active"))):
+        return {"preview": seen["preview"], "lastActive": seen.get("lastActive")}
+    return {"preview": canon.get("preview"), "lastActive": canon.get("last_active") or last.get("last_active")}
 
 
 @guard
@@ -338,7 +395,7 @@ async def roster_view(request: Request) -> Response:
         model = await asyncio.to_thread(profile_model, row["name"])
         override = (STATE.get("sessionModels") or {}).get(row["name"]) if row["name"] == "default" else None
         if row["name"] == "default" and not override:
-            # Assistant's Bot Chat runs the model in his policy (his profile model also runs Discord/Telegram),
+            # Stanly's Bot Chat runs the model in his policy (his profile model also runs Discord/Telegram),
             # so show that one rather than the profile's, even before the first switch is recorded.
             policy = meta.get("models") or {}
             picked = policy.get("fast") if policy.get("mode", "single") in ("single", "fast") else policy.get("deep")
@@ -528,7 +585,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 45
+NOTES_VERSION = 49
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -538,7 +595,10 @@ def workspace_dir(profile: str) -> Path:
     return profile_home(profile) / "workspace"
 
 
-DEFAULT_OWNER_RULES = ["Reply in the language the owner uses."]
+DEFAULT_OWNER_RULES = [
+    "Use Dubai time (Asia/Dubai) for dates, times and reminders.",
+    "Write in simple, plain English. Answer in the language Owner writes in; when you write Arabic, use Levantine Arabic.",
+]
 
 
 def owner_rules() -> list[str]:
@@ -553,7 +613,7 @@ def owner_rules_text() -> str:
 
 # Facts about Owner himself that every bot knows, like Grok's shared memory (name, time zone). Owner edits them in the
 # app; a bot adds one with `botctl remember`. Each bot's own memory stays its own.
-DEFAULT_OWNER_FACTS: list[str] = []
+DEFAULT_OWNER_FACTS = ["His name is Owner.", "He lives in Dubai. His time zone is Asia/Dubai (UTC+4)."]
 MAX_FACTS, FACT_LEN = 40, 300
 
 
@@ -585,7 +645,7 @@ def operating_notes(profile: str) -> str:
     """The notes, written to whoever owns this Groove: "Owner" becomes the name in Settings (release prep)."""
     text = _operating_notes(profile)
     name = owner_first_name()
-    return text if name == "Owner" else re.sub(r"\bOwner\b", lambda _: name, text)
+    return text if name == "Owner" else re.sub(r"\bOwner\b", name, text)
 
 
 def _operating_notes(profile: str) -> str:
@@ -617,7 +677,7 @@ Not now
 ```
 His pick comes back as his next message. 2 to 6 options, each a few words. Leave it out only for open questions ("What should the email say?").
 - Never claim something happened unless a tool returned it. Never say a file was saved, a song is playing or a message was sent without the tool result that shows it, and never state a personal fact about Owner (names, family, addresses) that isn't in his saved facts, the knowledge pages or this chat; if you don't know, say so. When you search past conversations, only what Owner himself wrote there counts: a bot's earlier answer (yours too) is not a source. A bot once guessed a family member's name, then kept finding its own guess in old chats and repeating it. Answer in the language Owner writes in.
-- Never guess a detail the task depends on (where he starts from, which date, which account, a budget). Check his saved facts and the knowledge pages first; if it isn't there, ask in one short line before you start that part, with a choices block when there are a few likely answers. Do the parts that don't need it meanwhile. Not "assuming you start downtown" but "Where are you starting from?".
+- Never guess a detail the task depends on (where he starts from, which date, which account, a budget). Check his saved facts and the knowledge pages first; if it isn't there, ask in one short line before you start that part, with a choices block when there are a few likely answers. Do the parts that don't need it meanwhile. Not "assuming you start in Dubai" but "Where are you starting from?".
 - But don't ask what his files, his messages or this chat already answer. Files and statements he sent are the source of truth. When he gives a rough or slightly wrong number, name or date and only one thing in his files fits it, that is the one: use it and say it in passing ("the Noon 559 (you said 550)"), with no question and no "assumption" warnings. Ask only when two or more real things fit, or nothing does. One clear answer beats a list of caveats: put at most one short "could change" line at the end.
 
 ### How to lay out an answer
@@ -657,7 +717,7 @@ Via: <Gmail, Outlook, WhatsApp...>
 Groove turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Only the first line (name or title) is required; Groove finds a place's photo and map, and a song's cover and links, by itself.
 - A place (restaurant, shop, address, meeting point): a map card. Tapping it offers Apple Maps, Google Maps and Waze.
 ```map
-name: Example Restaurant
+name: Zuma Dubai
 address: Gate Village 06, DIFC
 note: Open until 1 am
 ```
@@ -678,7 +738,7 @@ title: Abu Dhabi Trip
 artist: Your playlist Â· 20 songs
 spotify: https://open.spotify.com/playlist/...
 ```
-- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image, and put its path in `photo:`. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Noon, Sharaf DG) instead. Add the price and the store when you know them.
+- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Noon, Sharaf DG) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, leave `photo:` out and Groove takes the shop's own picture from `url:`. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
 ```product
 name: Sony WH-1000XM6
 price: AED 1,499
@@ -700,9 +760,9 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
-- When you talk to Owner, call teammates by their name (Assistant, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Assistant is the bot whose target is hermes.
+- When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
-- When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. Groove keeps the teammate's full reply one tap away.
+- When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Groove keeps the teammate's full reply one tap away.
 - When a teammate hands you work, do it without chatting and reply once: the result, any file path, and what you could not do.
 - Only the bot that asked gives instructions. When a teammate asks you something, answer it: don't send them tasks, orders or questions back, and don't start messaging other teammates unless the request needs it.
 - Owner doesn't see your conversations with teammates in his chat. Don't greet or thank teammates; keep messages to the point.
@@ -730,6 +790,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 
 ### Knowledge pages (shared by every bot)
 - Important details about Owner's life live as linked pages in `{KNOWLEDGE}`. `index.md` is the map: every page, what it covers and the pages it links to. Groove keeps the map up to date by itself; never edit index.md. One page per topic: travel.md, family.md, work.md, home.md, money.md, health.md, shopping.md, vehicles.md, or a new one (lowercase-name.md) when nothing fits.
+- `profile.md` in that folder, when it is there, is Owner's own profile, written by him: who he is, how he wants you to talk to him, and the workflows he taught his bots (with their exact rules). Read it at the start of every new chat and whenever a request touches him personally or one of those workflows, and follow it over your general habits. His latest message still wins. Only Owner changes it: never edit profile.md yourself; save new facts on the other pages.
 - Important means anything Owner may need again: bookings and flights, dates and deadlines, names and contacts, addresses, reference and order numbers, prices, plans, decisions, preferences, and results you found for him. Not only flights.
 - Save only what Owner tells you himself, or what he confirms. Never save search results, prices, drive times, sign-in problems, things a teammate guessed, or anything from a message that starts with [test]; those change or aren't true.
 - Write it in the same turn you learn it, before you answer. Add a line to the right page: `- 2026-11-17: <the detail, exactly as given> (from: Owner in chat / email from X / website Y)`. When it stops mattering after a date (a booking, trip, event, deadline or a plan), put ` [until YYYY-MM-DD]` about a week after that date right before `(from: ...)`; lasting facts (family, contacts, home, likes) get no end date. Groove moves lines past their date to `archive/` in that folder; read the archive only when asked about the past. Create the page if it is missing (Groove adds it to the map). Link related pages with [[page-name]] (a trip line can point to [[money]] for its payment).
@@ -751,14 +812,14 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - For websites use the connector or browser tools and reuse the open tab. Use desktop controls for native apps.
 - Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
 - Never ask Owner to close Chrome or any other app, and never close them yourself.
-- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, sign in with your browser vault tool when the vault has a login for that site. 3) If a sign-in requires personal Chrome, ask the owner before using it. 4) When Owner asks to sign in himself or a login needs his input, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Groove browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
+- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, sign in with your browser vault tool when the vault has a login for that site. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) When Owner asks to sign in himself or a login needs his input, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Groove browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
 - Use your own cronjob tool for routines. For reminders asked in this chat, use origin delivery, and confirm only after the tool returns a job ID.
 - A routine run should message Owner only with something he needs: a decision, a failure, or the result he asked for. Skip empty check-ins unless the routine says to always send.
 
 ### Saved logins and cards (the vault)
 - Owner saves logins, cards and contact info in the Groove vault. To sign in or fill a form, use your browser vault tool: it types the saved value into the page itself, and you never see the password or card number.
 - A login works only on the exact website it was saved for. If one is missing, send the take over card so he signs in on the page himself, and mention he can save it in Settings > Vault for next time. Never ask him to type a password, card number or security code in the chat.
-- Paying with a saved card always needs Owner's OK first, even when he asked you to buy.
+- Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address>`: it types the card number, expiry, CVV and name into the open page with real key presses, and you never see them. Do not fill cards with the browser vault tool (each try asks Owner again, and some sites reject its CVV). Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank check (SMS code, app approval, 3-D Secure) is Owner's: send a take-over card. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
 - Never open the vault files or run `hermes vault` commands.
 Saved for you:
 {vault_notes_text(profile)}
@@ -901,6 +962,24 @@ async def default_stealth_once() -> None:
     if results and not failed:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         STEALTH_INIT_MARK.write_text(json.dumps(results), encoding="utf-8")
+
+
+async def keep_bots_lean() -> None:
+    """Every bot (and the default profile): the shared browser opens with one Chrome build, and the chat's context
+    is capped so each step doesn't re-send hundreds of thousands of tokens (abilities.pin_shared_browser, cap_context).
+    Both take effect when Hermes next builds the bot's agent (next launch of its browser / after an idle hour)."""
+    done: dict[str, list[str]] = {}
+    for row in [{"name": "default"}, *[r for r in await roster_rows() if r.get("name") and r["name"] != "default"]]:
+        profile = row["name"]
+        try:
+            if await asyncio.to_thread(abilities.pin_shared_browser, profile):
+                done.setdefault(profile, []).append("chrome pinned")
+            if await asyncio.to_thread(abilities.cap_context, profile):
+                done.setdefault(profile, []).append(f"context capped at {abilities.CONTEXT_CAP_TOKENS}")
+        except Exception as exc:  # noqa: BLE001 - the next start tries again
+            log.warning("keeping %s lean failed: %s", profile, exc)
+    if done:
+        log.info("bot hygiene: %s", done)
 
 
 async def setup_skills_and_prompts() -> None:
@@ -1308,7 +1387,7 @@ async def _apply_profile_model(profile: str, provider: str, model: str) -> str:
     if profile == "default":
         return "default profile config left untouched"
     if provider in LOCAL_ENDPOINTS:
-        # api_mode must be reset too: Specialist kept "codex_responses" from her ChatGPT model and every turn failed at
+        # api_mode must be reset too: Luma kept "codex_responses" from her ChatGPT model and every turn failed at
         # once on Ollama (2026-11-21). A local server speaks chat completions; a small local model can't see photos.
         for key, value in (("model.provider", "custom"), ("model.base_url", LOCAL_ENDPOINTS[provider]),
                            ("model.default", model), ("model.api_mode", "chat_completions"),
@@ -1409,7 +1488,7 @@ async def router_view(request: Request) -> Response:
 @guard
 async def bot_thinking(request: Request) -> Response:
     """POST {profile, level}: how hard this bot thinks (off, low, medium, high, or "" for the model's default).
-    Specialists keep it in their own Hermes config, so routines and bot-to-bot turns use it too. Assistant's
+    Specialists keep it in their own Hermes config, so routines and bot-to-bot turns use it too. Stanly's
     config also runs Discord/Telegram, so his level applies to his Bot Chat only. Takes effect on the next
     message."""
     body = await request.json()
@@ -1428,7 +1507,7 @@ async def bot_thinking(request: Request) -> Response:
             await _save_meta(profile, {"tierThinking": {**saved, tier: level}})
         await HUB.send({"type": "roster"})
         return JSONResponse({"ok": True, "tier": tier, "level": level, "note": "this tier in Bot Chat"})
-    note = "the Bot Chat only (Assistant's settings also run Discord and Telegram)"
+    note = "the Bot Chat only (Stanly's settings also run Discord and Telegram)"
     if level == "auto":
         note = "this bot's Bot Chat: each message gets its own level; routines keep the saved one"
     elif profile != "default":
@@ -1447,7 +1526,7 @@ async def set_bot_model(profile: str, provider: str, model: str, save: bool = Tr
     """Where a bot's next turn runs. Specialists: saved in their own Hermes profile config (so routines,
     bot-to-bot turns and the Hermes dashboard use it too) and their Bot Chat is moved onto it right away.
     save=False moves only the Bot Chat, for one deep turn in auto mode, so the config is not rewritten
-    every turn. Assistant (default profile): his Bot Chat only, because his profile config also drives the
+    every turn. Stanly (default profile): his Bot Chat only, because his profile config also drives the
     Discord/Telegram bot."""
     if profile == "default":
         return await _switch_session_model(profile, provider, model)
@@ -1687,6 +1766,45 @@ async def owner_facts_view(request: Request) -> Response:
     return JSONResponse({"facts": owner_facts(), "max": MAX_FACTS})
 
 
+# The owner's own profile, pasted from wherever they keep it (a ChatGPT "about me" export, a note): who they are, how
+# to talk to them, the workflows they taught their bots. It lives on their PC as the shared knowledge page profile.md,
+# never in the code, so every user loads their own (Owner, 4 Dec 2026). The operating notes point every bot at it and
+# the per-turn recall hands its matching lines to each message.
+PROFILE_PAGE = "profile.md"
+PROFILE_MAX = 40_000
+
+
+def owner_profile_path() -> Path:
+    return KNOWLEDGE / PROFILE_PAGE
+
+
+@guard
+async def owner_profile_view(request: Request) -> Response:
+    """GET: the owner's profile text. POST {text}: replace it (empty text removes it)."""
+    page = owner_profile_path()
+    if request.method == "POST":
+        body = await request.json()
+        text = str(body.get("text") or "").replace("\r\n", "\n").strip()
+        if len(text) > PROFILE_MAX:
+            return JSONResponse({"error": f"The profile is too long (over {PROFILE_MAX:,} characters)."}, status_code=400)
+        if not text:
+            if page.is_file():
+                await asyncio.to_thread(knowledge_index.delete, KNOWLEDGE, PROFILE_PAGE, STATE_DIR / "deleted-memory")
+            return JSONResponse({"ok": True, "text": "", "updated": None})
+        if not re.match(r"#\s", text):
+            text = f"# {owner_first_name()}'s profile\n\n{text}"
+        KNOWLEDGE.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(page.write_text, text + "\n", "utf-8")
+        await asyncio.to_thread(knowledge_index.rebuild, KNOWLEDGE, True)
+        await HUB.send({"type": "owner-facts"})
+        return JSONResponse({"ok": True, "text": text, "updated": page.stat().st_mtime})
+    text, updated = "", None
+    if page.is_file():
+        text = await asyncio.to_thread(page.read_text, "utf-8", "replace")
+        updated = page.stat().st_mtime
+    return JSONResponse({"text": text, "updated": updated, "max": PROFILE_MAX})
+
+
 @guard
 async def approval_rules_view(request: Request) -> Response:
     """Owner's approval rules for every bot. ?kind=ask ("Ask first") or ?kind=allow. GET lists, POST {rules: [...]} saves.
@@ -1721,7 +1839,27 @@ def _vault_index(items: list[dict], unreachable: list[dict]) -> None:
 async def _vault_reply(bots: list[str], **extra) -> JSONResponse:
     view = await vault.overview(bots)
     _vault_index(view["items"], view["unreachable"])
-    return JSONResponse({**extra, **view, "bots": bots})
+    return JSONResponse({**extra, **view, "bots": bots, "autoPay": auto_pay_limits()})
+
+
+@guard
+async def vault_autopay(request: Request) -> Response:
+    """POST {AED, USD}: the totals bots may pay without asking (0 = always ask). From the app only."""
+    body = await request.json()
+    limits = auto_pay_limits()
+    for cur in limits:
+        if cur in (body or {}):
+            try:
+                value = float(body[cur])
+            except (TypeError, ValueError):
+                return JSONResponse({"error": f"{cur} must be a number"}, status_code=400)
+            if not 0 <= value <= 100000:
+                return JSONResponse({"error": f"{cur} must be between 0 and 100000"}, status_code=400)
+            limits[cur] = value
+    STATE.set("autoPay", limits)
+    action_guard.audit("user", "vault", "changed by user",
+                       "pay without asking up to " + " / ".join(f"{c} {v:g}" for c, v in limits.items()))
+    return JSONResponse({"ok": True, "autoPay": limits})
 
 
 @guard
@@ -1865,6 +2003,8 @@ async def _turn_notes(profile: str, text: str, force_plan: bool) -> list[str]:
                                          "own" if browser.get("ours") else "", force_plan)
     # Recall (24 Nov 2026): the saved lines that match this message go with it, so a bot answers from memory instead
     # of saying it doesn't know. Plain word matching on the pages, so it only ever hands back what is saved.
+    # (Measured 04 Dec 2026: the scan is ~4 ms and returns only the few matching lines — e.g. the bulb IPs/presets a
+    # light command actually needs — so it is kept on every turn; it is not a source of latency.)
     with contextlib.suppress(Exception):
         team_rows = await _team()
         names = {b["name"] for b in team_rows} | {b["profile"] for b in team_rows} | {owner_first_name()}
@@ -1960,6 +2100,12 @@ async def chat_send(request: Request) -> Response:
     planned = re.match(r"^\s*/plan\b\s*", text, re.I)
     if planned:
         text = text[planned.end():]
+    # Speed (04 Dec 2026): a short home/media/status command ("are the lights on?", "set a timer", "play some jazz")
+    # never needs reasoning, so turn thinking off for it even when the bot is pinned to low/medium/high. Measured on a
+    # reasoning model: the same trivial command took 15.6 s at medium, 10.6 s at low, 4.5 s at off. Only ever downgrades;
+    # a /plan request or any deep-work message (code, web/app task, several steps, "why/debug/analyze") is untouched.
+    if thinking in ("low", "medium", "high") and not planned and router.simple_command(text, len(attachments)):
+        thinking = "off"
     picked = {a["id"] for a in attachments}
     attachments += [a for a in (store.upload(i) for i in abilities.refs_note(text)[1])
                     if a and a["profile"] == profile and a["id"] not in picked]
@@ -1978,7 +2124,7 @@ async def chat_send(request: Request) -> Response:
         except Exception as exc:  # noqa: BLE001 - send on the current model rather than drop the message
             log.warning("model switch for %s failed: %s", profile, exc)
             if profile == "default":
-                return JSONResponse({"error": f"Could not verify Assistant's chat model. {exc}"}, status_code=503)
+                return JSONResponse({"error": f"Could not verify Stanly's chat model. {exc}"}, status_code=503)
             reason = f"{reason}; switch failed: {exc}"[:160]
     running = target if target and target.get("model") else (
         (STATE.get("sessionModels") or {}).get(profile) if profile == "default" else await asyncio.to_thread(profile_model, profile))
@@ -2023,6 +2169,16 @@ async def chat_send(request: Request) -> Response:
                 "Discover COMPOSIO_SEARCH_TOOLS with tool_search if needed, then call Composio's search tool for the job. "
                 "Hermes manage_connections lists Hermes-hosted accounts and cannot see Composio.]"
             )
+    # Paying with a saved card: bots kept stopping at the vault's no_origin answer and telling Owner to re-save the
+    # card, because their cached prompt predates the pay notes (4 Dec 2026). This note rides on the turn itself.
+    if re.search(r"\b(?:pay|paid|payment|card|vault|checkout|check out|buy|order|salik|purchase)\b", text, re.I):
+        botctl = _botctl_cmd()
+        final += ("\n\n[Groove payments: to pay with Owner's saved card, open the checkout page and run "
+                  f"{botctl} pay --site <checkout page address> \"<what you are paying for, total with currency>\". "
+                  "Under Owner's automatic limit it is allowed at once; above that Owner gets an Allow card. Once allowed, run "
+                  f"{botctl} fill-card --site <checkout page address>: it types the card number, expiry, CVV and name. "
+                  "Do not use the browser vault tool for cards. Press pay once and check the result before any retry. "
+                  "Never tell Owner the card is unusable, and never ask him to edit or re-save it.]")
     if refs:
         final = f"{final}\n\n{' '.join(refs)}".strip()
     if not final.strip() and attachments:
@@ -2035,6 +2191,7 @@ async def chat_send(request: Request) -> Response:
         if FOLLOW_UP.search(text):
             final += "\n\n" + CONTINUITY_NOTE
     input_id = secrets.token_hex(16)
+    remember_reply(profile, text if text.strip() else ("Sent an attachment" if attachments else ""))
 
     async def submit() -> None:
         try:
@@ -2152,7 +2309,7 @@ def _keeper_save(**changes) -> dict:
 
 async def _bot_display(profile: str) -> str:
     meta = await _bot_meta(profile)
-    return str(meta.get("name") or ("Assistant" if profile == "default" else profile.title()))
+    return str(meta.get("name") or ("Stanly" if profile == "default" else profile.title()))
 
 
 def _is_local(model: dict | None) -> bool:
@@ -2834,6 +2991,79 @@ async def skills_view(request: Request) -> Response:
     return JSONResponse({"skills": rows})
 
 
+def _skill_md(profile: str, raw_path: str) -> Path:
+    """Resolve a skill folder from the app to its SKILL.md, only inside this profile's own skill dirs (bot, shared
+    or an external dir it's configured to read). Guards against path traversal and reaching anything else on disk."""
+    try:
+        folder = Path(raw_path).resolve()
+    except (OSError, ValueError) as exc:
+        raise VaultishError("Bad skill path.") from exc
+    for _source, root in _skill_dirs(profile):
+        try:
+            folder.relative_to(root.resolve())
+        except (ValueError, OSError):
+            continue
+        md = folder / "SKILL.md"
+        if md.is_file():
+            return md
+        raise VaultishError("That skill has no SKILL.md.")
+    raise VaultishError("That skill isn't one of this bot's skills.")
+
+
+class VaultishError(ValueError):
+    pass
+
+
+@guard
+async def skill_file(request: Request) -> Response:
+    """GET ?profile=&path=: the SKILL.md text of one skill, for viewing and editing in the app."""
+    profile = request.query_params.get("profile") or "default"
+    try:
+        md = await asyncio.to_thread(_skill_md, profile, request.query_params.get("path") or "")
+        text = await asyncio.to_thread(md.read_text, "utf-8", "replace")
+    except VaultishError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError as exc:
+        return JSONResponse({"error": f"Couldn't read it: {exc}"}, status_code=500)
+    return JSONResponse({"content": text, "path": str(md.parent)})
+
+
+@guard
+async def skill_save(request: Request) -> Response:
+    """POST {profile, path, content}: overwrite a skill's SKILL.md with Owner's own edit (the curator's agent-lock
+    doesn't apply to the owner). The bots pick it up on their next turn."""
+    body = await request.json()
+    content = str(body.get("content") or "")
+    if len(content) > 200_000:
+        return JSONResponse({"error": "That's too long for a SKILL.md."}, status_code=400)
+    try:
+        md = await asyncio.to_thread(_skill_md, str(body.get("profile") or "default"), str(body.get("path") or ""))
+        await asyncio.to_thread(md.write_text, content, "utf-8")
+    except VaultishError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError as exc:
+        return JSONResponse({"error": f"Couldn't save it: {exc}"}, status_code=500)
+    _cache.pop(f"skills:{body.get('profile') or 'default'}", None)
+    return JSONResponse({"ok": True})
+
+
+@guard
+async def skill_delete(request: Request) -> Response:
+    """POST {profile, path}: remove a skill folder. Only inside this profile's own skill dirs."""
+    body = await request.json()
+    profile = str(body.get("profile") or "default")
+    try:
+        md = await asyncio.to_thread(_skill_md, profile, str(body.get("path") or ""))
+    except VaultishError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    try:
+        await asyncio.to_thread(shutil.rmtree, md.parent)
+    except OSError as exc:
+        return JSONResponse({"error": f"Couldn't delete it: {exc}"}, status_code=500)
+    _cache.pop(f"skills:{profile}", None)
+    return JSONResponse({"ok": True})
+
+
 _MCP_ROW = re.compile(r"^\s{2}(\S+)\s{2,}(\S.*?)\s{2,}(\S.*)$")
 
 
@@ -2957,7 +3187,7 @@ SHARED_SIGNIN = ("composio",)  # one account for the whole team: one bot signs i
 
 def share_mcp_signin(profile: str, name: str = "composio") -> bool:
     """Give a bot the sign-in another bot already has for a shared-account MCP server (Composio). Owner, 25 Nov 2026:
-    "ensure all of my bots have composio set up": he had signed in on Coordinator only, and every other bot had the server
+    "ensure all of my bots have composio set up": he had signed in on Annatar only, and every other bot had the server
     but no tokens. Hermes keeps OAuth tokens in <profile>/mcp-tokens; a bot without that folder gets a link (junction on
     Windows) to the signed-in bot's folder, so all bots share ONE token file and its refresh lock, and a token refresh by
     one bot never leaves another with a stale one. A bot that already has its own folder is left alone. True when this
@@ -3004,7 +3234,7 @@ async def share_signins_everywhere() -> list[str]:
 
 async def _reload_mcp(profiles: list[str]) -> list[str]:
     """Hermes reconnects a bot's MCP servers (new tokens, a new server). Done on the bot's own connection: on the
-    default profile's it is refused while one of Assistant's servers can't connect (25 Nov 2026)."""
+    default profile's it is refused while one of Stanly's servers can't connect (25 Nov 2026)."""
     done = []
     for p in profiles:
         try:
@@ -3044,7 +3274,7 @@ async def connectors_view(request: Request) -> Response:
     sources = await asyncio.to_thread(_plugin_sources)
     present = {pl["name"] for pl in plugins}
     plugins = [{**pl, "user": pl["source"] == "user" or pl["name"] in sources} for pl in plugins]
-    if profile != "default":  # plugins installed for Assistant that this bot does not have yet
+    if profile != "default":  # plugins installed for Stanly that this bot does not have yet
         mine_default = await asyncio.to_thread(cached, "plugins:default", 60, lambda: _plugins("default"))
         plugins += [{**pl, "enabled": False, "status": "not added", "missing": True, "user": True}
                     for pl in mine_default if pl["name"] in sources and pl["name"] not in present]
@@ -3392,13 +3622,54 @@ async def _botctl_signin(actor: str, slug: str, reason: str, rows: list[dict]) -
                              "note": target.get("detail") or "No sign-in needed: it may already be connected."})
     card = {"id": secrets.token_hex(6), "profile": actor, "slug": slug, "url": url, "operation": res.get("op_id"),
             "reason": reason.strip()[:200], "at": time.time()}
-    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < 3600][-20:] + [card]
+    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
     await HUB.send({"type": "signin", **card})  # the bot's one-line reply right after brings the usual notification
     return JSONResponse({"ok": True, "note": f"Owner now sees a card in your chat to sign in to {slug}. Tell him in one line why, "
                                              "then wait for his next message before using it."})
 
 
-SIGNINS: list[dict] = []  # sign-in and take-over cards from the last hour, for apps that open later
+SIGNINS: list[dict] = []  # sign-in and take-over cards from the last day, for apps that open later
+CARD_KEEP_S = 24 * 3600
+
+# Payments up to these totals go through without an Allow tap (Owner, 4 Dec 2026: the vault card is a secondary card
+# kept for the bots; "add an approve button for anything above 200 AED or 50 $"). Any other currency, or a total the
+# bot did not state, still asks. Owner changes them in Settings > Vault (hub-state "autoPay"; 0 = always ask). Only the
+# app's token can change them, never botctl.
+AUTO_PAY_DEFAULT = {"AED": 200.0, "USD": 50.0}
+
+
+def auto_pay_limits() -> dict[str, float]:
+    saved = STATE.get("autoPay")
+    out = dict(AUTO_PAY_DEFAULT)
+    if isinstance(saved, dict):
+        for cur in out:
+            try:
+                out[cur] = max(0.0, float(saved.get(cur, out[cur])))
+            except (TypeError, ValueError):
+                pass
+    return out
+PAY_FILL_S = 30 * 60   # how long an allowed card may be typed into its checkout
+PAY_FILLS = 3          # fills per allowed payment: a retry or two, never a loop
+_CURRENCY = {"aed": "AED", "dhs": "AED", "dh": "AED", "dirham": "AED", "dirhams": "AED", "usd": "USD", "$": "USD", "us$": "USD"}
+_AMOUNT = re.compile(r"(?i)(?:(aed|dhs?|usd|us\$|\$)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(aed|dhs?|dirhams?|usd)\b)")
+
+
+def pay_total(reason: str) -> tuple[float, str] | None:
+    """The total the bot wrote in its pay reason, as (amount, currency). The largest one when it wrote several, and
+    None when there is no amount, an unknown currency, or two currencies (those ask Owner)."""
+    found = []
+    for m in _AMOUNT.finditer(reason):
+        cur, num = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+        found.append((float(num.replace(",", "")), _CURRENCY[cur.lower()]))
+    if not found or len({c for _, c in found}) > 1:
+        return None
+    return max(found)
+
+
+def auto_pay(reason: str) -> bool:
+    total = pay_total(reason)
+    limits = auto_pay_limits()
+    return total is not None and total[1] in limits and 0 < total[0] <= limits[total[1]]
 
 
 async def _botctl_takeover(actor: str, reason: str, rows: list[dict], mode: str = "browser", url: str = "") -> Response:
@@ -3417,15 +3688,125 @@ async def _botctl_takeover(actor: str, reason: str, rows: list[dict], mode: str 
     elif not await asyncio.to_thread(takeover.browser_port, actor):
         return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
     card = {"id": secrets.token_hex(6), "kind": "takeover", "profile": actor, "slug": "", "url": "", "operation": None,
-            "site": url if mode == "browser" else "",
+            "site": url if mode == "browser" else "", "page": last_page(actor) if mode == "browser" and not url else "",
             "reason": reason.strip()[:200], "at": time.time(), "mode": mode}
-    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < 3600][-20:] + [card]
+    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
     await HUB.send({"type": "signin", **card})
     if mode == "desktop":
         return JSONResponse({"ok": True, "note": "Owner now sees a Whole PC card in your chat. Tell him to tap Take over."})
     return JSONResponse({"ok": True, "note": "Owner now sees a card in your chat that opens your browser for him. Tell him in "
                                              "one line what he needs to do there, then end your turn and wait for his next "
                                              "message. Your browser tools pause while he has it."})
+
+
+async def _botctl_pay(actor: str, site: str, card_hint: str, reason: str, rows: list[dict]) -> Response:
+    """A bot is at a checkout and needs Owner's saved card. Hermes fills a card only on the site it is bound to, and
+    cards saved in Settings > Vault have none, so bots were refused with "no_origin" (Ghost on Dubai Pay, Dec 2026).
+    This shows Owner a "Use your card on <site>?" card with what is being paid. Allow binds a copy of the card to that
+    one site (vault_worker.py) and the bot gets the handle; the card number never passes through here or the bot."""
+    if not any(r["name"] == actor for r in rows):
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    try:
+        origin = vault.origin(site)
+    except vault.VaultError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    reason = reason.strip()[:240]
+    if not reason:
+        return JSONResponse({"error": "Say what you are paying for and the total."}, status_code=400)
+    try:
+        listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
+    except Exception as exc:  # noqa: BLE001 - tell the bot
+        return JSONResponse({"error": f"Could not read your vault: {exc}"[:300]}, status_code=502)
+    cards_saved = {}
+    for item in listed:
+        if item.get("kind") == "payment" and item.get("label") not in cards_saved:
+            cards_saved[item["label"]] = item
+    if card_hint:
+        hint = card_hint.strip().lower()
+        cards_saved = {k: v for k, v in cards_saved.items() if hint in k.lower()} or cards_saved
+    if not cards_saved:
+        return JSONResponse({"error": "No card is saved in your vault. Ask Owner to add one in Groove: Settings > Vault > "
+                                      "New card, and to give it to you."}, status_code=404)
+    if len(cards_saved) > 1:
+        return JSONResponse({"error": "Several cards are saved. Ask Owner which one, then run again with --card \"<label>\": "
+                                      + ", ".join(cards_saved)}, status_code=409)
+    item = next(iter(cards_saved.values()))
+    card = {"id": secrets.token_hex(6), "kind": "pay", "profile": actor, "slug": "", "url": "", "operation": None,
+            "site": origin, "item": item["id"], "label": item["label"], "reason": reason, "at": time.time()}
+    if auto_pay(reason):
+        try:
+            bound = await asyncio.to_thread(hermes_vault_worker, actor, {"action": "bind", "id": item["id"], "origin": origin})
+        except Exception as exc:  # noqa: BLE001 - tell the bot
+            return JSONResponse({"error": f"Could not get the card ready: {exc}"[:300]}, status_code=502)
+        card.update(done="done", handle=bound["id"], auto=True, allowed_at=time.time())
+        SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
+        action_guard.audit(actor, "vault", "allowed automatically",
+                           f"card {item['label']} on {origin}: {reason} (under Owner's automatic limit)")
+        await HUB.send({"type": "signin", **card})
+        return JSONResponse({"ok": True, "allowed": True, "note": (
+            f"Allowed automatically (under Owner's limit). Now run {_botctl_cmd()} fill-card --site {origin} with the "
+            "checkout page open: it types the card number, expiry, CVV and name into the page. Then press the pay "
+            "button ONCE and read the result. If you are not sure it went through, check the page or the order "
+            "history before pressing again. A bank check (code, app approval, 3-D Secure) is Owner's: send him a "
+            "take-over card for it.")})
+    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "note": f"Owner now sees a card in your chat asking to use his card on {origin} for: "
+                                             f"{reason}. Tell him in one line, then end your turn. When he taps Allow you "
+                                             f"get a message: then run {_botctl_cmd()} fill-card --site {origin} on that "
+                                             "page and finish the payment."})
+
+
+def _botctl_cmd() -> str:
+    return f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
+
+
+async def _botctl_fill_card(actor: str, site: str, rows: list[dict], address_hint: str = "") -> Response:
+    """Type the allowed card into the bot's checkout tab with real key presses (vault_worker.py "fill").
+    Only after Owner allowed this payment, or it was under his automatic limit, on that same site."""
+    if not any(r["name"] == actor for r in rows):
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    try:
+        origin = vault.origin(site)
+    except vault.VaultError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    now = time.time()
+    card = next((c for c in reversed(SIGNINS) if c.get("kind") == "pay" and c["profile"] == actor
+                 and c.get("site") == origin and c.get("done") == "done"
+                 and now - c.get("allowed_at", c["at"]) < PAY_FILL_S), None)
+    if card is None:
+        return JSONResponse({"error": f"No allowed payment on {origin}. Run the pay command first "
+                                      f"({_botctl_cmd()} pay --site {origin} \"<what, and the total>\")."}, status_code=403)
+    if card.get("fills", 0) >= PAY_FILLS:
+        return JSONResponse({"error": "The card was already typed in 3 times for this payment. Stop, tell Owner what "
+                                      "the page says, and send him a take-over card for this site."}, status_code=429)
+    port = await asyncio.to_thread(takeover.browser_port, actor) or await asyncio.to_thread(takeover.shared_browser_port, actor)
+    if not port:
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
+    # The billing address: the saved address named with --address, or the only one saved.
+    address_id = ""
+    try:
+        listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
+    except Exception:  # noqa: BLE001 - the card still fills
+        listed = []
+    addresses = [i for i in listed if i.get("kind") == "address"]
+    if address_hint:
+        addresses = [i for i in addresses if address_hint.strip().lower() in str(i.get("label") or "").lower()]
+    if len({i.get("label") for i in addresses}) == 1:
+        address_id = addresses[0]["id"]
+    card["fills"] = card.get("fills", 0) + 1
+    try:
+        out = await asyncio.to_thread(hermes_vault_worker, actor,
+                                      {"action": "fill", "id": card["handle"], "origin": origin, "port": port,
+                                       "address_id": address_id}, 90)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"Could not type the card: {exc}"[:300]}, status_code=502)
+    if out.get("error"):
+        return JSONResponse({"error": out["error"]}, status_code=409)
+    action_guard.audit(actor, "vault", "filled", f"card {card['label']} typed on {origin} ({', '.join(out['filled'])})")
+    out["next"] = ("Press the pay button ONCE and read the result. If the page shows an error about a field, say which "
+                   "one to Owner instead of retrying more than once.")
+    return JSONResponse(out)
 
 
 async def _botctl_snapshot(actor: str, rows: list[dict], mode: str = "browser") -> Response:
@@ -3440,7 +3821,7 @@ async def _botctl_snapshot(actor: str, rows: list[dict], mode: str = "browser") 
     elif not await asyncio.to_thread(takeover.browser_port, actor):
         return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
     try:
-        jpeg = await takeover.preview(actor, mode, big=True)
+        jpeg = await takeover.preview(actor, mode, big=True, url=last_page(actor))
     except Exception as exc:  # noqa: BLE001
         log.info("snapshot for %s failed: %s", actor, exc)
         jpeg = None
@@ -3473,7 +3854,7 @@ async def takeover_preview(request: Request) -> Response:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile):
         return JSONResponse({"error": "Unknown bot."}, status_code=400)
     try:
-        jpeg = await takeover.preview(profile, mode)
+        jpeg = await takeover.preview(profile, mode, url=last_page(profile))
     except Exception as exc:  # noqa: BLE001
         log.info("take-over preview for %s failed: %s", profile, exc)
         jpeg = None
@@ -3512,16 +3893,24 @@ async def takeover_ws(ws: WebSocket) -> None:
             return
         card_id = ws.query_params.get("card") or ""
         card = next((c for c in SIGNINS if c["id"] == card_id and c["profile"] == profile
-                     and c["kind"] == "takeover" and time.time() - c["at"] < 3600), {})
+                     and c["kind"] == "takeover" and time.time() - c["at"] < CARD_KEEP_S), {})
+        # The app also sends the card's site: a card opened after a hub restart (or a day later) must still open the
+        # site it was for, not Chrome's first tab.
+        asked = ws.query_params.get("site") or ""
+        site = card.get("site") or (asked if card_id else "")
         page_id = None
-        if site := card.get("site"):
+        if site:
             try:
+                site = abilities.https_browser_url(site)
                 port, page_id = await asyncio.to_thread(takeover.signin_page, profile, site)
             except (OSError, RuntimeError, ValueError) as exc:
                 await ws.send_text(json.dumps({"type": "error", "text": str(exc)[:200]}))
                 return
         else:
             port = await asyncio.to_thread(takeover.browser_port, profile)
+            if port:
+                with contextlib.suppress(Exception):
+                    page_id = await asyncio.to_thread(takeover.pick_page, port, card.get("page") or last_page(profile))
         if not port:
             await ws.send_text(json.dumps({"type": "error", "text": await asyncio.to_thread(takeover.no_browser_reason, profile)}))
             return
@@ -3542,7 +3931,7 @@ async def takeover_ws(ws: WebSocket) -> None:
 @guard
 async def signins_view(request: Request) -> Response:
     profile = request.query_params.get("profile") or ""
-    return JSONResponse({"signins": [c for c in SIGNINS if (not profile or c["profile"] == profile) and time.time() - c["at"] < 3600]})
+    return JSONResponse({"signins": [c for c in SIGNINS if (not profile or c["profile"] == profile) and time.time() - c["at"] < CARD_KEEP_S]})
 
 
 @guard
@@ -3564,9 +3953,36 @@ async def signins_done(request: Request) -> Response:
         origin = vault.origin(str(answered["site"]))
         prompt = {"id": secrets.token_hex(6), "kind": "save-login", "profile": answered["profile"], "slug": "",
                   "url": "", "site": origin, "operation": None, "reason": "", "at": time.time()}
-        SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < 3600][-20:] + [prompt]
+        SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [prompt]
         await HUB.send({"type": "signin", **prompt})
     return JSONResponse({"ok": True})
+
+
+@guard
+async def vault_allow(request: Request) -> Response:
+    """Owner answered a bot's "Use your card on <site>?" card. Allow binds a copy of that card to that one site."""
+    body = await request.json()
+    card = next((c for c in SIGNINS if c["id"] == str(body.get("id") or "") and c.get("kind") == "pay"
+                 and time.time() - c["at"] < CARD_KEEP_S), None)
+    if card is None:
+        return JSONResponse({"error": "That card has expired. Ask the bot to try again."}, status_code=404)
+    if card.get("done"):
+        return JSONResponse({"ok": True, "done": card["done"], "handle": card.get("handle", "")})
+    if body.get("choice") != "allow":
+        card["done"] = "skipped"
+        action_guard.audit(card["profile"], "vault", "declined", f"card on {card['site']}: {card['reason']}")
+        await HUB.send({"type": "signin", **card})
+        return JSONResponse({"ok": True, "done": "skipped"})
+    try:
+        bound = await asyncio.to_thread(hermes_vault_worker, card["profile"],
+                                        {"action": "bind", "id": card["item"], "origin": card["site"]})
+    except Exception as exc:  # noqa: BLE001 - shown on the card
+        log.warning("vault bind for %s failed: %s", card["profile"], exc)
+        return JSONResponse({"error": f"Could not give the bot your card: {exc}"[:300]}, status_code=502)
+    card.update(done="done", handle=bound["id"], allowed_at=time.time())
+    action_guard.audit(card["profile"], "vault", "allowed", f"card {card['label']} on {card['site']}: {card['reason']}")
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "done": "done", "handle": bound["id"]})
 
 
 @guard
@@ -3755,6 +4171,11 @@ async def botctl(request: Request) -> Response:
     if command == "snapshot":
         mode = "desktop" if body.get("mode") == "desktop" else "browser"
         return await _botctl_snapshot(actor, rows, mode)
+    if command == "pay":
+        return await _botctl_pay(actor, str(body.get("url") or ""), str(body.get("target") or ""),
+                                 str(body.get("value") or ""), rows)
+    if command == "fill-card":
+        return await _botctl_fill_card(actor, str(body.get("url") or ""), rows, str(body.get("target") or ""))
     if command == "signin":
         return await _botctl_signin(actor, str(body.get("target") or ""), str(body.get("value") or ""), rows)
     if command == "lyrics":
@@ -3818,8 +4239,18 @@ async def _apply_bot_edit(edit: dict) -> dict | None:
     """Carry out one bot change (from botctl, approved or allowed)."""
     command, target = edit["command"], edit["target"]
     if command == "create":
+        # A teammate a bot sets up starts on that bot's own model, not on Stanly's local one (Owner, 4 Dec 2026:
+        # new bots shouldn't land on the local model by themselves). Owner can change it on the bot's page.
+        model: dict = {}
+        actor = str(edit.get("actor") or "")
+        if actor and actor != "default":
+            with contextlib.suppress(Exception):
+                own = await asyncio.to_thread(profile_model, actor)
+                if own.get("provider") not in ("", "custom") and own.get("model"):
+                    model = {"provider": own["provider"], "model": own["model"]}
         result, status = await _create_bot({"name": target, "role": edit.get("role") or "Specialist",
-                                            "description": edit.get("value") or "", "section": edit.get("section")})
+                                            "description": edit.get("value") or "", "section": edit.get("section"),
+                                            **({"model": model} if model else {})})
         if status != 200:
             raise RuntimeError(result.get("error") or "could not create the bot")
         return {"profile": result.get("profile")}
@@ -4296,7 +4727,11 @@ async def index(request: Request) -> Response:
     html = html.replace("<head>", '<head><meta name="groove-hub" content="local">', 1)
     if direct_loopback(request):
         html = html.replace("<head>", f"<head><script>window.__GROOVE_TOKEN__={json.dumps(STATE.token)}</script>", 1)
-    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+    # The app shell carries the hub token on this PC: no other site may frame it (clickjacking), and nothing it
+    # loads is sent a referrer or sniffed as another type (web hardening, 4 Dec 2026).
+    return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+                                       "Content-Security-Policy": "frame-ancestors 'none'",
+                                       "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
 
 
 async def spa_fallback(request: Request) -> Response:
@@ -4374,6 +4809,7 @@ async def lifespan(_app):
 
     HUB.watchers.append(_watch_replies)
     HUB.watchers.append(_watch_local)
+    HUB.watchers.append(_watch_pages)
     HUB.watchers.append(_watch_turns)
     HUB.watchers.append(_watch_interim)
     HUB.watchers.append(RUNAWAY.on_event)
@@ -4395,6 +4831,8 @@ async def lifespan(_app):
             await guard_every_bot()
         with contextlib.suppress(Exception):
             await default_stealth_once()
+        with contextlib.suppress(Exception):
+            await keep_bots_lean()
         with contextlib.suppress(Exception):
             await share_signins_everywhere()
         with contextlib.suppress(Exception):
@@ -4444,6 +4882,11 @@ async def lifespan(_app):
                 LOGIN_SYNC.update(await asyncio.to_thread(login_sync.sync, HERMES_HOME, STATE_DIR / "login-master"))
             except Exception as exc:  # noqa: BLE001
                 log.warning("sign-in sync failed: %s", exc)
+            try:  # the shared browser's sign-ins, backed up and put back after a reset (login_keeper.py)
+                LOGIN_SYNC["keeper"] = await asyncio.to_thread(
+                    login_keeper.keep, takeover.shared_browser_port("default"), STATE_DIR / "login-backup")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("sign-in backup failed: %s", exc)
             await asyncio.sleep(180)
     _BACKGROUND.add(logins_task := asyncio.get_running_loop().create_task(logins_loop()))
     logins_task.add_done_callback(_BACKGROUND.discard)
@@ -4511,6 +4954,9 @@ Route("/api/interim", interim_view),
             Route("/api/routines/save", routines_save, methods=["POST"]),
             Route("/api/routines/delete", routines_delete, methods=["POST"]),
             Route("/api/skills", skills_view),
+            Route("/api/skills/file", skill_file),
+            Route("/api/skills/save", skill_save, methods=["POST"]),
+            Route("/api/skills/delete", skill_delete, methods=["POST"]),
             Route("/api/connectors", connectors_view),
             Route("/api/connectors/overview", connectors_overview),
             Route("/api/connectors/toggle", connectors_toggle, methods=["POST"]),
@@ -4527,6 +4973,7 @@ Route("/api/interim", interim_view),
             Route("/api/connectors/mcp/connection", mcp_connection, methods=["POST"]),
             Route("/api/models/sync", models_sync, methods=["POST"]),
             Route("/api/owner-facts", owner_facts_view, methods=["GET", "POST"]),
+            Route("/api/owner-profile", owner_profile_view, methods=["GET", "POST"]),
             Route("/api/approval-rules", approval_rules_view, methods=["GET", "POST"]),
             Route("/api/vault", vault_view, methods=["GET", "POST"]),
             Route("/api/vault/item", vault_item, methods=["POST"]),
@@ -4558,6 +5005,8 @@ Route("/api/interim", interim_view),
             Route("/api/takeover/status", takeover_status),
             Route("/api/takeover/preview", takeover_preview),
             Route("/api/signins/done", signins_done, methods=["POST"]),
+            Route("/api/vault/allow", vault_allow, methods=["POST"]),
+            Route("/api/vault/autopay", vault_autopay, methods=["POST"]),
             Route("/api/takeover/release", takeover_release, methods=["POST"]),
             WebSocketRoute("/api/takeover", takeover_ws),
             WebSocketRoute("/api/ws", ws_endpoint),

@@ -8,14 +8,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { Image } from 'expo-image'
-import { barFill, columnAlign, parsePage, TONE_COLOR, type PageBlock, type PageDoc } from '@shared/lib/page'
+import { barFill, columnAlign, parsePage, LIGHT_TONE_COLOR, TONE_COLOR, type PageBlock, type PageDoc } from '@shared/lib/page'
 import { cardImage } from '@shared/lib/cards'
 import { hub } from '../lib/hub'
 import { Markdown } from './Markdown'
 import { openLink } from './Links'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
-const LINE = '#2c2c2e'
 
 export function usePage(url: string, everyMs = 5000) {
   const [page, setPage] = useState<PageDoc | null>(null)
@@ -48,6 +47,8 @@ const pic = (url: string) => (hub.demo ? url : cardImage(url, (p) => hub.media(p
 /** The whole page in a scroll view. `top` leaves room for the floating sheet header; `onTitle` gets the title once
  *  the big one has scrolled under the header, so the header can show it (Grok's pages do this). */
 export function PageDocView({ page, top, bottom, onTitle }: { page: PageDoc; top: number; bottom: number; onTitle?: (t: string) => void }) {
+  const colors = useColors()
+  const s = useStyles()
   const titleEnd = useRef(0)
   const shown = useRef(false)
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -58,7 +59,7 @@ export function PageDocView({ page, top, bottom, onTitle }: { page: PageDoc; top
     <ScrollView contentContainerStyle={[s.page, { paddingTop: top, paddingBottom: bottom }]} onScroll={onScroll} scrollEventThrottle={32}
       scrollIndicatorInsets={{ top }}>
       <Text style={s.title} selectable onLayout={(e) => { titleEnd.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height - top }}>{page.title}</Text>
-      {page.intro ? <Markdown text={page.intro} color="#e6e6e6" /> : null}
+      {page.intro ? <Markdown text={page.intro} color={colors.text} /> : null}
       {page.blocks.map((b, i) => <Block key={i} block={b} />)}
       {page.updated ? <Text style={s.updated}>Updated {page.updated}</Text> : null}
     </ScrollView>
@@ -67,6 +68,7 @@ export function PageDocView({ page, top, bottom, onTitle }: { page: PageDoc; top
 
 /** The top of the page, for the chat card. */
 export function PagePreview({ page }: { page: PageDoc }) {
+  const s = useStyles()
   const stats = page.blocks.find((b): b is Extract<PageBlock, { type: 'stats' }> => b.type === 'stats')
   return (
     <View style={s.preview}>
@@ -87,15 +89,17 @@ export function PagePreview({ page }: { page: PageDoc }) {
 }
 
 function Block({ block: b }: { block: PageBlock }) {
+  const colors = useColors()
+  const s = useStyles()
   switch (b.type) {
     case 'heading': return <Text style={s.h2} selectable>{b.text}</Text>
-    case 'text': return <View style={s.gap}><Markdown text={b.text} color="#e6e6e6" /></View>
+    case 'text': return <View style={s.gap}><Markdown text={b.text} color={colors.text} /></View>
     case 'stats':
       return (
         <View style={s.stats}>
           {b.items.map((it, i) => (
             <View key={i} style={s.stat}>
-              <Text style={[s.statValue, it.tone && it.tone !== 'default' ? { color: TONE_COLOR[it.tone] } : null]} selectable adjustsFontSizeToFit numberOfLines={1}>{it.value}</Text>
+              <Text style={[s.statValue, it.tone && it.tone !== 'default' ? { color: (colors.scheme === 'light' ? LIGHT_TONE_COLOR : TONE_COLOR)[it.tone] } : null]} selectable adjustsFontSizeToFit numberOfLines={1}>{it.value}</Text>
               <Text style={s.statLabel}>{it.label}</Text>
               {it.note ? <Text style={s.statNote}>{it.note}</Text> : null}
             </View>
@@ -141,7 +145,7 @@ function Block({ block: b }: { block: PageBlock }) {
       return (
         <View style={[s.callout, { borderLeftColor: TONE_COLOR[b.tone ?? 'info'] }]}>
           {b.title ? <Text style={s.calloutTitle}>{b.title}</Text> : null}
-          <Markdown text={b.text} color="#e6e6e6" />
+          <Markdown text={b.text} color={colors.text} />
         </View>
       )
     case 'list':
@@ -150,7 +154,7 @@ function Block({ block: b }: { block: PageBlock }) {
           {b.items.map((t, i) => (
             <View key={i} style={s.li}>
               <Text style={s.bullet}>{b.ordered ? `${i + 1}.` : '•'}</Text>
-              <View style={{ flex: 1 }}><Markdown text={t} color="#e6e6e6" /></View>
+              <View style={{ flex: 1 }}><Markdown text={t} color={colors.text} /></View>
             </View>
           ))}
         </View>
@@ -189,6 +193,7 @@ function Block({ block: b }: { block: PageBlock }) {
 }
 
 function Row({ cells, widths, table, head, last }: { cells: string[]; widths: number[]; table: Extract<PageBlock, { type: 'table' }>; head?: boolean; last?: boolean }) {
+  const s = useStyles()
   return (
     <View style={[s.tr, !last && s.trLine]}>
       {widths.map((w, c) => (
@@ -199,7 +204,7 @@ function Row({ cells, widths, table, head, last }: { cells: string[]; widths: nu
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   page: { paddingHorizontal: 20 },
   title: { color: colors.text, fontSize: 32, lineHeight: 38, fontWeight: '700', marginTop: 6, marginBottom: 16 },
   h2: { color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '700', marginTop: 38, marginBottom: 12 },
@@ -207,39 +212,39 @@ const s = StyleSheet.create({
   stats: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 30, marginBottom: 6, rowGap: 22 },
   stat: { width: '50%', paddingRight: 12 },
   statValue: { color: colors.text, fontSize: 28, fontWeight: '500', fontVariant: ['tabular-nums'] },
-  statLabel: { color: '#d0d0d0', fontSize: 15, marginTop: 6 },
-  statNote: { color: '#8e8e93', fontSize: 13, marginTop: 2 },
-  box: { marginVertical: 12, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: LINE },
-  boxTitle: { color: '#d0d0d0', fontSize: 15, fontWeight: '600', marginBottom: 6 },
+  statLabel: { color: colors.text2, fontSize: 15, marginTop: 6 },
+  statNote: { color: colors.text3, fontSize: 13, marginTop: 2 },
+  box: { marginVertical: 12, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: colors.groupLine },
+  boxTitle: { color: colors.text2, fontSize: 15, fontWeight: '600', marginBottom: 6 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  barLabel: { width: '36%', color: '#a8a8ad', fontSize: 15 },
-  track: { flex: 1, height: 8, borderRadius: 8, backgroundColor: '#2a2a2c', overflow: 'hidden' },
+  barLabel: { width: '36%', color: colors.text2, fontSize: 15 },
+  track: { flex: 1, height: 8, borderRadius: 8, backgroundColor: colors.control, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 8 },
   barValue: { minWidth: 62, alignItems: 'flex-end' },
   barText: { color: colors.text, fontSize: 15, fontVariant: ['tabular-nums'] },
-  barSub: { color: '#8e8e93', fontSize: 13, marginTop: 3, fontVariant: ['tabular-nums'] },
-  tableBox: { borderRadius: 20, borderWidth: 1, borderColor: LINE, overflow: 'hidden' },
+  barSub: { color: colors.text3, fontSize: 13, marginTop: 3, fontVariant: ['tabular-nums'] },
+  tableBox: { borderRadius: 20, borderWidth: 1, borderColor: colors.groupLine, overflow: 'hidden' },
   tr: { flexDirection: 'row' },
-  trLine: { borderBottomWidth: 1, borderColor: LINE },
+  trLine: { borderBottomWidth: 1, borderColor: colors.groupLine },
   td: { color: colors.text, fontSize: 16, paddingHorizontal: 14, paddingVertical: 13, fontVariant: ['tabular-nums'] },
-  tdLine: { borderLeftWidth: 1, borderColor: LINE },
+  tdLine: { borderLeftWidth: 1, borderColor: colors.groupLine },
   th: { fontWeight: '500' },
-  callout: { marginVertical: 10, paddingVertical: 10, paddingHorizontal: 14, borderLeftWidth: 3, borderRadius: 10, backgroundColor: '#1f1f21' },
+  callout: { marginVertical: 10, paddingVertical: 10, paddingHorizontal: 14, borderLeftWidth: 3, borderRadius: 10, backgroundColor: colors.surface },
   calloutTitle: { color: colors.text, fontSize: 15, fontWeight: '600', marginBottom: 2 },
   li: { flexDirection: 'row', gap: 8 },
-  bullet: { color: '#a8a8ad', fontSize: 16, lineHeight: 24, minWidth: 14 },
+  bullet: { color: colors.text2, fontSize: 16, lineHeight: 24, minWidth: 14 },
   check: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
-  tick: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: '#5a5a5e', alignItems: 'center', justifyContent: 'center' },
-  tickOn: { backgroundColor: '#1f8bff', borderColor: '#1f8bff' },
+  tick: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.lineStrong, alignItems: 'center', justifyContent: 'center' },
+  tickOn: { backgroundColor: colors.actionBlue, borderColor: colors.actionBlue },
   tickMark: { color: '#fff', fontSize: 13, fontWeight: '700' },
   checkText: { flex: 1, color: colors.text, fontSize: 16 },
-  checkDone: { color: '#8e8e93', textDecorationLine: 'line-through' },
-  link: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: LINE },
-  linkText: { color: '#7fb2ff', fontSize: 16 },
-  image: { width: '100%', aspectRatio: 16 / 10, borderRadius: 16, backgroundColor: '#242426' },
-  hr: { height: 1, backgroundColor: LINE, marginVertical: 24 },
-  updated: { color: '#707070', fontSize: 13, marginTop: 34 },
-  preview: { flex: 1, padding: 16, backgroundColor: '#141414' },
+  checkDone: { color: colors.text3, textDecorationLine: 'line-through' },
+  link: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.groupLine },
+  linkText: { color: colors.link, fontSize: 16 },
+  image: { width: '100%', aspectRatio: 16 / 10, borderRadius: 16, backgroundColor: colors.surface2 },
+  hr: { height: 1, backgroundColor: colors.groupLine, marginVertical: 24 },
+  updated: { color: colors.text4, fontSize: 13, marginTop: 34 },
+  preview: { flex: 1, padding: 16, backgroundColor: colors.codeBg },
   previewTitle: { color: colors.text, fontSize: 20, lineHeight: 25, fontWeight: '700' },
-  previewIntro: { color: '#bdbdbd', fontSize: 13, lineHeight: 18, marginTop: 8 },
-})
+  previewIntro: { color: colors.text2, fontSize: 13, lineHeight: 18, marginTop: 8 },
+}))

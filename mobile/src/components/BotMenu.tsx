@@ -18,7 +18,7 @@ import { haptic } from '../lib/haptics'
 import { Avatar } from './Avatar'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 type Entry = { id: string; label: string; icon: SFSymbol; danger?: boolean; sub?: boolean; on?: boolean }
 
@@ -55,6 +55,8 @@ export function hideBot(bot: Bot) {
 
 /** at: where the held row starts on screen (its top, in window points), so the card lifts out of it. */
 export function BotMenu({ bot, onClose, at }: { bot: Bot; onClose: () => void; at?: number }) {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const { height: screenH, width: screenW } = useWindowDimensions()
   const unread = useGroove((s) => !!s.unread[bot.profile])
@@ -101,7 +103,7 @@ export function BotMenu({ bot, onClose, at }: { bot: Bot; onClose: () => void; a
       Alert.alert(`Clear ${bot.name}'s chat?`, 'The conversation is saved in the archive on your PC, and a new empty chat starts. The bot keeps its memory.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Clear', style: 'destructive', onPress: () => void st.newChat(bot.profile) },
-      ], { userInterfaceStyle: 'dark' })
+      ])
     }
   }
 
@@ -169,12 +171,12 @@ export function BotMenu({ bot, onClose, at }: { bot: Bot; onClose: () => void; a
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   dim: { backgroundColor: 'rgba(0,0,0,0.5)' },
   stack: { position: 'absolute' },
-  preview: { backgroundColor: '#1f1f21', borderRadius: 26, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)' },
+  preview: { backgroundColor: colors.surface, borderRadius: 26, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassLine },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, height: 54,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.1)' },
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.glassLine },
   name: { color: colors.text, fontSize: 17, fontWeight: '600', flex: 1 },
   bubble: { margin: 14, alignSelf: 'flex-start', maxWidth: '92%', backgroundColor: colors.bubbleTop, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
   bubbleText: { color: colors.text, fontSize: 16.5, lineHeight: 23 },
@@ -183,14 +185,14 @@ const s = StyleSheet.create({
   list: { paddingVertical: PAD, paddingHorizontal: 6 },
   dimmed: { opacity: 0.4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: ROW, paddingHorizontal: 14, borderRadius: 16 },
-  rowPressed: { backgroundColor: 'rgba(255,255,255,0.1)' },
+  rowPressed: { backgroundColor: colors.pressed },
   icon: { width: 24, alignItems: 'center' },
   rowText: { color: colors.text, fontSize: 17, flex: 1 },
   // The sub-menu sits on a near-solid backing, so the dimmed items under it don't show through the glass.
-  subWrap: { position: 'absolute', left: -6, right: -6, borderRadius: 28, backgroundColor: 'rgba(40,40,42,0.94)', shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 26, shadowOffset: { width: 0, height: 12 } },
+  subWrap: { position: 'absolute', left: -6, right: -6, borderRadius: 28, backgroundColor: colors.glass, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 26, shadowOffset: { width: 0, height: 12 } },
   sub: { borderRadius: 28, overflow: 'hidden', paddingHorizontal: 6, paddingBottom: PAD },
   subHead: { height: HEAD, marginTop: 0 },
   subTitle: { fontWeight: '600' },
-  subLine: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.16)', marginHorizontal: 14 },
+  subLine: { height: StyleSheet.hairlineWidth, backgroundColor: colors.selected, marginHorizontal: 14 },
   subList: { paddingTop: 0 },
-})
+}))

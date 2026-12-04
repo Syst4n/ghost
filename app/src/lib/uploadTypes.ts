@@ -1,6 +1,6 @@
 /**
  * The real type of files sent to a bot, from the hub's Library (which reads a file's first bytes when its name has
- * no extension). A chat rebuilds sent files from the transcript, where "Airport" or "Example_Resume" carry no
+ * no extension). A chat rebuilds sent files from the transcript, where "Airport" or "Jane_Doe_Resume" carry no
  * type, so their cards asked here and showed a plain file icon. Plain module (no React): PC and iPhone subscribe
  * with their own useSyncExternalStore.
  */

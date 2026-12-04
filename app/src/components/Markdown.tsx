@@ -188,5 +188,6 @@ function readableOn(hex: string): string {
   if (!m) return 'inherit'
   const n = parseInt(m[1]!, 16)
   const l = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)
-  return l < 90 ? `color-mix(in srgb, ${hex} 55%, #fff)` : hex
+  const dark = l < 90 ? `color-mix(in srgb, ${hex} 55%, #fff)` : hex
+  return `light-dark(color-mix(in srgb, ${hex} 42%, black), ${dark})`
 }

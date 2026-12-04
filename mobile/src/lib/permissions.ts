@@ -29,7 +29,6 @@ export function pickMode(profile: string, botName: string, current: Mode | null,
       title: `When ${botName} uses your PC`,
       options: [...MODES.map((m) => `${m.label}${m.id === current ? '  ✓' : ''}`), 'Cancel'],
       cancelButtonIndex: MODES.length,
-      userInterfaceStyle: 'dark',
     }, (i) => { if (i < MODES.length) save(MODES[i]!.id) })
   } else {
     save(MODES[(MODES.findIndex((m) => m.id === current) + 1) % MODES.length]!.id)

@@ -127,19 +127,33 @@ def screens() -> list[Rect]:
 
 
 def grab(screen: Rect | None = None, max_width: int = 1600, quality: int = 60) -> tuple[bytes, int, int]:
-    """One screen (or the whole desktop) as JPEG: (bytes, picture width, picture height)."""
+    """One screen (or the whole desktop) as JPEG: (bytes, picture width, picture height).
+
+    Only that screen is copied (a bbox, not every monitor then a crop). With OpenCV in the hub's Python (Hermes ships
+    it) the shrink is INTER_AREA and the JPEG is libjpeg-turbo: text stays readable at 1600 px where the old bilinear
+    1200 px picture was blurry (Owner, 4 Dec 2026), and a frame costs ~55 ms, so the viewer can run at ~15 fps."""
     from PIL import Image, ImageGrab
 
-    shot = ImageGrab.grab(all_screens=True)
-    if screen:
-        vx, vy, _, _ = virtual()
-        shot = shot.crop((screen[0] - vx, screen[1] - vy, screen[2] - vx, screen[3] - vy))
+    shot = ImageGrab.grab(bbox=screen, all_screens=True) if screen else ImageGrab.grab(all_screens=True)
     real_w, real_h = shot.size
-    if real_w > max_width:
-        shot = shot.resize((max_width, round(real_h * max_width / real_w)), Image.BILINEAR)
+    width, height = (max_width, round(real_h * max_width / real_w)) if real_w > max_width else (real_w, real_h)
+    try:
+        import cv2
+        import numpy as np
+
+        pixels = np.asarray(shot.convert("RGB"))[:, :, ::-1]
+        if (width, height) != (real_w, real_h):
+            pixels = cv2.resize(pixels, (width, height), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", pixels, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        if ok:
+            return buf.tobytes(), width, height
+    except ImportError:
+        pass
+    if (width, height) != (real_w, real_h):
+        shot = shot.resize((width, height), Image.LANCZOS, reducing_gap=2.0)
     out = io.BytesIO()
     shot.convert("RGB").save(out, "JPEG", quality=quality)
-    return out.getvalue(), shot.size[0], shot.size[1]
+    return out.getvalue(), width, height
 
 
 def on_desktop(x: float, y: float, screen: Rect) -> tuple[float, float]:

@@ -13,7 +13,7 @@ body,
 
 html {
   background: var(--bg);
-  color-scheme: dark;
+
 }
 
 body {
@@ -86,10 +86,10 @@ a {
   background-clip: padding-box;
 }
 .scroll:hover::-webkit-scrollbar-thumb {
-  background-color: #38383b;
+  background-color: light-dark(var(--text-3), #38383b);
 }
 .scroll::-webkit-scrollbar-thumb:hover {
-  background-color: #4a4a4e;
+  background-color: light-dark(var(--text-3), #4a4a4e);
 }
 @supports not selector(::-webkit-scrollbar) {
   .scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
@@ -100,7 +100,7 @@ a {
   outline: none;
 }
 :focus-visible {
-  outline: 2px solid #8a8a8a;
+  outline: 2px solid light-dark(var(--focus), #8a8a8a);
   outline-offset: 2px;
 }
 
@@ -165,10 +165,10 @@ a {
 }
 .pill-btn.primary {
   background: var(--text);
-  color: #111;
+  color: var(--on-primary);
 }
 .pill-btn.primary:hover {
-  background: #fff;
+  background: light-dark(var(--text), #fff);
 }
 .pill-btn.accent {
   background: var(--accent-bubble);
@@ -256,7 +256,7 @@ textarea.field {
   width: 34px;
   height: 20px;
   border-radius: var(--r-full);
-  background: #3a3a3a;
+  background: light-dark(#909090, #3a3a3a);
   position: relative;
   flex: none;
   transition: background var(--t-normal) var(--ease-out);
@@ -274,7 +274,7 @@ textarea.field {
 }
 .switch[aria-checked='true'] {
   /* one neutral gray for every switch, whatever the bot's color */
-  background: #6d6d72;
+  background: light-dark(#565656, #6d6d72);
 }
 .switch[aria-checked='true']::after {
   transform: translateX(14px);
@@ -323,3 +323,6 @@ textarea.field {
     box-shadow: 0 0 0 10px transparent;
   }
 }
+
+/* Light/dark flips in one frame (browserAppearance). */
+:root[data-theme-switching] *, :root[data-theme-switching] *::before, :root[data-theme-switching] *::after { transition: none !important; }

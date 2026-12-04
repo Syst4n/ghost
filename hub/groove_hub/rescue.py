@@ -6,7 +6,7 @@ that already existed go to the real ones. A hub started that way kept bot photos
 messages where the normal hub can't see them.
 
 This runs once at every hub start, before the settings are read, and only adds: a file is copied when the real
-folder doesn't have it (bot photos: when the private one is newer), settings and rows missing from the real
+folder doesn't have it, settings and rows missing from the real
 copy are added, and nothing is deleted or overwritten otherwise. Hermes' own folders are only counted and
 reported, never changed. Stdlib only; never raises.
 """
@@ -20,9 +20,11 @@ import sqlite3
 import time
 from pathlib import Path
 
-# Folders under GrooveBot copied file by file (missing files only; photos also when newer).
+# Folders under GrooveBot copied file by file, missing files only. Bot photos used to also copy "when newer",
+# but a stale private photo then overwrote the one Owner picked later (Annatar's kept flipping back), so the real
+# folder always wins now.
 COPY_DIRS = ("avatars", "notify-icons", "uploads", "soul-backups")
-NEWER_WINS = ("avatars", "notify-icons")
+NEWER_WINS: tuple[str, ...] = ()
 # Never carried over: the hub's own password, and pairing details tied to it.
 KEEP_REAL = {"token"}
 # Settings that only make sense whole: the real one stays as it is (an ntfy topic must never change under Owner).

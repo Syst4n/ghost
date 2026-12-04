@@ -24,7 +24,7 @@ async def main() -> None:
 
     desktop, phone = object(), object()
     notifier.set_presence(desktop, {"device": "desktop", "visible": True, "focused": True,
-                                    "profile": "coordinator", "view": "chat"})
+                                    "profile": "annatar", "view": "chat"})
     notifier.set_presence(phone, {"device": "phone", "visible": True, "pushEndpoint": "phone-a"})
     with (
         patch.object(notify, "windows_toast", return_value=(0, "")) as toast,
@@ -32,17 +32,17 @@ async def main() -> None:
         patch.object(notify, "icon_for", return_value=None),
         patch.object(notify, "os", SimpleNamespace(name="nt")),
     ):
-        await notifier.deliver("coordinator", "Coordinator", [{"text": "Test", "kind": "reply"}])
+        await notifier.deliver("annatar", "Annatar", [{"text": "Test", "kind": "reply"}])
         toast.assert_not_called()
         assert [call.args[1]["endpoint"] for call in push.call_args_list] == ["phone-b"]
-        assert push.call_args.args[2]["title"] == "Coordinator"
+        assert push.call_args.args[2]["title"] == "Annatar"
         notifier.hub.send.assert_awaited_once()
 
         notifier.set_presence(desktop, {"device": "desktop", "visible": False})
         push.reset_mock()
-        await notifier.deliver("coordinator", "Coordinator", [{"text": "Test", "kind": "reply"}])
+        await notifier.deliver("annatar", "Annatar", [{"text": "Test", "kind": "reply"}])
         toast.assert_called_once()
-        assert toast.call_args.args[1] == "Coordinator"
+        assert toast.call_args.args[1] == "Annatar"
         assert [call.args[1]["endpoint"] for call in push.call_args_list] == ["phone-b"]
 
 

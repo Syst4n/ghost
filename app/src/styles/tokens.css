@@ -1,5 +1,11 @@
 /* Design tokens. Sizes are CSS px measured from the reference layout at 125% display scale. */
 :root {
+  color-scheme: dark;
+  --on-primary: #111;
+  --on-media: #fff;
+  --link: #7fb2ff;
+  --action-blue: #0a84ff;
+  --focus: #8a8a8a;
   /* surfaces */
   --bg-sidebar: #0e0e0e;
   --bg: #121212;
@@ -81,6 +87,56 @@
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-sidebar: #f5f5f5;
+  --bg: #ffffff;
+  --surface: #f4f4f4;
+  --surface-hover: #e9e9e9;
+  --surface-2: #e9e9e9;
+  --surface-2-hover: #dcdcdc;
+  --chip: #eeeeee;
+  --row-active: #dfdfdf;
+  --row-hover: #ededed;
+  --bubble-top: #f0f0f0;
+  --bubble-bottom: #f0f0f0;
+  /* Light mode draws no outlines (flat grey bubbles and cards): the border takes the fill's own color. */
+  --bubble-border: #f0f0f0;
+  --line: #ededed;
+  --line-strong: #ededed;
+  --composer-border: #e6e6e6;
+  --overlay: rgba(0, 0, 0, 0.34);
+  --popover: #ffffff;
+  --popover-border: #efefef;
+  --text: #161616;
+  --text-2: #454545;
+  --text-3: #505050;
+  --text-4: #595959;
+  --code: #393939;
+  --danger: #ac1b2a;
+  --success: #13683f;
+  --warn: #784900;
+  --link: #174f91;
+  --action-blue: #135db4;
+  --focus: #c6c6c6;
+  --on-primary: #fff;
+  --on-accent: #161616;
+  --accent-bubble: color-mix(in srgb, var(--accent) 16%, #eee);
+  --shadow-pop: 0 12px 32px #0002, 0 2px 6px #0001;
+  --phone-surface: var(--bg);
+  --phone-muted: var(--text-3);
+  --phone-dock-bg: rgba(248, 248, 248, 0.95);
+  --phone-dock-line: #00000012;
+  --glass-bg: rgba(250, 250, 250, 0.92);
+  --glass-bg-strong: rgba(251, 251, 251, 0.97);
+  --glass-line: #00000012;
+  --glass-hi: #fff9;
+  --glass-shadow: 0 6px 22px #0002;
+  --settings-sheet: #fafafa;
+  --settings-group: #eeeeee;
+  --settings-item: #e4e4e4;
 }
 
 @media (prefers-reduced-motion: reduce) {

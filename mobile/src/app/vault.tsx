@@ -11,8 +11,8 @@ import { useGroove } from '../lib/store'
 import { Sheet, SheetAction } from '../components/SheetHeader'
 import { PressScale } from '../components/Motion'
 import { Icon } from '../components/Icon'
-import { Card, Label, card } from '../components/Grouped'
-import { colors } from '../theme'
+import { Card, Label } from '../components/Grouped'
+import { useColors, themedStyles } from '../theme'
 import { VAULT_FIELDS, VAULT_KINDS, formatExpiry, groupCard, vaultBody, vaultBotsText, vaultDetail, type VaultItem, type VaultKind, type VaultView } from '@shared/lib/vault'
 
 const ICONS = { login: 'key', card: 'creditcard', contact: 'person.crop.circle' } as const
@@ -26,6 +26,8 @@ const FILTERS: { id: VaultFilter; label: string; kinds: VaultKind[] }[] = [
 const faviconUrl = (origin: string) => hub.media(`/api/site-icon?origin=${encodeURIComponent(/^https?:\/\//i.test(origin) ? origin : `https://${origin}`)}`)
 
 export default function Vault() {
+  const colors = useColors()
+  const s = useStyles()
   const bots = useGroove((s) => s.bots)
   const [view, setViewRaw] = useState<VaultView | null>(null)
   const setView = (v: VaultView) => setViewRaw({ ...v, items: v?.items ?? [], unreachable: v?.unreachable ?? [], bots: v?.bots ?? [] })
@@ -36,7 +38,7 @@ export default function Vault() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState('')
   const params = useLocalSearchParams<{ add?: string; origin?: string }>()
-  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Stanly' : p)
   useEffect(() => {
     hub.rest<VaultView>('/api/vault').then(setView).catch((e) => setError((e as Error).message))
   }, [])
@@ -84,6 +86,12 @@ export default function Vault() {
       onCancel={() => { setAdding(null); setInitial(undefined) }}
       onSaved={(v) => { setView(v); setAdding(null); setInitial(undefined) }} />
   }
+  const saveLimit = (cur: 'AED' | 'USD', raw: string) => {
+    const value = Number(raw)
+    if (!view?.autoPay || raw.trim() === '' || !Number.isFinite(value) || value === view.autoPay[cur]) return
+    hub.rest<{ autoPay: { AED: number; USD: number } }>('/api/vault/autopay', { [cur]: value })
+      .then((r) => setView({ ...view, autoPay: r.autoPay })).catch((e) => setError((e as Error).message))
+  }
   return (
     <Sheet title="Vault" contentStyle={s.content}>
       <View style={s.filters}>
@@ -98,14 +106,30 @@ export default function Vault() {
         <View style={s.search}>
           <Icon name="magnifyingglass" size={15} color={colors.text4} />
           <TextInput style={s.searchInput} value={query} onChangeText={setQuery} placeholder="Search Vault" placeholderTextColor={colors.text4}
-            keyboardAppearance="dark" autoCapitalize="none" autoCorrect={false} />
+            keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} />
         </View>
         <PressScale onPress={newItem} disabled={!view} style={s.newBtn} accessibilityRole="button" accessibilityLabel="New item">
-          <Icon name="plus" size={15} color="#111" />
+          <Icon name="plus" size={15} color={colors.onPrimary} />
           <Text style={s.newText}>New item</Text>
         </PressScale>
       </View>
       {!view && !error ? <ActivityIndicator color={colors.text3} style={{ marginTop: 20 }} /> : null}
+      {view?.autoPay ? (
+        <View style={s.autopay}>
+          <Text style={s.autopayText}>Bots pay without asking up to</Text>
+          <View style={s.autopayRow}>
+            {(['AED', 'USD'] as const).map((cur) => (
+              <View key={cur} style={s.autopayField}>
+                <Text style={s.autopayCur}>{cur}</Text>
+                <TextInput key={`${cur}-${view.autoPay![cur]}`} style={s.autopayInput} defaultValue={String(view.autoPay![cur])}
+                  keyboardType="decimal-pad" keyboardAppearance={colors.scheme} accessibilityLabel={`Pay without asking up to, in ${cur}`}
+                  onEndEditing={(e) => saveLimit(cur, e.nativeEvent.text)} />
+              </View>
+            ))}
+          </View>
+          <Text style={s.hint}>Above that, or any other currency, you get an Allow card. 0 means always ask.</Text>
+        </View>
+      ) : null}
       {view?.unreachable?.length ? <Text style={s.warn}>Couldn't reach {view.unreachable.map((u) => nameOf(u.profile)).join(', ')}. Their items may be missing.</Text> : null}
       {view && !shown.length ? (
         <View style={s.empty}>
@@ -135,7 +159,7 @@ export default function Vault() {
                   <View style={s.detail}>
                     <Text style={s.itemSub}>{[vaultDetail(item), vaultBotsText(item, view!.bots, nameOf)].filter(Boolean).join(' · ')}</Text>
                     <TextInput style={s.hintField} defaultValue={item.hint} placeholder="Hint for bots" placeholderTextColor={colors.text4}
-                      keyboardAppearance="dark" maxLength={200} returnKeyType="done" onEndEditing={(e) => saveHint(item, e.nativeEvent.text)} />
+                      keyboardAppearance={colors.scheme} maxLength={200} returnKeyType="done" onEndEditing={(e) => saveHint(item, e.nativeEvent.text)} />
                     <PressScale onPress={() => remove(item)} style={s.removeBtn} accessibilityRole="button" accessibilityLabel={`Remove ${item.label}`}>
                       <Icon name="trash" size={14} color={colors.danger} />
                       <Text style={s.removeText}>Remove</Text>
@@ -156,6 +180,8 @@ function AddItem({ kind, allBots, nameOf, onCancel, onSaved, initial }: {
   kind: VaultKind; allBots: string[]; nameOf: (p: string) => string; onCancel: () => void; onSaved: (v: VaultView) => void
   initial?: Record<string, string>
 }) {
+  const colors = useColors()
+  const s = useStyles()
   const [values, setValues] = useState<Record<string, string>>(initial ?? {})
   const [label, setLabel] = useState('')
   const [hint, setHint] = useState('')
@@ -189,7 +215,7 @@ function AddItem({ kind, allBots, nameOf, onCancel, onSaved, initial }: {
   const field = (name: string, title: string, value: string, set: (v: string) => void, extra: Partial<React.ComponentProps<typeof TextInput>> = {}) => (
     <View key={name} style={s.formRow}>
       <Text style={s.formLabel}>{title}</Text>
-      <TextInput style={s.input} value={value} onChangeText={set} keyboardAppearance="dark" placeholderTextColor={colors.text4}
+      <TextInput style={s.input} value={value} onChangeText={set} keyboardAppearance={colors.scheme} placeholderTextColor={colors.text4}
         autoCorrect={false} autoCapitalize="none" spellCheck={false} {...extra} />
     </View>
   )
@@ -207,7 +233,7 @@ function AddItem({ kind, allBots, nameOf, onCancel, onSaved, initial }: {
         }))}
       </Card>
       <Label>Hint for bots</Label>
-      <TextInput style={s.hintBox} value={hint} onChangeText={setHint} maxLength={200} keyboardAppearance="dark" placeholderTextColor={colors.text4}
+      <TextInput style={s.hintBox} value={hint} onChangeText={setHint} maxLength={200} keyboardAppearance={colors.scheme} placeholderTextColor={colors.text4}
         placeholder={kind === 'card' ? 'Use for work purchases' : kind === 'login' ? 'My personal account' : 'Deliveries go here'} />
       <Label>Bots that can use it</Label>
       <View style={s.chips}>
@@ -231,46 +257,52 @@ function AddItem({ kind, allBots, nameOf, onCancel, onSaved, initial }: {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 40, gap: 12 },
   hint: { color: colors.text4, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: card.bg, justifyContent: 'center' },
+  pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.group, justifyContent: 'center' },
   pillOn: { backgroundColor: colors.text },
   pillText: { color: colors.text2, fontSize: 14 },
-  pillTextOn: { color: '#121212', fontWeight: '600' },
+  pillTextOn: { color: colors.onPrimary, fontWeight: '600' },
   tools: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, height: 38, paddingHorizontal: 12, borderRadius: 19, backgroundColor: card.bg },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, height: 38, paddingHorizontal: 12, borderRadius: 19, backgroundColor: colors.group },
   searchInput: { flex: 1, color: colors.text, fontSize: 15, paddingVertical: 0 },
   newBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: colors.text },
-  newText: { color: '#111', fontSize: 15, fontWeight: '600' },
+  newText: { color: colors.onPrimary, fontSize: 15, fontWeight: '600' },
   warn: { color: colors.warn, fontSize: 13, marginHorizontal: 4 },
-  empty: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, borderWidth: 1, borderStyle: 'dashed', borderColor: card.line },
+  autopay: { gap: 8, padding: 14, borderRadius: 22, backgroundColor: colors.group },
+  autopayText: { color: colors.text2, fontSize: 15 },
+  autopayRow: { flexDirection: 'row', gap: 10 },
+  autopayField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.control },
+  autopayCur: { color: colors.text3, fontSize: 14, fontWeight: '600' },
+  autopayInput: { flex: 1, color: colors.text, fontSize: 16, paddingVertical: 0 },
+  empty: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.groupLine },
   emptyText: { flex: 1, color: colors.text3, fontSize: 14, lineHeight: 19 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 14 },
-  ico: { width: 34, height: 34, borderRadius: 9, backgroundColor: '#323234', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  ico: { width: 34, height: 34, borderRadius: 9, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   favicon: { width: 20, height: 20, borderRadius: 4 },
   rowText: { flex: 1, minWidth: 0 },
   rowName: { color: colors.text, fontSize: 16, fontWeight: '600' },
   rowSub: { color: colors.text3, fontSize: 13, marginTop: 1 },
   itemSub: { color: colors.text3, fontSize: 13, lineHeight: 18 },
   detail: { gap: 8, paddingLeft: 60, paddingRight: 14, paddingBottom: 12 },
-  hintField: { height: 34, borderRadius: 10, borderWidth: 1, borderColor: card.line, paddingHorizontal: 10, color: colors.text, fontSize: 14 },
+  hintField: { height: 34, borderRadius: 10, borderWidth: 1, borderColor: colors.groupLine, paddingHorizontal: 10, color: colors.text, fontSize: 14 },
   removeBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.danger },
   removeText: { color: colors.danger, fontSize: 14, fontWeight: '500' },
   formRow: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
   formLabel: { color: colors.text3, fontSize: 13 },
   input: { color: colors.text, fontSize: 17, paddingVertical: 8, minHeight: 40 },
-  hintBox: { backgroundColor: card.bg, borderRadius: 22, paddingHorizontal: 16, height: 52, color: colors.text, fontSize: 16 },
+  hintBox: { backgroundColor: colors.group, borderRadius: 22, paddingHorizontal: 16, height: 52, color: colors.text, fontSize: 16 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 14, height: 36, borderRadius: 18, backgroundColor: card.bg, justifyContent: 'center' },
+  chip: { paddingHorizontal: 14, height: 36, borderRadius: 18, backgroundColor: colors.group, justifyContent: 'center' },
   chipOn: { backgroundColor: colors.text },
   chipText: { color: colors.text, fontSize: 15, fontWeight: '500' },
-  chipTextOn: { color: '#121212' },
+  chipTextOn: { color: colors.onPrimary },
   save: { height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: colors.text, justifyContent: 'center' },
   saveOff: { opacity: 0.4 },
-  saveText: { color: '#121212', fontSize: 16, fontWeight: '600' },
+  saveText: { color: colors.onPrimary, fontSize: 16, fontWeight: '600' },
   cancel: { alignSelf: 'center', paddingHorizontal: 20, height: 44, justifyContent: 'center' },
   cancelText: { color: colors.text3, fontSize: 16 },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
-})
+}))

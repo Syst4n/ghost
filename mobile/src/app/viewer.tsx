@@ -15,16 +15,18 @@ import { extOf, fileKind } from '@shared/lib/files'
 import { columnName, isTable, loadTable, type Sheet } from '@shared/lib/tables'
 import { Markdown } from '../components/Markdown'
 import { LinearGradient } from 'expo-linear-gradient'
-import { SHEET_BG, SHEET_HEAD, SheetHeader } from '../components/SheetHeader'
+import { SHEET_HEAD, SheetHeader } from '../components/SheetHeader'
 import { GlassButton } from '../components/GlassButton'
 import { openLink } from '../components/Links'
 import { hasWebView, saveFile } from '../components/openFile'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 const PHONE_ROWS = 400
 const WebView = hasWebView ? (require('react-native-webview') as typeof import('react-native-webview')).WebView : null
 
 export default function Viewer() {
+  const colors = useColors()
+  const s = useStyles()
   const { url = '', name = 'File', mime = '', list = '', at = '0' } = useLocalSearchParams<{ url: string; name: string; mime: string; list?: string; at?: string }>()
   const kind = fileKind(name, mime)
   const photos = useMemo(() => { try { const l = JSON.parse(list) as string[]; return Array.isArray(l) && l.length > 1 ? l : null } catch { return null } }, [list])
@@ -44,7 +46,7 @@ export default function Viewer() {
           : WebView && /^(html?|pdf)$/.test(extOf(name)) ? <Page url={url} name={name} /> : <Doc url={url} name={name} />}
       </View>
       <View style={s.headBar} pointerEvents="box-none">
-        <LinearGradient colors={[SHEET_BG, SHEET_BG, 'rgba(27,27,29,0)']} locations={[0, 0.7, 1]} style={s.headFade} pointerEvents="none" />
+        <LinearGradient colors={[colors.sheet, colors.sheet, colors.sheet + '00']} locations={[0, 0.7, 1]} style={s.headFade} pointerEvents="none" />
         <SheetHeader title={title} right={
           <View style={s.headButtons}>
             <GlassButton icon="square.and.arrow.down" label="Download" onPress={() => void saveFile({ url: current, name: photos ? `Photo ${page + 1}.jpg` : name })} />
@@ -61,6 +63,8 @@ export default function Viewer() {
  * the header once the big title has scrolled away. Share sends the page as text.
  */
 function PageScreen({ url, name }: { url: string; name: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const { page, error } = usePage(url)
   const insets = useSafeAreaInsets()
   const [barTitle, setBarTitle] = useState('')
@@ -71,7 +75,7 @@ function PageScreen({ url, name }: { url: string; name: string }) {
           : error ? <Text style={s.note}>{error}</Text> : <ActivityIndicator style={s.spin} color={colors.text3} />}
       </View>
       <View style={s.headBar} pointerEvents="box-none">
-        <LinearGradient colors={[SHEET_BG, SHEET_BG, 'rgba(27,27,29,0)']} locations={[0, 0.7, 1]} style={s.headFade} pointerEvents="none" />
+        <LinearGradient colors={[colors.sheet, colors.sheet, colors.sheet + '00']} locations={[0, 0.7, 1]} style={s.headFade} pointerEvents="none" />
         <SheetHeader title={barTitle} right={
           <GlassButton icon="square.and.arrow.up" label="Share" onPress={() => {
             if (page) void Share.share({ title: page.title, message: pageText(page) })
@@ -89,6 +93,8 @@ function PageScreen({ url, name }: { url: string; name: string }) {
  * 4 seconds). The page has no network of its own (the hub's CSP), links open in Safari.
  */
 function AppPageScreen({ url, name }: { url: string; name: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const [version, setVersion] = useState('')
   const [title, setTitle] = useState(pageFileTitle(name))
   useEffect(() => {
@@ -129,7 +135,7 @@ function AppPageScreen({ url, name }: { url: string; name: string }) {
         />
       </View>
       <View style={s.headBar} pointerEvents="box-none">
-        <LinearGradient colors={['#09090b', '#09090b', 'rgba(9,9,11,0)']} locations={[0, 0.7, 1]} style={s.headFade} pointerEvents="none" />
+        <LinearGradient colors={[colors.sheet, colors.sheet, colors.sheet + '00']} locations={[0, 0.7, 1]} style={s.headFade} pointerEvents="none" />
         <SheetHeader title="" right={
           <View style={s.headButtons}>
             <GlassButton icon="square.and.arrow.up" label="Share" onPress={() => void Share.share({ title, url: view })} />
@@ -141,6 +147,7 @@ function AppPageScreen({ url, name }: { url: string; name: string }) {
 }
 
 function Photo({ url }: { url: string }) {
+  const s = useStyles()
   const { width, height } = useWindowDimensions()
   return (
     <ScrollView style={{ width }} contentContainerStyle={s.center} maximumZoomScale={5} minimumZoomScale={1} centerContent
@@ -167,6 +174,8 @@ function Photos({ list, start, onPage }: { list: string[]; start: number; onPage
  * can't reach the hub or see the token in the file's URL (the PC frames pages the same way). Links open in Safari.
  */
 function Page({ url, name }: { url: string; name: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const html = /^html?$/.test(extOf(name))
   const [src, setSrc] = useState<string | null>(html ? null : url)
   const [error, setError] = useState('')
@@ -199,6 +208,8 @@ function Page({ url, name }: { url: string; name: string }) {
 }
 
 function Doc({ url, name }: { url: string; name: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState('')
   const ext = extOf(name)
@@ -224,6 +235,8 @@ function Doc({ url, name }: { url: string; name: string }) {
 }
 
 function Table({ url, name }: { url: string; name: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const [sheets, setSheets] = useState<Sheet[] | null>(null)
   const [error, setError] = useState('')
   const [at, setAt] = useState(0)
@@ -276,15 +289,14 @@ function Table({ url, name }: { url: string; name: string }) {
   )
 }
 
-const line = 'rgba(255,255,255,0.07)'
-const s = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: SHEET_BG },
+const useStyles = themedStyles(colors => StyleSheet.create({
+  sheet: { flex: 1, backgroundColor: colors.sheet },
   body: { flex: 1 },
   headBar: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 10 },
   headFade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -12 },
   headButtons: { flexDirection: 'row', gap: 8 },
   page: { flex: 1, backgroundColor: '#fff', marginTop: SHEET_HEAD },
-  appPage: { backgroundColor: '#09090b' },
+  appPage: { backgroundColor: colors.sheet },
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
   doc: { paddingHorizontal: 18, paddingBottom: 40, paddingTop: SHEET_HEAD + 6 },
   mono: { color: colors.text, fontFamily: 'Menlo', fontSize: 13, lineHeight: 19 },
@@ -292,18 +304,18 @@ const s = StyleSheet.create({
   spin: { marginTop: SHEET_HEAD + 40 },
   tableWrap: { paddingHorizontal: 0 },
   row: { flexDirection: 'row' },
-  head: { backgroundColor: '#232325', color: colors.text4, fontSize: 12, textAlign: 'center', paddingVertical: 7, width: 64,
-    borderRightWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: line },
+  head: { backgroundColor: colors.surface2, color: colors.text4, fontSize: 12, textAlign: 'center', paddingVertical: 7, width: 64,
+    borderRightWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine },
   rowNum: { width: 40, textAlign: 'right', paddingRight: 8 },
   cell: { color: colors.text, fontSize: 14, paddingHorizontal: 8, paddingVertical: 7,
-    borderRightWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: line },
+    borderRightWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine },
   first: { fontWeight: '600' },
   num: { textAlign: 'right', fontVariant: ['tabular-nums'] },
-  tabs: { flexGrow: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: line },
+  tabs: { flexGrow: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine },
   tabsIn: { alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, paddingBottom: 28 },
   tab: { height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center' },
-  tabOn: { backgroundColor: 'rgba(255,255,255,0.1)' },
+  tabOn: { backgroundColor: colors.pressed },
   tabText: { color: colors.text3, fontSize: 14 },
   tabTextOn: { color: colors.text, fontWeight: '600' },
   cut: { color: colors.text4, fontSize: 12, marginLeft: 6 },
-})
+}))

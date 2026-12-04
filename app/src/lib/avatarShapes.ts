@@ -23,6 +23,14 @@ export const PATHS: Record<string, string> = {
 /** A slight lean gives the rounder shapes some character. */
 export const TILT: Record<string, number> = { pebble: -10, bean: 8, block: -8, pick: 6, drop: 0, leaf: 0 }
 
+/** A near-white bot color: on a light background it is drawn black (with white eyes) so it doesn't vanish. */
+export function isPale(hex: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return false
+  const n = parseInt(m[1]!, 16)
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 225
+}
+
 export function isLight(hex: string): boolean {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
   if (!m) return false

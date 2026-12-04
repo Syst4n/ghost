@@ -181,6 +181,26 @@ def signin_page(profile: str, url: str) -> tuple[int, str | None]:
         raise RuntimeError("The shared sign-in browser did not start.")
 
 
+def pick_page(port: int, url: str = "") -> str | None:
+    """Which tab a take-over opens on when no site was asked for: the page the bot was last on (exact address, then
+    the same site), then a tab a bot is driving (bots' tabs carry a horse in the title), then Chrome's first tab.
+    Before, it was always Chrome's first tab, which in the shared browser is often another bot's page (Owner,
+    4 Dec 2026: "take-over opens the wrong page")."""
+    tabs = [t for t in pages(port) if t["ws"]]
+    if not tabs:
+        return None
+    if url:
+        exact = next((t for t in tabs if t["url"].split("#")[0] == url.split("#")[0]), None)
+        if exact:
+            return exact["id"]
+        host = urlsplit(url).hostname
+        same = next((t for t in tabs if host and urlsplit(t["url"]).hostname == host), None)
+        if same:
+            return same["id"]
+    driven = next((t for t in tabs if "🐴" in t["title"]), None)
+    return (driven or tabs[0])["id"]
+
+
 def pages(port: int) -> list[dict]:
     items = _get_json(port, "/json/list")
     return [{"id": p["id"], "title": (p.get("title") or p.get("url") or "")[:120], "url": (p.get("url") or "")[:500],
@@ -214,6 +234,7 @@ class Session:
 
     mode = "browser"
     active_leases: set[str] = set()
+    IN_FLIGHT = 2
 
     def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False):
         self.viewer, self.profile, self.port = viewer, profile, port
@@ -230,7 +251,7 @@ class Session:
         self.frame: tuple[str, int, int] | None = None
         self.frame_new = asyncio.Event()
         self.viewer_ready = asyncio.Event()
-        self.viewer_ready.set()
+        self.unacked = 0
         self.size = (1280, 800)
         self.tasks: list[asyncio.Task] = []
 
@@ -270,9 +291,24 @@ class Session:
         await self.call("Page.enable")
         # A phone screen is ~400 px wide, so 1024 px frames are plenty even zoomed in and are ~40% fewer bytes than
         # 1280 px at quality 55 — faster frames, especially over Tailscale (Owner, 27 Nov 2026: the viewer felt laggy).
-        await self.call("Page.startScreencast", {"format": "jpeg", "quality": 55, "maxWidth": 1024, "maxHeight": 1024,
+        self.frame = None
+        await self.call("Page.startScreencast", {"format": "jpeg", "quality": 62, "maxWidth": 1280, "maxHeight": 1280,
                                                  "everyNthFrame": 1})
         await self.tell(self._tabs(tabs))
+        self.tasks.append(asyncio.create_task(self._first_frame(self.cdp)))
+
+    async def _first_frame(self, cdp) -> None:
+        """Chrome only sends screencast pictures when the page paints. A still page in the bots' off-screen window can
+        paint nothing for a long time, and the viewer sat on "Opening the bot's browser..." (Owner, 4 Dec 2026: "the
+        take-over keeps loading"). If no picture came within a second, take one screenshot and show that."""
+        await asyncio.sleep(1.0)
+        if self.frame is not None or cdp is not self.cdp:
+            return
+        with contextlib.suppress(Exception):
+            shot = await self.call("Page.captureScreenshot", {"format": "jpeg", "quality": 62}, timeout=6)
+            if shot.get("data") and self.frame is None and cdp is self.cdp:
+                self.frame = (shot["data"], self.size[0], self.size[1])
+                self.frame_new.set()
 
     def _tabs(self, tabs: list[dict]) -> dict:
         return {"type": "tabs", "current": self.page.get("id"), "browser": self.browser, "mode": self.mode,
@@ -317,14 +353,20 @@ class Session:
                 await self.tell({"type": "error", "text": "The browser closed. Reopen the take-over card to continue."})
 
     async def _send_frames(self) -> None:
-        """Newest frame only, and only once the viewer has shown the last one, so a slow phone never lags behind."""
+        """Newest frame only, with at most IN_FLIGHT pictures the viewer hasn't shown yet, so a slow phone never lags
+        behind. One at a time (the old rule) capped the stream at one picture per network round trip, which over
+        Tailscale felt like 2 fps (Owner, 4 Dec 2026: "too slow"); two in flight hides the round trip."""
         while True:
             await self.frame_new.wait()
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self.viewer_ready.wait(), 3)
+            while self.unacked >= self.IN_FLIGHT:
+                self.viewer_ready.clear()
+                try:
+                    await asyncio.wait_for(self.viewer_ready.wait(), 3)
+                except asyncio.TimeoutError:
+                    self.unacked = 0  # an ack got lost: don't stall for good
             self.frame_new.clear()
-            self.viewer_ready.clear()
             data, w, h = self.frame
+            self.unacked += 1
             await self.tell({"type": "frame", "data": data, "w": w, "h": h})
 
     async def _renew(self) -> None:
@@ -360,6 +402,7 @@ class Session:
             self.last_input = time.time()
         button = "right" if msg.get("button") == "right" else "left"
         if t == "ack":
+            self.unacked = 0  # the viewer shows the newest picture it got; older ones were replaced, not lost
             self.viewer_ready.set()
         elif t == "done":
             return False
@@ -393,6 +436,16 @@ class Session:
             await self.call("Runtime.evaluate", {"expression": "history.back()"})
         elif t == "reload":
             await self.call("Page.reload")
+        elif t == "go":
+            # The viewer's address bar (Owner, 4 Dec 2026: he wants to open the page he asked for himself).
+            target = str(msg.get("url") or "").strip()[:2048]
+            if target and "://" not in target:
+                target = "https://" + target
+            parts = urlsplit(target)
+            if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None:
+                await self.tell({"type": "error", "text": "Type a web address, for example amazon.ae."})
+            else:
+                await self.call("Page.navigate", {"url": target})
         elif t == "tab":
             await self.open_page(str(msg.get("id") or ""))
         elif t == "closeTab":
@@ -459,7 +512,10 @@ class DesktopSession(Session):
     """The same viewer on the whole Windows desktop: screenshots out, SendInput in (desktop.py)."""
 
     mode = "desktop"
-    FPS = 6  # smaller frames (1200 px) encode fast enough to raise this from 4, so the PC view feels less laggy
+    # 4 Dec 2026 (Owner: "slow and blurry"): one screen grabbed and encoded with OpenCV takes ~55 ms at 1600 px, so 12 fps
+    # fits with room to spare; 1600 px at quality 72 keeps text readable (1200 px at 55 was blurry).
+    FPS = 12
+    WIDTH, QUALITY = 1600, 72
 
     def __init__(self, viewer, profile: str):
         super().__init__(viewer, profile, 0)
@@ -487,8 +543,7 @@ class DesktopSession(Session):
             started = time.time()
             try:
                 rect = self.screens[self.screen] if self.screens else None
-                # 1200 px is plenty for the phone viewer and cheaper to grab/encode than 1600, so frames keep up (27 Nov 2026).
-                jpeg, w, h = await asyncio.to_thread(desktop.grab, rect, 1200, 55)
+                jpeg, w, h = await asyncio.to_thread(desktop.grab, rect, self.WIDTH, self.QUALITY)
                 warned = False
                 if jpeg != self.last_jpeg:  # an unchanged screen sends nothing
                     self.last_jpeg = jpeg
@@ -507,6 +562,7 @@ class DesktopSession(Session):
         if t != "ack":
             self.last_input = time.time()
         if t == "ack":
+            self.unacked = 0  # the viewer shows the newest picture it got; older ones were replaced, not lost
             self.viewer_ready.set()
             return True
         if t == "done":
@@ -535,7 +591,7 @@ class DesktopSession(Session):
 
 # --------------------------------------------------------------------------- a still picture for the card
 
-async def preview(profile: str, mode: str = "browser", big: bool = False) -> bytes | None:
+async def preview(profile: str, mode: str = "browser", big: bool = False, url: str = "") -> bytes | None:
     """One JPEG of the bot's page (or the whole PC). Takes no lease and sends no input.
     `big`: a full-size, higher-quality capture for sending into the chat (botctl snapshot); otherwise a small card thumbnail."""
     if mode == "desktop":
@@ -547,10 +603,14 @@ async def preview(profile: str, mode: str = "browser", big: bool = False) -> byt
     port = await asyncio.to_thread(browser_port, profile)
     if not port:
         return None
-    tabs = await asyncio.to_thread(pages, port)
+    tabs = [t for t in await asyncio.to_thread(pages, port) if t["ws"]]
     if not tabs:
         return None
-    cdp = await _connect(tabs[0]["ws"])
+    # The same tab the take-over opens (the bot's last page), not Chrome's first tab: in the shared browser that is
+    # often another bot's page in the background, which paints nothing, so the card's still never loaded.
+    chosen = await asyncio.to_thread(pick_page, port, url)
+    tab = next((t for t in tabs if t["id"] == chosen), tabs[0])
+    cdp = await _connect(tab["ws"])
     quality = 80 if big else 55
 
     async def shot() -> bytes | None:

@@ -6,10 +6,11 @@ import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, s
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
 import { Chips } from '../components/Chips'
-import { Label, card } from '../components/Grouped'
-import { colors, font } from '../theme'
+import { Label } from '../components/Grouped'
+import { font, useColors, themedStyles } from '../theme'
 
 function Bars({ bars }: { bars: UsageBar[] }) {
+  const s = useStyles()
   const top = Math.max(...bars.map((b) => b.value), 0) || 1
   return (
     <View style={s.box}>
@@ -29,6 +30,7 @@ function Bars({ bars }: { bars: UsageBar[] }) {
 
 /** ChatGPT/Codex subscription windows (short + weekly) as "% used" meters with reset times; real numbers only. */
 function SubscriptionUsage({ sub }: { sub: Subscription }) {
+  const s = useStyles()
   const windows = (sub.windows ?? []).filter((w) => w.usedPercent != null)
   if (!sub.available || !windows.length) return null
   return (
@@ -55,6 +57,8 @@ function SubscriptionUsage({ sub }: { sub: Subscription }) {
 }
 
 export default function UsageScreen() {
+  const colors = useColors()
+  const s = useStyles()
   const [days, setDays] = useState<number>(30)
   const [usage, setUsage] = useState<Usage | null>(null)
   const [error, setError] = useState('')
@@ -105,15 +109,15 @@ export default function UsageScreen() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 48, gap: 12 },
   chips: { marginHorizontal: -16 },
   headline: { color: colors.text, fontFamily: font.semibold, fontSize: 20, fontWeight: '600', lineHeight: 26 },
   note: { color: colors.text4, fontFamily: font.text, fontSize: 13, lineHeight: 18, marginTop: 4 },
-  box: { backgroundColor: card.bg, borderRadius: 22, padding: 16, gap: 14 },
+  box: { backgroundColor: colors.group, borderRadius: 22, padding: 16, gap: 14 },
   days: { flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 120 },
   day: { flex: 1, height: '100%' },
-  col: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#2c2c2e', borderRadius: 3, overflow: 'hidden' },
+  col: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.control, borderRadius: 3, overflow: 'hidden' },
   colFill: { width: '100%', backgroundColor: colors.text2, borderRadius: 3 },
   dayLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
   dayLabel: { color: colors.text4, fontSize: 11, fontFamily: font.text },
@@ -122,7 +126,7 @@ const s = StyleSheet.create({
   barHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   barLabel: { flex: 1, color: colors.text, fontFamily: font.text, fontSize: 16 },
   barValue: { color: colors.text, fontFamily: font.semibold, fontSize: 16, fontVariant: ['tabular-nums'] },
-  track: { height: 6, borderRadius: 6, backgroundColor: '#2c2c2e', overflow: 'hidden' },
+  track: { height: 6, borderRadius: 6, backgroundColor: colors.control, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 6, backgroundColor: colors.text2 },
   barDetail: { color: colors.text4, fontFamily: font.text, fontSize: 12.5 },
-})
+}))

@@ -12,9 +12,10 @@ import { haptic } from '../lib/haptics'
 import { Sheet } from '../components/SheetHeader'
 import { Avatar } from '../components/Avatar'
 import { Card, Label, Row } from '../components/Grouped'
-import { colors } from '../theme'
+import { themedStyles } from '../theme'
 
 export default function ShareTo() {
+  const s = useStyles()
   const params = useLocalSearchParams<{ id?: string; name?: string; mime?: string; size?: string; text?: string }>()
   const bots = useGroove((s) => s.bots)
   const shareTo = useGroove((s) => s.shareTo)
@@ -44,7 +45,7 @@ export default function ShareTo() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { padding: 16, gap: 8, paddingBottom: 40 },
   what: { color: colors.text, fontSize: 16, fontWeight: '600', marginBottom: 6, paddingHorizontal: 4 },
-})
+}))

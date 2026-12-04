@@ -14,10 +14,12 @@ import { GlassButton } from '../components/GlassButton'
 import { Card, Label, Row } from '../components/Grouped'
 import { Icon } from '../components/Icon'
 import { PressScale } from '../components/Motion'
-import { SHEET_BG, Sheet, SheetAction } from '../components/SheetHeader'
-import { accentFor, colors } from '../theme'
+import { Sheet, SheetAction } from '../components/SheetHeader'
+import { accentFor, useColors, themedStyles } from '../theme'
 
 export default function EditBot() {
+  const colors = useColors()
+  const s = useStyles()
   const { profile } = useLocalSearchParams<{ profile: string }>()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const updateBot = useGroove((s) => s.updateBot)
@@ -87,7 +89,7 @@ export default function EditBot() {
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions({
         title: `${bot.name}'s picture`, message: 'Without a photo, the shape and color below are used.',
-        options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: shown ? 2 : undefined, userInterfaceStyle: 'dark',
+        options, cancelButtonIndex: options.length - 1, destructiveButtonIndex: shown ? 2 : undefined,
       }, run)
     } else {
       void pickPhoto(false)
@@ -105,13 +107,13 @@ export default function EditBot() {
       </PressScale>
       <Label>Name</Label>
       <TextInput style={s.field} value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={colors.text4}
-        keyboardAppearance="dark" maxLength={40} returnKeyType="done" />
+        keyboardAppearance={colors.scheme} maxLength={40} returnKeyType="done" />
       <Label>What it does</Label>
       <TextInput style={[s.field, s.multi]} value={role} onChangeText={setRole} placeholder="Shopping, home lights, research…" placeholderTextColor={colors.text4}
-        keyboardAppearance="dark" maxLength={80} multiline />
+        keyboardAppearance={colors.scheme} maxLength={80} multiline />
       <Label>Job</Label>
       <TextInput style={[s.field, s.job]} value={job} onChangeText={setJob} placeholder="What this bot is for, what it should always do, and what it must never do."
-        placeholderTextColor={colors.text4} keyboardAppearance="dark" maxLength={4000} multiline />
+        placeholderTextColor={colors.text4} keyboardAppearance={colors.scheme} maxLength={4000} multiline />
       <Text style={s.note}>Saved into the bot's own instructions on the PC. The Groove notes on how to reply and stay safe are kept.</Text>
       <Label>Brain</Label>
       <Card>
@@ -128,7 +130,7 @@ export default function EditBot() {
           return (
             <Pressable key={c ?? 'auto'} onPress={() => { haptic('selection'); void updateBot(profile, { chatAccent: c }) }}
               accessibilityRole="button" accessibilityLabel={c ? `Chat color ${c}` : 'Chat color Auto, follows the avatar'}
-              style={[s.accent, { backgroundColor: c ?? accentFor({ ...bot, chatAccent: null }).bubble }, on && s.accentOn]}>
+              style={[s.accent, { backgroundColor: c ?? accentFor(colors, { ...bot, chatAccent: null }).bubble }, on && s.accentOn]}>
               {!c && <Text style={s.accentAuto}>Auto</Text>}
             </Pressable>
           )
@@ -139,19 +141,19 @@ export default function EditBot() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 40, gap: 10 },
   preview: { alignSelf: 'center', marginVertical: 12 },
   photoBusy: { position: 'absolute', top: 0, left: 0, width: 110, height: 110, borderRadius: 55, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  pencil: { position: 'absolute', right: -2, bottom: 0, width: 36, height: 36, borderRadius: 18, backgroundColor: '#2c2c2e', borderWidth: 2, borderColor: SHEET_BG, alignItems: 'center', justifyContent: 'center' },
-  field: { backgroundColor: '#262628', borderRadius: 20, paddingHorizontal: 18, height: 54, color: colors.text, fontSize: 18 },
+  pencil: { position: 'absolute', right: -2, bottom: 0, width: 36, height: 36, borderRadius: 18, backgroundColor: colors.control, borderWidth: 2, borderColor: colors.sheet, alignItems: 'center', justifyContent: 'center' },
+  field: { backgroundColor: colors.group, borderRadius: 20, paddingHorizontal: 18, height: 54, color: colors.text, fontSize: 18 },
   multi: { height: 84, paddingTop: 16, textAlignVertical: 'top' },
   job: { height: 160, paddingTop: 16, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
   note: { color: colors.text4, fontSize: 13, marginHorizontal: 16 },
   pickers: { gap: 18, marginTop: 6 },
   accents: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginHorizontal: 8, marginTop: 4 },
   accent: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  accentOn: { borderWidth: 3, borderColor: '#fff' },
-  accentAuto: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  accentOn: { borderWidth: 3, borderColor: colors.text },
+  accentAuto: { color: colors.text, fontSize: 10, fontWeight: '700' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
-})
+}))

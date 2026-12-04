@@ -10,7 +10,7 @@ import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { openLink, SiteIcon } from './Links'
 import { Avatar } from './Avatar'
 import { useGroove } from '../lib/store'
-import { colors, font } from '../theme'
+import { darken, font, useColors, themedStyles } from '../theme'
 
 type Block =
   | { t: 'p'; text: string }
@@ -98,9 +98,11 @@ function parse(src: string): Block[] {
 
 /** A bot tag: the name in the bot's color; tap opens its chat. */
 function BotTag({ profile, label }: { profile: string; label: string }) {
+  const colors = useColors()
+  const s = useStyles()
   const bot = useGroove((st) => st.bots.find((b) => b.profile === profile))
   const lum = (hex: string) => { const n = parseInt(hex.replace('#', ''), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) }
-  const color = bot?.color && /^#[0-9a-f]{6}$/i.test(bot.color) && lum(bot.color) >= 90 ? bot.color : colors.text
+  const color = bot?.color && /^#[0-9a-f]{6}$/i.test(bot.color) ? (colors.scheme === 'light' ? darken(bot.color, 0.42) : lum(bot.color) >= 90 ? bot.color : colors.text) : colors.text
   return (
     <Text style={[s.bold, { color }]} accessibilityRole="link" accessibilityLabel={`Open ${bot?.name ?? label.replace(/^@/, '')}`}
       onPress={() => { useGroove.getState().openChat(profile); router.push({ pathname: '/chat/[profile]', params: { profile } }) }}>
@@ -144,6 +146,8 @@ function SocialGlyph({ net, size = 15 }: { net: Network; size?: number }) {
 }
 
 function InlineLink({ href, label, color }: { href: string; label: string; color: string }) {
+  const colors = useColors()
+  const s = useStyles()
   if (href.startsWith('bot:')) return <BotTag profile={href.slice(4)} label={label} />
   const handle = handleTarget(href)
   if (handle) {
@@ -155,7 +159,7 @@ function InlineLink({ href, label, color }: { href: string; label: string; color
   }
   // An email address: blue, no logo. Tap starts a new mail.
   if (/^mailto:/i.test(href)) {
-    return <Text style={[s.email, { color: EMAIL_BLUE }]} onPress={() => Linking.openURL(href).catch(() => {})} accessibilityRole="link">{label}</Text>
+    return <Text style={[s.email, { color: colors.email }]} onPress={() => Linking.openURL(href).catch(() => {})} accessibilityRole="link">{label}</Text>
   }
   // A link inside a sentence, as in Grok: the site's logo, then the text in the normal text color
   // with a grey line right below it.
@@ -166,12 +170,11 @@ function InlineLink({ href, label, color }: { href: string; label: string; color
   )
 }
 
-const EMAIL_BLUE = '#4da3ff'
 const EMAIL = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/
 
 const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|https?:\/\/[^\s)<>]+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?![\w-])|(?<![\w*])\*[^*\s][^*]*\*(?!\w)|(?<!\w)_[^_\s][^_]*_(?!\w)|@[a-z][\w-]*)/gi
 
-function inline(text: string, keyBase: string, linkColor: string): ReactNode[] {
+function inline(s: ReturnType<typeof useStyles>, text: string, keyBase: string, linkColor: string): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   let n = 0
@@ -181,7 +184,7 @@ function inline(text: string, keyBase: string, linkColor: string): ReactNode[] {
     if (at > last) out.push(text.slice(last, at))
     const key = `${keyBase}-${n++}`
     if (token.startsWith('**') || token.startsWith('__')) {
-      out.push(<Text key={key} style={s.bold}>{inline(token.slice(2, -2), key, linkColor)}</Text>)
+      out.push(<Text key={key} style={s.bold}>{inline(s, token.slice(2, -2), key, linkColor)}</Text>)
     } else if (token.startsWith('`')) {
       out.push(<Text key={key} style={s.inlineCode}>{token.slice(1, -1)}</Text>)
     } else if (token.startsWith('[')) {
@@ -202,7 +205,11 @@ function inline(text: string, keyBase: string, linkColor: string): ReactNode[] {
   return out
 }
 
-export const Markdown = memo(function Markdown({ text, color = colors.text, linkColor = '#7fb2ff', selectable = true }: { text: string; color?: string; linkColor?: string; selectable?: boolean }) {
+export const Markdown = memo(function Markdown({ text, color: foreground, linkColor: link, selectable = true }: { text: string; color?: string; linkColor?: string; selectable?: boolean }) {
+  const colors = useColors()
+  const s = useStyles()
+  const color = foreground ?? colors.text
+  const linkColor = link ?? colors.link
   const bots = useGroove((st) => st.bots)
   const blocks = useMemo(() => {
     // @handles and plain bot names become tags, as on the PC
@@ -219,9 +226,9 @@ export const Markdown = memo(function Markdown({ text, color = colors.text, link
         const k = `b${i}`
         switch (b.t) {
           case 'p':
-            return <Text key={k} style={[s.p, { color }]} selectable={selectable}>{inline(b.text, k, linkColor)}</Text>
+            return <Text key={k} style={[s.p, { color }]} selectable={selectable}>{inline(s, b.text, k, linkColor)}</Text>
           case 'h':
-            return <Text key={k} style={[s.p, s.h, b.level <= 2 && s.h1, { color }]}>{inline(b.text, k, linkColor)}</Text>
+            return <Text key={k} style={[s.p, s.h, b.level <= 2 && s.h1, { color }]}>{inline(s, b.text, k, linkColor)}</Text>
           case 'code':
             return (
               <ScrollView key={k} horizontal style={s.code} contentContainerStyle={s.codeInner} showsHorizontalScrollIndicator={false}>
@@ -234,7 +241,7 @@ export const Markdown = memo(function Markdown({ text, color = colors.text, link
                 {b.items.map((item, j) => (
                   <View key={j} style={s.li}>
                     <Text style={[s.p, s.bullet, { color: colors.text2 }]}>{b.ordered ? `${b.start + j}.` : '•'}</Text>
-                    <Text style={[s.p, s.liText, { color }]} selectable={selectable}>{inline(item, `${k}-${j}`, linkColor)}</Text>
+                    <Text style={[s.p, s.liText, { color }]} selectable={selectable}>{inline(s, item, `${k}-${j}`, linkColor)}</Text>
                   </View>
                 ))}
               </View>
@@ -242,7 +249,7 @@ export const Markdown = memo(function Markdown({ text, color = colors.text, link
           case 'quote':
             return (
               <View key={k} style={s.quote}>
-                <Text style={[s.p, { color: colors.text2 }]}>{inline(b.text, k, linkColor)}</Text>
+                <Text style={[s.p, { color: colors.text2 }]}>{inline(s, b.text, k, linkColor)}</Text>
               </View>
             )
           case 'table':
@@ -252,7 +259,7 @@ export const Markdown = memo(function Markdown({ text, color = colors.text, link
                   {[b.head, ...b.rows].map((row, r) => (
                     <View key={r} style={[s.tr, r === 0 && s.th]}>
                       {row.map((cell, c) => (
-                        <Text key={c} style={[s.td, r === 0 && s.bold, { color }]}>{inline(cell, `${k}-${r}-${c}`, linkColor)}</Text>
+                        <Text key={c} style={[s.td, r === 0 && s.bold, { color }]}>{inline(s, cell, `${k}-${r}-${c}`, linkColor)}</Text>
                       ))}
                     </View>
                   ))}
@@ -267,7 +274,7 @@ export const Markdown = memo(function Markdown({ text, color = colors.text, link
   )
 })
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   root: { gap: 8 },
   p: { fontFamily: font.text, fontSize: 17, lineHeight: 24, color: colors.text },
   h: { fontFamily: font.semibold, fontWeight: '600' },
@@ -277,11 +284,11 @@ const s = StyleSheet.create({
   // An inline piece sits with its bottom on the line's baseline; nudged down so its name lines up with the words around it.
   tagChip: { flexDirection: 'row', alignItems: 'center', gap: 3, transform: [{ translateY: 5 }] },
   italic: { fontFamily: font.italic, fontStyle: 'italic' },
-  link: { textDecorationLine: 'underline', textDecorationColor: 'rgba(255,255,255,0.38)', textDecorationStyle: 'solid' },
+  link: { textDecorationLine: 'underline', textDecorationColor: colors.text3, textDecorationStyle: 'solid' },
   linkIcon: { width: 15, height: 15, transform: [{ translateY: 2 }] },
   email: { textDecorationLine: 'none' },
-  inlineCode: { fontFamily: font.mono, fontSize: 14, color: colors.code, backgroundColor: 'rgba(255,255,255,0.07)' },
-  code: { backgroundColor: '#161616', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
+  inlineCode: { fontFamily: font.mono, fontSize: 14, color: colors.code, backgroundColor: colors.subtle },
+  code: { backgroundColor: colors.codeBg, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   codeInner: { padding: 12 },
   codeText: { fontFamily: font.mono, fontSize: 13, lineHeight: 19, color: colors.code },
   list: { gap: 4 },
@@ -293,7 +300,7 @@ const s = StyleSheet.create({
   quote: { borderLeftWidth: 3, borderLeftColor: colors.lineStrong, paddingLeft: 10 },
   table: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   tr: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
-  th: { borderTopWidth: 0, backgroundColor: 'rgba(255,255,255,0.04)' },
+  th: { borderTopWidth: 0, backgroundColor: colors.subtle },
   td: { width: 132, paddingHorizontal: 10, paddingVertical: 7, fontFamily: font.text, fontSize: 15, lineHeight: 20 },
   hr: { height: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong, marginVertical: 4 },
-})
+}))

@@ -5,7 +5,7 @@
  * iPhone twin: mobile/src/components/PageDoc.tsx.
  */
 import { useEffect, useRef, useState } from 'react'
-import { barFill, columnAlign, parsePage, TONE_COLOR, type PageBlock, type PageDoc } from '../lib/page'
+import { barFill, columnAlign, parsePage, LIGHT_TONE_COLOR, TONE_COLOR, type PageBlock, type PageDoc } from '../lib/page'
 import { Markdown } from './Markdown'
 import { hub } from '../lib/hub'
 import { cardImage } from '../lib/cards'
@@ -88,7 +88,7 @@ function Block({ block: b }: { block: PageBlock }) {
         <div className="pdoc-stats">
           {b.items.map((s, i) => (
             <div key={i} className="pdoc-stat">
-              <div className="pdoc-stat-value" style={s.tone && s.tone !== 'default' ? { color: TONE_COLOR[s.tone] } : undefined}>{s.value}</div>
+              <div className="pdoc-stat-value" style={s.tone && s.tone !== 'default' ? { color: `light-dark(${LIGHT_TONE_COLOR[s.tone]}, ${TONE_COLOR[s.tone]})` } : undefined}>{s.value}</div>
               <div className="pdoc-stat-label">{s.label}</div>
               {s.note && <div className="pdoc-stat-note">{s.note}</div>}
             </div>

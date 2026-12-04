@@ -19,15 +19,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { GlassButton } from './GlassButton'
 import { PressScale } from './Motion'
-import { colors, size } from '../theme'
+import { size, useColors, themedStyles } from '../theme'
 
-export const SHEET_BG = '#1b1b1d'
 /** Header height before it is measured: top padding, a 44 button, bottom padding. */
 export const SHEET_HEAD = size.edge + size.button + 10
 const HEAD_GUESS = SHEET_HEAD
 
 /** The header row on its own: X on the left, centered title, optional right button. */
 export function SheetHeader({ title, right, left, onClose }: { title?: string; right?: ReactNode; left?: ReactNode; onClose?: () => void }) {
+  const s = useStyles()
   // The title stays centered on the sheet and keeps clear of the wider side (two buttons, a Save pill...).
   const [sides, setSides] = useState({ l: size.button, r: size.button })
   const inset = size.edge + Math.max(sides.l, sides.r) + 8
@@ -62,6 +62,8 @@ type SheetProps = {
 }
 
 export function Sheet({ title, right, left, onClose, below, footer, children, contentStyle, scrollProps, half }: SheetProps) {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const [head, setHead] = useState(HEAD_GUESS)
   const [foot, setFoot] = useState(0)
@@ -87,7 +89,7 @@ export function Sheet({ title, right, left, onClose, below, footer, children, co
         </ScrollView>
         {footer ? (
           <View style={s.foot} pointerEvents="box-none" onLayout={(e) => setFoot(Math.round(e.nativeEvent.layout.height))}>
-            <LinearGradient colors={['rgba(27,27,29,0)', 'rgba(27,27,29,0.94)', SHEET_BG]} locations={[0, 0.4, 1]} style={s.footFade} pointerEvents="none" />
+            <LinearGradient colors={[colors.sheet + '00', colors.sheet + 'f0', colors.sheet]} locations={[0, 0.4, 1]} style={s.footFade} pointerEvents="none" />
             {footer}
           </View>
         ) : null}
@@ -110,14 +112,14 @@ export function Sheet({ title, right, left, onClose, below, footer, children, co
         {children}
       </ScrollView>
       <View style={s.head} pointerEvents="box-none" onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))}>
-        <LinearGradient colors={[SHEET_BG, SHEET_BG, 'rgba(27,27,29,0.9)', 'rgba(27,27,29,0)']} locations={[0, 0.62, 0.84, 1]}
+        <LinearGradient colors={[colors.sheet, colors.sheet, colors.sheet + 'e6', colors.sheet + '00']} locations={[0, 0.62, 0.84, 1]}
           style={s.headFade} pointerEvents="none" />
         <SheetHeader title={title} right={right} left={left} onClose={onClose} />
         {below ? <View style={s.below}>{below}</View> : null}
       </View>
       {footer ? (
         <View style={s.foot} pointerEvents="box-none" onLayout={(e) => setFoot(Math.round(e.nativeEvent.layout.height))}>
-          <LinearGradient colors={['rgba(27,27,29,0)', 'rgba(27,27,29,0.94)', SHEET_BG]} locations={[0, 0.4, 1]} style={s.footFade} pointerEvents="none" />
+          <LinearGradient colors={[colors.sheet + '00', colors.sheet + 'f0', colors.sheet]} locations={[0, 0.4, 1]} style={s.footFade} pointerEvents="none" />
           {/* Rides up with the keyboard, like Grok's bottom bars. */}
           <KeyboardStickyView offset={{ closed: 0, opened: Math.max(insets.bottom - 6, 0) }}>{footer}</KeyboardStickyView>
         </View>
@@ -126,8 +128,8 @@ export function Sheet({ title, right, left, onClose, below, footer, children, co
   )
 }
 
-const s = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: SHEET_BG },
+const useStyles = themedStyles(colors => StyleSheet.create({
+  sheet: { flex: 1, backgroundColor: colors.sheet },
   scroll: { flex: 1 },
   content: { paddingHorizontal: 16, gap: 10 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 10 },
@@ -137,24 +139,26 @@ const s = StyleSheet.create({
   right: { alignItems: 'flex-end' },
   title: { position: 'absolute', top: size.edge, height: size.button, lineHeight: size.button, textAlign: 'center', color: colors.text, fontSize: 17, fontWeight: '600' },
   below: { paddingTop: 10 },
-  halfHead: { paddingBottom: 10, backgroundColor: SHEET_BG },
+  halfHead: { paddingBottom: 10, backgroundColor: colors.sheet },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   footFade: { position: 'absolute', top: -30, left: 0, right: 0, bottom: 0 },
-})
+}))
 
 /** The white pill button used for Save / Done / Create in sheet headers. */
-export const sheetAction = StyleSheet.create({
+const useSheetAction = themedStyles(colors => StyleSheet.create({
   button: { height: size.button, paddingHorizontal: 20, borderRadius: size.button / 2, backgroundColor: colors.text, justifyContent: 'center', alignItems: 'center', minWidth: 76 },
   disabled: { opacity: 0.45 },
-  text: { color: '#121212', fontSize: 17, fontWeight: '600' },
-})
+  text: { color: colors.onPrimary, fontSize: 17, fontWeight: '600' },
+}))
 
 /** Save / Done / Create: a white pill on the right of a sheet header, with a spinner while it works. */
 export function SheetAction({ label, onPress, busy, disabled }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean }) {
+  const colors = useColors()
+  const sheetAction = useSheetAction()
   return (
     <PressScale onPress={onPress} disabled={busy || disabled} style={[sheetAction.button, (disabled && !busy) && sheetAction.disabled]}
       accessibilityRole="button" accessibilityLabel={label} hitSlop={6}>
-      {busy ? <ActivityIndicator color="#121212" /> : <Text style={sheetAction.text}>{label}</Text>}
+      {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={sheetAction.text}>{label}</Text>}
     </PressScale>
   )
 }

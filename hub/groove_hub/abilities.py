@@ -185,10 +185,106 @@ def set_browser(profile: str, mode: str) -> dict:
         section["engine"] = "auto"
         section["user_data_dir"] = str(target) if mode == "own" else ""
         section["use_real_profile"] = mode == "chrome"
+        chrome = _installed_chrome()
+        if mode == "own" and chrome:
+            section["executable_path"] = chrome  # see pin_shared_browser: one browser build per shared profile
         cfg["browser"] = section
     _edit_config(profile, change)
     save_settings(profile, {"browser": mode})
     return browser_state(profile)
+
+
+KEEP_PAINTING = ("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                 # Chrome keeps only the last --disable-features, and Hermes passes Translate: keep it in the list.
+                 "--disable-background-timer-throttling", "--disable-features=Translate,CalculateNativeWinOcclusion")
+
+
+def _launcher():
+    """Hermes' browser launcher: tools/browser_launcher.py before v0.23, browser/launcher.py from v0.23 on."""
+    try:
+        from browser import launcher
+    except ImportError:
+        from tools import browser_launcher as launcher
+    return launcher
+
+
+def pin_shared_browser(profile: str) -> str | None:
+    """Every bot on the shared Groove browser must open it with the same Chrome build. Cherri, Forge and Lyrics had
+    no `executable_path`, so Hermes opened the shared profile with its own bundled Chromium (v145) while the others
+    used the installed Chrome (v158). Chrome treats an older build opening a newer profile as a downgrade and resets
+    the profile, and the two builds can't read each other's cookies: on 1 Dec 2026 that signed every bot out of
+    Amazon, Google and the rest. Returns what changed, or None."""
+    chrome = _installed_chrome()
+    if not chrome:
+        return None
+    shared = os.path.normcase(os.path.normpath(str(BROWSER_DIR / "shared")))
+    changed: list[str] = []
+
+    def change(cfg: dict) -> None:
+        section = cfg.get("browser")
+        if not isinstance(section, dict) or not section.get("user_data_dir"):
+            return
+        if os.path.normcase(os.path.normpath(str(section["user_data_dir"]))) != shared:
+            return
+        if os.path.normcase(str(section.get("executable_path") or "")) != os.path.normcase(chrome):
+            section["executable_path"] = chrome
+            changed.append(chrome)
+        # The bots' Chrome is a real window parked off-screen (stealth mode). Windows reports such a window as
+        # hidden, and Chrome then stops painting it: take-over pictures froze on "Opening..." and timers slowed.
+        args = section.get("chromium_args")
+        if isinstance(args, list) and section.get("headed"):
+            missing = [a for a in KEEP_PAINTING if a not in args]
+            if missing:
+                section["chromium_args"] = [*args, *missing]
+                changed.append("chromium_args")
+    if _in_home(profile, lambda: (_raw_config().get("browser") or {}).get("user_data_dir")):
+        _edit_config(profile, change)
+    return changed[0] if changed else None
+
+
+# A bot's chat is one long "Bot Chat" session. Hermes only compacts it at 75% of the model's window, so on a 400K
+# model every step re-sent ~270K tokens of old browsing (Ghost, Dec 2026: 1.8M tokens to check Amazon). Capping the
+# trigger keeps each call small; Hermes summarizes older turns and keeps the recent ones word for word.
+# 64K (4 Dec 2026) was too tight: a bot's floor after a summary is ~40-57K (system prompt ~14K, tool schemas, the
+# kept recent turns), so Ghost re-summarized every 2-5 browser steps and each summary took 60-100 s: a t-shirt search
+# took 10 minutes and small questions sat on "Thinking". 128K leaves ~70K of room, so a summary happens rarely and
+# frees a lot when it does. OLD_CAPS are values the hub itself wrote; a value Owner set by hand is kept.
+CONTEXT_CAP_TOKENS = 128000
+OLD_CAPS = (64000,)
+
+
+def cap_context(profile: str) -> bool:
+    """Set compression.threshold_tokens on a profile that has none, or still has a cap the hub wrote before, and
+    make the summary call fast (no reasoning). True if changed."""
+    changed: list[bool] = []
+
+    def change(cfg: dict) -> None:
+        section = cfg.get("compression")
+        section = dict(section) if isinstance(section, dict) else {}
+        if not section.get("threshold_tokens") or section.get("threshold_tokens") in OLD_CAPS:
+            section["threshold_tokens"] = CONTEXT_CAP_TOKENS
+            cfg["compression"] = section
+            changed.append(True)
+        # The summary is plain note-taking: with reasoning on, glm-5.3-flash spent 60-100 s on a 16K-token summary
+        # while the chat showed "Thinking". Only an unset effort is changed; one Owner picked is kept.
+        aux = cfg.get("auxiliary")
+        aux = dict(aux) if isinstance(aux, dict) else {}
+        block = aux.get("compression")
+        block = dict(block) if isinstance(block, dict) else {}
+        if not str(block.get("reasoning_effort") or "").strip():
+            block["reasoning_effort"] = "none"
+            aux["compression"] = block
+            cfg["auxiliary"] = aux
+            changed.append(True)
+
+    def needed() -> bool:
+        raw = _raw_config()
+        cap = (raw.get("compression") or {}).get("threshold_tokens")
+        effort = (((raw.get("auxiliary") or {}).get("compression") or {}).get("reasoning_effort") or "")
+        return not cap or cap in OLD_CAPS or not str(effort).strip()
+    if _in_home(profile, needed):
+        _edit_config(profile, change)
+    return bool(changed)
 
 
 def _installed_chrome() -> str | None:
@@ -205,8 +301,7 @@ def _chromium() -> str | None:
         return _installed_chrome()
     with_hermes = None
     try:
-        from tools.browser_launcher import _resolve_executable
-        with_hermes = _resolve_executable()
+        with_hermes = _launcher()._resolve_executable()
     except Exception:  # noqa: BLE001 - fall back to an installed browser
         with_hermes = None
     if with_hermes and Path(with_hermes).is_file():
@@ -240,8 +335,7 @@ def open_browser(profile: str, url: str = "", *, shared_signin: bool = False) ->
     exe = _in_home(profile, _chromium)
     if not exe:
         raise RuntimeError("No Chromium, Chrome or Edge found. Install Hermes' browser with `hermes pm install chromium`.")
-    from tools.browser_launcher import _singleton_pid
-    if _singleton_pid(str(folder)):
+    if _launcher()._singleton_pid(str(folder)):
         raise ValueError("The shared Chrome profile is already open. Close that window if it does not support Take over.")
     argv = [exe, f"--user-data-dir={folder}", "--remote-debugging-port=0", "--no-first-run",
             "--no-default-browser-check", "--disable-background-mode", url or "about:blank"]

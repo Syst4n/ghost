@@ -8,21 +8,22 @@ import { Button, Host, Image, Menu } from '@expo/ui/swift-ui'
 import { buttonBorderShape, buttonStyle, controlSize, disabled, frame, glassEffect, labelStyle, menuIndicator, menuStyle } from '@expo/ui/swift-ui/modifiers'
 import { isLiquidGlassAvailable } from 'expo-glass-effect'
 import { haptic } from '../lib/haptics'
-import { size as sizes } from '../theme'
+import { size as sizes, useColors } from '../theme'
 import type { GlassMenuProps } from './GlassMenu.types'
 
 const glass = isLiquidGlassAvailable()
 
 export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenuProps) {
+  const colors = useColors()
   const entries = items.map((it) => (
     <Button key={it.id} label={it.label} systemImage={it.icon} role={it.destructive ? 'destructive' : undefined}
       modifiers={it.disabled ? [disabled(true)] : undefined}
       onPress={() => { haptic('selection'); it.onPress() }} />
   ))
   return (
-    <Host style={{ width: size, height: size }} colorScheme="dark">
+    <Host style={{ width: size, height: size }} colorScheme={colors.scheme}>
       {glass ? (
-        <Menu label={<Image systemName={icon} size={sizes.icon(size)} color="white"
+        <Menu label={<Image systemName={icon} size={sizes.icon(size)} color={colors.text}
           modifiers={[frame({ width: size, height: size }), glassEffect({ glass: { variant: 'regular', interactive: true }, shape: 'circle' })]} />}
           modifiers={[menuStyle('button'), buttonStyle('plain'), menuIndicator('hidden')]}>
           {entries}

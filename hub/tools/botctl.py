@@ -19,6 +19,10 @@ bot's "Edit other bots" ability to Allow.
     botctl.py takeover "<what Owner should do in your browser>"
     botctl.py takeover --site <https://site> "<what the owner should do>"
     botctl.py takeover --desktop "<why Owner asked for PC control>"
+    botctl.py pay --site <https://checkout page> [--card "<card label>"] "<what you are paying for, and the total>"
+                                   (under Owner's automatic limit: allowed at once; above it Owner gets an Allow card)
+    botctl.py fill-card --site <https://checkout page> [--address "<saved address label>"]
+                                   (after pay is allowed: types the card and billing address into the open page)
     botctl.py snapshot             (a picture of your browser into the chat; nothing to control)
     botctl.py snapshot --desktop   (a picture of the whole PC screen)
     botctl.py lyrics ["<artist> - <song>"]   (no song: what is playing on the PC now)
@@ -65,6 +69,18 @@ def main(argv: list[str]) -> int:
                 return 2
             body["url"], rest = rest[1], rest[2:]
         body["value"] = " ".join(rest)
+    elif command == "pay" and len(rest) >= 3 and rest[0] == "--site":
+        body["url"], rest = rest[1], rest[2:]
+        if len(rest) >= 3 and rest[0] == "--card":
+            body["target"], rest = rest[1], rest[2:]
+        if not rest:
+            print(USAGE)
+            return 2
+        body["value"] = " ".join(rest)
+    elif command == "fill-card" and len(rest) in (2, 4) and rest[0] == "--site" and (len(rest) == 2 or rest[2] == "--address"):
+        body["url"] = rest[1]
+        if len(rest) == 4:
+            body["target"] = rest[3]
     elif command == "snapshot":
         if rest and rest[0] == "--desktop":
             body["mode"] = "desktop"

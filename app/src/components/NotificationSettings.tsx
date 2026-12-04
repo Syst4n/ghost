@@ -1,3 +1,4 @@
+import { copyText } from '../lib/nativeActions'
 import { useCallback, useEffect, useState } from 'react'
 import { BellRing, Smartphone, Trash2 } from 'lucide-react'
 import { hub, isTauri } from '../lib/hub'
@@ -45,7 +46,7 @@ function PhoneSetup() {
           Home Screen, paste the same link once if it asks to pair, then Settings → Notifications → Turn on. Keep the link private.
         </small> : <small>{error || 'Turn on Tailscale Serve for the hub to get a secure link for the iPhone.'}</small>}
       </div>
-      {link && <button className="pill-btn sm" onClick={() => void navigator.clipboard.writeText(link).then(() => say('iPhone link copied'), () => say('Could not copy the link.'))}>Copy link</button>}
+      {link && <button className="pill-btn sm" onClick={() => void copyText(link).then(() => say('iPhone link copied'), () => say('Could not copy the link.'))}>Copy link</button>}
     </div>
   )
 }
@@ -119,7 +120,7 @@ export function NotificationSettings() {
             <small>The PC sends alerts to <b>{info.ntfy.topic}</b> on {(info.ntfy.server || 'https://ntfy.sh').replace(/^https?:\/\//, '')}. Subscribe to this exact topic in the ntfy app. Keep it private.</small>
             <small>{ntfyStatusText(info.lastNtfy)} If the PC sends but the iPhone shows nothing, the ntfy app is on another topic or its notifications are off.</small>
           </div>
-          <button className="pill-btn sm" onClick={() => void navigator.clipboard.writeText(info.ntfy!.topic!).then(() => say('Topic copied'), () => say('Could not copy the topic.'))}>Copy topic</button>
+          <button className="pill-btn sm" onClick={() => void copyText(info.ntfy!.topic!).then(() => say('Topic copied'), () => say('Could not copy the topic.'))}>Copy topic</button>
         </div>
       )}
 

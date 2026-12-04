@@ -10,10 +10,11 @@ import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import type { Attachment, Bot } from '@shared/types'
 import { fileQuote, isLongText, mimeOf, pastedTextName, shortPaths } from '@shared/lib/files'
 import * as Clipboard from 'expo-clipboard'
+import { canPasteFiles, clipboardHasFile, pastedFiles } from '../../modules/ghost-paste'
 import { File, Paths } from 'expo-file-system'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
-import { accentFor, colors, composerButton, font, size as sizes } from '../theme'
+import { accentFor, composerFill, font, size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
 import { GlassMenu } from './GlassMenu'
@@ -77,6 +78,11 @@ async function textFile(text: string): Promise<Pick> {
  * the text field only takes text, so this is in the + menu. A long text arrives as a Markdown file.
  */
 async function pasteClipboard(): Promise<Pick[] | string> {
+  // Copied files (a PDF from Files, a document from Mail, a photo) come through the app's own paste module, with their
+  // names (Owner, Dec 2026: pasting files did nothing). Builds without it fall through to images, links and text.
+  // (Checking the types first doesn't prompt, so text alone still asks to paste only once.)
+  const copied = (await clipboardHasFile()) ? await pastedFiles() : []
+  if (copied.length) return copied
   if (await Clipboard.hasImageAsync().catch(() => false)) {
     const image = await Clipboard.getImageAsync({ format: 'png' })
     if (image?.data) {
@@ -94,7 +100,7 @@ async function pasteClipboard(): Promise<Pick[] | string> {
     return [{ uri: url, name, mime: mimeOf(name) }]
   }
   const text = await Clipboard.getStringAsync().catch(() => '')
-  if (!text.trim()) throw new Error('The clipboard is empty, or holds something Groove can’t read (for a PDF, use Choose File).')
+  if (!text.trim()) throw new Error(canPasteFiles ? 'The clipboard is empty.' : 'The clipboard is empty, or holds a file this app version can’t read yet (use Choose File until the app is rebuilt).')
   return isLongText(text) ? [await textFile(text)] : text
 }
 
@@ -105,6 +111,8 @@ async function chooseFiles(): Promise<Pick[]> {
 }
 
 export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) => void }) {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Pending[]>([])
@@ -153,10 +161,18 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
     try {
       const got = await pasteClipboard()
       if (typeof got === 'string') { setText((t) => (t ? `${t}${/\s$/.test(t) ? '' : ' '}${got}` : got)); input.current?.focus() }
-      else { haptic('success'); upload(got) }
+      else { haptic('success'); upload(got); setFileWaiting(false) }
     } catch (e) { Alert.alert('Nothing to paste', (e as Error).message) }
   }
   // A very long paste into the field becomes a Markdown file in the tray instead of a wall of text (Owner, 24 Nov).
+  // A file on the clipboard: offer it above the box while typing, like a suggestion (checked without the paste prompt).
+  const [fileWaiting, setFileWaiting] = useState(false)
+  const checkClipboard = () => { if (canPasteFiles) void clipboardHasFile().then(setFileWaiting) }
+  useEffect(() => {
+    if (!canPasteFiles) return
+    const sub = Clipboard.addClipboardListener(checkClipboard)
+    return () => Clipboard.removeClipboardListener(sub)
+  }, [])
   const changeText = (next: string) => {
     if (next.length - text.length >= LONG_PASTE_JUMP) {
       let a = 0
@@ -189,7 +205,7 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   const status = useGroove((s) => s.chats[bot.profile]?.status ?? 'idle')
   const busy = status === 'sending' || status === 'thinking' || status === 'streaming'
   const ready = (text.trim().length > 0 || files.some((f) => f.done)) && !uploading
-  const accent = accentFor(bot)
+  const accent = accentFor(colors, bot)
   const showStop = busy && !ready
   const live = ready || showStop
   const button = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(ready || showStop ? 1 : 0.86, { damping: 16, stiffness: 260 }) }] }), [ready, showStop])
@@ -239,10 +255,11 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
       value={text}
       onChangeText={changeText}
       onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
+      onFocus={checkClipboard}
       placeholder={`Ask ${bot.name}`}
       placeholderTextColor={colors.text4}
       multiline
-      keyboardAppearance="dark"
+      keyboardAppearance={colors.scheme}
       selectionColor={accent.accent}
       submitBehavior="newline"
       {...(Platform.OS === 'web' ? { numberOfLines: 1 } : {})}
@@ -254,24 +271,24 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
       <Pressable onPress={() => Alert.alert('Dictation', 'This needs the new app build. Rebuild Ghost Bot from your Mac once, then the mic works here.')}
-        hitSlop={8} style={({ pressed }) => [s.send, { backgroundColor: composerButton.plain }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
-        <Icon name="mic" size={18} color={composerButton.plainIcon} />
+        hitSlop={8} style={({ pressed }) => [s.send, { backgroundColor: colors.subtle }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
+        <Icon name="mic" size={18} color={colors.composerIcon} />
       </Pressable>
     ))
   // Quick model switch (Owner, 2026-11-20): opens the bot's Model sheet, the same one as on its page.
   const modelButton = !recording && (
     <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot-model', params: { profile: bot.profile } }) }}
-      hitSlop={6} style={({ pressed }) => [tall ? s.modelPill : s.send, { backgroundColor: composerButton.plain }, pressed && s.pressed]}
+      hitSlop={6} style={({ pressed }) => [tall ? s.modelPill : s.send, { backgroundColor: colors.subtle }, pressed && s.pressed]}
       accessibilityRole="button" accessibilityLabel={`Model: ${bot.model?.model || 'not set'}`}>
-      <Icon name="cpu" size={16} color={composerButton.plainIcon} />
+      <Icon name="cpu" size={16} color={colors.composerIcon} />
       {tall && <Text style={s.modelName} numberOfLines={1}>{shortModel(bot.model?.model)}</Text>}
     </Pressable>
   )
   const sendButton = !recording && (
     <Animated.View style={button}>
       <Pressable onPress={submit} disabled={!ready && !showStop} hitSlop={10} accessibilityLabel={showStop ? 'Stop' : 'Send'}
-        style={({ pressed }) => [s.send, { backgroundColor: live ? composerButton.solid(accent.accent) : composerButton.plain }, pressed && s.pressed]}>
-        <Icon name={showStop ? 'stop.fill' : 'arrow.up'} size={showStop ? 12 : 17} color={live ? composerButton.solidIcon : colors.text4} />
+        style={({ pressed }) => [s.send, { backgroundColor: live ? composerFill(accent.accent) : colors.subtle }, pressed && s.pressed]}>
+        <Icon name={showStop ? 'stop.fill' : 'arrow.up'} size={showStop ? 12 : 17} color={live ? colors.onMedia : colors.text4} />
       </Pressable>
     </Animated.View>
   )
@@ -293,6 +310,15 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
               ))}
             </ScrollView>
           </View>
+        )}
+        {fileWaiting && !recording && (
+          <Pressable onPress={() => void paste()} style={({ pressed }) => [s.pasteChip, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Paste the copied file">
+            <Icon name="doc.on.clipboard" size={14} color={colors.text} />
+            <Text style={s.pasteChipText}>Paste copied file</Text>
+            <Pressable onPress={() => setFileWaiting(false)} hitSlop={10} accessibilityLabel="Hide">
+              <Icon name="xmark" size={12} color={colors.text3} />
+            </Pressable>
+          </Pressable>
         )}
         <Glass style={[s.field, (reply || tall) && s.fieldReply]} interactive>
           {/* The message you're answering: one line in a rounded outline inside the box, with an X (Grok style). */}
@@ -316,7 +342,7 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
                   {!f.done && !f.failed && <View style={s.veil}><ActivityIndicator color="#fff" /></View>}
                   {f.failed && <Pressable style={s.veil} onPress={() => Alert.alert('Not uploaded', f.failed)}><Icon name="exclamationmark.triangle" size={18} color={colors.warn} /></Pressable>}
                   <Pressable style={s.remove} hitSlop={8} onPress={() => setFiles((list) => list.filter((x) => x.key !== f.key))} accessibilityLabel={`Remove ${f.pick.name}`}>
-                    <Icon name="xmark" size={12} color="#111" />
+                    <Icon name="xmark" size={12} color="#151515" />
                   </Pressable>
                 </View>
               ))}
@@ -351,11 +377,13 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   wrap: { paddingHorizontal: sizes.edge, paddingTop: 8 },
+  pasteChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: colors.group, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  pasteChipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
   // @-mention popup above the box: a dark card, one row each (avatar/icon, name, grey type on the right).
-  mentionMenu: { maxHeight: 260, marginBottom: 6, borderRadius: 20, backgroundColor: 'rgba(28,28,30,0.96)', borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
+  mentionMenu: { maxHeight: 260, marginBottom: 6, borderRadius: 20, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
   mentionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 9 },
   mentionIco: { width: 24, height: 24, borderRadius: 7, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
   mentionName: { flex: 1, color: colors.text, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
@@ -367,7 +395,7 @@ const s = StyleSheet.create({
   recRow: { alignItems: 'center' },
   plus: { marginRight: 8 },
   replyPill: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingLeft: 14, paddingRight: 10, marginBottom: 10,
-    borderRadius: 18, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: 'rgba(255,255,255,0.16)' },
+    borderRadius: 18, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: colors.glassLine },
   replyText: { flex: 1, color: colors.text3, fontSize: 15, fontFamily: font.text },
   replyX: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
   // Files inside the box (Grok style): square tiles with a white X in the corner.
@@ -385,4 +413,4 @@ const s = StyleSheet.create({
   input: { flex: 1, color: colors.text, fontFamily: font.text, fontSize: 17, lineHeight: 22, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as object) : null), maxHeight: 132, minHeight: sizes.inner, paddingTop: 7, paddingBottom: 7 },
   pressed: { transform: [{ scale: 0.94 }] },
   send: { width: sizes.inner, height: sizes.inner, borderRadius: sizes.inner / 2, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
-})
+}))

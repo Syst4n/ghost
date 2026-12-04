@@ -75,7 +75,7 @@ export function fileSubtitle(name: string, mime?: string, size?: number): string
  * into the transcript ("@file:…" or "[User attached image: …]"), so the card can be rebuilt on reload.
  */
 /**
- * Whether a file a bot named really is on the PC. Assistant (a local model) once answered "your song is ready" with
+ * Whether a file a bot named really is on the PC. Stanly (a local model) once answered "your song is ready" with
  * a path that didn't exist, after his downloads failed (2026-11-21); the card now says so instead of looking fine.
  * Only files on the PC (`/api/file?path=`) are checked; true = missing or empty.
  */

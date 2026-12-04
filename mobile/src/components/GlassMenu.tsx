@@ -3,12 +3,14 @@ import { useRef, useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, type HostInstance } from 'react-native'
 import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated'
 import { haptic } from '../lib/haptics'
-import { colors, size as sizes } from '../theme'
+import { size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
 import type { GlassMenuProps } from './GlassMenu.types'
 
 export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenuProps) {
+  const colors = useColors()
+  const s = useStyles()
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState({ x: 0, y: 0, w: 0, h: 0 })
   const anchor = useRef<HostInstance>(null)
@@ -41,10 +43,10 @@ export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenu
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   menu: { position: 'absolute', minWidth: 230 },
   glass: { borderRadius: 24, paddingVertical: 6 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, height: 46 },
-  pressed: { backgroundColor: 'rgba(255,255,255,0.08)' },
+  pressed: { backgroundColor: colors.pressed },
   text: { color: colors.text, fontSize: 17 },
-})
+}))

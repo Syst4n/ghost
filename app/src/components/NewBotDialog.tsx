@@ -90,7 +90,7 @@ export function NewBotDialog() {
           <span className="label">Model</span>
           <select className="field" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
             <option value="" disabled>Choose a model…</option>
-            <option value={SAME_AS_STANLY}>Same as Assistant</option>
+            <option value={SAME_AS_STANLY}>Same as Stanly</option>
             {[...new Set(choices.map((c) => c.group))].map((g) => (
               <optgroup key={g} label={g}>
                 {choices.filter((c) => c.group === g).map((c) => (
@@ -100,7 +100,7 @@ export function NewBotDialog() {
             ))}
           </select>
         </label>
-        {model && !choices.find((c) => `${c.provider}|${c.model}` === model)?.vision && <small className="newbot-hint">{model === SAME_AS_STANLY ? 'Assistant\'s model may not read photos. ' : 'This model can\'t read photos. '}You can change it later on the bot's page.</small>}
+        {model && !choices.find((c) => `${c.provider}|${c.model}` === model)?.vision && <small className="newbot-hint">{model === SAME_AS_STANLY ? 'Stanly\'s model may not read photos. ' : 'This model can\'t read photos. '}You can change it later on the bot's page.</small>}
         <details className="newbot-options" open={phone ? undefined : true}>
         <summary>Bot settings</summary>
         <div className="newbot-options-fields">

@@ -1,6 +1,6 @@
 /**
  * Choose a bot's model from the phone. Picking one saves it on the PC at once: in the bot's own config
- * for specialists (so routines and teammates use it too), and in Assistant's Bot Chat for Assistant.
+ * for specialists (so routines and teammates use it too), and in Stanly's Bot Chat for Stanly.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -12,7 +12,7 @@ import { Sheet } from '../components/SheetHeader'
 import { Card, Label, Row } from '../components/Grouped'
 import { Chips } from '../components/Chips'
 import { Icon } from '../components/Icon'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 import { THINKING_LEVELS, thinkingLevel } from '@shared/lib/thinking'
 import { modelPrice } from '@shared/lib/models'
 import { groupOpen, toggleGroup } from '@shared/lib/modelGroups'
@@ -25,7 +25,7 @@ const MODES: { id: RouteMode; label: string; hint: string }[] = [
   { id: 'deep', label: 'Deep', hint: 'Always the deep model.' },
 ]
 
-/** A provider's name as the lists show it; Assistant's own llama.cpp model is "custom" in Hermes. */
+/** A provider's name as the lists show it; Stanly's own llama.cpp model is "custom" in Hermes. */
 function providerName(slug?: string): string {
   const p = useGroove.getState().models.find((m) => m.slug === slug)
   if (p) return p.name
@@ -33,6 +33,8 @@ function providerName(slug?: string): string {
 }
 
 export default function BotModel() {
+  const colors = useColors()
+  const s = useStyles()
   const { profile } = useLocalSearchParams<{ profile: string }>()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const providers = useGroove((s) => s.models)
@@ -87,7 +89,7 @@ export default function BotModel() {
   return (
     <Sheet title="Model" contentStyle={s.content}>
       {/* What the bot runs on now, first (Owner, 2026-11-21: "show the current model"); a model that isn't in the
-          lists below (Assistant's own llama.cpp model) still shows here. */}
+          lists below (Stanly's own llama.cpp model) still shows here. */}
       <View style={s.section}>
         <Label>{routed ? 'Current models' : 'Current model'}</Label>
         <Card>
@@ -107,7 +109,7 @@ export default function BotModel() {
         <Text style={s.hint}>
           {MODES.find((m) => m.id === policy.mode)?.hint}{' '}
           {bot.profile === 'default'
-            ? 'For Assistant this changes his chat here only; Discord and Telegram keep their own model.'
+            ? 'For Stanly this changes his chat here only; Discord and Telegram keep their own model.'
             : 'Saved in the bot’s own settings, so its routines and teammates use it too.'}
         </Text>
       </View>
@@ -141,7 +143,7 @@ export default function BotModel() {
       <View style={s.search}>
         <Icon name="magnifyingglass" size={15} color={colors.text4} />
         <TextInput style={s.searchInput} value={filter} onChangeText={setFilter} placeholder="Find a model" placeholderTextColor={colors.text4}
-          keyboardAppearance="dark" autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" />
+          keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" />
       </View>
       {loading && !providers.length ? <ActivityIndicator style={{ marginTop: 30 }} color={colors.text3} /> : null}
       {groups.map((p) => {
@@ -173,7 +175,7 @@ export default function BotModel() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   // Sections spaced evenly: a label, its control, a quiet hint, then 22 pt to the next section.
   content: { paddingHorizontal: 16, paddingBottom: 40, gap: 22 },
   section: { gap: 8 },
@@ -183,7 +185,7 @@ const s = StyleSheet.create({
   groupCount: { color: colors.text4, fontSize: 13 },
   chips: { marginHorizontal: -16 },
   hint: { color: colors.text4, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, borderRadius: 22, backgroundColor: '#262628', paddingHorizontal: 14, marginTop: -14 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, borderRadius: 22, backgroundColor: colors.group, paddingHorizontal: 14, marginTop: -14 },
   searchInput: { flex: 1, color: colors.text, fontSize: 16 },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center', marginTop: 10 },
-})
+}))

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { AppState, ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
 import Svg, { Circle, Path, Polyline } from 'react-native-svg'
-import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, shortcutUrl, type AppLink, type RichCard } from '@shared/lib/cards'
+import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, productPhoto, shortcutUrl, type AppLink, type RichCard } from '@shared/lib/cards'
 import { Linking } from 'react-native'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
@@ -18,7 +18,7 @@ import { Icon } from './Icon'
 import { isPageApp, isPageDoc, pageAppTitle, pageViewUrl } from '@shared/lib/page'
 import { pageFileTitle } from '@shared/lib/files'
 import { PagePreview, usePage } from './PageDoc'
-import { colors, font } from '../theme'
+import { font, useColors, themedStyles } from '../theme'
 
 const WebView = hasWebView ? (require('react-native-webview') as typeof import('react-native-webview')).WebView : null
 const imageUrl = (src?: string) => (hub.demo ? src : cardImage(src, (p) => hub.media(p), (p) => hub.localFile(p)))
@@ -58,6 +58,8 @@ const chooseMap = (card: Extract<RichCard, { kind: 'map' }>) => chooseApp(card.n
 const MAP_H = 200
 
 function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
+  const colors = useColors()
+  const s = useStyles()
   const c = useFilled(card)
   const [failed, setFailed] = useState(false)
   // The map of the location comes first; a photo of the place only when the map can't find it (Owner, 2026-11-21).
@@ -117,6 +119,8 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
 }
 
 function MusicCard({ card }: { card: Extract<RichCard, { kind: 'music' }> }) {
+  const colors = useColors()
+  const s = useStyles()
   const c = useFilled(card)
   const play = () => chooseApp([c.title, c.artist].filter(Boolean).join(' · '), musicLinks(c))
   return (
@@ -129,19 +133,24 @@ function MusicCard({ card }: { card: Extract<RichCard, { kind: 'music' }> }) {
         <Text style={s.title} numberOfLines={1}>{c.title}</Text>
         <Text style={s.sub} numberOfLines={1}>{[c.artist, c.album].filter(Boolean).join(' · ')}</Text>
       </View>
-      <View style={s.play}><Icon name="play.fill" size={14} color="#111" /></View>
+      <View style={s.play}><Icon name="play.fill" size={14} color="#151515" /></View>
     </Pressable>
   )
 }
 
-function ProductCard({ card }: { card: Extract<RichCard, { kind: 'product' }> }) {
-  const [failed, setFailed] = useState(false)
-  const picture = !failed ? imageUrl(card.photo) : undefined
+function ProductCard({ card: given }: { card: Extract<RichCard, { kind: 'product' }> }) {
+  const colors = useColors()
+  const s = useStyles()
+  const card = useFilled(given)
+  const [failed, setFailed] = useState<string | undefined>()
+  // The shop's photo for this link first; if it won't load, the bot's own photo.
+  const src = failed && failed === card.storePhoto ? card.photo : failed === card.photo ? undefined : productPhoto(card)
+  const picture = src ? imageUrl(src) : undefined
   return (
     <Pressable onPress={() => { if (card.url) { haptic('selection'); Linking.openURL(card.url).catch(() => openLink(card.url!)) } }} style={({ pressed }) => [s.card, pressed && s.pressed]}
       accessibilityRole="button" accessibilityLabel={card.name}>
       <View style={[s.media, s.productMedia]}>
-        {picture ? <Image source={{ uri: picture }} style={s.fill} contentFit="contain" transition={150} onError={() => setFailed(true)} />
+        {picture ? <Image key={src} source={{ uri: picture }} style={s.fill} contentFit="contain" transition={150} onError={() => setFailed(src)} />
           : <View style={s.empty}><Icon name="bag" size={28} color={colors.text3} /></View>}
       </View>
       <View style={s.body}>
@@ -156,6 +165,8 @@ function ProductCard({ card }: { card: Extract<RichCard, { kind: 'product' }> })
 /** A drive from A to B in the Apple Maps style: the road drawn on a dark map, a start dot and an end pin, the drive
  *  time and distance, then Directions (Apple Maps), Google Maps (avoiding tolls when asked) and Waze in one tap. */
 function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
+  const colors = useColors()
+  const s = useStyles()
   const c = useFilled(card)
   const { width: screen } = useWindowDimensions()
   const boxW = Math.min(screen - 48, 520)
@@ -208,6 +219,7 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
 
 /** One of the owner's Shortcuts, run with one tap. iOS opens Shortcuts, runs it and comes back to Groove. */
 function ShortcutCard({ card }: { card: Extract<RichCard, { kind: 'shortcut' }> }) {
+  const s = useStyles()
   const run = () => {
     haptic('light')
     Linking.openURL(shortcutUrl(card)).catch(() => Alert.alert('Shortcuts is not available', 'Install the Shortcuts app from the App Store, then try again.'))
@@ -227,6 +239,7 @@ function ShortcutCard({ card }: { card: Extract<RichCard, { kind: 'shortcut' }> 
 }
 
 export function RichCards({ cards }: { cards: RichCard[] }) {
+  const s = useStyles()
   const { width: screen } = useWindowDimensions()
   if (!cards.length) return null
   return (
@@ -250,6 +263,7 @@ export function PageCard({ file }: { file: { url: string; name: string; mime?: s
 
 /** A page in the new format: the preview is drawn from the page itself and follows the bot's edits. */
 function DocPageCard({ file }: { file: { url: string; name: string } }) {
+  const s = useStyles()
   const { width: screen } = useWindowDimensions()
   const width = Math.min(screen - 48, 560)
   const { page, error } = usePage(file.url, 15000)
@@ -272,6 +286,7 @@ function DocPageCard({ file }: { file: { url: string; name: string } }) {
 }
 
 function HtmlPageCard({ file, app }: { file: { url: string; name: string; mime?: string }; app?: boolean }) {
+  const s = useStyles()
   // A web view has no width of its own, so in the chat column it shrank to a sliver (Owner, 2026-11-21): size it to the screen.
   const { width: screen } = useWindowDimensions()
   const width = Math.min(screen - 48, 560)
@@ -317,39 +332,39 @@ function HtmlPageCard({ file, app }: { file: { url: string; name: string; mime?:
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   list: { gap: 8, marginTop: 4, alignSelf: 'stretch' },
-  card: { borderRadius: 20, backgroundColor: '#1c1c1e', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: '#2e2e30', overflow: 'hidden' },
+  card: { borderRadius: 20, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: colors.groupLine, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingRight: 14 },
   pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
-  media: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#242426' },
+  media: { width: '100%', aspectRatio: 16 / 9, backgroundColor: colors.surface2 },
   productMedia: { aspectRatio: 4 / 3, backgroundColor: '#fff' },
   fill: { width: '100%', height: '100%' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: 14, paddingTop: 11, paddingBottom: 12, gap: 3 },
-  mapBox: { width: '100%', overflow: 'hidden', backgroundColor: '#262626', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  mapBox: { width: '100%', overflow: 'hidden', backgroundColor: colors.group, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   pin: { position: 'absolute', alignItems: 'center', width: 34 },
   pinHead: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#ff3b30', borderWidth: 2.5, borderColor: '#fff', alignItems: 'center', justifyContent: 'center',
     shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
   pinTip: { width: 0, height: 0, marginTop: -1, borderLeftWidth: 5, borderRightWidth: 5, borderTopWidth: 7, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: '#fff' },
   pinDot: { width: 6, height: 3, borderRadius: 3, marginTop: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   placeName: { color: colors.text, fontSize: 18, fontFamily: font.semibold ?? font.medium ?? font.text, fontWeight: '600' },
-  appPrimary: { backgroundColor: '#0a84ff', flex: 1.3 },
-  credit: { position: 'absolute', right: 8, bottom: 5, fontSize: 9, color: '#aaa', backgroundColor: 'rgba(0,0,0,0.35)', paddingHorizontal: 3, borderRadius: 3, overflow: 'hidden' },
+  appPrimary: { backgroundColor: colors.actionBlue, flex: 1.3 },
+  credit: { position: 'absolute', right: 8, bottom: 5, fontSize: 9, color: colors.onMedia, backgroundColor: 'rgba(0,0,0,0.78)', paddingHorizontal: 3, borderRadius: 3, overflow: 'hidden' },
   mapBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, gap: 4 },
   appRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  appBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 38, borderRadius: 19, backgroundColor: '#2c2c2e' },
+  appBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 38, borderRadius: 19, backgroundColor: colors.control },
   appBtnText: { color: colors.text, fontSize: 14, fontFamily: font.medium ?? font.text },
   title: { color: colors.text, fontSize: 16, fontFamily: font.medium ?? font.text, fontWeight: '600' },
   sub: { color: colors.text3, fontSize: 14, fontFamily: font.text },
-  art: { width: 76, height: 76, margin: 10, marginRight: 0, borderRadius: 12, overflow: 'hidden', backgroundColor: '#2a2a2c', alignItems: 'center', justifyContent: 'center' },
+  art: { width: 76, height: 76, margin: 10, marginRight: 0, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
   play: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   page: { marginTop: 4 },
   shortcut: { paddingVertical: 12, paddingLeft: 12, gap: 12 },
   shortcutIcon: { width: 44, height: 44, borderRadius: 11, backgroundColor: '#c644fc', alignItems: 'center', justifyContent: 'center' },
-  runBtn: { paddingHorizontal: 18, height: 34, borderRadius: 17, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  runText: { color: '#121212', fontSize: 15, fontFamily: font.medium ?? font.text, fontWeight: '600' },
-  pagePreview: { height: 260, backgroundColor: '#141414', overflow: 'hidden' },
-  web: { flex: 1, backgroundColor: '#141414' },
-  pageFoot: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#2a2a2c' },
-})
+  runBtn: { paddingHorizontal: 18, height: 34, borderRadius: 17, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
+  runText: { color: colors.onPrimary, fontSize: 15, fontFamily: font.medium ?? font.text, fontWeight: '600' },
+  pagePreview: { height: 260, backgroundColor: colors.codeBg, overflow: 'hidden' },
+  web: { flex: 1, backgroundColor: colors.codeBg },
+  pageFoot: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.control },
+}))

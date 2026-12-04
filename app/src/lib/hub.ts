@@ -36,6 +36,7 @@ export type HubMessage =
   | { type: 'event'; profile: string; event: HermesEvent }
   | { type: 'request'; profile: string; frame: { id: string; method: string; params: Record<string, unknown> } }
   | { type: 'request-done'; profile: string; id: string }
+  | { type: 'preview'; profile: string; preview: string; lastActive: number }
   | ({ type: 'signin' } & SignInCard)
   | { type: 'roster' }
   | { type: 'bot-edits' }
@@ -255,12 +256,20 @@ export class HubClient {
     let interval = 0
     const failed = () => disconnect(0, true)
     const opening = window.setTimeout(failed, 9000)
+    // A busy hub (a long tool call, a notes refresh) can take a few seconds to answer a ping. One slow answer used to
+    // drop a healthy socket and flash "Reconnecting to your PC" every now and then (Owner, 4 Dec 2026). Now a socket is
+    // given up only after two pings in a row go unanswered for 10 s each.
+    let missed = 0
     const probe = () => {
       if (!heartbeat || document.hidden || this.ws !== ws || ws.readyState !== WebSocket.OPEN) return
       window.clearTimeout(response)
       try {
         ws.send('{"type":"ping"}')
-        response = window.setTimeout(failed, 6000)
+        response = window.setTimeout(() => {
+          missed += 1
+          if (missed >= 2) failed()
+          else probe()
+        }, 10000)
       } catch {
         failed()
       }
@@ -282,6 +291,7 @@ export class HubClient {
         return
       }
       window.clearTimeout(response)
+      missed = 0
       if (msg.type === 'hello') heartbeat = msg.heartbeat === true
       if (msg.type === 'pong') return
       if (msg.type === 'result') {

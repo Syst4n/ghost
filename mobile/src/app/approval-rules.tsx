@@ -6,11 +6,13 @@ import { router } from 'expo-router'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { Sheet, SheetAction } from '../components/SheetHeader'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 const lines = (text: string) => text.split('\n').map((l) => l.replace(/^[-•]\s*/, '').trim()).filter(Boolean)
 
 export default function ApprovalRules() {
+  const colors = useColors()
+  const s = useStyles()
   const [ask, setAsk] = useState<string | null>(null)
   const [allow, setAllow] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -40,11 +42,11 @@ export default function ApprovalRules() {
         <>
           <Text style={s.label}>Ask first</Text>
           <Text style={s.hint}>Any action that contains all the words of a line waits for your OK. One rule per line, up to 20.</Text>
-          <TextInput style={s.field} value={ask} onChangeText={setAsk} multiline keyboardAppearance="dark"
+          <TextInput style={s.field} value={ask} onChangeText={setAsk} multiline keyboardAppearance={colors.scheme}
             placeholder={'send email\ngit push\ndelete file'} placeholderTextColor={colors.text4} />
           <Text style={s.label}>Allow without asking</Text>
           <Text style={s.hint}>A send, purchase or delete that contains all the words of a line runs without a card. Ask first wins, and changes to bots always ask.</Text>
-          <TextInput style={s.field} value={allow ?? ''} onChangeText={setAllow} multiline keyboardAppearance="dark"
+          <TextInput style={s.field} value={allow ?? ''} onChangeText={setAllow} multiline keyboardAppearance={colors.scheme}
             placeholder={'send message discord'} placeholderTextColor={colors.text4} />
         </>
       )}
@@ -53,9 +55,9 @@ export default function ApprovalRules() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   label: { color: colors.text, fontSize: 16, fontWeight: '600', marginHorizontal: 4, marginTop: 6 },
   hint: { color: colors.text4, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
-  field: { minHeight: 150, backgroundColor: '#262628', borderRadius: 20, padding: 16, paddingTop: 16, color: colors.text, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
+  field: { minHeight: 150, backgroundColor: colors.group, borderRadius: 20, padding: 16, paddingTop: 16, color: colors.text, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
-})
+}))
