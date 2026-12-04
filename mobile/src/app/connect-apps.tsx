@@ -19,8 +19,7 @@ import { Sheet } from '../components/SheetHeader'
 import { Glass } from '../components/Glass'
 import { Icon } from '../components/Icon'
 import { PressScale } from '../components/Motion'
-import { card } from '../components/Grouped'
-import { colors, size } from '../theme'
+import { size, useColors, themedStyles } from '../theme'
 
 type Hosted = ConnectorsData['hosted'][number]
 type Authorization = { operation?: string; connectUrl?: string; state?: string; settled: boolean; detail?: string }
@@ -32,12 +31,15 @@ const motion = ReduceMotion.System
 const cache = new Map<string, ConnectorsData>()
 
 function Logo({ src, name }: { src?: string | null; name: string }) {
+  const s = useStyles()
   const [broken, setBroken] = useState(false)
   if (src && !broken) return <Image source={src} style={s.logo} contentFit="contain" onError={() => setBroken(true)} />
   return <View style={[s.logo, { backgroundColor: tint(name) }]}><Text style={s.logoText}>{name.slice(0, 1).toUpperCase()}</Text></View>
 }
 
 function ConnectButton({ state, onPress }: { state: 'connect' | 'connected' | 'busy'; onPress: () => void }) {
+  const colors = useColors()
+  const s = useStyles()
   return (
     <PressScale onPress={onPress} disabled={state === 'busy'} scaleTo={0.94} style={[s.btn, state === 'connected' && s.btnDone]}
       accessibilityRole="button" accessibilityLabel={state === 'connected' ? 'Connected' : 'Connect'}>
@@ -49,6 +51,8 @@ function ConnectButton({ state, onPress }: { state: 'connect' | 'connected' | 'b
 }
 
 export default function ConnectApps() {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const main = useGroove((st) => st.bots.find((b) => b.featured) ?? st.bots.find((b) => b.profile === 'default'))
   const profile = main?.profile ?? 'default'
@@ -177,7 +181,7 @@ export default function ConnectApps() {
           <Glass style={s.search} interactive>
             <Icon name="magnifyingglass" size={17} color={colors.text2} />
             <TextInput style={s.searchInput} value={query} onChangeText={setQuery} placeholder="Search apps" placeholderTextColor={colors.text3}
-              keyboardAppearance="dark" returnKeyType="search" autoCorrect={false} />
+              keyboardAppearance={colors.scheme} returnKeyType="search" autoCorrect={false} />
           </Glass>
         </View>
       }>
@@ -228,7 +232,7 @@ export default function ConnectApps() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 0, gap: 0 },
   count: { height: size.button, borderRadius: size.button / 2, paddingHorizontal: 16, justifyContent: 'center' },
   countText: { color: colors.text, fontSize: 15, fontWeight: '500' },
@@ -239,11 +243,11 @@ const s = StyleSheet.create({
   logoText: { color: '#fff', fontSize: 18, fontWeight: '700' },
   name: { color: colors.text, fontSize: 17 },
   desc: { color: colors.text3, fontSize: 13.5, lineHeight: 18 },
-  btn: { height: 34, minWidth: 92, paddingHorizontal: 14, borderRadius: 17, backgroundColor: '#3a3a3c', alignItems: 'center', justifyContent: 'center' },
-  btnDone: { backgroundColor: 'transparent', borderWidth: StyleSheet.hairlineWidth, borderColor: '#4a4a4c' },
+  btn: { height: 34, minWidth: 92, paddingHorizontal: 14, borderRadius: 17, backgroundColor: colors.controlStrong, alignItems: 'center', justifyContent: 'center' },
+  btnDone: { backgroundColor: 'transparent', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   btnText: { color: colors.text, fontSize: 14.5, fontWeight: '600' },
   btnTextDone: { color: colors.text3, fontWeight: '500' },
-  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 6, padding: 14, borderRadius: 18, backgroundColor: card.bg },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 6, padding: 14, borderRadius: 18, backgroundColor: colors.group },
   noticeText: { color: colors.text2, fontSize: 14, flex: 1, lineHeight: 19 },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 20, paddingTop: 10 },
   errorText: { flex: 1, paddingTop: 0 },
@@ -252,4 +256,4 @@ const s = StyleSheet.create({
   dock: { paddingHorizontal: size.edge, paddingTop: 8 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: size.dock, borderRadius: size.dock / 2, paddingHorizontal: 18 },
   searchInput: { flex: 1, color: colors.text, fontSize: 17, height: size.dock },
-})
+}))

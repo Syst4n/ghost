@@ -35,7 +35,7 @@ LLAMACPP_URL = os.environ.get("GROOVE_LLAMACPP_URL", "http://127.0.0.1:8080")
 # and probing a server that is not running made every health check wait for a timeout.
 LLAMACPP_ENABLED = bool(os.environ.get("GROOVE_LLAMACPP_URL"))
 
-DEFAULT_SECTIONS: list[str] = []
+DEFAULT_SECTIONS = ["Mellons", "OPS", "Work"]
 
 
 def add_hermes_to_path() -> None:

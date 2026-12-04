@@ -256,6 +256,123 @@ def playlist(card: dict) -> dict:
     return out
 
 
+PAGE_MAX = 3 * 1024 * 1024
+# Where a shop page names its main product picture, best first. Amazon keeps it in the landing image's attributes
+# (og:image is often missing there); most other shops have og:image or JSON-LD.
+PRODUCT_IMAGE = [
+    r'id="landingImage"[^>]*data-old-hires="(https://[^"]+)"',
+    r'data-old-hires="(https://[^"]+)"',
+    r'"hiRes":"(https://[^"]+)"',
+    r'"large":"(https://[^"]+)"',
+    r'data-a-dynamic-image="\{&quot;(https://[^&]+)&quot;',
+    r"""<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["'](https://[^"']+)""",
+    r"""<meta[^>]+content=["'](https://[^"']+)["'][^>]+property=["']og:image["']""",
+    r"""<meta[^>]+name=["']twitter:image["'][^>]+content=["'](https://[^"']+)""",
+    r'"image"\s*:\s*"(https://[^"]+)"',
+    r'"image"\s*:\s*\[\s*"(https://[^"]+)"',
+]
+
+
+def _store_photo(url: str) -> str | None:
+    """The product picture on the shop's own page for this exact link. Owner saw a Doors T-shirt card showing the
+    Sublime shirt (2026-12-03): the bot had reused a photo it saved for another product, so the shop's picture for
+    the card's own link wins over the bot's file. Public https pages only; None when the shop blocks the fetch."""
+    import gzip
+    import html
+    import re
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or not _public_host(parts.hostname):
+        return None
+    headers = {**BROWSER_UA, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9",
+               "Accept-Encoding": "gzip"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=12) as r:  # noqa: S310
+            data = r.read(PAGE_MAX)
+            if (r.headers.get("content-encoding") or "").lower() == "gzip":
+                data = gzip.decompress(data)
+    except Exception as exc:  # noqa: BLE001
+        log.info("product page failed %s: %s", parts.hostname, exc)
+        return None
+    page = data.decode("utf-8", "replace")
+    for pattern in PRODUCT_IMAGE:
+        hit = re.search(pattern, page, re.I)
+        if hit:
+            found = html.unescape(hit.group(1)).replace(r"\u002F", "/").replace(r"\/", "/")
+            if found.startswith("https://") and not found.lower().endswith((".svg", ".gif")):
+                return found
+    return None
+
+
+PHOTO_JS = r"""(() => {
+  const meta = (s) => { const m = document.querySelector(s); return m && (m.content || m.getAttribute('content')) || '' };
+  let u = meta('meta[property="og:image:secure_url"]') || meta('meta[property="og:image"]') || meta('meta[name="twitter:image"]');
+  if (!u) for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try { const d = JSON.parse(s.textContent); const items = Array.isArray(d) ? d : [d];
+      for (const it of items) { const im = it && (it.image || (it['@graph'] || []).map((g) => g.image).find(Boolean));
+        const v = Array.isArray(im) ? im[0] : (im && im.url) || im; if (typeof v === 'string') { u = v; break } } } catch (e) {}
+    if (u) break }
+  if (!u) { let best = null, area = 0;
+    for (const img of document.images) { const r = img.getBoundingClientRect(); const a = img.naturalWidth * img.naturalHeight;
+      if (r.top < innerHeight * 1.5 && img.naturalWidth >= 300 && a > area) { best = img; area = a } }
+    u = best ? (best.currentSrc || best.src) : '' }
+  return u ? new URL(u, location.href).href : ''
+})()"""
+
+
+def _browser_photo(url: str) -> str | None:
+    """The shop's product picture read through the bots' own Chrome. Zara, H&M, Noon and other shops refuse a plain
+    fetch, so the bot sent a screenshot of the page as the "photo" (Owner, 4 Dec 2026: "get the photo, not a
+    screenshot"). The page opens in a background tab of the shared browser, the picture address is read, the tab
+    closes. None when the browser isn't open or nothing is found in time."""
+    import time
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or not _public_host(parts.hostname):
+        return None
+    try:
+        from websockets.sync.client import connect
+        from . import takeover
+        port = takeover.shared_browser_port("default")
+    except Exception:  # noqa: BLE001 - no browser, no websockets: the card keeps the bot's photo
+        return None
+    if not port:
+        return None
+    target = None
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?{urllib.parse.quote(url, safe='')}", method="PUT")
+        with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310 - loopback DevTools
+            target = json.loads(r.read())
+        with connect(target["webSocketDebuggerUrl"], open_timeout=5, max_size=None) as ws:
+            deadline = time.monotonic() + 15
+            seq = 0
+            while time.monotonic() < deadline:
+                time.sleep(1.0)
+                seq += 1
+                ws.send(json.dumps({"id": seq, "method": "Runtime.evaluate", "params": {"expression": PHOTO_JS, "returnByValue": True}}))
+                while True:
+                    msg = json.loads(ws.recv(timeout=5))
+                    if msg.get("id") == seq:
+                        break
+                found = str(((msg.get("result") or {}).get("result") or {}).get("value") or "")
+                if found.startswith("https://") and not found.lower().split("?")[0].endswith((".svg", ".gif")):
+                    return found
+    except Exception as exc:  # noqa: BLE001
+        log.info("product photo via browser failed %s: %s", parts.hostname, exc)
+    finally:
+        if target and target.get("id"):
+            with contextlib.suppress(Exception):
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/json/close/{target['id']}", timeout=3).close()  # noqa: S310
+    return None
+
+
+def product(card: dict) -> dict:
+    out = dict(card)
+    if card.get("url"):
+        photo = _store_photo(str(card["url"])) or _browser_photo(str(card["url"]))
+        if photo:
+            out["storePhoto"] = photo
+    return out
+
+
 def lookup(card: dict) -> dict:
     key = json.dumps(card, sort_keys=True)
     if key in _cache:
@@ -264,7 +381,7 @@ def lookup(card: dict) -> dict:
     kind = card.get("kind")
     spotify_list = kind == "music" and any(p in str(card.get("spotify") or "") for p in ("/playlist/", "/album/"))
     filled = (place(card) if kind == "map" else route(card) if kind == "route" else playlist(card) if spotify_list
-              else song(card) if kind == "music" else dict(card))
+              else song(card) if kind == "music" else product(card) if kind == "product" else dict(card))
     _cache[key] = filled
     while len(_cache) > 500:
         _cache.popitem(last=False)

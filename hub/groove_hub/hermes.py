@@ -221,6 +221,21 @@ def complete(profile: str, system: str, user: str, timeout: float = 120, max_tok
     raise RuntimeError("Hermes memory helper produced no result.")
 
 
+def vault_worker(profile: str, args: dict, timeout: float = 60) -> dict:
+    """List or bind one bot's vault items in a child process (see vault_worker.py). Never returns a secret."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "groove_hub.vault_worker"], cwd=ROOT / "hub",
+        env={**os.environ, "GROOVE_AUX_AGENT": str(HERMES_AGENT), "HERMES_HOME": str(profile_home(profile)),
+             "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONIOENCODING": "utf-8"},
+        input=json.dumps(args), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    for line in reversed(proc.stdout.splitlines()):
+        if line.startswith("GROOVE_VAULT_RESULT "):
+            return json.loads(line.removeprefix("GROOVE_VAULT_RESULT "))
+    raise RuntimeError(f"The vault helper could not do that (exit code {proc.returncode}).")
+
+
 def account_usage(provider: str = "openai-codex", timeout: float = 45) -> dict:
     """Hermes' live account-usage snapshot for a subscription provider (e.g. the ChatGPT/Codex plan: how much of
     the short and weekly windows is used, with reset times). Real numbers only — returns {available: False, ...}

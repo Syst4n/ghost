@@ -4,9 +4,10 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import Constants from 'expo-constants'
 import { APP_VERSION, BETA, RELEASES } from '@shared/lib/releases'
 import { Sheet } from '../components/SheetHeader'
-import { colors, font } from '../theme'
+import { font, themedStyles } from '../theme'
 
 export default function Versions() {
+  const s = useStyles()
   const version = Constants.expoConfig?.version ?? APP_VERSION
   return (
     <Sheet title="Version history" contentStyle={s.content}>
@@ -33,18 +34,18 @@ export default function Versions() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 40, gap: 12 },
   hero: { alignItems: 'center', gap: 6, paddingVertical: 12 },
   logo: { width: 84, height: 84, borderRadius: 20 },
   name: { color: colors.text, fontSize: 22, fontFamily: font.semibold, fontWeight: '600', marginTop: 6 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   version: { color: colors.text2, fontSize: 15 },
-  beta: { color: '#121212', backgroundColor: colors.warn, fontSize: 11, fontFamily: font.semibold, fontWeight: '700', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', letterSpacing: 0.5 },
+  beta: { color: colors.onPrimary, backgroundColor: colors.warn, fontSize: 11, fontFamily: font.semibold, fontWeight: '700', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', letterSpacing: 0.5 },
   hint: { color: colors.text3, fontSize: 13, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 },
-  card: { backgroundColor: '#1c1c1e', borderRadius: 18, padding: 16, gap: 6 },
+  card: { backgroundColor: colors.surface, borderRadius: 18, padding: 16, gap: 6 },
   title: { color: colors.text, fontSize: 17, fontFamily: font.semibold, fontWeight: '600' },
   now: { color: colors.text3, fontSize: 12 },
   date: { flex: 1, textAlign: 'right', color: colors.text4, fontSize: 13 },
   note: { color: colors.text2, fontSize: 15, lineHeight: 21 },
-})
+}))

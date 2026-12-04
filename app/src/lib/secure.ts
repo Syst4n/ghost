@@ -73,7 +73,23 @@ export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { co
  * A bot asked Owner to sign in to a connector (botctl signin): the link opens the service's own sign-in page.
  * kind "takeover" (botctl takeover): the bot wants him to drive its browser himself for a step (see takeover.ts).
  */
-export interface SignInCard { id: string; kind?: 'signin' | 'takeover' | 'save-login'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string; site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped' }
+export interface SignInCard {
+  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
+  site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped'
+  /** kind "pay" (botctl pay): the saved card's label, and the vault handle the bot got after Allow. */
+  label?: string; handle?: string
+  /** Under Owner's automatic limit (AED 200 / USD 50): allowed without a tap. */
+  auto?: boolean
+}
+
+/** What the bot is told after Owner answers its "Use your card on <site>?" card. */
+export const payAllowed = (card: SignInCard) =>
+  `Allowed: use my card on ${card.site} for ${card.reason}. Run botctl fill-card --site ${card.site} on the checkout page (not the browser vault tool), press pay once and tell me the result.`
+export const PAY_DENIED = 'Not now: do not pay. Leave the order as it is and tell me what is left.'
+
+/** A card update from the hub (answered on another device) replaces the copy we have. */
+export const upsertSignIn = (cards: SignInCard[], card: SignInCard) =>
+  cards.some((c) => c.id === card.id) ? cards.map((c) => (c.id === card.id ? { ...c, ...card } : c)) : [...cards.slice(-19), card]
 
 export const connectorName = (slug: string) =>
   ({ gmail: 'Gmail', github: 'GitHub', googledrive: 'Google Drive', googlecalendar: 'Google Calendar', notion: 'Notion', slack: 'Slack', outlook: 'Outlook' } as Record<string, string>)[slug] ??
@@ -93,7 +109,7 @@ export function placeSignIns<T extends { kind: string }>(
 ): (T | SignInRow)[] {
   const timeline: (T | SignInRow)[] = rows.slice()
   const now = Date.now()
-  const inChat = cards.filter((card) => card.profile === profile && now - card.at < 3_600_000)
+  const inChat = cards.filter((card) => card.profile === profile && now - card.at < 86_400_000)
   for (const card of inChat.sort((a, b) => a.at - b.at)) {
     const ts = card.at / 1000
     const next = timeline.findIndex((row) => {

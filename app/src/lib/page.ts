@@ -141,6 +141,10 @@ export const TONE_COLOR: Record<Tone, string> = {
   default: '#1f8bff', good: '#34c759', bad: '#ff453a', warn: '#ff9f0a', info: '#1f8bff', muted: '#8e8e93',
 }
 
+export const LIGHT_TONE_COLOR: Record<Tone, string> = {
+  default: '#175c9e', good: '#13683f', bad: '#ac1b2a', warn: '#784900', info: '#175c9e', muted: '#595959',
+}
+
 /** A plain-text copy of the page, for Share / Copy. */
 export function pageText(page: PageDoc): string {
   const out = [page.title, page.intro ?? '']

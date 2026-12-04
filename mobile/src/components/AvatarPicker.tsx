@@ -4,9 +4,11 @@ import { COLORS, SHAPES } from '@shared/lib/avatarShapes'
 import { haptic } from '../lib/haptics'
 import { Avatar } from './Avatar'
 import { PressScale } from './Motion'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string; color: string; onShape: (s: string) => void; onColor: (c: string) => void }) {
+  const colors = useColors()
+  const s = useStyles()
   return (
     <>
       <View style={s.grid}>
@@ -28,10 +30,10 @@ export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, alignSelf: 'stretch' },
   shape: { width: 60, height: 60, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
-  picked: { borderColor: colors.text3, backgroundColor: 'rgba(255,255,255,0.05)' },
+  picked: { borderColor: colors.text3, backgroundColor: colors.subtle },
   colorRing: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   color: { width: 34, height: 34, borderRadius: 17 },
-})
+}))

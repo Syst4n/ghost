@@ -1,6 +1,11 @@
+import { useSyncExternalStore } from 'react'
+import { appearance } from '../lib/webAppearance'
+import { appearanceOptions, preferenceOf } from '../lib/appearance'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Bell, BarChart3, Bot as BotIcon, Brain, Check, ChevronRight, Cloud, CloudDownload, Cpu, Lock, Monitor, Plug, Search, Settings, Shield, Sparkles, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Bell, BarChart3, Bot as BotIcon, Brain, Check, ChevronRight, Cloud, CloudDownload, Cpu, Lock, Monitor, Plug, Search, Settings, Shield, Sparkles, Trash2, Wrench, X } from 'lucide-react'
+import { Dialog } from './NewBotDialog'
+import type { Skill } from '../types'
 import { hub, isHostedHubPage, isTauri } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
@@ -64,6 +69,7 @@ export function SkillsPage() {
   const skills = useGroove((s) => s.skills[profile])
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const [q, setQ] = useState('')
+  const [open, setOpen] = useState<Skill | null>(null)
   useEffect(() => void useGroove.getState().loadSkills(profile), [profile])
   const groups = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -105,8 +111,8 @@ export function SkillsPage() {
             {name} <span>{list.length}</span>
           </h2>
           <div className="tile-grid">
-            {list.map((s, i) => (
-              <div key={s.path || s.name} className="tile">
+            {list.map((s) => (
+              <button key={s.path || s.name} type="button" className="tile" onClick={() => setOpen(s)}>
                 <div className="tile-ico">
                   <Sparkles size={15} />
                 </div>
@@ -114,12 +120,72 @@ export function SkillsPage() {
                   <div className="tile-title">{s.name}</div>
                   <div className="tile-desc">{s.description || 'No description'}</div>
                 </div>
-              </div>
+                <ChevronRight size={15} className="tile-chev" />
+              </button>
             ))}
           </div>
         </section>
       ))}
+      {open && <SkillDialog profile={profile} skill={open} onClose={() => setOpen(null)}
+        onChanged={() => { setOpen(null); void useGroove.getState().loadSkills(profile) }} />}
     </PageShell>
+  )
+}
+
+/** View a skill's SKILL.md, edit and save it, or delete the skill. Owner's own edit — the curator's agent-lock
+ *  only stops the bots from changing a skill, not the owner. */
+function SkillDialog({ profile, skill, onClose, onChanged }: {
+  profile: string; skill: Skill; onClose: () => void; onChanged: () => void
+}) {
+  const say = useGroove((s) => s.say)
+  const [text, setText] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    hub.rest<{ content: string }>(`/api/skills/file?profile=${encodeURIComponent(profile)}&path=${encodeURIComponent(skill.path)}`)
+      .then((d) => { setText(d.content); setSaved(d.content) }).catch((e: Error) => setError(e.message))
+  }, [profile, skill.path])
+  const save = async () => {
+    if (text === null || busy) return
+    setBusy(true)
+    try {
+      await hub.rest('/api/skills/save', { profile, path: skill.path, content: text })
+      say(`Saved ${skill.name}`)
+      onChanged()
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  const remove = async () => {
+    if (!window.confirm(`Delete the skill “${skill.name}”? This removes its folder for good.`)) return
+    setBusy(true)
+    try {
+      await hub.rest('/api/skills/delete', { profile, path: skill.path })
+      say(`Deleted ${skill.name}`)
+      onChanged()
+    } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  return (
+    <Dialog title={skill.name} onClose={onClose} wide>
+      <div className="skill-editor">
+        <div className="tile-desc">{skill.description || 'No description'}</div>
+        {error && <div className="form-error">{error}</div>}
+        {text === null ? <div className="empty-note">Loading…</div> : (
+          <textarea className="field skill-md" value={text} spellCheck={false} onChange={(e) => setText(e.target.value)}
+            aria-label={`${skill.name} SKILL.md`} rows={18} />
+        )}
+        <div className="dialog-foot skill-foot">
+          <button type="button" className="pill-btn sm danger" disabled={busy || text === null} onClick={() => void remove()}>
+            <Trash2 size={14} /> Delete
+          </button>
+          <div className="skill-foot-right">
+            <button type="button" className="pill-btn" onClick={onClose}>Close</button>
+            <button type="button" className="pill-btn primary" disabled={busy || text === null || text === saved} onClick={() => void save()}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Dialog>
   )
 }
 
@@ -164,6 +230,50 @@ const OwnerFacts = () => (
     hint="Facts about you, one per line: who you are, your work, your family, your things. Every bot knows them, and a bot can add one when you tell it about yourself."
     placeholder={'I work at the airport.\nI drive a white car.'} />
 )
+
+/** Your own profile, pasted in once (from ChatGPT's memory, a note, anything): who you are, how to talk to you, the
+ *  workflows you taught your bots. It is saved on your PC as the shared knowledge page profile.md, and every bot
+ *  reads it. Each user loads their own; nothing about anyone is built into the app. */
+function OwnerProfile() {
+  const [text, setText] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [max, setMax] = useState(40000)
+  useEffect(() => {
+    hub.rest<{ text: string; max?: number }>('/api/owner-profile')
+      .then((r) => { setText(r.text ?? ''); setSaved(r.text ?? ''); if (r.max) setMax(r.max) })
+      .catch(() => setText(''))
+  }, [])
+  const save = async () => {
+    if (text === null) return
+    setBusy(true)
+    try {
+      const r = await hub.rest<{ text: string }>('/api/owner-profile', { text })
+      setSaved(r.text ?? '')
+      setText(r.text ?? '')
+      useGroove.getState().say(r.text ? 'Profile saved. Every bot reads it from now on.' : 'Profile removed.')
+    } catch (e) {
+      useGroove.getState().say(`Profile not saved: ${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="owner-rules">
+      <div className="tile-desc">
+        Paste a profile about yourself, for example the one ChatGPT or another assistant made for you: who you are, how you
+        like to be spoken to, your projects and the routines you want your bots to follow. It stays on this PC and every bot reads it.
+      </div>
+      <textarea className="field" rows={12} aria-label="Your profile" value={text ?? ''} disabled={text === null}
+        maxLength={max} onChange={(e) => setText(e.target.value)}
+        placeholder={'About me\n- Call me …\n\nHow to talk to me\n- Lead with the answer …\n\nWorkflows\n- …'} />
+      <div className="owner-profile-foot">
+        <button className="pill-btn" disabled={busy || text === null || text === saved} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profile'}</button>
+        {text !== null && <small className="tile-desc">{text.length.toLocaleString()} / {max.toLocaleString()} characters</small>}
+      </div>
+    </div>
+  )
+}
 
 /** Owner's approval rules for every bot. The guard checks them on each action: a rule matches when the action
  *  contains all of its words. Ask first always wins. */
@@ -407,7 +517,7 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
 // Names and groups as of 25 Nov 2026 (the owner found Settings hard to find things in): you, your bots, models and
 // what they cost, privacy, this PC, and the app. Section ids stay the same so deep links keep working.
 const SECTION_TITLES: Record<string, string> = {
-  profile: 'Profile', 'about-you': 'About you', notifications: 'Notifications',
+  profile: 'Profile', 'about-you': 'About you', 'my-profile': 'Your profile', notifications: 'Notifications',
   rules: 'Instructions for every bot', memory: 'Memory', chats: 'Chat history', hidden: 'Hidden bots',
   models: 'Models and API keys', usage: 'Usage and costs',
   approvals: 'Approvals', vault: 'Vault',
@@ -417,7 +527,7 @@ const SECTION_TITLES: Record<string, string> = {
 /** PC settings: a left nav of groups, each showing its sections as cards (phones keep the drill-down list). */
 const DESK_GROUPS: { id: string; label: string; icon: React.ReactNode; sections?: string[] }[] = [
   // Usage and Vault moved to the top (Owner, 27 Nov 2026); vault shows before the approval rules.
-  { id: 'general', label: 'Profile', icon: <Settings size={16} />, sections: ['profile', 'about-you'] },
+  { id: 'general', label: 'Profile', icon: <Settings size={16} />, sections: ['profile', 'about-you', 'my-profile'] },
   { id: 'usage', label: 'Usage and costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
   { id: 'privacy', label: 'Privacy and security', icon: <Shield size={16} />, sections: ['vault', 'approvals'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
@@ -449,6 +559,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 }
 
 export function SettingsPage({ embedded = false, desk = false }: { embedded?: boolean; desk?: boolean }) {
+  const preference = useSyncExternalStore(appearance.subscribe, appearance.get)
   const [section, setSection] = useState('')
   const [group, setGroup] = useState('general')
   const deskPane = useRef<HTMLDivElement>(null)
@@ -538,6 +649,12 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
         <h2>You</h2>
         <div className="form-grid">
           <label className="form-row">
+            <span className="label">Appearance</span>
+            <select className="field" value={preference} onChange={event => appearance.set(preferenceOf(event.target.value))}>
+              {appearanceOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="form-row">
             <span className="label">Name</span>
             <input className="field" value={userName} placeholder="Your name" onChange={(e) => set({ userName: e.target.value })} onBlur={() => !hub.demo && void hub.rest('/api/user', { name: userName })} />
           </label>
@@ -601,6 +718,11 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
       <section className="page-section" data-settings-section="about-you">
         <h2>What every bot knows about you</h2>
         <OwnerFacts />
+      </section>
+
+      <section className="page-section" data-settings-section="my-profile">
+        <h2>Your profile</h2>
+        <OwnerProfile />
       </section>
 
       <section className="page-section" data-settings-section="rules">
@@ -693,7 +815,7 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
         {content}
       </> : <>
         <div className="phone-settings-list">
-          {row('profile', userName.trim() || 'You', 'Name and bot groups', <span className="settings-initials">{initials}</span>)}
+          {row('profile', userName.trim() || 'You', 'Appearance, name and bot groups', <span className="settings-initials">{initials}</span>)}
           {row('about-you', 'About you', 'What every bot knows about you')}
           {row('notifications', 'Notifications', 'Alerts on your phone and this PC')}
         </div>

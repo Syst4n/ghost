@@ -26,11 +26,13 @@ export interface VaultView {
   bots: string[]
   unreachable: { profile: string; reason: string }[]
   saved?: { saved: string[]; failed: { profile: string; reason: string }[] }
+  /** Totals bots may pay without asking, per currency (0 = always ask). */
+  autoPay?: { AED: number; USD: number }
 }
 
 export const VAULT_KINDS: { kind: VaultKind; label: string; detail: string }[] = [
   { kind: 'login', label: 'Login', detail: 'User name and password for one website' },
-  { kind: 'card', label: 'Card', detail: 'A payment card. Paying always asks you first.' },
+  { kind: 'card', label: 'Card', detail: 'A payment card. Small payments under your limit go through; bigger ones ask you first.' },
   { kind: 'contact', label: 'Contact info', detail: 'An address bots can fill into forms' },
 ]
 

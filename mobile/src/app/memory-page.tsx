@@ -6,9 +6,11 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { Sheet, SheetAction } from '../components/SheetHeader'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 export default function MemoryPage() {
+  const colors = useColors()
+  const s = useStyles()
   const { name, title } = useLocalSearchParams<{ name: string; title?: string }>()
   const [text, setText] = useState<string | null>(null)
   const [saved, setSaved] = useState('')
@@ -40,14 +42,14 @@ export default function MemoryPage() {
         .then(() => { haptic('success'); router.back() })
         .catch((e: Error) => setError(e.message))
     } },
-  ], { userInterfaceStyle: 'dark' })
+  ])
   return (
     <Sheet title={title || name} right={readOnly ? undefined : <SheetAction label="Save" onPress={() => void save()} busy={busy} disabled={text === null || text === saved} />}>
       <Text style={s.hint}>{readOnly
         ? 'Groove’s map of the pages. It updates by itself when a page changes, and bots read it to find the right page.'
         : 'Edit or delete any line. Deleted lines are gone for every bot, so a wrong detail never comes back.'}</Text>
       {text === null ? <ActivityIndicator color={colors.text3} /> : (
-        <TextInput style={s.field} value={text} onChangeText={setText} multiline editable={!readOnly} keyboardAppearance="dark" scrollEnabled={false} />
+        <TextInput style={s.field} value={text} onChangeText={setText} multiline editable={!readOnly} keyboardAppearance={colors.scheme} scrollEnabled={false} />
       )}
       {!!error && <Text style={s.error}>{error}</Text>}
       {!readOnly && text !== null && (
@@ -59,10 +61,10 @@ export default function MemoryPage() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   hint: { color: colors.text4, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
-  field: { minHeight: 260, backgroundColor: '#262628', borderRadius: 20, padding: 16, paddingTop: 16, color: colors.text, fontSize: 15, lineHeight: 21, textAlignVertical: 'top' },
+  field: { minHeight: 260, backgroundColor: colors.group, borderRadius: 20, padding: 16, paddingTop: 16, color: colors.text, fontSize: 15, lineHeight: 21, textAlignVertical: 'top' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
-  delete: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 24, borderRadius: 22, backgroundColor: '#262628', marginTop: 4 },
+  delete: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 24, borderRadius: 22, backgroundColor: colors.group, marginTop: 4 },
   deleteText: { color: colors.danger, fontSize: 16, fontWeight: '600' },
-})
+}))

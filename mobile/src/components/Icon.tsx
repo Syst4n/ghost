@@ -1,3 +1,4 @@
+import { useColors } from '../theme'
 /** SF Symbols on the iPhone; Ionicons stand in for the web preview. */
 import { Platform } from 'react-native'
 import { SymbolView, type SFSymbol } from 'expo-symbols'
@@ -90,7 +91,9 @@ const FALLBACK: Record<string, keyof typeof Ionicons.glyphMap> = {
   'checkmark.shield': 'shield-checkmark-outline',
 }
 
-export function Icon({ name, size = 17, color = '#f5f5f5' }: { name: SFSymbol; size?: number; color?: string }) {
+export function Icon({ name, size = 17, color: tint }: { name: SFSymbol; size?: number; color?: string }) {
+  const colors = useColors()
+  const color = tint ?? colors.text
   if (Platform.OS === 'ios') return <SymbolView name={name} size={size} tintColor={color} weight="semibold" />
   return <Ionicons name={FALLBACK[name] ?? 'ellipse-outline'} size={size} color={color} />
 }

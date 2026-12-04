@@ -2,7 +2,7 @@
 import { ScrollView, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native'
 import { PressScale } from './Motion'
 import { haptic } from '../lib/haptics'
-import { colors } from '../theme'
+import { themedStyles } from '../theme'
 
 export function Chips<T extends string>({ items, value, onChange, style }: {
   items: { id: T; label: string }[]
@@ -10,6 +10,7 @@ export function Chips<T extends string>({ items, value, onChange, style }: {
   onChange: (id: T) => void
   style?: StyleProp<ViewStyle>
 }) {
+  const s = useStyles()
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.chips, style]} contentContainerStyle={s.inner} keyboardShouldPersistTaps="handled">
       {items.map((f) => (
@@ -22,11 +23,11 @@ export function Chips<T extends string>({ items, value, onChange, style }: {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   chips: { flexGrow: 0 },
   inner: { gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
   chip: { paddingHorizontal: 16, height: 36, borderRadius: 18, backgroundColor: colors.surface, justifyContent: 'center' },
   on: { backgroundColor: colors.text },
   text: { color: colors.text, fontSize: 15, fontWeight: '500' },
-  textOn: { color: '#121212' },
-})
+  textOn: { color: colors.onPrimary },
+}))

@@ -11,7 +11,7 @@ import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Glass } from './Glass'
 import { Icon } from './Icon'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 const ROW = 46
 const PAD = 8
@@ -30,6 +30,8 @@ const fail = (e: Error) => Alert.alert('That didn’t work', e.message)
 export function GroupMenu({ name, count, shown, at, onClose }: {
   name: string; count: number; shown: string[]; at: number; onClose: () => void
 }) {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const { height: screenH, width: screenW } = useWindowDimensions()
   const sections = useGroove((s) => s.sections)
@@ -66,7 +68,7 @@ export function GroupMenu({ name, count, shown, at, onClose }: {
         Alert.prompt('Rename group', undefined, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Save', onPress: (to?: string) => { if (to?.trim() && to.trim() !== name) edit({ action: 'rename', to: to.trim() }) } },
-        ], 'plain-text', name, 'default', { userInterfaceStyle: 'dark' })
+        ], 'plain-text', name, 'default')
       } else {
         const to = globalThis.prompt?.('Rename group', name)
         if (to?.trim() && to.trim() !== name) edit({ action: 'rename', to: to.trim() })
@@ -75,7 +77,7 @@ export function GroupMenu({ name, count, shown, at, onClose }: {
       Alert.alert(`Delete ${name}?`, count ? `Its ${count === 1 ? 'bot moves' : `${count} bots move`} to Unassigned. No bot is deleted.` : undefined, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => edit({ action: 'delete' }) },
-      ], { userInterfaceStyle: 'dark' })
+      ])
     }
   }
 
@@ -112,19 +114,19 @@ export function GroupMenu({ name, count, shown, at, onClose }: {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   dim: { backgroundColor: 'rgba(0,0,0,0.5)' },
   stack: { position: 'absolute' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, height: HEAD, alignSelf: 'flex-start', minWidth: MENU_W,
-    backgroundColor: '#1f1f21', borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)' },
+    backgroundColor: colors.surface, borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassLine },
   name: { color: colors.text, fontSize: 17, fontWeight: '600', flexShrink: 1 },
   count: { color: colors.text3, fontSize: 15, marginLeft: 'auto' },
   menuWrap: { borderRadius: 30, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } },
   menu: { borderRadius: 30, overflow: 'hidden' },
   list: { paddingVertical: PAD, paddingHorizontal: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, height: ROW, paddingHorizontal: 14, borderRadius: 16 },
-  rowPressed: { backgroundColor: 'rgba(255,255,255,0.1)' },
+  rowPressed: { backgroundColor: colors.pressed },
   off: { opacity: 0.35 },
   icon: { width: 24, alignItems: 'center' },
   rowText: { color: colors.text, fontSize: 17, flex: 1 },
-})
+}))

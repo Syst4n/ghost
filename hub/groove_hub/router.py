@@ -31,6 +31,30 @@ FAST_OPENERS = re.compile(
 )
 
 
+# Short home / media / status commands: a bot shouldn't trawl its whole memory or reason hard to run these.
+SIMPLE = re.compile(
+    r"\b(lights?|lamp|bulb|plug|socket|switch|thermostat|temperature|heating|aircon|fan|"
+    r"timer|alarm|remind me|reminder|volume|mute|unmute|music|song|track|playlist|play(ing|s|ed)?|pause|resume|"
+    r"skip|next|previous|stop|scene|dim|brighten|brightness|turn (on|off)|what time|time is it|"
+    r"weather|status|battery|is it|are the|is the)\b",
+    re.IGNORECASE,
+)
+
+
+def simple_command(text: str, attachments: int = 0) -> bool:
+    """True for a short home / media / status / small-talk message that needs no memory recall and no hard
+    reasoning — "are the lights on?", "set a timer for 5", "play some jazz", "hi". Conservative: anything with
+    code, attachments, deep-work words, a web/app task, or several steps is never simple."""
+    s = text.strip()
+    if attachments or not s:
+        return False
+    if CODE.search(s) or DEEP_WORDS.search(s) or ACTIONS.match(s) or BROWSER_HANDOFF.search(s) or CHAINED.search(s):
+        return False
+    if len(s.split()) > 12 or s.count("?") >= 3 or s.count("\n") >= 2:
+        return False
+    return bool(CHAT.match(s) or FAST_OPENERS.match(s) or SIMPLE.search(s))
+
+
 def classify(text: str, attachments: int = 0) -> tuple[str, str]:
     """Returns (tier, reason) where tier is "fast" or "deep"."""
     stripped = text.strip()

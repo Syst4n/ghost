@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { Stack, router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
-import { plain, previewDetailsOf } from '@shared/lib/chat'
+import { plain, rowPreview } from '@shared/lib/chat'
 import type { Bot, LibraryItem, Routine } from '@shared/types'
 import { hub } from '../lib/hub'
 import { Chips } from '../components/Chips'
@@ -27,7 +27,7 @@ import { shortWhen } from '../lib/when'
 import { Icon } from '../components/Icon'
 import { DocIcon } from '../components/DocIcon'
 import { PressScale, crossfade } from '../components/Motion'
-import { colors, size } from '../theme'
+import { size, useColors, themedStyles } from '../theme'
 
 // The dock: buttons pop in and out of the search pill while it slides to make room (springs, as on iOS 26).
 const popIn = ZoomIn.springify().damping(29).stiffness(260).reduceMotion(ReduceMotion.System)
@@ -68,6 +68,7 @@ let openRow: { current: { close: () => void } } | null = null
 function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }: {
   unread: boolean; pinned: boolean; onMark: () => void; onPin: () => void; onHide: () => void; onDrag: () => void; children: React.ReactNode
 }) {
+  const s = useStyles()
   const x = useSharedValue(0)
   const start = useSharedValue(0)
   const armed = useSharedValue(false)
@@ -164,11 +165,12 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
 }
 
 function Row({ bot }: { bot: Bot }) {
+  const s = useStyles()
   const unread = useGroove((s) => s.unread[bot.profile])
   const chat = useGroove((s) => s.chats[bot.profile])
   const busy = chat?.status === 'thinking' || chat?.status === 'streaming' || chat?.status === 'sending'
-  const latest = useMemo(() => chat?.loaded ? previewDetailsOf(chat) : null, [chat])
-  const lastActive = latest?.ts ?? bot.lastActive
+  const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
+  const lastActive = latest.ts ?? bot.lastActive
   // A swipe must never also open the chat (the web preview fires a press on mouse-up).
   const swiped = useRef(0)
   const [held, setHeld] = useState<number | null>(null)
@@ -193,7 +195,7 @@ function Row({ bot }: { bot: Bot }) {
           {lastActive ? <Text style={[s.rowTime, unread && s.rowTimeUnread]}>{shortWhen(lastActive)}</Text> : null}
         </View>
         <View style={s.rowBottom}>
-          <Text style={[s.rowPreview, unread && s.rowPreviewUnread]} numberOfLines={1}>{busy ? 'Working…' : latest?.text ?? (bot.preview || bot.role)}</Text>
+          <Text style={[s.rowPreview, unread && s.rowPreviewUnread]} numberOfLines={1}>{busy ? 'Working…' : latest.text ?? bot.role}</Text>
           {unread && <View style={s.dot} />}
         </View>
       </View>
@@ -204,6 +206,8 @@ function Row({ bot }: { bot: Bot }) {
 }
 
 function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real: boolean; order: string[] }) {
+  const colors = useColors()
+  const s = useStyles()
   const [shown, setShown] = useState(true)
   const [held, setHeld] = useState<number | null>(null)
   return (
@@ -301,6 +305,8 @@ function around(text: string, q: string) {
 }
 
 function SearchResults({ query, filter, onFilter }: { query: string; filter: Filter; onFilter: (f: Filter) => void }) {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const hits = useSearch(query, filter)
   const remote = useRemote(filter)
@@ -358,6 +364,8 @@ function SearchResults({ query, filter, onFilter }: { query: string; filter: Fil
 }
 
 export default function Home() {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const bots = useGroove((s) => s.bots)
   const sections = useGroove((s) => s.sections)
@@ -448,7 +456,7 @@ export default function Home() {
           {!bots.length && conn !== 'connecting' && <Text style={s.empty}>No bots yet. Tap + to make one.</Text>}
         </ScrollView>
         {/* The round buttons float over the list, as on Grok Bot; rows fade out under them. */}
-        <LinearGradient colors={[colors.bg, 'rgba(18,18,18,0)']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
+        <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
         <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
           <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
           <GlassButton icon="plus" label="New bot" onPress={() => router.push('/new-bot')} />
@@ -459,7 +467,7 @@ export default function Home() {
         {searching && <SearchResults query={query} filter={filter} onFilter={setFilter} />}
       </Animated.View>
 
-      <LinearGradient colors={['rgba(18,18,18,0)', 'rgba(18,18,18,0.94)', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 118 }]} pointerEvents="none" />
+      <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 118 }]} pointerEvents="none" />
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 6 }} style={s.dockWrap}>
         <GlassGroup style={[s.dock, { paddingBottom: Math.max(insets.bottom, 12) }]}>
           {!searching && (
@@ -478,7 +486,7 @@ export default function Home() {
                   onChangeText={setQuery}
                   placeholder="Search"
                   placeholderTextColor={colors.text3}
-                  keyboardAppearance="dark"
+                  keyboardAppearance={colors.scheme}
                   returnKeyType="search"
                   autoCorrect={false}
                   onFocus={() => { if (!searching) openSearch() }}
@@ -503,7 +511,7 @@ export default function Home() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingBottom: 8 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 16, backgroundColor: colors.surface },
@@ -521,7 +529,7 @@ const s = StyleSheet.create({
   action: { width: ACTION, height: ACTION, borderRadius: ACTION / 2, alignItems: 'center', justifyContent: 'center' },
   actionPin: { backgroundColor: '#48484a' },
   actionHide: { backgroundColor: '#f0605d' },
-  markPill: { position: 'absolute', left: 12, top: 12, bottom: 12, minWidth: 0, borderRadius: 40, backgroundColor: '#0a84ff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  markPill: { position: 'absolute', left: 12, top: 12, bottom: 12, minWidth: 0, borderRadius: 40, backgroundColor: colors.actionBlue, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   rowBody: { flex: 1, gap: 4 },
   rowTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   rowName: { color: colors.text, fontSize: 16, fontWeight: '500', flex: 1 },
@@ -543,4 +551,4 @@ const s = StyleSheet.create({
   hitName: { color: colors.text, fontSize: 16, flexShrink: 1, flex: 1 },
   hitKind: { color: colors.text4, fontSize: 14 },
   hitText: { color: colors.text3, fontSize: 14, marginTop: 2 },
-})
+}))

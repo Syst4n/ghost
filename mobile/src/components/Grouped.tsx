@@ -5,11 +5,11 @@ import { StyleSheet, Text, View } from 'react-native'
 import { PressScale } from './Motion'
 import { Icon } from './Icon'
 import { haptic } from '../lib/haptics'
-import { colors, font } from '../theme'
+import { font, useColors, themedStyles } from '../theme'
 
-export const card = { bg: '#262628', line: '#363638', sheet: '#1b1b1d' }
 
 export function Card({ children }: { children: ReactNode }) {
+  const s = useStyles()
   const rows = (Array.isArray(children) ? children : [children]).flat().filter(Boolean)
   return (
     <View style={s.card}>
@@ -19,6 +19,7 @@ export function Card({ children }: { children: ReactNode }) {
 }
 
 export function Label({ children }: { children: string }) {
+  const s = useStyles()
   return <Text style={s.label}>{children}</Text>
 }
 
@@ -35,6 +36,8 @@ type RowProps = {
 }
 
 export function Row({ title, subtitle, value, valueColor, left, right, danger, chevron = true, onPress }: RowProps) {
+  const colors = useColors()
+  const s = useStyles()
   const body = (
     <>
       {left}
@@ -56,13 +59,13 @@ export function Row({ title, subtitle, value, valueColor, left, right, danger, c
   )
 }
 
-const s = StyleSheet.create({
-  card: { backgroundColor: card.bg, borderRadius: 22, overflow: 'hidden' },
-  line: { height: StyleSheet.hairlineWidth, backgroundColor: card.line, marginLeft: 16 },
+const useStyles = themedStyles(colors => StyleSheet.create({
+  card: { backgroundColor: colors.group, borderRadius: 22, overflow: 'hidden' },
+  line: { height: StyleSheet.hairlineWidth, backgroundColor: colors.groupLine, marginLeft: 16 },
   label: { color: colors.text4, fontFamily: font.text, fontSize: 14, marginTop: 14, marginBottom: -2, marginLeft: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 54 },
   body: { flex: 1, gap: 3 },
   title: { color: colors.text, fontFamily: font.text, fontSize: 16.5 },
   subtitle: { color: colors.text3, fontFamily: font.text, fontSize: 13.5, lineHeight: 18 },
   value: { color: colors.text3, fontFamily: font.text, fontSize: 16.5, maxWidth: 180 },
-})
+}))

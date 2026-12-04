@@ -2,7 +2,7 @@
  *  PC, never into the chat or a model. */
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { connectorName, secureReady, secureValue, signInState, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { connectorName, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
 import { hub } from '../lib/hub'
 import { router } from 'expo-router'
 import { Image } from 'expo-image'
@@ -11,11 +11,13 @@ import { openLink } from './Links'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Icon } from './Icon'
-import { colors, font } from '../theme'
+import { font, useColors, themedStyles } from '../theme'
 
 const DONE: Record<SecureAsk['status'], string> = { open: '', sent: 'Sent to the bot', skipped: 'Skipped', withdrawn: 'No longer needed' }
 
 function Card({ ask }: { ask: SecureAsk }) {
+  const colors = useColors()
+  const s = useStyles()
   const answer = useGroove((s) => s.answerAsk)
   const [values, setValues] = useState<Record<string, string>>({})
   const open = ask.status === 'open'
@@ -42,7 +44,7 @@ function Card({ ask }: { ask: SecureAsk }) {
             secureTextEntry={f.secret} keyboardType={f.numeric ? 'number-pad' : 'default'} placeholder={f.placeholder} placeholderTextColor={colors.text4}
             textContentType={f.numeric ? 'oneTimeCode' : f.name === 'password' || f.secret ? 'password' : f.name === 'identifier' ? 'username' : 'none'}
             autoComplete={f.numeric ? 'sms-otp' : 'off'} autoCapitalize="none" autoCorrect={false} spellCheck={false}
-            keyboardAppearance="dark" autoFocus={i === 0} returnKeyType="done" onSubmitEditing={submit} />
+            keyboardAppearance={colors.scheme} autoFocus={i === 0} returnKeyType="done" onSubmitEditing={submit} />
         </View>
       ))}
       {open && (
@@ -62,6 +64,8 @@ function Card({ ask }: { ask: SecureAsk }) {
 /** A bot wants you to do a step in its browser yourself (a password, a 2-step code, "I'm not a robot").
  *  Laid out like Grok's "Action needed" card: a live still of the bot's page, then Skip / I'm done / Take over. */
 function TakeoverCard({ card }: { card: SignInCard }) {
+  const colors = useColors()
+  const s = useStyles()
   const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
   const name = bot?.name ?? 'The bot'
   const desktop = card.mode === 'desktop'
@@ -76,7 +80,7 @@ function TakeoverCard({ card }: { card: SignInCard }) {
     const timer = setInterval(() => { if (++n >= 24) clearInterval(timer); else load() }, 5000)
     return () => clearInterval(timer)
   }, [card.done, card.profile, desktop])
-  const open = () => { haptic('selection'); router.push({ pathname: '/takeover', params: { profile: card.profile, card: card.id, mode: card.mode ?? 'browser' } }) }
+  const open = () => { haptic('selection'); router.push({ pathname: '/takeover', params: { profile: card.profile, card: card.id, mode: card.mode ?? 'browser', ...(card.site ? { site: card.site } : {}) } }) }
   const answer = (how: 'done' | 'skipped') => {
     haptic(how === 'done' ? 'success' : 'selection')
     useGroove.setState((st) => ({ signins: st.signins.map((c) => (c.id === card.id ? { ...c, done: how } : c)) }))
@@ -126,6 +130,7 @@ function TakeoverCard({ card }: { card: SignInCard }) {
 /** After a take-over sign-in, an offer to save that login to the vault. Prompt only: Save opens a new login with
  *  the site filled in and you type the password; nothing is captured automatically. */
 function SaveLoginCard({ card }: { card: SignInCard }) {
+  const s = useStyles()
   const site = (card.site || '').replace(/^https:\/\//, '')
   const answer = (how: 'done' | 'skipped') => {
     haptic(how === 'done' ? 'success' : 'selection')
@@ -158,14 +163,72 @@ function SaveLoginCard({ card }: { card: SignInCard }) {
   )
 }
 
+/** A bot is at a checkout and asks to use your saved card there (same card as the PC). Allow gives it that card for
+ *  this one site; the vault on the PC fills the number, which never reaches the bot or the chat. */
+function PayCard({ card }: { card: SignInCard }) {
+  const colors = useColors()
+  const s = useStyles()
+  const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const answer = async (choice: 'allow' | 'deny') => {
+    haptic(choice === 'allow' ? 'success' : 'selection')
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ done?: 'done' | 'skipped'; handle?: string; error?: string }>('/api/vault/allow', { id: card.id, choice })
+      if (out.error) throw new Error(out.error)
+      const updated = { ...card, done: out.done ?? (choice === 'allow' ? 'done' : 'skipped'), handle: out.handle || card.handle }
+      useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+      void useGroove.getState().send(card.profile, choice === 'allow' ? payAllowed(updated) : PAY_DENIED)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (card.done) {
+    return (
+      <View style={[s.card, s.done]}>
+        <Text style={s.detail}>{card.done === 'done' ? `Card allowed on ${site}. ${name} is paying ${card.reason || ''} with ${card.label || 'your card'}${card.auto ? ' (under your automatic limit)' : ''}.` : `Payment skipped. ${name} won't pay.`}</Text>
+      </View>
+    )
+  }
+  return (
+    <View style={s.card}>
+      <View style={s.head}>
+        <View style={s.icon}><Icon name="creditcard" size={15} color={colors.text} /></View>
+        <View style={s.titles}>
+          <Text style={s.title}>Use your card on {site}?</Text>
+          <Text style={s.detail}>{name} wants to pay for {card.reason || 'an order'} with {card.label || 'your saved card'}. The card number stays in your vault; {name} never sees it.</Text>
+          {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
+        </View>
+      </View>
+      <View style={s.actions}>
+        <Pressable disabled={busy} onPress={() => void answer('deny')} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>Not now</Text>
+        </Pressable>
+        <Pressable disabled={busy} onPress={() => void answer('allow')} style={({ pressed }) => [s.btn, s.primary, (pressed || busy) && s.pressed]} accessibilityRole="button">
+          <Text style={[s.btnText, s.primaryText]}>{busy ? 'Allowing…' : 'Allow'}</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
+
 /** A bot asked you to sign in to a connector. The service's own page opens; the bot never sees the account. */
 export function SignIn({ card }: { card: SignInCard }) {
+  if (card.kind === 'pay') return <PayCard card={card} />
   if (card.kind === 'takeover') return <TakeoverCard card={card} />
   if (card.kind === 'save-login') return <SaveLoginCard card={card} />
   return <ConnectorSignIn card={card} />
 }
 
 function ConnectorSignIn({ card }: { card: SignInCard }) {
+  const colors = useColors()
+  const s = useStyles()
   const [opened, setOpened] = useState(false)
   const [state, setState] = useState<SignInState | 'checking'>('waiting')
   const name = connectorName(card.slug)
@@ -208,15 +271,16 @@ export function useSignIns(profile: string) {
   useEffect(() => {
     if (conn !== 'open') return
     hub.rest<{ signins: SignInCard[] }>(`/api/signins?profile=${encodeURIComponent(profile)}`).then((d) => {
-      const have = useGroove.getState().signins
-      const add = (d.signins ?? []).filter((c) => !have.some((h) => h.id === c.id)).map((c) => ({ ...c, at: c.at * 1000 }))
-      if (add.length) useGroove.setState({ signins: [...have, ...add].slice(-20) })
+      // New cards, and answers given on another device while the app was closed.
+      const signins = (d.signins ?? []).reduce((all, c) => upsertSignIn(all, { ...c, at: c.at * 1000 }), useGroove.getState().signins)
+      useGroove.setState({ signins })
     }).catch(() => {})
   }, [profile, conn])
   return signins
 }
 
 export function SecureAsks({ profile }: { profile: string }) {
+  const s = useStyles()
   const asks = useGroove((s) => s.asks)
   const shown = asks.filter((a) => a.profile === profile && (a.status === 'open' || Date.now() - a.at < 300_000))
   if (!shown.length) return null
@@ -227,30 +291,31 @@ export function SecureAsks({ profile }: { profile: string }) {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   list: { gap: 8, marginTop: 8 },
-  card: { alignSelf: 'stretch', maxWidth: 420, gap: 10, padding: 14, borderRadius: 18, backgroundColor: '#1c1c1c', borderWidth: StyleSheet.hairlineWidth, borderColor: '#3a3a3a' },
+  card: { alignSelf: 'stretch', maxWidth: 420, gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine },
   done: { opacity: 0.6, paddingVertical: 10 },
   head: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  icon: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#2a2a2c', alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
   titles: { flex: 1, gap: 2 },
   title: { color: colors.text, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
   detail: { color: colors.text3, fontSize: 14, lineHeight: 19 },
   field: { gap: 4 },
   label: { color: colors.text3, fontSize: 12 },
-  input: { height: 44, borderRadius: 12, backgroundColor: '#2a2a2c', paddingHorizontal: 12, color: colors.text, fontSize: 17 },
+  input: { height: 44, borderRadius: 12, backgroundColor: colors.control, paddingHorizontal: 12, color: colors.text, fontSize: 17 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  btn: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: '#2a2a2c', justifyContent: 'center' },
+  btn: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.control, justifyContent: 'center' },
   btnText: { color: colors.text, fontSize: 15, fontWeight: '500' },
   primary: { backgroundColor: colors.text },
-  primaryText: { color: '#121212' },
+  primaryText: { color: colors.onPrimary },
   off: { opacity: 0.45 },
   pressed: { opacity: 0.7 },
+  error: { color: '#ff6b6b' },
   ghost: { backgroundColor: 'transparent' },
   compHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   compLabel: { color: colors.text3, fontSize: 13 },
-  preview: { aspectRatio: 16 / 10, borderRadius: 14, overflow: 'hidden', backgroundColor: '#0b0b0b', alignItems: 'center', justifyContent: 'center' },
+  preview: { aspectRatio: 16 / 10, borderRadius: 14, overflow: 'hidden', backgroundColor: colors.bgDeep, alignItems: 'center', justifyContent: 'center' },
   previewText: { color: colors.text4, fontSize: 13 },
   shield: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   shieldText: { flex: 1, color: colors.text4, fontSize: 12, lineHeight: 17 },
-})
+}))

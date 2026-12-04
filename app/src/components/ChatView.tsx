@@ -9,7 +9,7 @@ import { DRAFT_SEND, foldRelays, groupSteps, isSilent, messageKey, plain, splitB
 import { baseName, filesInText, shortPaths, withoutFileLines } from '../lib/files'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
-import { copyMessage, nativeMenu } from '../lib/nativeActions'
+import { copyMessage, copyText, nativeMenu } from '../lib/nativeActions'
 import { useMessageSwipe } from '../lib/messageSwipe'
 import { Dialog } from './NewBotDialog'
 import { openFindInChat } from './SearchPalette'
@@ -168,7 +168,7 @@ function DraftCard({ profile, itemId, draft }: { profile: string; itemId: string
       </div>
       <div className="draft-text selectable">{draft.text}</div>
       <div className="draft-actions">
-        <button className="pill-btn sm" onClick={() => void navigator.clipboard.writeText(draft.text).then(() => say('Copied'), () => say('Could not copy'))}>Copy</button>
+        <button className="pill-btn sm" onClick={() => void copyText(draft.text).then(() => say('Copied'), () => say('Could not copy'))}>Copy</button>
         <button className="pill-btn sm primary" disabled={sent} onClick={() => void send(profile, DRAFT_SEND)}>{sent ? 'Sent to the bot' : 'Send'}</button>
       </div>
     </div>
@@ -343,7 +343,7 @@ const Bubble = memo(function Bubble({ item, bot, animate }: { item: UserItem | A
       {/* A teammate's message takes that teammate's colour, so its links read as theirs (same on the phone). */}
       <div className="msg-col" style={sender ? (accentVars(sender) as React.CSSProperties) : undefined}>
         {item.kind === 'incoming' && (
-          <span className="msg-from" style={{ color: sender?.color }}>
+          <span className="msg-from" style={{ color: sender && `light-dark(color-mix(in srgb, ${sender.color} 42%, black), ${sender.color})` }}>
             {who}
           </span>
         )}
@@ -397,15 +397,16 @@ const Bubble = memo(function Bubble({ item, bot, animate }: { item: UserItem | A
             </motion.div>
             )
           })}
-        {cards.length > 0 && (
-          // Cards can be replied to like a message (Owner, 2026-11-21): the quote names the card.
-          <div className="bubble-row rich-card-row">
-            <RichCards cards={cards} />
-            {!phone && <button className="msg-action card-reply" onClick={() => setReply(profile, { key, name: who, snippet: cardSnippet(cards) })} aria-label="Reply to this card">
+        {cards.map((c, i) => (
+          // Each card is replied to on its own, like a message (Owner, 2026-11-21); replying to one product quoted
+          // every card in the reply (Owner, 2026-12-04), so the quote now names only the card you picked.
+          <div key={i} className="bubble-row rich-card-row">
+            <RichCards cards={[c]} />
+            {!phone && <button className="msg-action card-reply" onClick={() => setReply(profile, { key, name: who, snippet: cardSnippet([c]) })} aria-label="Reply to this card">
               <CornerUpLeft size={15} />
             </button>}
           </div>
-        )}
+        ))}
         {draft && <DraftCard profile={profile} itemId={item.id} draft={draft} />}
         {options.length > 0 && <ChoiceCard profile={profile} itemId={item.id} options={options} />}
         {madeFiles.length > 0 && (
@@ -774,7 +775,14 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
   const active = useGroove((s) => s.active)
   const bot = useGroove((s) => s.bots.find((b) => b.profile === active))
   const banner = useGroove((s) => s.chats[active]?.banner)
-  const offline = useGroove((s) => s.conn === 'closed')
+  const closed = useGroove((s) => s.conn === 'closed')
+  // A reconnect that takes under 4 s (a wake from sleep, a hub restart, a network blip) is not worth a banner.
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    if (!closed) { setOffline(false); return }
+    const timer = window.setTimeout(() => setOffline(true), 4000)
+    return () => window.clearTimeout(timer)
+  }, [closed])
   const notice = offline ? { kind: 'offline', text: 'Reconnecting to your PC…' } : banner
   const opening = useGroove((s) => s.chats[active]?.status === 'opening' && !s.chats[active]?.items.length)
   const panelOpen = useGroove((s) => s.panelOpen)

@@ -8,12 +8,14 @@ import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { Sheet, SheetAction } from '../components/SheetHeader'
-import { Card, Label, Row, card } from '../components/Grouped'
+import { Card, Label, Row } from '../components/Grouped'
 import { PressScale } from '../components/Motion'
 import { Icon } from '../components/Icon'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 export default function Routines() {
+  const colors = useColors()
+  const s = useStyles()
   const { profile } = useLocalSearchParams<{ profile: string }>()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const [rows, setRows] = useState<Routine[] | null>(null)
@@ -56,6 +58,8 @@ export default function Routines() {
 }
 
 function EditRoutine({ profile, draft, onCancel, onSaved }: { profile: string; draft: RoutineDraft; onCancel: () => void; onSaved: (rows: Routine[]) => void }) {
+  const colors = useColors()
+  const s = useStyles()
   const [name, setName] = useState(draft.name)
   const [when, setWhen] = useState(draft.when)
   const [prompt, setPrompt] = useState(draft.prompt)
@@ -91,12 +95,12 @@ function EditRoutine({ profile, draft, onCancel, onSaved }: { profile: string; d
         <View style={s.formRow}>
           <Text style={s.formLabel}>Name</Text>
           <TextInput style={s.input} value={name} onChangeText={setName} placeholder="Morning brief" placeholderTextColor={colors.text4}
-            keyboardAppearance="dark" maxLength={80} autoCapitalize="sentences" />
+            keyboardAppearance={colors.scheme} maxLength={80} autoCapitalize="sentences" />
         </View>
         <View style={s.formRow}>
           <Text style={s.formLabel}>When</Text>
           <TextInput style={s.input} value={when} onChangeText={setWhen} placeholder="0 7 * * *" placeholderTextColor={colors.text4}
-            keyboardAppearance="dark" autoCapitalize="none" autoCorrect={false} spellCheck={false} />
+            keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} spellCheck={false} />
         </View>
       </Card>
       <View style={s.chips}>
@@ -110,7 +114,7 @@ function EditRoutine({ profile, draft, onCancel, onSaved }: { profile: string; d
       <Text style={s.note}>{WHEN_HELP}</Text>
       <Label>What to do</Label>
       <TextInput style={s.prompt} value={prompt} onChangeText={setPrompt} multiline placeholder="Check my calendar and email, then send me a short brief for today."
-        placeholderTextColor={colors.text4} keyboardAppearance="dark" textAlignVertical="top" />
+        placeholderTextColor={colors.text4} keyboardAppearance={colors.scheme} textAlignVertical="top" />
       {!draft.id && <Text style={s.note}>It reports in this bot's chat.</Text>}
       {!!error && <Text style={s.error}>{error}</Text>}
       {draft.id && (
@@ -123,7 +127,7 @@ function EditRoutine({ profile, draft, onCancel, onSaved }: { profile: string; d
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { padding: 16, paddingBottom: 40, gap: 12 },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 50, fontSize: 15, paddingHorizontal: 30, lineHeight: 21 },
   note: { color: colors.text3, fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
@@ -132,11 +136,11 @@ const s = StyleSheet.create({
   formLabel: { color: colors.text3, fontSize: 13 },
   input: { color: colors.text, fontSize: 17, paddingVertical: 8, minHeight: 40 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: card.bg, justifyContent: 'center' },
+  chip: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: colors.group, justifyContent: 'center' },
   chipOn: { backgroundColor: colors.text },
   chipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
-  chipTextOn: { color: '#121212' },
-  prompt: { backgroundColor: card.bg, borderRadius: 22, padding: 16, minHeight: 120, color: colors.text, fontSize: 16, lineHeight: 22 },
-  delete: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 24, backgroundColor: card.bg, marginTop: 8 },
+  chipTextOn: { color: colors.onPrimary },
+  prompt: { backgroundColor: colors.group, borderRadius: 22, padding: 16, minHeight: 120, color: colors.text, fontSize: 16, lineHeight: 22 },
+  delete: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 24, backgroundColor: colors.group, marginTop: 8 },
   deleteText: { color: colors.danger, fontSize: 16, fontWeight: '500' },
-})
+}))

@@ -9,7 +9,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { hostOf, originOf } from '@shared/lib/links'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 import { Icon } from './Icon'
 import { PressScale } from './Motion'
 
@@ -20,7 +20,9 @@ export function openLink(href: string) {
 }
 
 /** The site's logo, or a globe when it has none (and in the demo). */
-export const SiteIcon = memo(function SiteIcon({ href, size = 15, color = colors.text3 }: { href: string; size?: number; color?: string }) {
+export const SiteIcon = memo(function SiteIcon({ href, size = 15, color: tint }: { href: string; size?: number; color?: string }) {
+  const colors = useColors()
+  const color = tint ?? colors.text3
   const origin = originOf(href)
   const src = origin ? hub.siteIcon(origin) : null
   const [failed, setFailed] = useState(false)
@@ -45,6 +47,7 @@ function unfurl(href: string): Promise<Preview> {
 
 /** A link sent on its own: logo in a circle, page title in the bot's color, the site underneath. */
 export function LinkCard({ href, label, color }: { href: string; label?: string; color: string }) {
+  const s = useStyles()
   const [preview, setPreview] = useState<Preview | null>(null)
   useEffect(() => {
     let live = true
@@ -63,10 +66,10 @@ export function LinkCard({ href, label, color }: { href: string; label?: string;
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, maxWidth: 300, minHeight: 60, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 19, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.bubbleBorder },
   logo: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   text: { flexShrink: 1, gap: 2 },
   title: { fontSize: 16, fontWeight: '600' },
   host: { fontSize: 13, color: colors.text3 },
-})
+}))

@@ -38,7 +38,7 @@ export async function shareMessage(text: string) {
     } catch { /* use Web Share where available */ }
   }
   if (navigator.share) await navigator.share({ text })
-  else if (navigator.clipboard) await navigator.clipboard.writeText(text)
+  else await copyText(text)
 }
 
 export async function copyMessage(text: string) {
@@ -49,5 +49,31 @@ export async function copyMessage(text: string) {
       return
     } catch { /* use the browser clipboard on other platforms */ }
   }
-  await navigator.clipboard.writeText(text)
+  await copyText(text)
+}
+
+/**
+ * Copy text in any browser. The async clipboard only exists on https pages and can refuse; the web app opened over
+ * plain http (the PC's LAN address) had no clipboard at all, so Copy did nothing (Owner, 4 Dec 2026). The old
+ * selection copy works there.
+ */
+export async function copyText(text: string) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+  } catch { /* fall back below */ }
+  const box = document.createElement('textarea')
+  box.value = text
+  box.setAttribute('readonly', '')
+  box.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;user-select:text;-webkit-user-select:text'
+  document.body.appendChild(box)
+  const keep = document.activeElement as HTMLElement | null
+  box.select()
+  box.setSelectionRange(0, text.length)
+  const ok = document.execCommand('copy')
+  box.remove()
+  keep?.focus?.()
+  if (!ok) throw new Error('copy refused')
 }

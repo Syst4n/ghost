@@ -5,9 +5,11 @@ import { router } from 'expo-router'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { Sheet, SheetAction } from '../components/SheetHeader'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 export default function OwnerFacts() {
+  const colors = useColors()
+  const s = useStyles()
   const [text, setText] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,7 +33,7 @@ export default function OwnerFacts() {
     <Sheet title="About You" right={<SheetAction label="Save" onPress={() => void save()} busy={busy} disabled={text === null} />}>
       <Text style={s.hint}>Facts about you, one per line: who you are, your work, your family, your things. Every bot knows them, and a bot can add one when you tell it about yourself.</Text>
       {text === null ? <ActivityIndicator color={colors.text3} /> : (
-        <TextInput style={s.field} value={text} onChangeText={setText} multiline keyboardAppearance="dark"
+        <TextInput style={s.field} value={text} onChangeText={setText} multiline keyboardAppearance={colors.scheme}
           placeholder={'I work at the airport.\nI drive a white car.'} placeholderTextColor={colors.text4} />
       )}
       {!!error && <Text style={s.error}>{error}</Text>}
@@ -39,8 +41,8 @@ export default function OwnerFacts() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   hint: { color: colors.text4, fontSize: 13, lineHeight: 18, marginHorizontal: 4 },
-  field: { minHeight: 260, backgroundColor: '#262628', borderRadius: 20, padding: 16, paddingTop: 16, color: colors.text, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
+  field: { minHeight: 260, backgroundColor: colors.group, borderRadius: 20, padding: 16, paddingTop: 16, color: colors.text, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
-})
+}))

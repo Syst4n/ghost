@@ -15,7 +15,7 @@ import { DocIcon } from '../components/DocIcon'
 import { PressScale } from '../components/Motion'
 import { Chips } from '../components/Chips'
 import { fileKind, pageFileTitle } from '@shared/lib/files'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 type Filter = 'all' | 'pages' | 'media' | 'files'
 const FILTERS: { id: Filter; label: string }[] = [
@@ -36,6 +36,8 @@ const EMPTY: Record<Filter, string> = {
 const size = (n?: number) => !n ? '' : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
 
 export default function Library() {
+  const colors = useColors()
+  const s = useStyles()
   const { profile } = useLocalSearchParams<{ profile: string }>()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const items = useGroove((s) => s.library[profile])
@@ -69,12 +71,12 @@ export default function Library() {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingBottom: 40 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10 },
-  thumb: { width: 48, height: 48, borderRadius: 12, backgroundColor: '#2c2c2e', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  thumb: { width: 48, height: 48, borderRadius: 12, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   docThumb: { backgroundColor: 'transparent' },
   name: { color: colors.text, fontSize: 17 },
   meta: { color: colors.text3, fontSize: 13.5, marginTop: 2 },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 50, fontSize: 15, paddingHorizontal: 40 },
-})
+}))

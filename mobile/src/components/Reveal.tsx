@@ -6,7 +6,7 @@ import { createContext, useContext, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { Easing, ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
-import { colors } from '../theme'
+import { themedStyles } from '../theme'
 
 const WIDTH = 62
 const RevealContext = createContext<SharedValue<number> | null>(null)
@@ -37,6 +37,7 @@ export function RevealTimes({ children }: { children: ReactNode }) {
 }
 
 export function Timed({ ts, children }: { ts?: number; children: ReactNode }) {
+  const s = useStyles()
   const reveal = useContext(RevealContext)
   const row = useAnimatedStyle(() => ({ transform: [{ translateX: -(reveal?.value ?? 0) }] }))
   const time = useAnimatedStyle(() => {
@@ -56,6 +57,6 @@ export function Timed({ ts, children }: { ts?: number; children: ReactNode }) {
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   time: { position: 'absolute', right: -6, bottom: 10, width: WIDTH, textAlign: 'right', color: colors.text4, fontSize: 12, fontWeight: '500' },
-})
+}))

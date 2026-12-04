@@ -25,6 +25,7 @@ ABOUT = {
     "shopping": "things to buy, orders, sizes, wishlists",
     "contacts": "people, phone numbers and how they relate to him",
     "preferences": "how he likes things done, tastes, language",
+    "profile": "his own profile, written by him: who he is, how to talk to him, the workflows he taught his bots. Read it first",
     "vehicles": "cars, plates, parking SMS, tolls",
     "projects": "his apps, repos and sites",
     "plans": "plans and ideas he wants to follow up",

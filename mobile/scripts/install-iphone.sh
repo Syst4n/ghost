@@ -24,6 +24,9 @@ fi
 say "Installing packages"
 npm ci --no-audit --no-fund
 
+say "Finding your Groove hub (the app takes its updates from it)"
+node scripts/find-hub.js
+
 say "Generating the Xcode project"
 npx expo prebuild --platform ios --clean
 

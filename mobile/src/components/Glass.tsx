@@ -7,13 +7,15 @@ import { Pressable } from 'react-native'
 import type { SFSymbol } from 'expo-symbols'
 import { Icon } from './Icon'
 import { haptic } from '../lib/haptics'
-import { size as sizes } from '../theme'
+import { size as sizes, useColors, themedStyles } from '../theme'
 
 const liquid = Platform.OS === 'ios' && isLiquidGlassAvailable()
 
 export function Glass({ style, children, interactive = false }: { style?: StyleProp<ViewStyle>; children?: ReactNode; interactive?: boolean }) {
-  if (liquid) return <GlassView style={style} glassEffectStyle="regular" colorScheme="dark" isInteractive={interactive}>{children}</GlassView>
-  if (Platform.OS === 'ios') return <BlurView style={[style, s.clip]} tint="systemChromeMaterialDark" intensity={80}>{children}</BlurView>
+  const colors = useColors()
+  const s = useStyles()
+  if (liquid) return <GlassView style={style} glassEffectStyle="regular" colorScheme={colors.scheme} isInteractive={interactive}>{children}</GlassView>
+  if (Platform.OS === 'ios') return <BlurView style={[style, s.clip]} tint={colors.scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'} intensity={80}>{children}</BlurView>
   return <View style={[style, s.clip, s.web]}>{children}</View>
 }
 
@@ -26,16 +28,17 @@ export function GlassGroup({ style, children, spacing = 14 }: { style?: StylePro
 
 /** A round Liquid Glass button made of a glass view (so it can blend inside a GlassGroup). */
 export function GlassCircle({ icon, label, onPress, size = sizes.dock }: { icon: SFSymbol; label: string; onPress: () => void; size?: number }) {
+  const colors = useColors()
   return (
     <Pressable onPress={() => { haptic('selection'); onPress() }} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>
       <Glass interactive style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={icon} size={sizes.icon(size)} color="#f5f5f5" />
+        <Icon name={icon} size={sizes.icon(size)} color={colors.text} />
       </Glass>
     </Pressable>
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   clip: { overflow: 'hidden' },
-  web: { backgroundColor: 'rgba(40,40,40,0.82)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)' },
-})
+  web: { backgroundColor: colors.glass, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassLine },
+}))

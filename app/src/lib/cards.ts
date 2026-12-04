@@ -18,7 +18,7 @@
 export type RichCard =
   | { kind: 'map'; name: string; address?: string; photo?: string; lat?: number; lng?: number; note?: string }
   | { kind: 'music'; title: string; artist: string; album?: string; artwork?: string; url?: string; spotify?: string }
-  | { kind: 'product'; name: string; price?: string; store?: string; url?: string; photo?: string; note?: string }
+  | { kind: 'product'; name: string; price?: string; store?: string; url?: string; photo?: string; note?: string; storePhoto?: string }
   // A drive from one place to another (Owner, 2026-11-21): the hub fills both ends' coordinates, the drive time,
   // the distance and the road's shape (OpenStreetMap + OSRM).
   | { kind: 'route'; from: string; to: string; avoid?: string; note?: string; minutes?: number; km?: number;
@@ -185,6 +185,9 @@ export function needsLookup(card: RichCard): boolean {
   if (card.kind === 'map') return !card.photo || card.lat === undefined
   if (card.kind === 'music') return !card.artwork || (!card.url && !card.spotify)
   if (card.kind === 'route') return card.minutes === undefined || !card.path
+  // A product's own picture comes from the shop page of its link: the bot's saved photo can belong to another
+  // product (a Doors shirt showed the Sublime shirt, 2026-12-03).
+  if (card.kind === 'product') return !!card.url && !card.storePhoto
   return false
 }
 
@@ -237,3 +240,6 @@ export function mapFrame(points: [number, number][], width: number, height: numb
     at: (p) => { const q = world(p[0], p[1], zoom); return { x: q.x - c.x + width / 2, y: q.y - c.y + height / 2 } },
   }
 }
+/** The picture a product card shows: the shop's own photo for the card's link when the hub found one, else the
+ *  bot's photo. */
+export const productPhoto = (card: Extract<RichCard, { kind: 'product' }>) => card.storePhoto || card.photo

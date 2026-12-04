@@ -23,6 +23,7 @@ export type TakeoverOut =
   | { t: 'key'; key: TakeoverKey }
   | { t: 'back' | 'reload' | 'closeTab' | 'ack' | 'done' | 'copy' }
   | { t: 'tab'; id: string }
+  | { t: 'go'; url: string }
 
 export const TAKEOVER_KEYS = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
   'Home', 'End', 'PageUp', 'PageDown'] as const
@@ -34,9 +35,24 @@ export const TAKEOVER_DONE = "I'm done in the browser. Carry on."
 /** What the app says for Owner when he taps Skip on a card. */
 export const TAKEOVER_SKIP = "I'll skip that for now. Carry on without it, or tell me another way."
 
-/** The WebSocket address for one bot's browser, or for the whole PC. */
-export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string) =>
-  `/api/takeover?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}${card ? '&card=' + encodeURIComponent(card) : ''}`
+/** The WebSocket address for one bot's browser, or for the whole PC. The card's site goes along so a card opened
+ *  after a hub restart still opens the page it was for. */
+export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string) =>
+  `/api/takeover?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}${card ? '&card=' + encodeURIComponent(card) : ''}` +
+  (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '')
+
+/** What Owner typed in the viewer's address bar, as an address the hub will open (https:// added), or '' if unusable. */
+export function typedAddress(text: string): string {
+  const t = text.trim()
+  if (!t || /\s/.test(t)) return ''
+  const url = /^https?:\/\//i.test(t) ? t : `https://${t}`
+  try {
+    const u = new URL(url)
+    return u.hostname.includes('.') || u.hostname === 'localhost' ? u.href : ''
+  } catch {
+    return ''
+  }
+}
 
 /** A still picture for the card (no lease, no input). 204 when there's nothing to show. */
 export const takeoverPreviewPath = (profile: string, mode: TakeoverMode = 'browser') =>

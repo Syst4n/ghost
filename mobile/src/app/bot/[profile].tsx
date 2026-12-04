@@ -19,11 +19,13 @@ import { GlassButton } from '../../components/GlassButton'
 import { GlassMenu } from '../../components/GlassMenu'
 import { Icon } from '../../components/Icon'
 import { PressScale } from '../../components/Motion'
-import { colors, size } from '../../theme'
+import { size, useColors, themedStyles } from '../../theme'
 
 const STATUS: Record<string, string> = { idle: 'Idle', sending: 'Working', thinking: 'Working', streaming: 'Replying', stopping: 'Stopping', opening: 'Opening' }
 
 export default function BotProfile() {
+  const colors = useColors()
+  const s = useStyles()
   const { profile } = useLocalSearchParams<{ profile: string }>()
   const insets = useSafeAreaInsets()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
@@ -110,14 +112,14 @@ export default function BotProfile() {
   )
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#1b1b1d' },
+const useStyles = themedStyles(colors => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.sheet },
   content: { paddingHorizontal: 16, gap: 14 },
   top: { alignItems: 'center', gap: 8, marginBottom: 14 },
   name: { color: colors.text, fontSize: 27, fontWeight: '700', marginTop: 8 },
   role: { color: colors.text3, fontSize: 15, textAlign: 'center', paddingHorizontal: 30, lineHeight: 20 },
-  edit: { marginTop: 6, height: 38, paddingHorizontal: 22, borderRadius: 19, backgroundColor: '#2c2c2e', justifyContent: 'center' },
+  edit: { marginTop: 6, height: 38, paddingHorizontal: 22, borderRadius: 19, backgroundColor: colors.control, justifyContent: 'center' },
   editText: { color: colors.text, fontSize: 16, fontWeight: '500' },
   foot: { color: colors.text4, fontSize: 13.5, marginLeft: 16, marginTop: -6 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
-})
+}))

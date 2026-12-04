@@ -15,7 +15,7 @@ import type { SFSymbol } from 'expo-symbols'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
-import { colors } from '../theme'
+import { useColors, themedStyles } from '../theme'
 import { Icon } from './Icon'
 import { Glass } from './Glass'
 
@@ -46,6 +46,8 @@ export function MessageMenu({
   profile: string
   msgKey: string
 }) {
+  const colors = useColors()
+  const s = useStyles()
   const insets = useSafeAreaInsets()
   const { height: screenH } = useWindowDimensions()
   const [selecting, setSelecting] = useState(false)
@@ -122,7 +124,7 @@ export function MessageMenu({
       Alert.alert('Delete this message?', 'It disappears from this chat on your phone and your PC.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => { haptic('success'); void useGroove.getState().deleteMessage(profile, msgKey) } },
-      ], { userInterfaceStyle: 'dark' })
+      ])
     }
   }
   return (
@@ -143,7 +145,7 @@ export function MessageMenu({
                       <Pressable onPress={close} hitSlop={10} accessibilityRole="button"><Text style={s.done}>Done</Text></Pressable>
                     </View>
                     {/* A read-only text field: iOS lets you drag the handles to pick any part, then Copy or Look Up. */}
-                    <TextInput value={text} editable={false} multiline scrollEnabled style={s.selectText} keyboardAppearance="dark" />
+                    <TextInput value={text} editable={false} multiline scrollEnabled style={s.selectText} keyboardAppearance={colors.scheme} />
                   </View>
                 ) : (
                   <>
@@ -189,30 +191,30 @@ export function MessageMenu({
   )
 }
 
-const s = StyleSheet.create({
+const useStyles = themedStyles(colors => StyleSheet.create({
   dim: { backgroundColor: 'rgba(0,0,0,0.42)' },
   stack: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: 8 },
   // A dark backing under the glass keeps the actions readable over a busy chat, like Grok's sheet.
-  sheetWrap: { borderRadius: 44, backgroundColor: 'rgba(28,28,30,0.7)', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 30, shadowOffset: { width: 0, height: -4 } },
+  sheetWrap: { borderRadius: 44, backgroundColor: colors.glass, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 30, shadowOffset: { width: 0, height: -4 } },
   sheet: { borderRadius: 44, overflow: 'hidden', paddingHorizontal: 14, paddingBottom: 14, gap: 10 },
-  grabber: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)', marginTop: 7, marginBottom: 6 },
+  grabber: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: colors.text3, marginTop: 7, marginBottom: 6 },
   grid: { gap: 12, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 6 },
   gridRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  cell: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
-  cellOn: { backgroundColor: 'rgba(255,255,255,0.24)' },
+  cell: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.pressed },
+  cellOn: { backgroundColor: colors.selected },
   cellPressed: { transform: [{ scale: 0.9 }] },
   emoji: { fontSize: 25 },
   info: { textAlign: 'center', color: colors.text3, fontSize: 12, paddingTop: 2, paddingBottom: 2 },
-  group: { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 22, overflow: 'hidden' },
+  group: { backgroundColor: colors.subtle, borderRadius: 22, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', height: 50, paddingLeft: 16 },
   icon: { width: 26, marginRight: 14, alignItems: 'center' },
   rowBody: { flex: 1, alignSelf: 'stretch', justifyContent: 'center' },
-  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)' },
-  rowPressed: { backgroundColor: 'rgba(255,255,255,0.08)' },
+  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassLine },
+  rowPressed: { backgroundColor: colors.pressed },
   rowText: { color: colors.text, fontSize: 17 },
   select: { gap: 8 },
   selectHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingTop: 4 },
   selectTitle: { color: colors.text, fontSize: 17, fontWeight: '600' },
   done: { color: colors.text, fontSize: 17, fontWeight: '600' },
   selectText: { color: colors.text, fontSize: 17, lineHeight: 23, paddingHorizontal: 8, paddingBottom: 8, maxHeight: 460 },
-})
+}))

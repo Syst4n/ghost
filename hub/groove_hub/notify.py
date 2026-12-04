@@ -125,7 +125,7 @@ def vapid_header(store: PushStore, endpoint: str) -> str:
     import jwt
     parts = urlsplit(endpoint)
     claims = {"aud": f"{parts.scheme}://{parts.netloc}", "exp": int(time.time()) + 12 * 3600,
-              "sub": "https://github.com/Syst4n/ghost"}
+              "sub": "https://github.com/Syst4n/Groove-Bot"}
     token = jwt.encode(claims, store.data["vapid"]["private"], algorithm="ES256")
     return f"vapid t={token}, k={store.public_key}"
 
@@ -238,6 +238,19 @@ def _text(row: dict) -> str:
     return ""
 
 
+def row_ts(value) -> float:
+    """A Hermes row's time in seconds (a number, or an ISO time), 0 when unknown."""
+    if isinstance(value, (int, float)):
+        return float(value) / (1000 if value > 1e11 else 1)
+    if isinstance(value, str) and value:
+        with contextlib.suppress(ValueError):
+            return float(value)
+        from datetime import datetime
+        with contextlib.suppress(ValueError):
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    return 0.0
+
+
 def bot_messages(rows: list[dict], after: int) -> list[dict]:
     """New rows a person would want to hear about: bot replies and routine results, not bot-to-bot
     chatter (a turn started by a teammate's relay message) or silent turns."""
@@ -264,6 +277,15 @@ def bot_messages(rows: list[dict], after: int) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------- the notifier
+
+def _read_through(profile: str) -> float:
+    """Up to when Owner has read this bot's chat, on any device (seconds)."""
+    from . import store
+    try:
+        return float(store.chat_reads().get(profile) or 0)
+    except Exception:  # noqa: BLE001 - a read-state hiccup must not stop notifications
+        return 0.0
+
 
 def send_ntfy(conf: dict, message: dict) -> int:
     """iPhone alerts without a paid Apple developer account: the free ntfy app (App Store) subscribes to a
@@ -310,6 +332,7 @@ class Notifier:
         self.presence: dict[Any, dict] = {}
         self.counts: dict[str, int] = {}
         self.last_row: dict[str, int] = {}
+        self.last_ts: dict[str, float] = {}  # time of the newest message already notified (or read), per bot
         self.chat_ids: dict[str, str] = {}
         self.nudged: set[str] = set()
         self.wake = asyncio.Event()
@@ -412,9 +435,17 @@ class Notifier:
         newest = max((int(r.get("row_id") or 0) for r in history), default=0)
         after = self.last_row.get(profile)
         self.last_row[profile] = max(newest, after or 0)
-        if quiet or after is None:
+        # Hermes can write old messages again under new row ids (a compacted or reloaded chat), which brought back
+        # notifications Owner had already read (Dec 2026). Only a message newer than what he read, and newer than the
+        # last one we told him about, is news.
+        newest_ts = max((row_ts(r.get("timestamp")) for r in history), default=0.0)
+        seen = self.last_ts.get(profile)
+        self.last_ts[profile] = max(newest_ts, seen or 0.0)
+        if quiet or after is None or seen is None:
             return
-        fresh = bot_messages(history, after)
+        read = await asyncio.to_thread(_read_through, profile)
+        fresh = [m for m in bot_messages(history, after)
+                 if not (t := row_ts(m.get("ts"))) or t > max(seen, read)]
         if fresh:
             await self.deliver(profile, name, fresh)
 

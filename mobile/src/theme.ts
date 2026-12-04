@@ -1,7 +1,10 @@
 /** Colors and sizes for the iPhone app. Values match app/src/styles/tokens.css so both apps read as one product. */
+import { createContext, useContext } from 'react'
+import type { ColorScheme } from '@shared/lib/appearance'
 import { botTint, bubbleFor } from '@shared/lib/avatarShapes'
 
-export const colors = {
+export const darkColors = {
+  scheme: 'dark' as ColorScheme,
   bg: '#121212',
   bgDeep: '#0e0e0e',
   surface: '#1f1f1f',
@@ -19,6 +22,74 @@ export const colors = {
   danger: '#ff5c63',
   success: '#3ecf8e',
   warn: '#f5a524',
+  onPrimary: '#121212',
+  sheet: '#1b1b1d',
+  group: '#262628',
+  groupLine: '#363638',
+  control: '#2c2c2e',
+  controlStrong: '#3a3a3c',
+  glass: 'rgba(40,40,42,0.94)',
+  glassLine: 'rgba(255,255,255,0.14)',
+  pressed: 'rgba(255,255,255,0.10)',
+  subtle: 'rgba(255,255,255,0.06)',
+  selected: 'rgba(255,255,255,0.22)',
+  link: '#7fb2ff',
+  email: '#4da3ff',
+  actionBlue: '#0a84ff',
+  onMedia: '#ffffff',
+  mediaMuted: '#a6a6a6',
+  codeBg: '#161616',
+  composerIcon: '#dedee2',
+}
+
+export type Palette = typeof darkColors
+export const lightColors: Palette = {
+  scheme: 'light',
+  bg: '#ffffff',
+  bgDeep: '#f5f5f5',
+  surface: '#f4f4f4',
+  surface2: '#e9e9e9',
+  bubbleTop: '#f0f0f0',
+  bubbleBottom: '#f0f0f0',
+  // No outlines in light mode, same as the web: the border is the bubble's own grey.
+  bubbleBorder: '#f0f0f0',
+  line: '#ededed',
+  lineStrong: '#ededed',
+  text: '#161616',
+  text2: '#454545',
+  text3: '#505050',
+  text4: '#595959',
+  code: '#393939',
+  danger: '#ac1b2a',
+  success: '#13683f',
+  warn: '#784900',
+  onPrimary: '#ffffff',
+  sheet: '#fafafa',
+  group: '#eeeeee',
+  groupLine: '#ededed',
+  control: '#e2e2e2',
+  controlStrong: '#d2d2d2',
+  glass: 'rgba(252,252,252,0.96)',
+  glassLine: 'rgba(0,0,0,0.07)',
+  pressed: 'rgba(0,0,0,0.10)',
+  subtle: 'rgba(0,0,0,0.06)',
+  selected: 'rgba(0,0,0,0.20)',
+  link: '#174f91',
+  email: '#175c9e',
+  actionBlue: '#135db4',
+  onMedia: '#ffffff',
+  mediaMuted: '#dadada',
+  codeBg: '#f0f0f0',
+  composerIcon: '#363636',
+}
+
+export const PaletteContext = createContext(darkColors)
+export const useColors = () => useContext(PaletteContext)
+
+/** Build one immutable sheet per palette, shared by every instance of the component. */
+export function themedStyles<T>(create: (colors: Palette) => T) {
+  const styles = { dark: create(darkColors), light: create(lightColors) }
+  return function useStyles() { return styles[useColors().scheme] }
 }
 
 /** Mix a hex color toward black, like CSS color-mix(in srgb, color pct%, #000). */
@@ -43,9 +114,13 @@ export function lighten(hex: string, keep: number): string {
  * The user's bubble color in a bot's chat, same rule as accentVars() in the web Avatar: the bot's color, or for
  * a photo the photo's main color (found by the hub). A photo with no clear color keeps the grey.
  */
-export function accentFor(bot?: { color: string; avatar: string | null; avatarColor?: string | null; chatAccent?: string | null }) {
+export function accentFor(colors: Palette, bot?: { color: string; avatar: string | null; avatarColor?: string | null; chatAccent?: string | null }) {
   // link: the bot's color lifted toward white so it reads on a dark bubble.
   const tint = bot ? botTint(bot) : null
+  if (colors.scheme === 'light') {
+    const accent = tint ?? '#8a8a8a'
+    return { accent, bubble: mix(accent, 0.16, '#eeeeee'), onBubble: colors.text, link: darken(accent, 0.42) }
+  }
   if (!tint) return { accent: '#8a8a8a', bubble: '#303030', onBubble: colors.text, link: lighten('#8a8a8a', 0.55) }
   return { accent: tint, bubble: bubbleFor(tint), onBubble: colors.text, link: lighten(tint, 0.55) }
 }
@@ -92,10 +167,4 @@ export function mix(hex: string, keep: number, base: string): string {
 }
 
 /** The composer's round buttons, same as the web app on a phone (mobile.css .composer .round-btn). */
-export const composerButton = {
-  plain: 'rgba(255,255,255,0.07)',
-  plainIcon: '#dedee2',
-  /** Send, Stop and the recorder's send: the bot's color mixed into dark grey, light icon. */
-  solid: (accent: string) => mix(accent, 0.39, '#29292c'),
-  solidIcon: '#f4f1ee',
-}
+export const composerFill = (accent: string) => mix(accent, 0.39, '#29292c')

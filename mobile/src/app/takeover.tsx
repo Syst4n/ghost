@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { Image } from 'expo-image'
 import * as Clipboard from 'expo-clipboard'
 import {
-  pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedDiff,
+  pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress, typedDiff,
   type TakeoverKey, type TakeoverMode, type TakeoverTab,
 } from '@shared/lib/takeover'
 import { hub } from '../lib/hub'
@@ -24,17 +24,21 @@ import { GlassButton } from '../components/GlassButton'
 import { GlassMenu } from '../components/GlassMenu'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
-import { colors, font } from '../theme'
+import { font, useColors, themedStyles } from '../theme'
 
 const KEYS: { key: TakeoverKey; label: string }[] = [{ key: 'Enter', label: 'Enter' }, { key: 'Backspace', label: 'Delete' }, { key: 'Tab', label: 'Tab' }]
 const HOLD_MS = 550
 
 export default function Takeover() {
-  const params = useLocalSearchParams<{ profile: string; card?: string; mode?: string }>()
+  const colors = useColors()
+  const s = useStyles()
+  const params = useLocalSearchParams<{ profile: string; card?: string; mode?: string; site?: string }>()
   const { profile, card } = params
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const insets = useSafeAreaInsets()
   const [mode, setMode] = useState<TakeoverMode>(params.mode === 'desktop' ? 'desktop' : 'browser')
+  const [addr, setAddr] = useState('')
+  const [addrEditing, setAddrEditing] = useState(false)
   const [frame, setFrame] = useState<{ uri: string; w: number; h: number } | null>(null)
   const [tabs, setTabs] = useState<{ list: TakeoverTab[]; current: string; browser: string }>({ list: [], current: '', browser: '' })
   const [state, setState] = useState<'connecting' | 'open' | 'closed'>('connecting')
@@ -64,7 +68,7 @@ export default function Takeover() {
     link.current?.close()
     setPaused('')
     setError('')
-    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card)), {
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site)), {
       message: (msg) => {
         if (msg.type === 'frame') { setFrame({ uri: `data:image/jpeg;base64,${msg.data}`, w: msg.w, h: msg.h }); setError('') }
         else if (msg.type === 'tabs') setTabs({ list: msg.tabs, current: msg.current, browser: msg.browser ?? '' })
@@ -186,7 +190,16 @@ export default function Takeover() {
             <Icon name="arrow.clockwise" size={16} color={colors.text} />
           </Pressable>
           <View style={s.addr}>
-            <Text style={s.addrText} numberOfLines={1}>{takeoverWhere(tabs.browser, page?.url, mode)}</Text>
+            {/* Shows where the page is; tap to type an address and Go opens it (Owner, Dec 2026). */}
+            <TextInput style={s.addrText} value={addrEditing ? addr : takeoverWhere(tabs.browser, page?.url, mode)}
+              onFocus={() => { setAddr(page?.url ?? ''); setAddrEditing(true) }} onBlur={() => setAddrEditing(false)}
+              onChangeText={setAddr} selectTextOnFocus autoCapitalize="none" autoCorrect={false} keyboardType="url"
+              returnKeyType="go" placeholder="Type a web address" placeholderTextColor={colors.text4} accessibilityLabel="Address"
+              onSubmitEditing={() => {
+                const url = typedAddress(addr)
+                if (url) { haptic('light'); send({ t: 'go', url }) }
+                setAddrEditing(false)
+              }} />
           </View>
           <Pressable style={s.toolBtn} accessibilityRole="button" accessibilityLabel={`Close ${name}'s page`}
             onPress={() => { haptic('light'); send({ t: 'closeTab' }); finish(false) }}>
@@ -271,7 +284,7 @@ export default function Takeover() {
       <TextInput ref={input} style={s.hidden} value={buf} onChangeText={onType} caretHidden
         onKeyPress={(e) => { if (e.nativeEvent.key === 'Backspace' && !buf) send({ t: 'key', key: 'Backspace' }) }}
         onSubmitEditing={() => { send({ t: 'key', key: 'Enter' }); setBuf('') }} blurOnSubmit={false} returnKeyType="go"
-        onBlur={() => setTyping(false)} keyboardAppearance="dark" autoCapitalize="none" autoCorrect={false} spellCheck={false}
+        onBlur={() => setTyping(false)} keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} spellCheck={false}
         textContentType="oneTimeCode" autoComplete="off" importantForAutofill="no" accessibilityLabel="Type into the page" />
 
       {/* KeyboardAvoidingView owns its bottom padding. Keep the footer inset on the row itself. */}
@@ -289,8 +302,8 @@ export default function Takeover() {
   )
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#000', gap: 10 },
+const useStyles = themedStyles(colors => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg, gap: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
   who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 2 },
   name: { color: colors.text, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
@@ -298,15 +311,15 @@ const s = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
   toolBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface2 },
   addr: { flex: 1, height: 36, borderRadius: 18, paddingHorizontal: 14, justifyContent: 'center', backgroundColor: colors.surface2 },
-  addrText: { color: colors.text2, fontSize: 13 },
+  addrText: { color: colors.text2, fontSize: 13, padding: 0 },
   area: { flex: 1, overflow: 'hidden', backgroundColor: '#000' },
   zoomBox: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
   wait: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
-  waitText: { color: colors.text2, fontSize: 15, textAlign: 'center' },
+  waitText: { color: colors.mediaMuted, fontSize: 15, textAlign: 'center' },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 28 },
-  coverTitle: { color: colors.text, fontSize: 20, fontFamily: font.semibold, fontWeight: '600' },
-  coverText: { color: colors.text2, fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  help: { position: 'absolute', top: 8, left: 12, right: 12, padding: 16, gap: 6, borderRadius: 18, backgroundColor: '#1c1c1e', borderWidth: StyleSheet.hairlineWidth, borderColor: '#3a3a3c' },
+  coverTitle: { color: colors.onMedia, fontSize: 20, fontFamily: font.semibold, fontWeight: '600' },
+  coverText: { color: colors.mediaMuted, fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  help: { position: 'absolute', top: 8, left: 12, right: 12, padding: 16, gap: 6, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.controlStrong },
   helpTitle: { color: colors.text, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
   helpText: { color: colors.text2, fontSize: 14, lineHeight: 21 },
   note: { color: colors.warn, fontSize: 13, paddingHorizontal: 16, textAlign: 'center' },
@@ -318,8 +331,8 @@ const s = StyleSheet.create({
   done: { flex: 1 },
   pill: { height: 44, borderRadius: 22, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
   pillLight: { backgroundColor: colors.text },
-  pillDark: { color: '#121212', fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
-  chip: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: '#2a2a2c', justifyContent: 'center' },
+  pillDark: { color: colors.onPrimary, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
+  chip: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.control, justifyContent: 'center' },
   chipText: { color: colors.text, fontSize: 15, fontFamily: font.medium, fontWeight: '500' },
   pressed: { opacity: 0.7 },
-})
+}))

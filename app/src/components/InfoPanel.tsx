@@ -1,3 +1,4 @@
+import { copyText } from '../lib/nativeActions'
 import { ShowMore, useShowMore } from './ShowMore'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '../lib/uploadTypes'
@@ -432,7 +433,7 @@ function PhoneDetails({ bot, onEdit, onPhoto }: { bot: Bot; onEdit: () => void; 
               <button className="menu-item" onClick={() => {
                 setActions(false)
                 if (!navigator.clipboard) say('Open Groove over HTTPS to copy the bot ID.')
-                else void navigator.clipboard.writeText(profile).then(() => say('Bot ID copied.'), () => say('Could not copy the bot ID.'))
+                else void copyText(profile).then(() => say('Bot ID copied.'), () => say('Could not copy the bot ID.'))
               }}><Copy size={17} /> Copy ID</button>
             </div>
           </>}

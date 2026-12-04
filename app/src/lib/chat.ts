@@ -442,14 +442,29 @@ function finishTool(items: Item[], tool: ToolItem | ComputerItem, result: unknow
 }
 
 /** A short present-tense line for what a tool call is doing, for the live status. */
+const SUMMARIZING = 'Summarizing the older chat first (can take a few minutes)'
+
 export function activityFor(name: string, args: any, botName?: (profile: string) => string): string {
   const n = name.toLowerCase()
   if (n === 'message_agent') {
     const target = handle(String(args?.target ?? '').replace(/^@/, ''))
     return target ? `Messaging ${botName?.(target) ?? target}` : 'Messaging a teammate'
   }
-  if (/search/.test(n) && /web|google|brave|tavily|exa/.test(n)) return 'Searching the web'
-  if (/web|browser|fetch|url|crawl|scrape/.test(n)) return /search/.test(n) ? 'Searching the web' : 'Reading a page'
+  // Say which page or search, so a long browsing run reads as steps, not one line repeated.
+  const query = typeof args?.query === 'string' ? args.query.trim() : ''
+  const firstUrl = Array.isArray(args?.urls) ? args.urls[0] : args?.url
+  const host = typeof firstUrl === 'string' ? firstUrl.replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#]/)[0] : ''
+  if (/search/.test(n) && /web|google|brave|tavily|exa/.test(n)) return query ? `Searching: ${query.slice(0, 80)}` : 'Searching the web'
+  if (/web|browser|fetch|url|crawl|scrape/.test(n)) {
+    if (/search/.test(n)) return query ? `Searching: ${query.slice(0, 80)}` : 'Searching the web'
+    if (host) return `${/extract|fetch|read|scrape/.test(n) ? 'Reading' : 'Opening'} ${host}`
+    if (/click/.test(n)) return 'Clicking on the page'
+    if (/type|fill/.test(n)) return 'Typing on the page'
+    if (/scroll/.test(n)) return 'Scrolling the page'
+    if (/snapshot|screenshot|vision/.test(n)) return 'Looking at the page'
+    if (/exec|eval|script/.test(n)) return 'Working in the browser'
+    return 'Reading a page'
+  }
   if (isComputerTool(n)) return 'Using the computer'
   if (/memory|recall|remember/.test(n)) return /save|write|add|store/.test(n) ? 'Saving to memory' : 'Checking memory'
   if (/session_search|history/.test(n)) return 'Looking through past chats'
@@ -486,6 +501,15 @@ export function withoutShown(finalText: string, items: Item[]): string {
 }
 
 /** Apply one live Hermes event to a chat. Returns a new ChatState (immutable update). */
+/** The approvals and questions still waiting when a chat is opened or refreshed (Hermes lists them in the resume
+ * snapshot). Without this a reload or reconnect lost the card and the bot sat on "Working" until it timed out. */
+export function restorePrompts(chat: ChatState, prompts: unknown): ChatState {
+  if (!Array.isArray(prompts)) return chat
+  return prompts.reduce<ChatState>((next, p) => (p?.kind === 'approval' || p?.kind === 'clarify')
+    ? applyEvent(next, { type: `${p.kind}.request`, session_id: next.sessionId, payload: p, execution_generation: p.execution_generation } as HermesEvent)
+    : next, chat)
+}
+
 export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
   const p = ev.payload ?? {}
   const next: ChatState = { ...chat, items: chat.items.slice(), deliveries: { ...chat.deliveries } }
@@ -514,6 +538,15 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.activity = 'Thinking'
       next.banner = undefined
       next.items = next.items.map((i) => (i.kind === 'user' && i.pending ? { ...i, pending: false } : i))
+      break
+    }
+    case 'status.update': {
+      // Shortening a long chat can take minutes before the bot starts; say so instead of a bare "Thinking".
+      if (p.kind === 'compacting') {
+        if (next.status !== 'stopping') next.status = 'thinking'
+        next.thinking = true
+        next.activity = SUMMARIZING
+      } else if (next.activity === SUMMARIZING) next.activity = 'Thinking'
       break
     }
     case 'thinking.delta':
@@ -570,7 +603,9 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       const label = typeof p.context === 'string' ? p.context : typeof p.label?.text === 'string' ? p.label.text : undefined
       if (label && started.kind === 'tool') started.label = label.slice(0, 140)
       next.thinking = true
-      next.activity = activityFor(name, p.args ?? {})
+      // The live status line shows what the step really does ("Opening zara.com", "Searching: white t-shirt"), like
+      // the steps list; the phone showed only "Reading a page" over and over (Owner, 4 Dec 2026).
+      next.activity = (label && label.trim().slice(0, 140)) || activityFor(name, p.args ?? {})
       break
     }
     case 'tool.complete': {
@@ -729,6 +764,16 @@ export function previewDetailsOf(chat: ChatState | undefined): { text: string; t
     }
   }
   return null
+}
+
+/** The chat list row's last message and time: the loaded chat's newest message, or the hub's (bot.preview), whichever
+ *  is newer. A chat loaded earlier and not refreshed since used to keep showing an older message (Owner, Dec 2026). */
+export function rowPreview(chat: ChatState | undefined, bot: { preview?: string | null; lastActive?: number | null }): { text: string | null; ts?: number } {
+  const latest = chat?.loaded ? previewDetailsOf(chat) : null
+  const hubTs = bot.lastActive ?? undefined
+  if (latest && (!bot.preview || !hubTs || (latest.ts ?? 0) >= hubTs - 1)) return latest
+  if (bot.preview) return { text: plain(bot.preview), ts: hubTs }
+  return { text: latest?.text ?? null, ts: latest?.ts ?? hubTs }
 }
 
 export function previewOf(chat: ChatState | undefined): string | null {

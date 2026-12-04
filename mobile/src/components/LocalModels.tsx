@@ -6,7 +6,7 @@ import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { useGroove } from '../lib/store'
 import { Card, Label, Row } from './Grouped'
-import { colors } from '../theme'
+import { useColors } from '../theme'
 
 interface LocalModelRow { name: string; sizeVram: number; expiresAt?: string | null; busy: string[] }
 
@@ -18,6 +18,7 @@ function until(iso?: string | null): string {
 }
 
 export function LocalModels() {
+  const colors = useColors()
   const bots = useGroove((s) => s.bots)
   const [rows, setRows] = useState<LocalModelRow[] | null>(null)
   const [hold, setHold] = useState('30m')
