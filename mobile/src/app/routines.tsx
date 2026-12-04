@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import type { Routine } from '@shared/types'
-import { WHEN_HELP, WHEN_PICKS, type RoutineDraft } from '@shared/lib/routines'
+import { describeNext, describeWhen, WHEN_HELP, WHEN_PICKS, type RoutineDraft } from '@shared/lib/routines'
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
@@ -44,7 +44,7 @@ export default function Routines() {
       {rows && rows.length > 0 && (
         <Card>
           {rows.map((r) => (
-            <Row key={r.id} title={r.name} subtitle={[r.schedule, r.next ? `next ${r.next}` : ''].filter(Boolean).join(' · ')} chevron={false}
+            <Row key={r.id} title={r.name} subtitle={[describeWhen(r.schedule), r.enabled && describeNext(r.next) ? `next ${describeNext(r.next)}` : ''].filter(Boolean).join(' · ')} chevron={false}
               onPress={() => { haptic('selection'); setEditing({ id: r.id, name: r.name, when: r.when || r.schedule, prompt: r.prompt ?? '' }) }}
               right={<Switch value={r.enabled} onValueChange={(v) => toggle(r, v)} />} />
           ))}
@@ -111,7 +111,7 @@ function EditRoutine({ profile, draft, onCancel, onSaved }: { profile: string; d
           </PressScale>
         ))}
       </View>
-      <Text style={s.note}>{WHEN_HELP}</Text>
+      <Text style={s.note}>{when.trim() && describeWhen(when) !== when.trim() ? `Runs: ${describeWhen(when)}. ` : ''}{WHEN_HELP}</Text>
       <Label>What to do</Label>
       <TextInput style={s.prompt} value={prompt} onChangeText={setPrompt} multiline placeholder="Check my calendar and email, then send me a short brief for today."
         placeholderTextColor={colors.text4} keyboardAppearance={colors.scheme} textAlignVertical="top" />

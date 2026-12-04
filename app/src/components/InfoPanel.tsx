@@ -10,7 +10,7 @@ import { useGroove } from '../lib/store'
 import { Avatar, accentVars } from './Avatar'
 import { ModelPicker } from './ModelPicker'
 import { Dialog } from './NewBotDialog'
-import { WHEN_HELP, WHEN_PICKS, type RoutineDraft } from '../lib/routines'
+import { describeWhen, WHEN_HELP, WHEN_PICKS, type RoutineDraft } from '../lib/routines'
 import type { Bot, Item, LibraryItem, Routine } from '../types'
 import { openFile } from './FileCard'
 import { baseName, fileKind, filesInText, fileSubtitle, mimeOf, pageFileTitle } from '../lib/files'
@@ -325,7 +325,7 @@ function RoutineList({ profile }: { profile: string }) {
           <button type="button" className="list-text routine-edit"
             onClick={() => setEditing({ id: r.id, name: r.name, when: r.when || r.schedule, prompt: r.prompt ?? '' })}>
             <div className="list-title">{r.name}</div>
-            <div className="list-sub">{r.schedule || r.state}</div>
+            <div className="list-sub">{describeWhen(r.schedule) || r.state}</div>
           </button>
           <button className="switch" role="switch" aria-checked={r.enabled} aria-label={`${r.name} enabled`} disabled={pending !== null} onClick={async () => {
             setPending(r.id)
@@ -377,7 +377,7 @@ function RoutineEditor({ profile, draft, onClose }: { profile: string; draft: Ro
             <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Morning brief" /></label>
           <label className="connector-field"><span>When</span>
             <input className="field" value={when} onChange={(e) => setWhen(e.target.value)} required placeholder="0 7 * * *" spellCheck={false} />
-            <small>{WHEN_HELP}</small></label>
+            <small>{when.trim() && describeWhen(when) !== when.trim() ? `Runs: ${describeWhen(when)}. ` : ''}{WHEN_HELP}</small></label>
           <div className="routine-picks">
             {WHEN_PICKS.map((p) => (
               <button key={p.when} type="button" className={`pill-btn sm${when.trim() === p.when ? ' primary' : ''}`} onClick={() => setWhen(p.when)}>{p.label}</button>
@@ -445,11 +445,11 @@ function PhoneDetails({ bot, onEdit, onPhoto }: { bot: Bot; onEdit: () => void; 
             <div className="phone-hero">
               <button className="phone-hero-avatar" onClick={onPhoto} aria-label="Change photo">
                 <Avatar bot={bot} size={104} />
+                <span className="phone-hero-camera"><Camera size={15} /></span>
                 {bot.featured && <span className="featured-star" aria-label="Pinned bot"><Star size={11} fill="currentColor" strokeWidth={0} /></span>}
               </button>
-              <div className="phone-hero-name">{bot.name}</div>
-              {bot.role && <div className="phone-hero-role">{bot.role}</div>}
-              <button className="phone-edit" onClick={onEdit}>Edit</button>
+              <EditableName bot={bot} />
+              <button className="phone-hero-role" aria-label="Edit bot job" onClick={onEdit}>{bot.role || 'Add a job'} <Pencil size={12} /></button>
             </div>
             <div className="card card-list phone-rows">
               <button className="phone-row" onClick={() => set({ phoneDetail: 'library' })}>
