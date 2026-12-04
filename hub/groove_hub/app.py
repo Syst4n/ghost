@@ -463,7 +463,8 @@ def _drop_teammate(profile: str, name: str) -> list[str]:
             continue
         text = soul_file.read_text(encoding="utf-8")
         lines = text.splitlines()
-        kept = [line for line in lines if f"(message_agent target: {target})" not in line]
+        marks = (f"(message_agent target: {target})", f"(@{target}):")
+        kept = [line for line in lines if not (line.startswith("- ") and any(mark in line for mark in marks))]
         if len(kept) != len(lines):
             soul_file.write_text("\n".join(kept) + ("\n" if text.endswith("\n") else ""), encoding="utf-8")
             changed.append(home.name)
