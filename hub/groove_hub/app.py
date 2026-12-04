@@ -676,7 +676,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 51
+NOTES_VERSION = 52
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -852,6 +852,8 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
+- Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Groove blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
+- When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
 - When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Groove keeps the teammate's full reply one tap away.

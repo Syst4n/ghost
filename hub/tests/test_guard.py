@@ -142,6 +142,58 @@ def takeover_cases() -> int:
     return failed
 
 
+def handoff_cases() -> int:
+    import json, os, sqlite3, tempfile
+    failed = 0
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        old = guard.HANDOFF_DIR, guard.audit, os.environ.get("GROOVE_HERMES_ROOT")
+        guard.HANDOFF_DIR, guard.audit = Path(tmp) / "handoff", lambda *a, **k: None
+        os.environ["GROOVE_HERMES_ROOT"] = tmp
+        try:
+            home = Path(tmp) / "profiles" / "lead"
+            home.mkdir(parents=True)
+            db = sqlite3.connect(home / "state.db")
+            db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT)")
+
+            def said(text):
+                db.execute("INSERT INTO messages (session_id, role, content) VALUES ('s', 'user', ?)", (text,))
+                db.commit()
+
+            def check(name, tool, args, turn, blocked):
+                nonlocal failed
+                got = (guard.handoff("lead", tool, args, "s", turn) or {}).get("action") == "block"
+                if got != blocked:
+                    failed += 1
+                    print(f"FAIL hand-off: {name}")
+
+            notice = ("[IMPORTANT: Background process proc_1 completed normally (exit code 0).\nCommand: python "
+                      "C:/x/hermes-agent/bots/dm_delivery.py --run-delivery\nOutput:\n")
+            said("find me a phone")
+            check("research before handing off", "web_search", {}, "t1", False)
+            check("handing off", "message_agent", {"target": "ghost", "message": "find a phone"}, "t1", False)
+            check("search after handing off", "web_search", {}, "t1", True)
+            check("browser after handing off", "browser_exec", {"code": "x"}, "t1", True)
+            check("command after handing off", "terminal", {"command": "python x.py"}, "t1", True)
+            check("a second teammate", "message_agent", {"target": "pace", "message": "m"}, "t1", False)
+            check("memory after handing off", "memory", {}, "t1", False)
+            check("a later request", "web_search", {}, "t2", False)
+            said(notice + json.dumps({"outcome": "@ghost answered.", "reply": "found"}) + "]")
+            check("redoing after the answer", "browser_exec", {"code": "x"}, "t3", True)
+            check("saving files after the answer", "terminal", {"command": "copy a b"}, "t3", False)
+            said(notice + json.dumps({"outcome": "@ghost never answered: gateway down."}) + "]")
+            check("no answer came", "web_search", {}, "t4", False)
+            said("check it yourself")
+            check("the user asks again", "web_search", {}, "t5", False)
+            check("notify only", "message_agent", {"target": "pace", "message": "fyi", "expects_reply": False}, "t6", False)
+            check("search after a notify", "web_search", {}, "t6", False)
+            db.close()
+        finally:
+            guard.HANDOFF_DIR, guard.audit = old[0], old[1]
+            os.environ.pop("GROOVE_HERMES_ROOT") if old[2] is None else os.environ.__setitem__("GROOVE_HERMES_ROOT", old[2])
+    print(f"hand-off checks: {'pass' if not failed else f'{failed} failed'}")
+    return failed
+
+
 def main() -> int:
     failed = 0
     for tool, args, expected in CASES:
@@ -151,6 +203,7 @@ def main() -> int:
             failed += 1
             print(f"FAIL {tool}: expected {expected}, got {got} for {str(args)[:80]}")
     failed += takeover_cases()
+    failed += handoff_cases()
     assert "hunter2" not in guard.redact('type("#password", "x"); password = "hunter2"')
     print(f"{len(CASES) - failed}/{len(CASES)} guard cases pass")
     return 1 if failed else 0
