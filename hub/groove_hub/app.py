@@ -315,10 +315,40 @@ def remember_reply(profile: str, text: str, ts: float | None = None, announce: b
                 task.add_done_callback(_PREVIEW_SENDS.discard)
 
 
+def _own_reply(messages: list[dict]) -> dict | None:
+    """The chat's newest reply to Owner. An answer to a teammate stays in the two bots' shared thread (it goes back to
+    the bot that asked), so it is not this chat's latest message."""
+    for_teammate, found = False, None
+    for msg in messages:
+        text = _row_text(msg).strip()
+        if msg.get("role") == "user":
+            for_teammate = bool(notify.RELAY_IN.match(text))
+        elif (msg.get("role") == "assistant" and not for_teammate and text and msg.get("display_kind") != "hidden"
+              and not SILENT.match(text)):
+            found = msg
+    return found
+
+
+async def _remember_if_own(profile: str, text: str) -> None:
+    with contextlib.suppress(Exception):
+        bot = link(profile)
+        listed = (await bot.call("session.list", {"title": BOT_CHAT_TITLE, "include_hidden": True})).get("sessions") or []
+        rows = (await bot.call("session.history", {"session_id": listed[0]["id"]}, timeout=30)).get("messages") or []
+        asked = next((m for m in reversed(rows) if m.get("role") == "user"), None)
+        if asked is not None and notify.RELAY_IN.match(_row_text(asked).strip()):
+            return
+    remember_reply(profile, text)
+
+
 def _watch_replies(profile: str, event: dict) -> None:
     if event.get("type") == "message.complete":
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else event
-        remember_reply(profile, str(payload.get("text") or payload.get("content") or ""))
+        text = str(payload.get("text") or payload.get("content") or "")
+        if text.strip():
+            with contextlib.suppress(RuntimeError):  # no running loop (tests)
+                task = asyncio.get_running_loop().create_task(_remember_if_own(profile, text))
+                _PREVIEW_SENDS.add(task)
+                task.add_done_callback(_PREVIEW_SENDS.discard)
 
 
 async def fill_last_seen() -> None:
@@ -335,11 +365,9 @@ async def fill_last_seen() -> None:
             if not listed:
                 continue
             snap = await bot.call("session.resume", {"session_id": listed[0]["id"]}, timeout=60)
-            for msg in reversed(snap.get("messages") or []):
-                if msg.get("role") == "assistant" and msg.get("display_kind") != "hidden" and _row_text(msg).strip():
-                    if not SILENT.match(_row_text(msg)):
-                        remember_reply(profile, _row_text(msg), msg.get("timestamp"), announce=False)
-                        break
+            msg = _own_reply(snap.get("messages") or [])
+            if msg is not None:
+                remember_reply(profile, _row_text(msg), msg.get("timestamp"), announce=False)
 
 
 def _bot_view(row: dict, meta: dict, model: dict) -> dict:
@@ -648,7 +676,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 50
+NOTES_VERSION = 51
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -823,10 +851,11 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
+- When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
 - When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
 - When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Groove keeps the teammate's full reply one tap away.
-- When a teammate hands you work, do it without chatting and reply once: the result, any file path, and what you could not do.
+- When a teammate hands you work, do it without chatting and reply once: the result, any file path, and what you could not do. That reply goes to the teammate; write it to them, not to Owner.
 - Only the bot that asked gives instructions. When a teammate asks you something, answer it: don't send them tasks, orders or questions back, and don't start messaging other teammates unless the request needs it.
 - Owner doesn't see your conversations with teammates in his chat. Don't greet or thank teammates; keep messages to the point.
 

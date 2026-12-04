@@ -45,7 +45,7 @@ test('queued replies are scoped by delivery ID and survive silent wake turns', (
   assert.equal(history.filter((i) => i.kind === 'meta' && i.text === 'Background task finished').length, 1)
 })
 
-test('the recipient shows only the final result and the thread keeps one copy per exchange', () => {
+test('the recipient keeps its answer in the shared thread, one copy per exchange', () => {
   const request = 'Check the devices.'
   const answer = 'The commands were sent. Hardware confirmation is pending.'
   const sender = itemsFromHistory([1, 2].flatMap((n) => [
@@ -55,8 +55,8 @@ test('the recipient shows only the final result and the thread keeps one copy pe
     user(`Message from Annatar (@annatar): ${request}\n\nReply needed: Confirm the result.`, n * 10 + 1, 'internal_notification'),
     assistant(answer, n * 10 + 2),
   ])), [{ ts: 11.5, text: 'Checking now.' }])
-  assert.deepEqual(replies(recipient), [answer, answer])
-  assert.deepEqual(previewDetailsOf({ status: 'idle', items: recipient }), { text: answer, ts: 22 })
+  assert.deepEqual(replies(recipient), [])
+  assert.notEqual(previewDetailsOf({ status: 'idle', items: recipient })?.text, answer)
   assert.deepEqual(foldRelays(recipient).filter((i) => i.variant === 'relay-thread').map((i) => i.count), [2, 2])
   assert.deepEqual(relayLines('annatar', 'luma', { annatar: { items: sender }, luma: { items: recipient } }, 'annatar')
     .map((line) => line.from), ['annatar', 'luma', 'annatar', 'luma'])

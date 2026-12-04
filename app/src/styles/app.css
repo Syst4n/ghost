@@ -3652,11 +3652,30 @@ button.tile {
 .phone-hero-avatar {
   border-radius: 50%;
 }
-.phone-hero-name {
+.phone-hero .panel-name,
+.phone-hero .panel-name-input {
   font-size: 24px;
   font-weight: 550;
 }
+.phone-hero .panel-name-edit {
+  opacity: 0.6;
+}
+.phone-hero-camera {
+  position: absolute;
+  left: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: light-dark(var(--surface), #2e2e30);
+  color: var(--text);
+}
 .phone-hero-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-top: -4px;
   font-size: 14px;
   color: var(--text-2);

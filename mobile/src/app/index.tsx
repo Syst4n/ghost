@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { Stack, router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
+import { describeWhen } from '@shared/lib/routines'
 import { plain, rowPreview } from '@shared/lib/chat'
 import type { Bot, LibraryItem, Routine } from '@shared/types'
 import { hub } from '../lib/hub'
@@ -336,7 +337,7 @@ function SearchResults({ query, filter, onFilter }: { query: string; filter: Fil
             <Avatar bot={r.bot} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={s.hitName} numberOfLines={1}>{r.name}</Text>
-              <Text style={s.hitText} numberOfLines={1}>{r.schedule} · {r.bot.name}</Text>
+              <Text style={s.hitText} numberOfLines={1}>{describeWhen(r.schedule)} · {r.bot.name}</Text>
             </View>
             <Switch value={r.enabled} onValueChange={(v) => { haptic('selection'); remote.toggle(r, v) }} />
           </View>

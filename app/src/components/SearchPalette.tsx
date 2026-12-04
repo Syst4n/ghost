@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Clock, FileText, Plug, Search, Settings, Sparkles, X } from 'lucide-react'
+import { describeWhen } from '../lib/routines'
 import { useGroove } from '../lib/store'
 import { plain, previewOf } from '../lib/chat'
 import { Avatar } from './Avatar'
@@ -123,7 +124,7 @@ export function SearchPalette() {
       .map((file) => ({ kind: 'file', id: `f:${bot.profile}:${file.id}`, label: file.name, sub: bot.name, url: file.url }))) : []
     const routineHits: Hit[] = phone && (term || filter === 'Routines') ? visible.flatMap((bot) => (routines[bot.profile] ?? [])
       .filter((routine) => `${routine.name} ${bot.name}`.toLowerCase().includes(term))
-      .map((routine) => ({ kind: 'routine', id: `r:${bot.profile}:${routine.id}`, label: routine.name, sub: routine.schedule, bot }))) : []
+      .map((routine) => ({ kind: 'routine', id: `r:${bot.profile}:${routine.id}`, label: routine.name, sub: describeWhen(routine.schedule), bot }))) : []
     const categories: [string, Hit[]][] = [
       ['Bots', botHits],
       [phone ? 'Messages' : 'Chats', chatHits],

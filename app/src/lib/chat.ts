@@ -959,7 +959,7 @@ export function endLiveBubble(chat: ChatState): ChatState {
   return { ...chat, items, liveId: undefined }
 }
 
-/** A recipient's final reply belongs to the relay until a new turn or a user-facing prompt starts. */
+/** A recipient's turn belongs to the relay until a new turn or a user-facing prompt starts. */
 export function relayTurn(items: Item[], start: number): { end: number; reply?: AssistantItem } {
   let end = start + 1
   let reply: AssistantItem | undefined
@@ -1004,10 +1004,11 @@ export function foldRelays(items: Item[]): Item[] {
       if (!it.relayPrivate && !summaryFollows(items, i)) out.push({ id: it.id, kind: 'assistant', text: it.text, ts: it.ts })
       continue
     }
+    // The answer to a teammate goes back to the bot that asked, which tells Owner (Owner, 5 Dec 2026: "the response
+    // should come to the main bot only"). Here it stays inside the shared thread, which holds both bots' messages.
     const { end, reply } = relayTurn(items, i)
     out.push({ id: `rl-${it.id}`, kind: 'meta', variant: 'relay-thread', bots: [it.from], relay: 'request',
       count: reply ? 2 : 1, ts: it.ts })
-    if (reply && !privateRelay(it.text)) out.push(reply)
     i = end - 1
   }
   return out
