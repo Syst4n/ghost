@@ -63,6 +63,7 @@ export function useBotHoldMenu(bot: Bot) {
         { id: 'abilities', label: 'Abilities', icon: 'wrench' },
         { id: 'copy-id', label: 'Copy ID', icon: 'doc.on.doc' },
         { id: 'clear', label: 'Clear Chat', icon: 'trash' },
+        ...(bot.profile === 'default' ? [] : [{ id: 'delete', label: 'Delete Bot', icon: 'trash' }]),
       ])
     } else if (choice === 'read') {
       if (state.unread[bot.profile]) state.markRead(bot.profile)
@@ -80,6 +81,15 @@ export function useBotHoldMenu(bot: Bot) {
       void shareMessage(template).catch(() => {})
     } else if (choice === 'copy-id') {
       void copyMessage(bot.profile).then(() => state.say('ID copied'), () => state.say('Could not copy.'))
+    } else if (choice === 'delete') {
+      // Deleting is for good: the bot's chats, memory and routines go, and the other bots are told. Typing the name
+      // confirms it; a backup is kept on the PC.
+      const typed = window.prompt(`Delete ${bot.name} for good? Its chats, memory and routines are removed, and your other bots are told it no longer exists. A backup stays on your PC.\n\nType ${bot.name} to confirm.`)
+      if (typed === null) return
+      void hub.rest('/api/bots/delete', { profile: bot.profile, confirm: typed }).then(() => {
+        state.say(`${bot.name} was deleted.`)
+        void useGroove.getState().loadRoster()
+      }, (error: Error) => state.say(error.message))
     } else if (choice === 'clear') {
       if (!window.confirm(`Clear ${bot.name}'s chat? It is saved in the archive on your PC and a new empty chat starts. The bot keeps its memory.`)) return
       if (state.active === bot.profile && state.chats[bot.profile]?.sessionId) {
@@ -150,7 +160,7 @@ export function useBotHoldMenu(bot: Bot) {
           <div className="roster-hold-actions">
             {fallback.map((item) => {
               const Icon = icons[item.id as keyof typeof icons] ?? Folder
-              return <button key={item.id} type="button" className={item.id === 'hide' || item.id === 'clear' ? 'danger' : undefined} onPointerDown={() => { downOn.current = item.id }}
+              return <button key={item.id} type="button" className={item.id === 'hide' || item.id === 'clear' || item.id === 'delete' ? 'danger' : undefined} onPointerDown={() => { downOn.current = item.id }}
                 onClick={(event) => {
                   const started = downOn.current === item.id || event.detail === 0
                   downOn.current = ''

@@ -605,7 +605,9 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.thinking = true
       // The live status line shows what the step really does ("Opening zara.com", "Searching: white t-shirt"), like
       // the steps list; the phone showed only "Reading a page" over and over (Owner, 4 Dec 2026).
-      next.activity = (label && label.trim().slice(0, 140)) || activityFor(name, p.args ?? {})
+      // The running step's own words show in its group just above; the status line below only says work is going on,
+      // so the same step isn't shown twice (Owner, 4 Dec 2026).
+      next.activity = 'Working'
       break
     }
     case 'tool.complete': {

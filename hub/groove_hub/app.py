@@ -325,7 +325,9 @@ async def fill_last_seen() -> None:
     for row in await roster_rows():
         profile = row["name"]
         canon = row.get("canonical_session") if isinstance(row.get("canonical_session"), dict) else {}
-        if canon.get("preview") or profile in LAST_SEEN:
+        # Always read the chat's own last message: Hermes' canonical preview can be an older message of the same turn
+        # (Khamul's list row showed the first of its two last replies, Owner, 4 Dec 2026).
+        if profile in LAST_SEEN:
             continue
         with contextlib.suppress(Exception):
             bot = link(profile)
@@ -377,8 +379,8 @@ def _latest_preview(canon: dict, seen: dict, last: dict) -> dict:
             return float(value or 0)
         except (TypeError, ValueError):
             return 0.0
-    if seen.get("preview") and (not canon.get("preview") or when(seen.get("lastActive")) >= when(canon.get("last_active"))):
-        return {"preview": seen["preview"], "lastActive": seen.get("lastActive")}
+    if seen.get("preview"):  # the chat's real last message; Hermes' time can be newer (any activity), keep the later
+        return {"preview": seen["preview"], "lastActive": max(when(seen.get("lastActive")), when(canon.get("last_active"))) or None}
     return {"preview": canon.get("preview"), "lastActive": canon.get("last_active") or last.get("last_active")}
 
 
@@ -448,6 +450,66 @@ async def _set_job(profile: str, job: str) -> bool:
     if ok:
         await asyncio.to_thread(_refresh_prompts, profile)
     return ok
+
+
+def _drop_teammate(profile: str, name: str) -> list[str]:
+    """Take a deleted bot out of every other bot's SOUL (its "Teammates" line) and say it is gone, so no bot keeps
+    messaging it. Returns the bots whose SOUL changed."""
+    target = souls.HANDLE.get(profile, profile)
+    changed = []
+    for home in [HERMES_HOME, *sorted((HERMES_HOME / "profiles").glob("*"))]:
+        soul_file = home / "SOUL.md"
+        if not soul_file.is_file():
+            continue
+        text = soul_file.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        kept = [line for line in lines if f"(message_agent target: {target})" not in line]
+        if len(kept) != len(lines):
+            soul_file.write_text("\n".join(kept) + ("\n" if text.endswith("\n") else ""), encoding="utf-8")
+            changed.append(home.name)
+    return changed
+
+
+@guard
+async def delete_bot(request: Request) -> Response:
+    """Delete a bot for good (Owner, 4 Dec 2026): its Hermes profile, chats, memory and routines go, and the other
+    bots are told it no longer exists. A full export is kept first under GrooveBot/deleted-bots, so it can be
+    brought back with `hermes profile import`. Stanly (the default profile) can't be deleted."""
+    body = await request.json()
+    profile = str(body.get("profile") or "")
+    rows = {r["name"]: r for r in await roster_rows()}
+    if profile == "default" or profile not in rows:
+        return JSONResponse({"error": "That bot can't be deleted."}, status_code=400)
+    name = _meta_for(rows[profile], load_seed()).get("name") or profile.title()
+    if str(body.get("confirm") or "").strip().lower() != name.lower():
+        return JSONResponse({"error": f"Type {name} to confirm."}, status_code=400)
+    backups = STATE_DIR / "deleted-bots"
+    backups.mkdir(parents=True, exist_ok=True)
+    archive = backups / f"{profile}-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
+    code, out = await asyncio.to_thread(run_hermes, "profile", "export", profile, "-o", str(archive), timeout=600)
+    if code != 0 or not archive.is_file():
+        return JSONResponse({"error": f"Couldn't back up {name} first, so nothing was deleted. {out[-300:]}"}, status_code=502)
+    old = LINKS.pop(profile, None)
+    if old is not None:
+        with contextlib.suppress(Exception):
+            old.task.cancel()
+    code, out = await asyncio.to_thread(run_hermes, "profile", "delete", "-y", profile, timeout=300)
+    if code != 0:
+        return JSONResponse({"error": f"Hermes couldn't delete {name}: {out[-300:]}"}, status_code=502)
+    told = await asyncio.to_thread(_drop_teammate, profile, name)
+    with contextlib.suppress(OSError):
+        (AVATAR_DIR / f"{profile}.img").unlink()
+    LAST_SEEN.pop(profile, None)
+    connectors_changed(profile)
+    # Every bot reads this page, so one that remembers the old teammate learns it is gone.
+    with contextlib.suppress(Exception):
+        page = KNOWLEDGE / "team-changes.md"
+        line = f"- {time.strftime('%d %b %Y')}: {name} was deleted by Owner and no longer exists. Don't message it or hand it work.\n"
+        page.write_text((page.read_text(encoding="utf-8") if page.is_file() else "# Team changes\n\n") + line, encoding="utf-8")
+        await asyncio.to_thread(knowledge_index.rebuild, KNOWLEDGE)
+    await HUB.send({"type": "roster"})
+    log.info("deleted bot %s (%s); backup %s; teammates updated: %s", profile, name, archive, told)
+    return JSONResponse({"ok": True, "backup": str(archive), "told": told})
 
 
 @guard
@@ -585,7 +647,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 49
+NOTES_VERSION = 50
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -780,7 +842,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - Each bot has its own browser window and its own chat, so you can't see a page another bot has open.
 - Connectors (Gmail, Drive, Calendar, Notion...) are per bot: use only the ones connected for you. You can't see another bot's connectors; if Owner asks, say so and offer to ask that bot with `message_agent`.
 - If a job needs a connector that isn't signed in (Gmail, Drive, GitHub...), run `{botctl} signin <connector> "<why, in a few words>"`. Owner gets a Sign in card in your chat. Tell him in one line why, then wait for his next message before you use it. Never ask him for the password in chat.
-- If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For sign-ins, run the takeover command with --site followed by the HTTPS site address and the instruction in quotes. The app can then reopen the site when Owner taps the card. For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
+- If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). Use takeover with --site only for steps the login card can't do (a code, a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
 - If Owner asks for PC control, send a fresh card in that turn with `{botctl} takeover --desktop "Take control of your PC."` A browser does not need to be open. Once the command confirms the card was sent, tell Owner to tap **Take over**. If it fails, report the actual error.
 - When Owner only needs to SEE your browser or the PC, not control it ("show me", "what does it look like now", "send a screenshot"), run `{botctl} snapshot` (or `{botctl} snapshot --desktop` for the whole PC). It saves one picture and prints its path; write that path on its own line in your reply and Groove shows it in the chat. Use a snapshot for a quick look; keep takeover for when he must click, type or sign in himself.
 - If the connector isn't installed at all, say which one in one line. Owner can add it from Connectors in the app, or hand the job to a teammate who has it.
@@ -812,7 +874,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - For websites use the connector or browser tools and reuse the open tab. Use desktop controls for native apps.
 - Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
 - Never ask Owner to close Chrome or any other app, and never close them yourself.
-- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, sign in with your browser vault tool when the vault has a login for that site. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) When Owner asks to sign in himself or a login needs his input, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Groove browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
+- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) When a sign-in needs more than the login (a code, a robot check) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Groove browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
 - Use your own cronjob tool for routines. For reminders asked in this chat, use origin delivery, and confirm only after the tool returns a job ID.
 - A routine run should message Owner only with something he needs: a decision, a failure, or the result he asked for. Skip empty check-ins unless the routine says to always send.
 
@@ -3250,11 +3312,57 @@ async def _reload_mcp(profiles: list[str]) -> list[str]:
     return done
 
 
+# Connectors & Plugins took 2-14 s and sometimes hit the phone's 25 s limit (Owner, 4 Dec 2026): it asks Hermes for the
+# profile, the hosted account and the catalog on every open. The last answer per bot is kept: it shows at once and is
+# refreshed in the background; any change (toggle, install, remove, connect) drops it so the next open is fresh.
+_CONNECTORS: dict[str, tuple[float, dict]] = {}
+_CONNECTORS_BUSY: dict[str, asyncio.Task] = {}
+
+
+def connectors_changed(profile: str | None = None) -> None:
+    if profile:
+        _CONNECTORS.pop(profile, None)
+    else:
+        _CONNECTORS.clear()
+
+
+async def _connectors_fresh(profile: str) -> dict:
+    task = _CONNECTORS_BUSY.get(profile)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(_connectors_payload(profile))
+        _CONNECTORS_BUSY[profile] = task
+    data = await asyncio.shield(task)
+    _CONNECTORS[profile] = (time.time(), data)
+    return data
+
+
 @guard
 async def connectors_view(request: Request) -> Response:
+    profile = request.query_params.get("profile") or "default"
+    kept = _CONNECTORS.get(profile)
+    if kept and request.query_params.get("fresh") != "1":
+        if time.time() - kept[0] > 20:
+            task = asyncio.get_running_loop().create_task(_connectors_fresh(profile))
+            _BACKGROUND.add(task)
+            task.add_done_callback(_BACKGROUND.discard)
+        return JSONResponse(kept[1])
+    return JSONResponse(await _connectors_fresh(profile))
+
+
+def _drops_connectors(handler):
+    """A change on Connectors & Plugins: the kept lists are dropped before and after it."""
+    async def run(request: Request) -> Response:
+        connectors_changed()
+        try:
+            return await handler(request)
+        finally:
+            connectors_changed()
+    return run
+
+
+async def _connectors_payload(profile: str) -> dict:
     """Everything a bot can reach: its MCP servers and tool groups (from Hermes' profile), the hosted
     connectors on the account, and Hermes' MCP catalog."""
-    profile = request.query_params.get("profile") or "default"
     # Asked together rather than one after another, so a busy main connection costs one wait, not three.
     d, (hosted, hosted_error), catalog = await asyncio.gather(
         link("default").call("profiles.describe", {"name": profile}, timeout=60),
@@ -3278,7 +3386,7 @@ async def connectors_view(request: Request) -> Response:
         mine_default = await asyncio.to_thread(cached, "plugins:default", 60, lambda: _plugins("default"))
         plugins += [{**pl, "enabled": False, "status": "not added", "missing": True, "user": True}
                     for pl in mine_default if pl["name"] in sources and pl["name"] not in present]
-    return JSONResponse({
+    return {
         "plugins": sorted(plugins, key=lambda x: (not x.get("user"), not x["enabled"], x["name"])),
         "connectors": mine,
         "toolsets": [{"name": t.get("name"), "label": t.get("label") or t.get("name"), "enabled": bool(t.get("enabled")),
@@ -3287,7 +3395,7 @@ async def connectors_view(request: Request) -> Response:
         "hosted": hosted,
         "hostedError": hosted_error,
         "catalog": [c for c in catalog if c["name"] not in have],
-    })
+    }
 
 
 def _who_has(profiles: list[str]) -> list[dict]:
@@ -3809,6 +3917,96 @@ async def _botctl_fill_card(actor: str, site: str, rows: list[dict], address_hin
     return JSONResponse(out)
 
 
+LOGIN_CARD_S = 30 * 60  # a sign-in card can be filled for half an hour
+
+
+async def _login_port(actor: str) -> int | None:
+    return await asyncio.to_thread(takeover.browser_port, actor) or await asyncio.to_thread(takeover.shared_browser_port, actor)
+
+
+async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict]) -> Response:
+    """A bot reached a sign-in page. Driving the page and handing Owner the browser was slow (Owner, 4 Dec 2026: "the
+    bot is taking so much time to control the browser for logins"). Like Grok's Secure Form, the bot asks here:
+    a login saved in its vault for that site is typed in at once; otherwise Owner gets a sign-in card in the chat,
+    types the user name and password there, and the hub types them into the page. The bot never sees either."""
+    if not any(r["name"] == actor for r in rows):
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    try:
+        origin = vault.origin(site)
+    except vault.VaultError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    port = await _login_port(actor)
+    if not port:
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
+    try:
+        listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
+    except Exception:  # noqa: BLE001 - the card still works
+        listed = []
+    saved = next((i for i in listed if i.get("kind") == "login" and i.get("origin") == origin), None)
+    if saved is not None:
+        out = await asyncio.to_thread(hermes_vault_worker, actor,
+                                      {"action": "login", "id": saved["id"], "origin": origin, "port": port}, 90)
+        if not out.get("error") and out.get("filled"):
+            action_guard.audit(actor, "vault", "signed in", f"saved login {saved.get('label')} typed on {origin}")
+            return JSONResponse({"ok": True, **out, "next": (
+                "The saved login was typed in and sent. Look at the page: if it asks for a code or a confirmation, "
+                "send Owner a take-over card for that step; if the login was wrong, run this again without changing "
+                "anything and he gets a card to type it.")})
+        log.info("saved login on %s for %s did not fill: %s", origin, actor, out.get("error") or out)
+    card = {"id": secrets.token_hex(6), "kind": "login", "profile": actor, "slug": "", "url": "", "operation": None,
+            "site": origin, "reason": reason.strip()[:200], "at": time.time()}
+    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "note": (
+        f"Owner now sees a sign-in card for {origin} in your chat. He types his login there and it is typed into your "
+        "page for him; you never see it. Tell him in one line, then end your turn and wait. When he is done you get "
+        "a message: then look at the page and carry on.")})
+
+
+@guard
+async def vault_login(request: Request) -> Response:
+    """Owner filled a bot's sign-in card: {id, username, password, save}. The hub types them into the bot's sign-in
+    page (vault_worker "login") and, with save, keeps the login in the vault for that site so next time no card is
+    needed. The values are never logged or returned."""
+    body = await request.json()
+    card = next((c for c in SIGNINS if c["id"] == str(body.get("id") or "") and c.get("kind") == "login"), None)
+    if card is None or time.time() - card["at"] > LOGIN_CARD_S:
+        return JSONResponse({"error": "That sign-in card has expired. Ask the bot to try again."}, status_code=404)
+    if body.get("skip"):
+        card["done"] = "skipped"
+        await HUB.send({"type": "signin", **card})
+        return JSONResponse({"ok": True, "done": "skipped"})
+    username, password = str(body.get("username") or "").strip(), str(body.get("password") or "")
+    if not username and not password:
+        return JSONResponse({"error": "Enter the user name and the password."}, status_code=400)
+    port = await _login_port(card["profile"])
+    if not port:
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, card["profile"])}, status_code=409)
+    try:
+        out = await asyncio.to_thread(hermes_vault_worker, card["profile"],
+                                      {"action": "login", "origin": card["site"], "port": port,
+                                       "identifier": username, "password": password}, 90)
+    except Exception as exc:  # noqa: BLE001 - shown on the card; the message never carries a value
+        return JSONResponse({"error": f"Could not type it in: {type(exc).__name__}"}, status_code=502)
+    if out.get("error"):
+        return JSONResponse({"error": out["error"][:200]}, status_code=409)
+    saved_to: list[str] = []
+    if body.get("save") and username and password:
+        try:
+            saved = await vault.add({"kind": "login", "origin": card["site"],
+                                     "secret": {"username": username, "password": password}}, await _vault_bots())
+            saved_to = saved.get("saved") or []
+        except Exception as exc:  # noqa: BLE001 - the sign-in itself already went through
+            log.info("saving the login for %s failed: %s", card["site"], type(exc).__name__)
+    card.update(done="done", filled=out.get("filled") or [], saved=bool(saved_to))
+    action_guard.audit(card["profile"], "vault", "signed in",
+                       f"Owner's login typed on {card['site']} ({', '.join(card['filled'])})"
+                       + (" and saved to the vault" if saved_to else ""))
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "done": "done", "filled": card["filled"], "submitted": out.get("submitted", False),
+                         "saved": bool(saved_to), "note": out.get("note", "")})
+
+
 async def _botctl_snapshot(actor: str, rows: list[dict], mode: str = "browser") -> Response:
     """Save one picture of the bot's browser (or the whole PC) into its workspace, for the bot to show Owner
     in the chat without handing over control (Owner, 28 Nov 2026). It writes the returned path on its own line."""
@@ -4174,6 +4372,8 @@ async def botctl(request: Request) -> Response:
     if command == "pay":
         return await _botctl_pay(actor, str(body.get("url") or ""), str(body.get("target") or ""),
                                  str(body.get("value") or ""), rows)
+    if command == "login":
+        return await _botctl_login(actor, str(body.get("url") or ""), str(body.get("value") or ""), rows)
     if command == "fill-card":
         return await _botctl_fill_card(actor, str(body.get("url") or ""), rows, str(body.get("target") or ""))
     if command == "signin":
@@ -4847,6 +5047,21 @@ async def lifespan(_app):
         with contextlib.suppress(Exception):
             sub = await asyncio.to_thread(account_usage, "openai-codex")
             _cache["codex-usage"] = (time.monotonic(), sub)
+    async def connectors_warm() -> None:
+        # Connectors & Plugins opens at once for every bot: its lists are read right after start (three bots at a
+        # time) instead of at the end of the slow start-up chain, then kept fresh every 10 minutes.
+        await asyncio.sleep(5)
+        gate = asyncio.Semaphore(3)
+
+        async def one(profile: str) -> None:
+            async with gate:
+                with contextlib.suppress(Exception):
+                    await _connectors_fresh(profile)
+        while True:
+            with contextlib.suppress(Exception):
+                await asyncio.gather(*(one(r["name"]) for r in await roster_rows()))
+            await asyncio.sleep(600)
+    asyncio.get_running_loop().create_task(connectors_warm())
     asyncio.get_running_loop().create_task(notes_later())
 
     async def index_loop() -> None:
@@ -4919,6 +5134,7 @@ def create_app() -> Starlette:
             Route("/api/roster", roster_view),
             Route("/api/bots", update_bot, methods=["POST"]),
             Route("/api/bots/new", create_bot, methods=["POST"]),
+    Route("/api/bots/delete", delete_bot, methods=["POST"]),
             Route("/api/bots/models", bot_models, methods=["POST"]),
             Route("/api/bots/thinking", bot_thinking, methods=["POST"]),
             Route("/api/sections", update_sections, methods=["POST"]),
@@ -4959,18 +5175,18 @@ Route("/api/interim", interim_view),
             Route("/api/skills/delete", skill_delete, methods=["POST"]),
             Route("/api/connectors", connectors_view),
             Route("/api/connectors/overview", connectors_overview),
-            Route("/api/connectors/toggle", connectors_toggle, methods=["POST"]),
-            Route("/api/connectors/install", connectors_install, methods=["POST"]),
-            Route("/api/connectors/remove", connectors_remove, methods=["POST"]),
-            Route("/api/connectors/connect", connectors_connect, methods=["POST"]),
+            Route("/api/connectors/toggle", _drops_connectors(connectors_toggle), methods=["POST"]),
+            Route("/api/connectors/install", _drops_connectors(connectors_install), methods=["POST"]),
+            Route("/api/connectors/remove", _drops_connectors(connectors_remove), methods=["POST"]),
+            Route("/api/connectors/connect", _drops_connectors(connectors_connect), methods=["POST"]),
             Route("/api/signins", signins_view),
-            Route("/api/connectors/plugin", connectors_plugin, methods=["POST"]),
+            Route("/api/connectors/plugin", _drops_connectors(connectors_plugin), methods=["POST"]),
             Route("/api/connectors/plugin/setup", plugin_setup_view),
-            Route("/api/connectors/plugin/setup", plugin_setup_save, methods=["POST"]),
-            Route("/api/connectors/plugin/signin", plugin_signin, methods=["POST"]),
-            Route("/api/connectors/plugin/install", plugin_install_link, methods=["POST"]),
-            Route("/api/connectors/mcp/add", mcp_add_custom, methods=["POST"]),
-            Route("/api/connectors/mcp/connection", mcp_connection, methods=["POST"]),
+            Route("/api/connectors/plugin/setup", _drops_connectors(plugin_setup_save), methods=["POST"]),
+            Route("/api/connectors/plugin/signin", _drops_connectors(plugin_signin), methods=["POST"]),
+            Route("/api/connectors/plugin/install", _drops_connectors(plugin_install_link), methods=["POST"]),
+            Route("/api/connectors/mcp/add", _drops_connectors(mcp_add_custom), methods=["POST"]),
+            Route("/api/connectors/mcp/connection", _drops_connectors(mcp_connection), methods=["POST"]),
             Route("/api/models/sync", models_sync, methods=["POST"]),
             Route("/api/owner-facts", owner_facts_view, methods=["GET", "POST"]),
             Route("/api/owner-profile", owner_profile_view, methods=["GET", "POST"]),
@@ -5006,6 +5222,7 @@ Route("/api/interim", interim_view),
             Route("/api/takeover/preview", takeover_preview),
             Route("/api/signins/done", signins_done, methods=["POST"]),
             Route("/api/vault/allow", vault_allow, methods=["POST"]),
+            Route("/api/vault/login", vault_login, methods=["POST"]),
             Route("/api/vault/autopay", vault_autopay, methods=["POST"]),
             Route("/api/takeover/release", takeover_release, methods=["POST"]),
             WebSocketRoute("/api/takeover", takeover_ws),

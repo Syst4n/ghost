@@ -74,17 +74,23 @@ export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { co
  * kind "takeover" (botctl takeover): the bot wants him to drive its browser himself for a step (see takeover.ts).
  */
 export interface SignInCard {
-  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
+  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
   site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped'
   /** kind "pay" (botctl pay): the saved card's label, and the vault handle the bot got after Allow. */
   label?: string; handle?: string
   /** Under Owner's automatic limit (AED 200 / USD 50): allowed without a tap. */
   auto?: boolean
+  /** kind "login" (botctl login): which fields were typed into the page, and whether the login was saved to the vault. */
+  filled?: string[]; saved?: boolean
 }
 
 /** What the bot is told after Owner answers its "Use your card on <site>?" card. */
 export const payAllowed = (card: SignInCard) =>
   `Allowed: use my card on ${card.site} for ${card.reason}. Run botctl fill-card --site ${card.site} on the checkout page (not the browser vault tool), press pay once and tell me the result.`
+/** What the bot is told after Owner fills (or skips) its sign-in card. The login itself never goes in the chat. */
+export const LOGIN_DONE = (card: SignInCard) =>
+  `I typed my login into ${card.site ?? 'the sign-in page'} for you and it was sent. Check the page and carry on. If it asks for a code or a confirmation, send me a take-over card for that step.`
+export const LOGIN_SKIPPED = 'Skip the sign-in for now. Carry on without it and tell me what you could not do.'
 export const PAY_DENIED = 'Not now: do not pay. Leave the order as it is and tell me what is left.'
 
 /** A card update from the hub (answered on another device) replaces the copy we have. */
