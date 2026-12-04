@@ -55,7 +55,10 @@ export default function Takeover() {
   // in a corner until the keyboard forced a relayout). The header ~56 and the bottom bar ~70 are fixed.
   // Browser mode also has the back/reload/close toolbar (~44 + its gap) below the header.
   const chrome = 126 + (mode === 'browser' ? 54 : 0)
-  const area = { w: win.width, h: Math.max(240, win.height - insets.top - insets.bottom - chrome) }
+  const guess = { w: win.width, h: Math.max(240, win.height - insets.top - insets.bottom - chrome) }
+  // The real area once laid out (it differs from the guess when the toolbar or the keyboard changes the layout).
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null)
+  const area = box ?? guess
   const link = useRef<TakeoverLink | null>(null)
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   const drag = useRef({ x: 0, y: 0, lastY: 0, moved: false, sent: 0, at: 0 })
@@ -208,10 +211,16 @@ export default function Takeover() {
         </View>
       ) : null}
 
-      <View style={s.area}>
+      <View style={s.area} onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout
+        if (width > 0 && height > 0 && (!box || Math.abs(box.w - width) > 1 || Math.abs(box.h - height) > 1)) setBox({ w: width, h: height })
+      }}>
         {frame && shown ? (
-          <ScrollView key={mode} style={StyleSheet.absoluteFill} contentContainerStyle={s.zoomBox}
-            minimumZoomScale={1} maximumZoomScale={5} bouncesZoom centerContent bounces={false}
+          // A fixed box the size of the area, the picture centred in it. centerContent plus a growing box placed the
+          // picture off-centre, low and to the right (Owner, 4 Dec 2026); a new picture size or area starts at zoom 1.
+          <ScrollView key={`-x-x`} style={StyleSheet.absoluteFill}
+            contentContainerStyle={[s.zoomBox, { width: area.w, height: area.h }]}
+            minimumZoomScale={1} maximumZoomScale={5} bouncesZoom bounces={false}
             scrollEnabled={zoomed} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}
             scrollEventThrottle={32} onScroll={(e) => { const z = (e.nativeEvent.zoomScale ?? 1) > 1.02; if (z !== zoomed) setZoomed(z) }}>
             <View style={{ width: shown.w, height: shown.h }}
@@ -313,7 +322,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   addr: { flex: 1, height: 36, borderRadius: 18, paddingHorizontal: 14, justifyContent: 'center', backgroundColor: colors.surface2 },
   addrText: { color: colors.text2, fontSize: 13, padding: 0 },
   area: { flex: 1, overflow: 'hidden', backgroundColor: '#000' },
-  zoomBox: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
+  zoomBox: { alignItems: 'center', justifyContent: 'center' },
   wait: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
   waitText: { color: colors.mediaMuted, fontSize: 15, textAlign: 'center' },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 28 },
