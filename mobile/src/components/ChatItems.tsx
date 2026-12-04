@@ -31,7 +31,7 @@ import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, 
 /** New messages rise a little and fade in with a soft spring; history and Reduce Motion skip it. */
 
 /** A long message (a pasted prompt, a long reply) shows its first lines, then "Show more", as in Grok. */
-const CLAMP = { mine: 240, theirs: 420 }
+const CLAMP = { mine: 600, theirs: 960 } // heights in points; shorter messages show in full (Owner, 5 Dec 2026)
 
 /**
  * The chat list keeps a message steady while it opens or closes: opening keeps its first line where it was,
@@ -45,9 +45,11 @@ export const LatestPages = createContext<Map<string, string>>(new Map())
 
 const STEP = 1600 // each Show more opens about this much more (some 60 lines), so one reply can't take over the chat
 
-/** A rough height for a text before it draws: about 36 characters and 23 points per line in a bubble. */
+/** A rough height for a text before it draws, on the low side (46 characters and 22 points per line, a link's
+ *  address not counted): a guess that runs high put "Show more" under a message that had nothing more. */
 function guessHeight(text: string) {
-  return text.split('\n').reduce((h, line) => h + Math.max(1, Math.ceil(line.length / 36)) * 23, 0)
+  const shown = text.replace(/\]\([^)\s]*\)/g, ']').replace(/https?:\/\/\S{30,}/g, 'link')
+  return shown.split('\n').reduce((h, line) => h + Math.max(1, Math.ceil(line.length / 46)) * 22, 0)
 }
 
 /**
