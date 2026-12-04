@@ -43,6 +43,11 @@ DB_FILE = SHARED_DIR / "audit.db"
 # browser and desktop tools wait. The lease ends by itself at "until" so a lost app can't lock a bot out.
 TAKEOVER_DIR = SHARED_DIR / "takeover"
 BROWSER_LEASE = "_shared_browser"
+# A bot that hands a task to a teammate waits for the answer instead of doing the same work itself, and reports the
+# answer instead of redoing it. HANDOFF_DIR remembers, per bot, the turn in which it handed something off.
+HANDOFF_DIR = SHARED_DIR / "handoff"
+RESEARCH_TOOL = re.compile(r"^(web_search|web_extract|x_search|delegate_task|browser\w*|computer\w*)$", re.I)
+RUN_TOOLS = ("terminal", "shell", "bash", "powershell", "execute_command", "execute_code", "code")
 DESKTOP_LEASE = "_desktop"  # lease name while Owner drives the whole PC: every bot's computer tools wait
 
 MODES = ("ask", "allow", "block")
@@ -386,7 +391,77 @@ def takeover_until(profile: str) -> float:
     return until if until > time.time() else 0.0
 
 
-def decide(profile: str, tool: str, args) -> dict | None:
+def _hermes_home(profile: str) -> Path:
+    local = os.environ.get("LOCALAPPDATA")
+    root = Path(os.environ.get("GROOVE_HERMES_ROOT") or (Path(local) / "hermes" if local else Path.home() / ".hermes"))
+    return root if profile in ("", "default") else root / "profiles" / profile
+
+
+def turn_ask(profile: str, session: str) -> str:
+    """The message that started the current turn of a bot's session, read from Hermes' own transcript ('' if unknown)."""
+    db = _hermes_home(profile) / "state.db"
+    if not session or not db.is_file():
+        return ""
+    try:
+        conn = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            row = conn.execute("SELECT content FROM messages WHERE session_id=? AND role='user' AND "
+                               "content NOT LIKE '[CONTEXT COMPACTION%' ORDER BY id DESC LIMIT 1", (session,)).fetchone()
+        finally:
+            conn.close()
+    except (sqlite3.Error, ValueError):
+        return ""
+    return str(row[0] or "") if row else ""
+
+
+def teammate_answered(ask: str) -> bool:
+    """True when a turn was started by Hermes' notice that a teammate answered a `message_agent` request."""
+    if not ask.startswith("[IMPORTANT: Background process") or not re.search(r"bots[\\/]+dm_\w+\.py", ask):
+        return False
+    outcome = re.search(r'"outcome":\s*"((?:[^"\\]|\\.)*)"', ask)
+    return bool(outcome and re.search(r"\banswered\.", outcome.group(1)))  # "never answered: why" has no full stop
+
+
+def handoff(profile: str, tool: str, args, session: str, turn: str) -> dict | None:
+    """Remember a hand-off, and stop the bot doing (or redoing) the handed-off work itself."""
+    low = (tool or "").lower()
+    path = HANDOFF_DIR / f"{profile}.json"
+    args = args if isinstance(args, dict) else {}
+    if low == "message_agent":
+        wants = str(args.get("expects_reply", True)).strip().lower() not in ("false", "0", "no")
+        if wants and not args.get("cancel") and session and turn:
+            try:
+                HANDOFF_DIR.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({"session": session, "turn": turn, "to": str(args.get("target") or "")[:120]}),
+                                encoding="utf-8")
+            except OSError:
+                pass
+        return None
+    research = bool(RESEARCH_TOOL.match(low))
+    command = str(args.get("command") or args.get("cmd") or "")
+    runs = low in RUN_TOOLS and not (BOTCTL_RUN.match(command) and "\n" not in command
+                                     and not SHELL_CHAIN.search(BOTCTL_RUN.sub("", command, count=1)))
+    if not session or not (research or runs):
+        return None
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    if turn and isinstance(saved, dict) and saved.get("session") == session and saved.get("turn") == turn:
+        audit(profile, "handoff", "blocked (waiting for a teammate)", f"use {tool} after handing off to {saved.get('to')}", tool)
+        return {"action": "block", "message": f"Groove: you handed this to {saved.get('to') or 'a teammate'}, so don't "
+                                              "do it yourself too. Their answer comes back to you. Tell the user in one "
+                                              "short line who has it and end your turn now. (If the hand-off returned an "
+                                              "error, fix it and send it again, or tell the user.)"}
+    if research and teammate_answered(turn_ask(profile, session)):
+        audit(profile, "handoff", "blocked (teammate answered)", f"use {tool} to redo a teammate's work", tool)
+        return {"action": "block", "message": "Groove: your teammate answered. Don't search, browse or re-check it "
+                                              "yourself: give the user their result now, in your own words, as theirs. "
+                                              "If something is missing, say so, or ask that teammate again."}
+    return None
+
+
+def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> dict | None:
     """The hook's answer for one tool call (None = let it run without comment)."""
     low_tool = (tool or "").lower()
     controls = "browser" in low_tool or low_tool.startswith("computer")
@@ -402,6 +477,9 @@ def decide(profile: str, tool: str, args) -> dict | None:
             audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the browser", tool)
             return {"action": "block", "message": "Groove: Owner is using your browser right now (take-over). Don't use the "
                                                   "browser until his next message says he's done. Tell him what you were about to do."}
+    waiting = handoff(profile, tool, args, session, turn)
+    if waiting:
+        return waiting
     state = _load_state()
     if abilities(profile, state).get("setup") == "read-only":
         text = _text(args)
@@ -460,7 +538,9 @@ def main() -> int:
         return 0
     profile = str(payload.get("profile") or "default")
     try:
-        answer = decide(profile, str(payload.get("tool_name") or ""), payload.get("tool_input"))
+        extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+        answer = decide(profile, str(payload.get("tool_name") or ""), payload.get("tool_input"),
+                        str(payload.get("session_id") or ""), str(extra.get("turn_id") or ""))
     except Exception as exc:  # noqa: BLE001 - a guard bug asks the user rather than silently allowing
         answer = {"action": "block", "message": f"Groove's action guard failed ({type(exc).__name__})."}
     if answer:
