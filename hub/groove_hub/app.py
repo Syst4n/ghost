@@ -5159,14 +5159,29 @@ async def lifespan(_app):
                 LOGIN_SYNC.update(await asyncio.to_thread(login_sync.sync, HERMES_HOME, STATE_DIR / "login-master"))
             except Exception as exc:  # noqa: BLE001
                 log.warning("sign-in sync failed: %s", exc)
-            try:  # the shared browser's sign-ins, backed up and put back after a reset (login_keeper.py)
-                LOGIN_SYNC["keeper"] = await asyncio.to_thread(
-                    login_keeper.keep, takeover.shared_browser_port("default"), STATE_DIR / "login-backup")
-            except Exception as exc:  # noqa: BLE001
-                log.warning("sign-in backup failed: %s", exc)
             await asyncio.sleep(180)
     _BACKGROUND.add(logins_task := asyncio.get_running_loop().create_task(logins_loop()))
     logins_task.add_done_callback(_BACKGROUND.discard)
+
+    async def signin_keeper_loop() -> None:
+        """The shared browser's sign-ins, saved every few seconds and put back the moment it is opened again after
+        being closed or reset (login_keeper.py)."""
+        seen, saved_at, failed = "", 0.0, ""
+        while True:
+            await asyncio.sleep(2)
+            try:
+                port = await asyncio.to_thread(takeover.shared_browser_port, "default")
+                run = await asyncio.to_thread(login_keeper.run_id, port)
+                if run == seen and time.monotonic() - saved_at < 5:
+                    continue
+                LOGIN_SYNC["keeper"] = await asyncio.to_thread(login_keeper.keep, port, STATE_DIR / "login-backup")
+                seen, saved_at, failed = run, time.monotonic(), ""
+            except Exception as exc:  # noqa: BLE001 - e.g. the browser closed mid-round
+                if str(exc) != failed:
+                    failed = str(exc)
+                    log.warning("sign-in backup failed: %s", exc)
+    _BACKGROUND.add(signin_task := asyncio.get_running_loop().create_task(signin_keeper_loop()))
+    signin_task.add_done_callback(_BACKGROUND.discard)
     log.info("Ghost Hub %s on http://%s:%s (Hermes home %s)", HUB_VERSION,
              os.environ.get("GROOVE_HUB_HOST", "127.0.0.1"), os.environ.get("GROOVE_HUB_PORT", "7430"), HERMES_HOME)
     yield

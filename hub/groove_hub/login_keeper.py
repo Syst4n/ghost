@@ -5,11 +5,15 @@ Every bot browses in one shared Chrome (`~/.groovebot/browser/shared`). Its sign
 older Chrome build opened the profile (a "downgrade" makes Chrome wipe it; abilities.pin_shared_browser now pins one
 build), and a profile can also be lost to a crash, a Chrome update or a Hermes update that recreates the folder.
 
-While that Chrome is open, this saves its cookies every few minutes (read over DevTools, so it works while Chrome
+Closing the browser also signs out of sites that use "session cookies": Chrome throws those away when it exits
+(Owner, 5 Dec 2026: "if i close the bots browser not to reset and login again to everything").
+
+While that Chrome is open, this saves its cookies every few seconds (read over DevTools, so it works while Chrome
 holds its files) into `%LOCALAPPDATA%/GrooveBot/login-backup/cookies.bin`, encrypted for this Windows user with
-DPAPI, as Chrome's own store is. When the live browser suddenly has far fewer sign-ins than the backup (a reset),
-the missing cookies are put back, so the bots stay signed in. A site Owner signs out of on purpose loses only its own
-cookies, which the backup drops the next round because a backup only grows when the browser looks healthy.
+DPAPI, as Chrome's own store is. When the browser has been closed and opened again, or suddenly has far fewer
+sign-ins than the backup (a reset), the cookies it lost are put back, session cookies included. Signing out of a
+site while the browser is open stays signed out: the next save no longer has those cookies. A site that ends the
+sign-in on its own server (many banks) still asks again.
 """
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ import os
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 log = logging.getLogger("groove.logins")
 
@@ -55,11 +60,24 @@ def _sites(cookies: list[dict]) -> set[str]:
     return {str(c.get("domain") or "").lstrip(".") for c in cookies if not c.get("session")}
 
 
+def _browser_url(port: int) -> str:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=3) as r:  # noqa: S310 - loopback
+        return json.loads(r.read())["webSocketDebuggerUrl"]
+
+
+def run_id(port: int | None) -> str:
+    """Which launch of the browser answers on this port ('' when none): every launch gets its own DevTools address."""
+    if not port:
+        return ""
+    try:
+        return urlsplit(_browser_url(port)).path
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 def _browser_call(port: int, method: str, params: dict | None = None) -> dict:
     from websockets.sync.client import connect
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=3) as r:  # noqa: S310 - loopback
-        ws_url = json.loads(r.read())["webSocketDebuggerUrl"]
-    with connect(ws_url, open_timeout=5, max_size=None) as ws:
+    with connect(_browser_url(port), open_timeout=5, max_size=None, proxy=None) as ws:
         ws.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -71,40 +89,73 @@ def _browser_call(port: int, method: str, params: dict | None = None) -> dict:
     raise TimeoutError(method)
 
 
-def load(backup: Path) -> list[dict]:
+def _read(backup: Path) -> dict:
     try:
-        return json.loads(_dpapi(backup.read_bytes(), protect=False).decode("utf-8")).get("cookies") or []
+        return json.loads(_dpapi(backup.read_bytes(), protect=False).decode("utf-8"))
     except (OSError, ValueError):
-        return []
+        return {}
+
+
+def load(backup: Path) -> list[dict]:
+    return _read(backup).get("cookies") or []
+
+
+def _key(cookie: dict) -> tuple:
+    return (cookie.get("name"), cookie.get("domain"), cookie.get("path"),
+            json.dumps(cookie.get("partitionKey"), sort_keys=True))
+
+
+def _param(cookie: dict) -> dict:
+    """A cookie as Storage.setCookies takes it. A session cookie carries no expiry."""
+    return {k: cookie[k] for k in COOKIE_FIELDS if k in cookie and not (k == "expires" and cookie.get("session"))}
+
+
+def _put_back(port: int, cookies: list[dict]) -> int:
+    put = 0
+    for i in range(0, len(cookies), 200):
+        batch = [_param(c) for c in cookies[i:i + 200]]
+        try:
+            _browser_call(port, "Storage.setCookies", {"cookies": batch})
+            put += len(batch)
+        except Exception:  # noqa: BLE001 - one cookie Chrome refuses must not lose the other 199
+            for one in batch:
+                with contextlib.suppress(Exception):
+                    _browser_call(port, "Storage.setCookies", {"cookies": [one]})
+                    put += 1
+    return put
 
 
 def keep(port: int | None, backup_dir: Path) -> dict:
-    """One round: back up a healthy browser's cookies, or put the backup back into a browser that was reset."""
-    if not port:
+    """One round: put back what a closed or reset browser lost, then save what the browser has now."""
+    run = run_id(port)
+    if not run:
         return {"at": time.time(), "state": "browser closed"}
     live = _browser_call(port, "Storage.getCookies").get("cookies") or []
     backup = backup_dir / "cookies.bin"
-    saved = load(backup)
+    stored = _read(backup)
     now = time.time()
-    saved = [c for c in saved if c.get("session") or not c.get("expires") or c["expires"] < 0 or c["expires"] > now]
+    saved = [c for c in stored.get("cookies") or []
+             if c.get("session") or not c.get("expires") or c["expires"] < 0 or c["expires"] > now]
     live_sites, saved_sites = _sites(live), _sites(saved)
-    report: dict = {"at": now, "sites": len(live_sites), "backed_up_sites": len(saved_sites)}
-    if len(saved_sites) >= MIN_SITES and len(live_sites) < RESET_SHARE * len(saved_sites):
-        have = {(c.get("name"), c.get("domain"), c.get("path")) for c in live}
-        missing = [{k: c[k] for k in COOKIE_FIELDS if k in c and not (k == "expires" and c.get("session"))}
-                   for c in saved if not c.get("session") and (c.get("name"), c.get("domain"), c.get("path")) not in have]
-        put = 0
-        for i in range(0, len(missing), 200):
-            with contextlib.suppress(Exception):
-                _browser_call(port, "Storage.setCookies", {"cookies": missing[i:i + 200]})
-                put += len(missing[i:i + 200])
-        log.warning("shared browser looked reset (%d sites, backup %d): put back %d cookies",
-                    len(live_sites), len(saved_sites), put)
-        report.update(state="restored", restored=put)
+    reopened = bool(stored.get("browser")) and stored["browser"] != run
+    reset = len(saved_sites) >= MIN_SITES and len(live_sites) < RESET_SHARE * len(saved_sites)
+    report: dict = {"at": now, "sites": len(live_sites), "backed_up_sites": len(saved_sites), "state": "backed up"}
+    if reopened or reset:
+        have = {_key(c) for c in live}
+        missing = [c for c in saved if _key(c) not in have]
+        if missing:
+            put = _put_back(port, missing)
+            if not put:  # leave the backup as it is and try again next round
+                raise RuntimeError(f"could not put back {len(missing)} cookies")
+            log.warning("shared browser %s: put back %d of %d cookies", "was reset" if reset else "was reopened",
+                        put, len(missing))
+            report.update(state="restored", restored=put)
+            live = _browser_call(port, "Storage.getCookies").get("cookies") or []
+            report["sites"] = len(_sites(live))
+    if stored.get("browser") == run and stored.get("cookies") == live:
         return report
     backup_dir.mkdir(parents=True, exist_ok=True)
     tmp = backup.with_suffix(".tmp")
-    tmp.write_bytes(_dpapi(json.dumps({"saved": now, "cookies": live}).encode("utf-8"), protect=True))
+    tmp.write_bytes(_dpapi(json.dumps({"saved": now, "browser": run, "cookies": live}).encode("utf-8"), protect=True))
     os.replace(tmp, backup)
-    report["state"] = "backed up"
     return report
