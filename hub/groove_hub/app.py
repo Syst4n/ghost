@@ -50,6 +50,8 @@ from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLA
                      load_seed, profile_home)
 from .hermes import HUB, LINKS, account_usage, complete, link, profile_model, run_hermes, save_env_key
 from .hermes import vault_worker as hermes_vault_worker
+from . import mcp_repair
+from .config import HERMES_AGENT
 
 log = logging.getLogger("groove.hub")
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "tailscale-user-login", "forwarded")
@@ -676,7 +678,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 52
+NOTES_VERSION = 53
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -853,6 +855,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
 - Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Groove blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
+- Saving something Owner tells you (a preset, a mode, a rule, a reminder of how he likes things) is yours: save it yourself, don't send it to another bot. When he asks you to run a mode or routine that mixes areas, you run it: do your own steps first, then message only the specialist who owns the remaining part (lights go straight to the bot that owns the lights), never through a third bot.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
@@ -3326,6 +3329,27 @@ async def share_signins_everywhere() -> list[str]:
     return changed
 
 
+async def _rejoin_servers(profile: str, servers: list[str]) -> None:
+    """Make a running Hermes pick up a repaired tool server. A server that failed is parked with its old command
+    and a plain reload keeps it, so each one is switched off, reloaded, switched back on and reloaded again."""
+    params: dict = {"confirm": True}
+    with contextlib.suppress(Exception):
+        bot = link(profile)
+        listed = (await bot.call("session.list", {"title": BOT_CHAT_TITLE, "include_hidden": True})).get("sessions") or []
+        params["session_id"] = (await bot.call("session.resume", {"session_id": listed[0]["id"]}, timeout=60))["session_id"]
+    for server in servers:
+        try:
+            for enabled in ("false", "true"):
+                code, output = await asyncio.to_thread(run_hermes, "-p", profile, "config", "set",
+                                                       f"mcp_servers.{server}.enabled", enabled)
+                if code:
+                    raise RuntimeError(output[-200:])
+                with contextlib.suppress(Exception):  # a different server that can't connect is reported here too
+                    await link(profile).call("reload.mcp", dict(params), timeout=120)
+        except Exception as exc:  # noqa: BLE001 - the next Hermes start reads the repaired file anyway
+            log.warning("could not reconnect %s for %s: %s", server, profile, str(exc)[:200])
+
+
 async def _reload_mcp(profiles: list[str]) -> list[str]:
     """Hermes reconnects a bot's MCP servers (new tokens, a new server). Done on the bot's own connection: on the
     default profile's it is refused while one of Stanly's servers can't connect (25 Nov 2026)."""
@@ -5090,6 +5114,12 @@ async def lifespan(_app):
                 with contextlib.suppress(Exception):
                     await _connectors_fresh(profile)
         while True:
+            # A Hermes update can leave a bot's local tools pointing at a Python that is gone (Luma lost the lights).
+            with contextlib.suppress(Exception):
+                if fixed := await asyncio.to_thread(mcp_repair.repair, HERMES_HOME, HERMES_AGENT):
+                    log.warning("repaired tool server paths for: %s", ", ".join(fixed))
+                    for profile, servers in fixed.items():
+                        await _rejoin_servers(profile, servers)
             with contextlib.suppress(Exception):
                 await asyncio.gather(*(one(r["name"]) for r in await roster_rows()))
             await asyncio.sleep(600)
