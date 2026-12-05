@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { Avatar } from './Avatar'
 import { Markdown } from './Markdown'
 import { relayLines } from '../lib/relay'
+import { AHEAD_SCREENS, initialHidden, rowsForScreens } from '../lib/chatWindow'
 
 export interface RelayPair {
   a: string
@@ -34,6 +35,64 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
   const name = (p: string) => bots.find((x) => x.profile === p)?.name ?? p
   const color = (p: string) => bots.find((x) => x.profile === p)?.color
 
+  // Opens at the newest message like a bot chat; older ones are added as the reader scrolls up (lib/chatWindow).
+  const scroller = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const [hidden, setHidden] = useState<number | null>(null)
+  const start = Math.min(hidden ?? initialHidden(lines.length), lines.length)
+  const rendered = start ? lines.slice(start) : lines
+  const anchor = useRef<{ el: Element; top: number } | null>(null)
+  const toBottom = useCallback(() => {
+    const el = scroller.current
+    if (el) el.scrollTop = el.scrollHeight - el.clientHeight
+  }, [])
+  useLayoutEffect(() => {
+    stick.current = true
+    anchor.current = null
+    setHidden(null)
+  }, [pair.a, pair.b])
+  useLayoutEffect(() => {
+    if (stick.current) toBottom()
+  }, [lines, toBottom])
+  useEffect(() => {
+    if (hidden === null && lines.length) setHidden(start)
+  }, [hidden, lines.length, start])
+  const loadOlder = useCallback(() => {
+    const el = scroller.current
+    const body = inner.current
+    if (!el || !body || !start || anchor.current || hidden === null || !el.clientHeight) return
+    if (el.scrollTop > AHEAD_SCREENS * el.clientHeight) return
+    const first = body.firstElementChild
+    if (first) anchor.current = { el: first, top: first.getBoundingClientRect().top }
+    setHidden(Math.max(0, start - rowsForScreens(rendered.length, body.scrollHeight, el.clientHeight)))
+  }, [start, hidden, rendered.length])
+  // Older rows went in above: keep the row the reader was looking at where it was, then check again.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    const held = anchor.current
+    anchor.current = null
+    if (el && held && !stick.current) {
+      const moved = held.el.getBoundingClientRect().top - held.top
+      if (Math.abs(moved) > 0.5) el.scrollTop += moved
+    }
+    loadOlder()
+  }, [start, loadOlder])
+  // Pictures and cards that finish loading must not push the newest message out of view.
+  useEffect(() => {
+    if (!inner.current) return
+    const ro = new ResizeObserver(() => { if (stick.current) toBottom() })
+    ro.observe(inner.current)
+    if (scroller.current) ro.observe(scroller.current)
+    return () => ro.disconnect()
+  }, [toBottom])
+  const onScroll = () => {
+    const el = scroller.current
+    if (!el) return
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    loadOlder()
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -42,10 +101,10 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
 
   return (
     <div className="relay-view">
-      <div className="transcript scroll relay-scroll">
-        <div className="transcript-inner">
+      <div className="transcript scroll relay-scroll" ref={scroller} onScroll={onScroll}>
+        <div className="transcript-inner" ref={inner}>
           {!lines.length && <div className="empty-note center">No messages between {name(pair.a)} and {name(pair.b)} yet.</div>}
-          {lines.map((l) => {
+          {rendered.map((l) => {
             const bot = bots.find((x) => x.profile === l.from)
             return (
               <div key={l.id} className="msg incoming relay-msg">
