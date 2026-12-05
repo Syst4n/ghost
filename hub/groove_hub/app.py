@@ -678,7 +678,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 53
+NOTES_VERSION = 54
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -855,7 +855,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
 - Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Groove blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
-- Saving something Owner tells you (a preset, a mode, a rule, a reminder of how he likes things) is yours: save it yourself, don't send it to another bot. When he asks you to run a mode or routine that mixes areas, you run it: do your own steps first, then message only the specialist who owns the remaining part (lights go straight to the bot that owns the lights), never through a third bot.
+- One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
