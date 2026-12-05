@@ -4,8 +4,9 @@
  * Opened from "Messaged X" / "Message from X" in a chat. `by` is the bot that started the exchange, so
  * Annatar messaging WitchKing and WitchKing messaging Annatar are two separate conversations.
  */
-import { useMemo, useRef } from 'react'
-import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { useMemo } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
+import { FlashList } from '@shopify/flash-list'
 import { router, useLocalSearchParams } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -20,6 +21,8 @@ import { Markdown } from '../components/Markdown'
 import { size, useColors, themedStyles } from '../theme'
 
 const GAP_S = 30 * 60
+const FROM_BOTTOM = { startRenderingFromBottom: true, autoscrollToBottomThreshold: 0.2 }
+const Gap = () => <View style={{ height: 10 }} />
 
 export default function Relay() {
   const colors = useColors()
@@ -33,19 +36,21 @@ export default function Relay() {
   const name = (p: string) => bot(p)?.name ?? p
   const first = by || a
   const second = first === a ? b : a
-  const list = useRef<ScrollViewInstance>(null)
   const head = insets.top + 6 + size.button + 12
   const one = bot(first)
   const two = bot(second)
 
   return (
     <View style={s.screen}>
-      <ScrollView ref={list} style={s.list} contentContainerStyle={[s.content, { paddingTop: head + 8, paddingBottom: insets.bottom + 84 }]}
-        onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })} showsVerticalScrollIndicator={false}>
-        {!lines.length && <Text style={s.empty}>No messages between {name(first)} and {name(second)} yet.</Text>}
-        {lines.map((l, i) => {
+      {/* Opens at the newest message; older rows are drawn as you scroll up, as in a bot chat. */}
+      <FlashList style={s.list} data={lines} keyExtractor={(l) => l.id} showsVerticalScrollIndicator={false}
+        maintainVisibleContentPosition={FROM_BOTTOM}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingTop: head + 8, paddingBottom: insets.bottom + 84 }}
+        ItemSeparatorComponent={Gap}
+        ListEmptyComponent={<Text style={s.empty}>No messages between {name(first)} and {name(second)} yet.</Text>}
+        renderItem={({ item: l, index }) => {
           const who = bot(l.from)
-          const prev = lines[i - 1]
+          const prev = lines[index - 1]
           const showTime = !!l.ts && (!prev?.ts || l.ts - prev.ts > GAP_S)
           return (
             <View key={l.id}>
@@ -57,8 +62,7 @@ export default function Relay() {
               </View>
             </View>
           )
-        })}
-      </ScrollView>
+        }} />
 
       <LinearGradient colors={[colors.bg, colors.bg + 'f0', colors.bg + '00']} locations={[0, 0.6, 1]} style={[s.fade, { height: head + 20 }]} pointerEvents="none" />
       <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
@@ -85,7 +89,6 @@ export default function Relay() {
 const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   list: { flex: 1 },
-  content: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 12, gap: 10 },
   empty: { color: colors.text4, fontSize: 15, textAlign: 'center', marginBottom: 40 },
   time: { color: colors.text3, fontSize: 13, textAlign: 'center', marginTop: 8, marginBottom: 12 },
   name: { color: colors.text3, fontSize: 13, marginLeft: 40, marginBottom: 4 },
