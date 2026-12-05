@@ -17,6 +17,7 @@ import threading
 from typing import Any
 
 from .config import HERMES_AGENT, HERMES_EXE, ROOT, add_hermes_to_path, profile_home
+from .transcript import visible_messages
 
 add_hermes_to_path()
 
@@ -169,6 +170,8 @@ class GatewayLink:
                 self.attached.add(fresh)
                 if sid and fresh != sid:
                     self.moved[sid] = fresh
+        if method in ("session.resume", "session.history") and isinstance(result, dict) and isinstance(result.get("messages"), list):
+            result = {**result, "messages": visible_messages(result["messages"])}
         return result
 
     def _gone(self) -> bool:
