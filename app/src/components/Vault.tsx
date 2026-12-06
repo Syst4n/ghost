@@ -7,6 +7,7 @@ import { usePhoneLayout } from '../lib/phoneLayout'
 import { Dialog } from './NewBotDialog'
 import { SiteIcon } from './Cards'
 import { VAULT_FIELDS, VAULT_KINDS, formatExpiry, groupCard, vaultBody, vaultBotsText, vaultDetail, type VaultItem, type VaultKind, type VaultView } from '../lib/vault'
+import { ask } from '../lib/ask'
 
 const ICONS: Record<VaultKind, React.ReactNode> = { login: <KeyRound size={16} />, card: <CreditCard size={16} />, contact: <User size={16} /> }
 type VaultFilter = 'all' | 'login' | 'card' | 'more'
@@ -53,7 +54,7 @@ export function VaultSettings() {
   }, [view, filter, query])
 
   const remove = async (item: VaultItem) => {
-    if (!window.confirm(`Remove “${item.label}” from every bot? Bots can't use it after this.`)) return
+    if (!await ask(`Remove “${item.label}” from every bot? Bots can't use it after this.`, { confirm: 'Remove', danger: true })) return
     setBusyKey(item.key)
     try { setView(await hub.rest<VaultView>('/api/vault/item/delete', { key: item.key })) }
     catch (e) { say(`Not removed: ${(e as Error).message}`) }

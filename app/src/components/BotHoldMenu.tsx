@@ -10,6 +10,7 @@ import { useGroove } from '../lib/store'
 import type { Bot } from '../types'
 import { Avatar } from './Avatar'
 import { Dialog } from './NewBotDialog'
+import { ask } from '../lib/ask'
 
 const icons = { read: MessageCircle, pin: Pin, move: Folder, share: Share, hide: EyeOff, more: MoreHorizontal, profile: UserRound, abilities: Wrench, 'copy-id': Copy, clear: Trash2 }
 
@@ -42,9 +43,9 @@ export function useBotHoldMenu(bot: Bot) {
     presenting.current = false
     if (!alive.current) return
     if (choice === undefined) { shownAt.current = Date.now(); downOn.current = ''; setFallback(items) }
-    else if (choice) act(choice)
+    else if (choice) void act(choice)
   }
-  const act = (choice: string) => {
+  const act = async (choice: string) => {
     setFallback(undefined)
     phoneHaptic()
     const state = useGroove.getState()
@@ -84,14 +85,13 @@ export function useBotHoldMenu(bot: Bot) {
     } else if (choice === 'delete') {
       // Deleting is for good: the bot's chats, memory and routines go, and the other bots are told. Typing the name
       // confirms it; a backup is kept on the PC.
-      const typed = window.prompt(`Delete ${bot.name} for good? Its chats, memory and routines are removed, and your other bots are told it no longer exists. A backup stays on your PC.\n\nType ${bot.name} to confirm.`)
-      if (typed === null) return
-      void hub.rest('/api/bots/delete', { profile: bot.profile, confirm: typed }).then(() => {
+      if (!await ask(`Delete ${bot.name} for good? Its chats, memory and routines are removed, and your other bots are told it no longer exists. A backup stays on your PC. Type ${bot.name} to confirm.`, { confirm: 'Delete', danger: true, typed: bot.name })) return
+      void hub.rest('/api/bots/delete', { profile: bot.profile, confirm: bot.name }).then(() => {
         state.say(`${bot.name} was deleted.`)
         void useGroove.getState().loadRoster()
       }, (error: Error) => state.say(error.message))
     } else if (choice === 'clear') {
-      if (!window.confirm(`Clear ${bot.name}'s chat? It is saved in the archive on your PC and a new empty chat starts. The bot keeps its memory.`)) return
+      if (!await ask(`Clear ${bot.name}'s chat? It is saved in the archive on your PC and a new empty chat starts. The bot keeps its memory.`, { confirm: 'Clear chat' })) return
       if (state.active === bot.profile && state.chats[bot.profile]?.sessionId) {
         state.set({ resetPending: bot.profile })
         void state.confirmReset(bot.profile)
@@ -164,7 +164,7 @@ export function useBotHoldMenu(bot: Bot) {
                 onClick={(event) => {
                   const started = downOn.current === item.id || event.detail === 0
                   downOn.current = ''
-                  if (started && Date.now() - shownAt.current > 300) act(item.id)
+                  if (started && Date.now() - shownAt.current > 300) void act(item.id)
                 }}>
                 <Icon size={18} /><span>{item.label}</span>
                 {(item.id === 'move' || item.id === 'more') && <ChevronRight size={16} />}
