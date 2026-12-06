@@ -4941,8 +4941,10 @@ async def phone_update_publish(request: Request) -> Response:
 async def code_update_view(request: Request) -> Response:
     """Ghost Bot's own code: whether new code waits on GitHub for this install (code_updates.py)."""
     if request.query_params.get("check") == "1":
-        with contextlib.suppress(Exception):
+        try:
             await asyncio.to_thread(code_updates.check, True)
+        except Exception as exc:  # noqa: BLE001 - shown in the updater
+            return JSONResponse({"error": str(exc)[:400]}, status_code=502)
     return JSONResponse(await asyncio.to_thread(code_updates.view))
 
 
@@ -4954,13 +4956,13 @@ async def code_update_apply(request: Request) -> Response:
 
     async def run() -> None:
         result = await asyncio.to_thread(code_updates.apply)
-        await HUB.send({"type": "code-update"})
         if result.get("ok") and not result.get("upToDate"):
             if code_updates.restart_soon(4.0):
                 code_updates.STATUS["message"] = "Updated. The hub is restarting; this page reconnects by itself."
             else:
                 code_updates.STATUS["message"] = "Updated. Restart the hub to use the new code."
                 code_updates.STATUS["restart"] = True
+        await HUB.send({"type": "code-update"})
     code_updates.STATUS.update(state="updating", message="Getting the new code", at=time.time())
     _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
     task.add_done_callback(_BACKGROUND.discard)

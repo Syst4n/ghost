@@ -202,9 +202,8 @@ and get the results back.
 
 ## Getting updates
 
-New Ghost Bot code arrives through this GitHub copy. In the app: Settings > About Ghost Bot > **Ghost Bot
-updates**. The hub looks for new code every few hours (or tap **Check now**); nothing installs until the owner
-taps **Update**. One tap then:
+The Mac app shows an **Update** prompt when it opens or comes back into view and a newer version is ready.
+Choose **Later** to stay in the app. You can also check in **Settings > About**. One tap on **Update** then:
 
 1. Gets the new code. The owner's bots, groups, facts, chats, settings, `mobile/app.local.json` and
    `hub/seed/roster.local.json` are never touched: they aren't part of the code.
@@ -212,11 +211,16 @@ taps **Update**. One tap then:
    change the same lines, nothing changes and the app names the files. Settle them with
    `git stash && git pull && git stash pop` in `~/GhostBot`, then tap Update again.
 3. Checks that the new hub code starts; if not, nothing changes.
-4. Rebuilds the web app and, when its code changed, the Mac app, and puts it in Applications (a few minutes).
-   Quit Ghost Bot (Cmd+Q) and open it again afterwards.
+4. Rebuilds the web app and, when its code changed, installs the Mac app in Applications and reopens it.
+   The first update from an older version uses its original Settings button and may require a manual reopen.
 5. Restarts the hub (the launchd agent from Step 4 starts it again by itself).
-6. A few minutes later the hub has the new iPhone update ready. It reaches the iPhone only when the owner taps
-   **Update** in the iPhone app, the same as every iPhone update.
+6. The hub prepares the iPhone update. Open Ghost Bot on the iPhone and tap **Update** when prompted. The Mac's
+   About screen shows the build status and offers a retry if the build fails.
+
+If an older Mac updater reports `dyld: Library not loaded` for Node or `simdjson`, install a working Node 24
+with `brew install node@24` (use `brew reinstall node@24` if already installed), then run
+`brew link --overwrite --force node@24` and check `node --version` before retrying in the old app.
+The new updater can find Homebrew's Node 24 directly.
 
 If an update says the iPhone app needs a new build, run `cd mobile && npm run iphone` with the iPhone plugged in.
 
