@@ -4,6 +4,7 @@
  * (hub/groove_hub/takeover.py, desktop.py). While it is open the bot's browser (or every bot's computer) tools wait.
  * After 150 s with no input the hub stops the stream, and the viewer offers Continue.
  */
+import { computerWord } from './hub'
 
 export type TakeoverMode = 'browser' | 'desktop'
 
@@ -58,11 +59,12 @@ export function typedAddress(text: string): string {
 export const takeoverPreviewPath = (profile: string, mode: TakeoverMode = 'browser') =>
   `/api/takeover/preview?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}`
 
-export interface TakeoverStatus { open: boolean; held: boolean; browser?: string; desktop?: boolean; desktopHeld?: boolean }
+/** desktopWhy: why the whole computer can't be shown (a permission it still needs), or empty. */
+export interface TakeoverStatus { open: boolean; held: boolean; browser?: string; desktop?: boolean; desktopWhy?: string; desktopHeld?: boolean }
 
 /** "Chrome · github.com" for the viewer's header. */
 export function takeoverWhere(browser: string | undefined, url: string | undefined, mode: TakeoverMode): string {
-  if (mode === 'desktop') return 'Whole PC'
+  if (mode === 'desktop') return `Whole ${computerWord()}`
   const host = url ? pageHost(url) : ''
   return [browser, host].filter(Boolean).join(' · ') || 'Opening…'
 }

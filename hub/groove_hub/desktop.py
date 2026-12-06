@@ -88,6 +88,11 @@ VK = {  # key name: (virtual key, extended)
 CTRL, KEY_C = 0x11, 0x43
 
 
+def problem() -> str:
+    """Why the whole computer can't be shown right now, or "" (a Mac's version only looks, never asks)."""
+    return unavailable()
+
+
 def unavailable() -> str:
     """Why the whole PC can't be shown right now, or "" when it can."""
     if not IS_WINDOWS:
@@ -246,5 +251,5 @@ def copy_selection() -> str:
 # A Mac hub uses the same functions built on macOS' own screen capture and CoreGraphics events (desktop_mac.py).
 if sys.platform == "darwin":  # pragma: no cover - macOS only
     from .desktop_mac import (  # noqa: F401,E402,F811
-        clipboard_text, copy_selection, grab, key, mouse, on_desktop, screens, type_text, unavailable, virtual,
+        clipboard_text, copy_selection, grab, key, mouse, on_desktop, problem, screens, type_text, unavailable, virtual,
     )

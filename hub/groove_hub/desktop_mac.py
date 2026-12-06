@@ -20,6 +20,7 @@ import io
 import os
 import select
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -93,22 +94,36 @@ def _open_privacy(pane: str) -> None:
     subprocess.run(["/usr/bin/open", PRIVACY_PANE.format(pane)], capture_output=True, timeout=15)
 
 
-def unavailable() -> str:
-    """Why the whole Mac can't be shown right now, or "" when it can."""
+def problem() -> str:
+    """Why the whole Mac can't be shown right now, or "" when it can. Only looks: safe to call often."""
     try:
         from PIL import Image  # noqa: F401
     except ImportError:
         return "Whole-Mac take-over needs Pillow in the hub's Python."
     if not _cg.CGPreflightScreenCaptureAccess():
+        return (f"macOS hasn't let Ghost Bot's hub see the screen yet. In System Settings → Privacy & Security → "
+                f"Screen & System Audio Recording, turn on {hub_program()}, then try again.")
+    if not _ax.AXIsProcessTrusted():
+        return (f"macOS hasn't let Ghost Bot's hub use the mouse and keyboard yet. In System Settings → Privacy & "
+                f"Security → Accessibility, turn on {hub_program()}, then try again.")
+    return ""
+
+
+def hub_program() -> str:
+    """The program macOS asks about: the hub's real Python (the venv's `python` is only a link to it)."""
+    real = os.path.realpath(sys.executable)
+    return f"\"{os.path.basename(real)}\" ({real})"
+
+
+def unavailable() -> str:
+    """Like problem(), and the first time also asks macOS for the missing permission and opens its settings pane."""
+    why = problem()
+    if why and not _cg.CGPreflightScreenCaptureAccess():
         _cg.CGRequestScreenCaptureAccess()
         _open_privacy("ScreenCapture")
-        return ("macOS hasn't let Ghost Bot's hub see the screen yet. In System Settings → Privacy & Security → "
-                "Screen & System Audio Recording, turn on the hub's Python, then try again.")
-    if not _ax.AXIsProcessTrusted():
+    elif why and not _ax.AXIsProcessTrusted():
         _open_privacy("Accessibility")
-        return ("macOS hasn't let Ghost Bot's hub use the mouse and keyboard yet. In System Settings → Privacy & "
-                "Security → Accessibility, turn on the hub's Python, then try again.")
-    return ""
+    return why
 
 
 def _bounds(display: int) -> Rect:

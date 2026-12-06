@@ -4113,7 +4113,8 @@ async def takeover_status(request: Request) -> Response:
     port = await asyncio.to_thread(takeover.browser_port, profile)
     browser = await asyncio.to_thread(takeover.browser_name, port) if port else ""
     return JSONResponse({"open": bool(port), "held": takeover.held(profile), "browser": browser,
-                         "desktop": not desktop.unavailable(), "desktopHeld": takeover.held(action_guard.DESKTOP_LEASE)})
+                         "desktop": not (why := await asyncio.to_thread(desktop.problem)), "desktopWhy": why,
+                         "desktopHeld": takeover.held(action_guard.DESKTOP_LEASE)})
 
 
 @guard
