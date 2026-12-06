@@ -55,7 +55,9 @@ Some internal names still say "groove" (the `groove_hub` Python package, the `Gr
 3. `brew install git node@24 pnpm ffmpeg cocoapods` and make Node 24 the default
    (`brew link --overwrite --force node@24`). Check: `node -v` shows v24, `pnpm -v` shows 10 or newer.
 4. Rust (for the desktop app): `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`,
-   then `source "$HOME/.cargo/env"`.
+   then `source "$HOME/.cargo/env"`. Check `cargo -V` in a NEW terminal. If Rust came from Homebrew's `rustup`
+   instead, cargo is not on the PATH: add `export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`
+   to `~/.zshrc` (the hub's own updater finds it either way).
 5. **Google Chrome** (the bots browse with it): `brew install --cask google-chrome`.
 6. **Tailscale** (the iPhone reaches the Mac through it): `brew install --cask tailscale`, open it, and have
    the owner sign in. They make a free account if they have none.
@@ -106,6 +108,15 @@ bash scripts/mac/install-hub-agent.sh      # starts the hub now and at every log
   bot then uses that sign-in.
 - A new install has **no groups**, no saved facts about the owner, and no sample bots. The owner adds their own
   groups in the sidebar and their own facts in Settings > **Your profile**.
+- **Memory is the owner's own.** The shared knowledge pages start as an empty index in this Mac's Hermes folder
+  (`knowledge/index.md`). The bots and the memory keeper fill them from this owner's chats only; Settings >
+  **Memory** shows them. Nothing is copied from another install.
+- **Connectors are the owner's own.** Every bot gets the Composio server, but no account is linked yet. The owner
+  asks any one bot to connect an app ("connect my Gmail"), opens the sign-in link it sends, and signs in with
+  their own account. Every other bot then shares that sign-in. Websites without a connector use the shared
+  browser sign-in above.
+- Copying several chat messages labels each one with who said it: the owner's first name from Settings, then
+  each bot's name. Set the name first so copies don't say "You".
 
 ### Installed before 6 Dec 2026? Clear the leftovers
 
@@ -137,10 +148,12 @@ settings the bots need. Check it after the first start:
 
 ```bash
 cd ~/GhostBot/app
-pnpm tauri build --config src-tauri/tauri.macos.conf.json
+pnpm tauri build --bundles app
 ```
 
-The app is in `app/src-tauri/target/release/bundle/macos/Ghost Bot.app` (and a `.dmg` next to it). Copy it
+The app is in `app/src-tauri/target/release/bundle/macos/Ghost Bot.app`. Tauri reads `tauri.macos.conf.json` on
+a Mac by itself. No `.dmg` is built: macOS often reports the disk image as busy, and that failure stopped the
+build before it signed the app. If you want one, `pnpm tauri build --bundles app,dmg`. Copy the app
 to Applications. On a Mac it uses macOS's own close, minimize and full-screen buttons at the top left (the round
 red, yellow and green ones), not the Windows ones. If you still see Windows-style buttons at the top right, the
 app was built from old code: `git pull` and build again. It isn't notarized, so macOS blocks the first open:

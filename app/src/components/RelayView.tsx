@@ -108,7 +108,7 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
           {rendered.map((l) => {
             const bot = findBot(bots, l.from)
             return (
-              <div key={l.id} className="msg incoming relay-msg">
+              <div key={l.id} className="msg incoming relay-msg" data-who={name(l.from)}>
                 <span className="msg-avatar">{bot && <Avatar bot={bot} size={22} />}</span>
                 <div className="msg-col">
                   <span className="msg-from" style={{ color: color(l.from) }}>
