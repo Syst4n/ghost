@@ -178,11 +178,15 @@ export function cardImage(src: string | undefined, media: (path: string) => stri
 }
 
 /** What the hub fills in for a card: /api/cards/lookup returns the same card with the gaps filled. */
-export const lookupPath = (card: RichCard) => `/api/cards/lookup?card=${encodeURIComponent(JSON.stringify(card))}`
+export function lookupPath(card: RichCard): string {
+  const path = `/api/cards/lookup?card=${encodeURIComponent(JSON.stringify(card))}`
+  // A cached miss from before address-only lookup would still hide the preview.
+  return card.kind === 'map' ? `${path}&v=2` : path
+}
 
 /** True when the hub could add something (a photo, cover, link or coordinates). */
 export function needsLookup(card: RichCard): boolean {
-  if (card.kind === 'map') return !card.photo || card.lat === undefined
+  if (card.kind === 'map') return !card.photo || card.lat === undefined || card.lng === undefined
   if (card.kind === 'music') return !card.artwork || (!card.url && !card.spotify)
   if (card.kind === 'route') return card.minutes === undefined || !card.path
   // A product's own picture comes from the shop page of its link: the bot's saved photo can belong to another
