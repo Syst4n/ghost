@@ -1,6 +1,5 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "_comment": "macOS overrides, merged over tauri.conf.json automatically on a Mac (passing --config src-tauri/tauri.macos.conf.json also works). The window keeps the Mac's own close / minimize / full-screen buttons at the top left, over the sidebar, instead of the Windows ones the app draws on a PC. Signing is optional for a local/personal build (Tauri ad-hoc signs by default); to notarize, set the APPLE_* env vars in docs/MAC-SETUP.md and add a signingIdentity below.",
   "app": {
     "windows": [
       {
@@ -23,7 +22,7 @@
     ]
   },
   "bundle": {
-    "targets": ["app", "dmg"],
+    "targets": ["app"],
     "macOS": {
       "minimumSystemVersion": "11.0"
     }

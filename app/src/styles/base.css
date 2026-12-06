@@ -55,6 +55,13 @@ a {
 ::selection {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
+/* The owner's bubbles are filled with the bot's colour, so the usual highlight vanished on them: use the
+   bubble's own text colour there instead. */
+.msg.user .bubble::selection,
+.msg.user .bubble ::selection {
+  background: color-mix(in srgb, var(--on-accent, #fff) 38%, transparent);
+  color: inherit;
+}
 
 .selectable,
 .selectable * {

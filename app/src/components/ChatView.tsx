@@ -225,6 +225,7 @@ const Bubble = memo(function Bubble({ item, bot, animate }: { item: UserItem | A
   const setReply = useGroove((s) => s.setReply)
   const fromBot = item.kind === 'incoming' ? item.from : undefined
   const sender = useGroove((s) => (fromBot ? s.bots.find((b) => b.profile === fromBot) : undefined))
+  const ownName = useGroove((s) => s.userName.trim().split(/\s+/)[0])  // "Owner: ...", as a chat log reads
   const who = mine ? 'You' : fromBot ? (useGroove.getState().bots.find((b) => b.profile === fromBot)?.name ?? fromBot) : bot.name
   const snippet = shortPaths(plain(item.text)).slice(0, 140)
   const onReact = useCallback((emoji: string) => void react(profile, key, emoji, snippet), [react, profile, key, snippet])
@@ -328,7 +329,7 @@ const Bubble = memo(function Bubble({ item, bot, animate }: { item: UserItem | A
   const actions = <Actions mine={mine} onReply={onReply} onReact={onReact} onForward={() => setForward(true)} onDelete={() => confirmDelete(profile, key)} text={item.text} />
   return (
     <div ref={row} className={`msg ${item.kind}${animatedAtMount ? ' message-enter' : ''}`}
-      data-snip={snippet} data-item={item.id} {...gestures} onPointerDownCapture={notePart}>
+      data-snip={snippet} data-item={item.id} data-who={mine ? ownName || 'You' : who} {...gestures} onPointerDownCapture={notePart}>
       <span className="message-reply-indicator" aria-hidden="true"><CornerUpLeft size={19} /></span>
       {stamp && <time className="message-time" dateTime={stamp.toISOString()}>
         <span>{stamp.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
