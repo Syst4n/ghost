@@ -20,16 +20,14 @@
       #boot { position: fixed; inset: 0; background: var(--boot-bg); display: flex; align-items: center; justify-content: center; }
       #boot svg { width: 96px; height: 96px; color: var(--boot-fg); overflow: visible; }
       #boot .b { animation: boot-float 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-      #boot .s { opacity: .16; transform-box: fill-box; transform-origin: center; animation: boot-shadow 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
       @keyframes boot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
-      @keyframes boot-shadow { 0%, 100% { transform: scaleX(1); opacity: .16; } 50% { transform: scaleX(.78); opacity: .08; } }
-      @media (prefers-reduced-motion: reduce) { #boot .b, #boot .s { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { #boot .b,
       #root:not(:empty) + #boot { display: none; }
     </style>
   </head>
   <body>
     <div id="root"></div>
-    <div id="boot" aria-hidden="true"><svg viewBox="0 0 512 512"><ellipse class="s" cx="256" cy="492" rx="150" ry="14" fill="currentColor"/><path class="b" fill="currentColor" fill-rule="evenodd" d="M256 62C349 62 405 130 407 227C408 286 424 330 444 378C461 418 442 450 408 450C381 450 362 411 333 411S286 450 256 450S208 411 179 411S131 450 104 450C70 450 51 418 68 378C88 330 104 286 105 227C107 130 163 62 256 62ZM197 151C179 154 167 170 170 188L184 274C187 292 203 304 221 301S251 282 248 264L234 178C231 160 215 148 197 151ZM289 151C271 154 259 170 262 188L276 274C279 292 295 304 313 301S343 282 340 264L326 178C323 160 307 148 289 151Z"/></svg></div>
+    <div id="boot" aria-hidden="true"><svg viewBox="0 0 512 512"><path class="b" fill="currentColor" fill-rule="evenodd" d="M256 62C349 62 405 130 407 227C408 286 424 330 444 378C461 418 442 450 408 450C381 450 362 411 333 411S286 450 256 450S208 411 179 411S131 450 104 450C70 450 51 418 68 378C88 330 104 286 105 227C107 130 163 62 256 62ZM197 151C179 154 167 170 170 188L184 274C187 292 203 304 221 301S251 282 248 264L234 178C231 160 215 148 197 151ZM289 151C271 154 259 170 262 188L276 274C279 292 295 304 313 301S343 282 340 264L326 178C323 160 307 148 289 151Z"/></svg></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
