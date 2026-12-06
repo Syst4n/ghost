@@ -19,6 +19,7 @@ import { AgentBridgeSettings } from './AgentBridge'
 import type { Bot } from '../types'
 import { BETA, RELEASES } from '../lib/releases'
 import { keySavedText, keyStatusText, type ProviderKeyInfo, type ProviderKeySaved } from '../lib/providerKey'
+import { ask } from '../lib/ask'
 
 export function PageShell({ title, sub, children, tools, settings }: { title: string; sub?: string; children: React.ReactNode; tools?: React.ReactNode; settings?: boolean }) {
   const set = useGroove((s) => s.set)
@@ -157,7 +158,7 @@ function SkillDialog({ profile, skill, onClose, onChanged }: {
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   const remove = async () => {
-    if (!window.confirm(`Delete the skill “${skill.name}”? This removes its folder for good.`)) return
+    if (!await ask(`Delete the skill “${skill.name}”? This removes its folder for good.`, { confirm: 'Delete', danger: true })) return
     setBusy(true)
     try {
       await hub.rest('/api/skills/delete', { profile, path: skill.path })
@@ -456,6 +457,11 @@ function CodeUpdates() {
   const [view, setView] = useState<CodeUpdate | null>(null)
   const load = (check = false) => hub.rest<CodeUpdate>(`/api/code-update${check ? '?check=1' : ''}`).then(setView).catch(() => undefined)
   useEffect(() => { void load(true) }, [])
+  useEffect(() => {
+    const again = () => void load()
+    window.addEventListener('ghost-code-update', again)
+    return () => window.removeEventListener('ghost-code-update', again)
+  }, [])
   const busy = view?.status.state === 'updating'
   useEffect(() => {
     if (!busy) return
@@ -644,7 +650,7 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
   const [archiving, setArchiving] = useState(false)
   const [archiveNote, setArchiveNote] = useState('')
   const archiveAll = async () => {
-    if (!window.confirm('Archive every chat to this PC and then clear them all?')) return
+    if (!await ask('Archive every chat to this computer and then clear them all? The bots keep their memory.', { confirm: 'Archive and clear' })) return
     setArchiving(true)
     try {
       const res = await hub.rest<{ folder: string; results: { profile: string; cleared: boolean; note?: string }[] }>('/api/chats/archive', { clear: true })
@@ -661,37 +667,19 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
     }
   }
 
+  // Updates come from this install's own GitHub copy through the hub (Ghost Bot updates, below). The desktop
+  // app's built-in updater read release files from a private repo and always failed (6 Dec 2026).
   const checkUpdate = async () => {
-    if (!isTauri()) {
-      setUpdate('Updates are delivered through the desktop app. In a browser, the hub serves the latest build.')
-      return
-    }
     setUpdate('Checking…')
     try {
-      const { invoke } = await import('@tauri-apps/api/core')
-      if (!await invoke<boolean>('desktop_updates_supported')) {
-        setUpdate('Install new iPhone builds through the same method you used to install Ghost Bot.')
-        return
-      }
-      const { check } = await import('@tauri-apps/plugin-updater')
-      const found = await check()
-      if (!found) return setUpdate('You are on the latest version.')
-      setUpdate(`Downloading ${found.version}…`)
-      await found.downloadAndInstall()
-      const { relaunch } = await import('@tauri-apps/plugin-process')
-      await relaunch()
+      const view = await hub.rest<CodeUpdate>('/api/code-update?check=1')
+      window.dispatchEvent(new Event('ghost-code-update'))
+      setUpdate(!view.ok ? `Couldn't check: ${view.error}` : view.available
+        ? `${view.behind} new change${view.behind === 1 ? '' : 's'} waiting. Tap Update under Ghost Bot updates.`
+        : 'You are on the latest version.')
     } catch (e) {
       const message = String((e as Error)?.message ?? e)
-      // The repo is private, so GitHub's public release feed can't be read: the update source is this PC, which
-      // runs the latest Ghost Bot from GitHub. Compare with the hub's version instead of showing the raw error.
-      if (/release JSON|fetch|404|network|request/i.test(message)) {
-        const hubVersion = health?.hub
-        setUpdate(!hubVersion || hubVersion === __APP_VERSION__
-          ? 'You are on the latest version on this PC.'
-          : `Version ${hubVersion} is on this PC. Rebuild the Ghost Bot app to use it.`)
-        return
-      }
-      setUpdate(`Update check failed: ${message}`)
+      setUpdate(/404|not found/i.test(message) ? 'This hub is older than the update button. Update once by hand (see the install guide), then restart the hub.' : `Update check failed: ${message}`)
     }
   }
   const hermesUp = health?.hermes.links.some((l) => l.state === 'connected')

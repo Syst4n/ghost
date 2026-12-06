@@ -25,6 +25,7 @@ import { BotEditApproval } from './BotAbilities'
 import { ChatImage, Markdown, MentionText } from './Markdown'
 import { RelayPill, RelayView } from './RelayView'
 import type { AssistantItem, Bot, IncomingItem, Item, Reaction, ToolItem, UserItem } from '../types'
+import { ask } from '../lib/ask'
 
 const QUICK = ['👍', '❤️', '😂', '🔥', '👀', '✅']
 const PHONE_REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '🔥', '👀', '🙏', '😢', '💯', '✅']
@@ -38,7 +39,8 @@ const menuFor = (mine: boolean): MenuEntry[][] => [
 
 /** Delete one message from the chat in every app, after asking. */
 function confirmDelete(profile: string, key: string) {
-  if (window.confirm('Delete this message? It disappears from this chat on all your devices.')) void useGroove.getState().deleteMessage(profile, key)
+  void ask('Delete this message? It disappears from this chat on all your devices.', { confirm: 'Delete', danger: true })
+    .then((yes) => { if (yes) void useGroove.getState().deleteMessage(profile, key) })
 }
 // New messages fade in briefly; nothing slides or scales (the reference app does not move content around).
 
