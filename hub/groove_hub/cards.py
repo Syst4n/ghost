@@ -50,15 +50,22 @@ def _wiki_search_photo(query: str) -> str | None:
 
 def place(card: dict) -> dict:
     out = dict(card)
-    query = ", ".join(x for x in (card.get("name"), card.get("address")) if x)
+    name, address = card.get("name"), card.get("address")
+    query = ", ".join(x for x in (name, address) if x)
+    missing_coordinates = out.get("lat") is None or out.get("lng") is None
+    queries = (query, address) if missing_coordinates and address and address != query else (query,)
     hit: dict = {}
-    try:
-        rows = _get("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
-            {"q": query, "format": "jsonv2", "limit": 1, "extratags": 1, "addressdetails": 0}))
-        hit = rows[0] if rows else {}
-    except Exception as exc:  # noqa: BLE001
-        log.info("place lookup failed for %r: %s", query, exc)
-    if hit and out.get("lat") is None:
+    for candidate in queries:
+        try:
+            rows = _get("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
+                {"q": candidate, "format": "jsonv2", "limit": 1, "extratags": 1, "addressdetails": 0}))
+        except Exception as exc:  # noqa: BLE001
+            log.info("place lookup failed for %r: %s", candidate, exc)
+            break
+        if rows:
+            hit = rows[0]
+            break
+    if hit and missing_coordinates:
         out["lat"], out["lng"] = float(hit["lat"]), float(hit["lon"])
     if hit and not out.get("address"):
         out["address"] = ", ".join(hit.get("display_name", "").split(", ")[1:4]) or None

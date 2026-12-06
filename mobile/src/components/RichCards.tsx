@@ -96,20 +96,20 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
         ) : picture ? <Image source={{ uri: picture }} style={s.fill} contentFit="cover" transition={150} onError={() => setFailed(true)} />
           : <View style={s.empty}><Icon name="mappin.and.ellipse" size={28} color={colors.text3} /></View>}
       </Pressable>
-      <View style={s.mapBody}>
+      <View style={[s.mapBody, s.placeBody]}>
         <Text style={s.placeName} numberOfLines={1}>{c.name}</Text>
         {!!c.address && c.address !== c.name && <Text style={s.sub} numberOfLines={2}>{c.address}</Text>}
         {!!c.note && <Text style={s.sub} numberOfLines={2}>{c.note}</Text>}
-        <View style={s.appRow}>
+        <View style={[s.appRow, s.placeActions]}>
           <Pressable onPress={() => { haptic('selection'); openApp(directions) }} accessibilityRole="button" accessibilityLabel="Directions in Apple Maps"
-            style={({ pressed }) => [s.appBtn, s.appPrimary, pressed && s.pressed]}>
+            style={({ pressed }) => [s.appBtn, s.placeBtn, s.appPrimary, s.placePrimary, pressed && s.pressed]}>
             <Icon name="car.fill" size={14} color="#fff" />
-            <Text style={[s.appBtnText, { color: '#fff' }]}>Directions</Text>
+            <Text style={[s.appBtnText, s.placeBtnText, { color: '#fff' }]}>Directions</Text>
           </Pressable>
           {[google, waze].map((l) => (
             <Pressable key={l.id} onPress={() => { haptic('selection'); openApp(l) }} accessibilityRole="button" accessibilityLabel={`Open in ${l.label}`}
-              style={({ pressed }) => [s.appBtn, pressed && s.pressed]}>
-              <Text style={s.appBtnText} numberOfLines={1}>{l.label}</Text>
+              style={({ pressed }) => [s.appBtn, s.placeBtn, pressed && s.pressed]}>
+              <Text style={[s.appBtnText, s.placeBtnText]}>{l.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -355,6 +355,11 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   appRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   appBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 38, borderRadius: 19, backgroundColor: colors.control },
   appBtnText: { color: colors.text, fontSize: 14, fontFamily: font.medium ?? font.text },
+  placeBody: { paddingBottom: 20 },
+  placeActions: { flexWrap: 'wrap' },
+  placeBtn: { flexBasis: 88, height: 'auto', minHeight: 38, paddingHorizontal: 8, paddingVertical: 7 },
+  placePrimary: { flexBasis: 110 },
+  placeBtnText: { flexShrink: 1, textAlign: 'center' },
   title: { color: colors.text, fontSize: 16, fontFamily: font.medium ?? font.text, fontWeight: '600' },
   sub: { color: colors.text3, fontSize: 14, fontFamily: font.text },
   art: { width: 76, height: 76, margin: 10, marginRight: 0, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
