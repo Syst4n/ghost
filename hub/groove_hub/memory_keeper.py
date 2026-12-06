@@ -213,7 +213,7 @@ def expire(folder: Path, today: date | None = None) -> list[str]:
         if gone:
             archive = folder / "archive" / f"{today.year}.md"
             archive.parent.mkdir(parents=True, exist_ok=True)
-            head = "" if archive.is_file() else f"# Archive {today.year}\n\nLines that stopped mattering, moved here by Groove.\n\n"
+            head = "" if archive.is_file() else f"# Archive {today.year}\n\nLines that stopped mattering, moved here by Ghost Bot.\n\n"
             with archive.open("a", encoding="utf-8") as fh:
                 fh.write(head + "".join(f"{x} (was on {page.name})\n" for x in gone))
             moved += [f"{page.name}: {x}" for x in gone]

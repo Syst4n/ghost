@@ -12,6 +12,7 @@ import { SearchPalette } from './components/SearchPalette'
 import { PageViewer } from './components/FileCard'
 import { hub, isTauri } from './lib/hub'
 import { WindowControls } from './components/WindowControls'
+import { GhostLogo } from './components/GhostLogo'
 import { usePhoneLayout } from './lib/phoneLayout'
 import { installPhoneBack, usePhoneBackDismiss } from './lib/phoneBack'
 import { phoneHaptic } from './lib/nativeActions'
@@ -39,7 +40,7 @@ function PairScreen({ rejected }: { rejected: boolean }) {
         }
       }}>
         <h1>Pair with Ghost Bot</h1>
-        <p>{native ? 'Paste the full pairing link from Groove on your PC.' : 'Open the pairing link from your PC in this browser, or paste it below.'}</p>
+        <p>{native ? 'Paste the full pairing link from Ghost Bot on your PC.' : 'Open the pairing link from your PC in this browser, or paste it below.'}</p>
         <label htmlFor="pair-code">{native ? 'Pairing link' : 'Pairing link or code'}</label>
         <input id="pair-code" type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} value={value} onChange={(event) => setValue(event.target.value)} />
         {error && <p className="pair-error" role="alert">{error}</p>}
@@ -419,9 +420,8 @@ export function App() {
 
   if (!startupReady && !startupTimedOut && conn !== 'closed') return (
     // No window controls on the loader (Owner, 27 Nov 2026: the "–□×" showed inside it); the screen stays draggable.
-    <div className="startup-screen" role="status" data-tauri-drag-region>
-      <img src="/icon.svg" width={96} height={96} alt="" />
-      <span>Loading Ghost Bot…</span>
+    <div className="startup-screen" role="status" aria-label="Loading" data-tauri-drag-region>
+      <GhostLogo size={96} animated />
     </div>
   )
   return (
@@ -478,7 +478,7 @@ export function App() {
         <AnimatePresence>{newBotOpen && <NewBotDialog key="newbot" />}</AnimatePresence>
         <AnimatePresence>{resetPending && (
           <Dialog title="Start a new chat?" onClose={() => set({ resetPending: undefined })}>
-            <p>Groove saves the current conversation on this PC before opening a fresh chat.</p>
+            <p>Ghost Bot saves the current conversation on this PC before opening a fresh chat.</p>
             <div className="dialog-foot">
               <button className="pill-btn" autoFocus onClick={() => set({ resetPending: undefined })}>Cancel</button>
               <button className="pill-btn primary" onClick={() => void confirmReset(resetPending)}>Start new chat</button>

@@ -1,4 +1,4 @@
-"""hub.db: things Groove adds on top of Hermes transcripts (reactions, uploads, the bots' step messages).
+"""hub.db: things Ghost Bot adds on top of Hermes transcripts (reactions, uploads, the bots' step messages).
 
 Replies need no table: a reply travels inside the message text as a `[Reply to …]` header line
 (see app.build_prompt), so every client and every bot sees the same thing.

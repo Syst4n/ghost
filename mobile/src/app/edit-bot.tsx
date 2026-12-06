@@ -82,7 +82,7 @@ export default function EditBot() {
   const pickPhoto = async (camera: boolean) => {
     if (camera) {
       const perm = await ImagePicker.requestCameraPermissionsAsync()
-      if (!perm.granted) return Alert.alert('Camera is off', 'Allow the camera for Groove in Settings to take a photo.')
+      if (!perm.granted) return Alert.alert('Camera is off', 'Allow the camera for Ghost Bot in Settings to take a photo.')
     }
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 }
     const res = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options)
@@ -126,7 +126,7 @@ export default function EditBot() {
       <Label>Job</Label>
       <TextInput style={[s.field, s.job]} value={job} onChangeText={setJob} placeholder="What this bot is for, what it should always do, and what it must never do."
         placeholderTextColor={colors.text4} keyboardAppearance={colors.scheme} maxLength={4000} multiline />
-      <Text style={s.note}>Saved into the bot's own instructions on the PC. The Groove notes on how to reply and stay safe are kept.</Text>
+      <Text style={s.note}>Saved into the bot's own instructions on the PC. The Ghost Bot notes on how to reply and stay safe are kept.</Text>
       <Label>Brain</Label>
       <Card>
         <Row title="Skills" onPress={() => router.push({ pathname: '/bot-skills', params: { profile } })} />

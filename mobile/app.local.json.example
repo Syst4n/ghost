@@ -1,3 +1,4 @@
 {
+  "ios": { "bundleIdentifier": "ai.ghostbot.YOURNAME" },
   "updates": { "url": "https://YOUR-PC.YOUR-TAILNET.ts.net:8443/api/phone-update/manifest" }
 }

@@ -1,7 +1,7 @@
-"""Groove Vault: the apps' front end to Hermes' own vault (saved logins, cards and contact info).
+"""Ghost Bot Vault: the apps' front end to Hermes' own vault (saved logins, cards and contact info).
 
 Hermes already keeps an encrypted vault per bot (profile) and gives bots a fill tool that types the saved value
-into the page itself, only on the exact site a login belongs to, and never shows it to the model. Groove does not
+into the page itself, only on the exact site a login belongs to, and never shows it to the model. Ghost Bot does not
 store or encrypt anything itself; it adds:
   * one list for every bot, like Grok Bot: an item is added to each bot you pick (all of them by default) and
     removed from all of them together;
@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from .config import STATE
 from .hermes import link
 
-# Groove kind -> Hermes kind. The apps say Login / Card / Contact info, as Grok Bot does.
+# Ghost Bot kind -> Hermes kind. The apps say Login / Card / Contact info, as Grok Bot does.
 KINDS = {"login": "login", "card": "payment", "contact": "address"}
 FROM_HERMES = {v: k for k, v in KINDS.items()}
 SECRET_KEYS = re.compile(r"pass|card_number|^number$|cvc|cvv|secret|otp|totp|token|key|pin", re.I)

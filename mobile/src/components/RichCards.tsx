@@ -217,7 +217,7 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
   )
 }
 
-/** One of the owner's Shortcuts, run with one tap. iOS opens Shortcuts, runs it and comes back to Groove. */
+/** One of the owner's Shortcuts, run with one tap. iOS opens Shortcuts, runs it and comes back to Ghost Bot. */
 function ShortcutCard({ card }: { card: Extract<RichCard, { kind: 'shortcut' }> }) {
   const s = useStyles()
   const run = () => {

@@ -343,7 +343,7 @@ function patch(profile: string, fn: (c: ChatState) => ChatState) {
 function explain(e: unknown, profile: string): string {
   if (e instanceof HubError) {
     const m = e.rpc.message
-    if (m === 'hub_offline' || m === 'hub_disconnected') return 'The Groove hub on your PC is not reachable.'
+    if (m === 'hub_offline' || m === 'hub_disconnected') return 'The Ghost Bot hub on your PC is not reachable.'
     if (m === 'timeout') return 'Hermes did not answer in time.'
     if (/Gateway (inaccessible|unavailable|could not start)|profile_parked|service_identity/i.test(m))
       return `Hermes is not serving ${profile} right now. Start the Hermes gateway (${m}).`
@@ -536,7 +536,7 @@ function handleMessage(msg: HubMessage) {
     // A code, a login to save or a password for the vault: shown as a secure card in that bot's chat.
     const ask = secureAsk(msg.profile, msg.frame)
     if (!ask) {
-      hub.reply(msg.profile, { jsonrpc: '2.0', id: msg.frame.id, error: { code: -32601, message: 'not supported by Groove yet' } })
+      hub.reply(msg.profile, { jsonrpc: '2.0', id: msg.frame.id, error: { code: -32601, message: 'not supported by Ghost Bot yet' } })
       return
     }
     const st = useGroove.getState()

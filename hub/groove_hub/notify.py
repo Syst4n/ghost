@@ -125,7 +125,7 @@ def vapid_header(store: PushStore, endpoint: str) -> str:
     import jwt
     parts = urlsplit(endpoint)
     claims = {"aud": f"{parts.scheme}://{parts.netloc}", "exp": int(time.time()) + 12 * 3600,
-              "sub": "https://github.com/Syst4n/Groove-Bot"}
+              "sub": "https://github.com/Syst4n/Ghost-Bot"}
     token = jwt.encode(claims, store.data["vapid"]["private"], algorithm="ES256")
     return f"vapid t={token}, k={store.public_key}"
 
@@ -289,7 +289,7 @@ def _read_through(profile: str) -> float:
 
 def send_ntfy(conf: dict, message: dict) -> int:
     """iPhone alerts without a paid Apple developer account: the free ntfy app (App Store) subscribes to a
-    private topic and Apple's push wakes it. Tapping opens Groove Native on that bot's chat (groovebot://)."""
+    private topic and Apple's push wakes it. Tapping opens Ghost Bot on that bot's chat (groovebot://)."""
     body = {"topic": conf["topic"], "title": message["title"], "message": message["body"],
             "click": f"groovebot://chat/{message['profile']}"}  # no tags: ntfy turns a tag into an emoji in the title
     headers = {"Content-Type": "application/json"}

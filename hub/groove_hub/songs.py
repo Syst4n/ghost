@@ -25,7 +25,7 @@ from .avatar_color import avatar_color
 
 log = logging.getLogger("groove.songs")
 
-UA = {"User-Agent": "GrooveBot/0.1 (https://github.com/Syst4n/Groove-Bot)"}
+UA = {"User-Agent": "GrooveBot/0.1 (https://github.com/Syst4n/Ghost-Bot)"}
 CREATE_NO_WINDOW = 0x08000000
 
 # Windows PowerShell 5.1 reaches the WinRT media session API; pwsh 7 can't. Prints JSON, one row per session.
@@ -191,7 +191,7 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", cards._simple(text) or "song").strip("-")[:60] or "song"  # noqa: SLF001
 
 
-PAGE = """// Built by Groove from the song's public data (Apple search, LRCLIB). Ask the bot to rebuild it; edits are kept
+PAGE = """// Built by Ghost Bot from the song's public data (Apple search, LRCLIB). Ask the bot to rebuild it; edits are kept
 // until then.
 const SONG = {data};
 

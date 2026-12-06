@@ -1,9 +1,9 @@
-"""Groove action guard: one file that is both a hub module and a Hermes `pre_tool_call` shell hook.
+"""Ghost Bot action guard: one file that is both a hub module and a Hermes `pre_tool_call` shell hook.
 
 Hermes pipes every tool call a bot is about to make to this script (stdin JSON). The script decides
 from the bot's permission setting whether the call runs, needs Owner's approval, or is refused, and
 writes the decision to the audit log. "Needs approval" is answered with Hermes' own
-`{"action": "approve"}` directive, so the question appears as the normal approval card in Groove
+`{"action": "approve"}` directive, so the question appears as the normal approval card in Ghost Bot
 (and in any other Hermes surface the bot is used from).
 
 What is guarded:
@@ -215,7 +215,7 @@ def classify(profile: str, tool: str, args) -> tuple[str, str] | None:
     runs_botctl = bool(shell and "\n" not in command and "\r" not in command and BOTCTL_RUN.match(command)
                        and not SHELL_CHAIN.search(BOTCTL_RUN.sub("", command, count=1)))
     if writes and _touches_guard(text) and not runs_botctl:
-        return "guard", "change Groove's approval settings"
+        return "guard", "change Ghost Bot's approval settings"
     if shell:
         hit = BOTCTL_WRITE.search(command)
         if hit:
@@ -379,7 +379,7 @@ def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: st
     audit(profile, kind, "asked (your rule)" if rule else "asked", f'{summary} (rule: "{rule[:120]}")' if rule else summary, tool)
     digest = hashlib.sha1(f"{tool}|{detail}".encode("utf-8", "replace")).hexdigest()[:12]
     why = f' Your rule: "{rule[:200]}".' if rule else ""
-    return {"action": "approve", "message": f"Groove: {profile} wants to {summary}.{why}", "rule_key": f"groove:{kind}:{digest}"}
+    return {"action": "approve", "message": f"Ghost Bot: {profile} wants to {summary}.{why}", "rule_key": f"groove:{kind}:{digest}"}
 
 
 def takeover_until(profile: str) -> float:
@@ -449,13 +449,13 @@ def handoff(profile: str, tool: str, args, session: str, turn: str) -> dict | No
         saved = {}
     if turn and isinstance(saved, dict) and saved.get("session") == session and saved.get("turn") == turn:
         audit(profile, "handoff", "blocked (waiting for a teammate)", f"use {tool} after handing off to {saved.get('to')}", tool)
-        return {"action": "block", "message": f"Groove: you handed this to {saved.get('to') or 'a teammate'}, so don't "
+        return {"action": "block", "message": f"Ghost Bot: you handed this to {saved.get('to') or 'a teammate'}, so don't "
                                               "do it yourself too. Their answer comes back to you. Tell the user in one "
                                               "short line who has it and end your turn now. (If the hand-off returned an "
                                               "error, fix it and send it again, or tell the user.)"}
     if research and teammate_answered(turn_ask(profile, session)):
         audit(profile, "handoff", "blocked (teammate answered)", f"use {tool} to redo a teammate's work", tool)
-        return {"action": "block", "message": "Groove: your teammate answered. Don't search, browse or re-check it "
+        return {"action": "block", "message": "Ghost Bot: your teammate answered. Don't search, browse or re-check it "
                                               "yourself: give the user their result now, in your own words, as theirs. "
                                               "If something is missing, say so, or ask that teammate again."}
     return None
@@ -470,12 +470,12 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     if controls and not looks:
         if takeover_until(DESKTOP_LEASE) and low_tool.startswith("computer"):
             audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the PC", tool)
-            return {"action": "block", "message": "Groove: Owner is using the PC himself right now (take-over). Don't move the "
+            return {"action": "block", "message": "Ghost Bot: Owner is using the PC himself right now (take-over). Don't move the "
                                                   "mouse or type until his next message says he's done. You may take a "
                                                   "screenshot to see what he's doing. Tell him what you were about to do."}
         if takeover_until(profile) or ("browser" in low_tool and takeover_until(BROWSER_LEASE)):
             audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the browser", tool)
-            return {"action": "block", "message": "Groove: Owner is using your browser right now (take-over). Don't use the "
+            return {"action": "block", "message": "Ghost Bot: Owner is using your browser right now (take-over). Don't use the "
                                                   "browser until his next message says he's done. Tell him what you were about to do."}
     waiting = handoff(profile, tool, args, session, turn)
     if waiting:
@@ -492,7 +492,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
         memory_write = low_tool == "memory" and not re.search(r'"action"\s*:\s*"(read|search|list|view|get)"', text, re.I)
         if memory_write or (writes and READONLY_PATHS.search(text)) or READONLY_COMMAND.search(text):
             audit(profile, "setup", "blocked (read-only bot)", f"use {tool}", tool)
-            return {"action": "block", "message": "Groove: you are a read-only bot. You can read memory and the knowledge "
+            return {"action": "block", "message": "Ghost Bot: you are a read-only bot. You can read memory and the knowledge "
                                                   "pages, browse and send photos, but you can't save to memory, edit "
                                                   "knowledge or facts, or change any bot's setup. Tell the user what you "
                                                   "would have saved or changed so they can ask another bot."}
@@ -515,7 +515,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     if mode == "block":
         audit(profile, kind, "blocked by setting", summary, tool)
         what = "changing other bots" if kind == "edit_bot" else f"actions that {kind}"
-        return {"action": "block", "message": f"Groove blocked this: {profile} is not allowed {what}. "
+        return {"action": "block", "message": f"Ghost Bot blocked this: {profile} is not allowed {what}. "
                                               "Tell the user; they can change it in the bot's Details > Abilities."}
     if asked_by:
         return _ask(profile, kind, summary, tool, detail, asked_by)
@@ -542,7 +542,7 @@ def main() -> int:
         answer = decide(profile, str(payload.get("tool_name") or ""), payload.get("tool_input"),
                         str(payload.get("session_id") or ""), str(extra.get("turn_id") or ""))
     except Exception as exc:  # noqa: BLE001 - a guard bug asks the user rather than silently allowing
-        answer = {"action": "block", "message": f"Groove's action guard failed ({type(exc).__name__})."}
+        answer = {"action": "block", "message": f"Ghost Bot's action guard failed ({type(exc).__name__})."}
     if answer:
         sys.stdout.write(json.dumps(answer))
     return 0

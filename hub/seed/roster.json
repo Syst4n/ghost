@@ -1,5 +1,5 @@
 {
-  "_note": "First-run team for a new Groove install: one assistant. It builds the rest of the team itself with botctl create when the owner asks. A PC that already has its own team keeps it in roster.local.json (not in git), which wins over this file.",
+  "_note": "First-run team for a new Ghost Bot install: one assistant. It builds the rest of the team itself with botctl create when the owner asks. A PC that already has its own team keeps it in roster.local.json (not in git), which wins over this file.",
   "sections": [],
   "bots": {
     "default": {

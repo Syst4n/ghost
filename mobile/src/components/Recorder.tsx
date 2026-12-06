@@ -1,5 +1,5 @@
 /**
- * Tap the mic to record: the same recorder as the Groove web app on a phone. While it listens the field shows
+ * Tap the mic to record: the same recorder as the Ghost Bot web app on a phone. While it listens the field shows
  * a stop button, "Swipe left to cancel", a live waveform, the time and a send button.
  * Stop puts the words in the message box to check first; Send (or a swipe up) writes it out and sends it.
  * The PC writes the words out with Whisper. Only loaded when the app build has the audio module (see Composer).

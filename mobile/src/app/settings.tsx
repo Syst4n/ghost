@@ -147,6 +147,7 @@ export default function Settings() {
         <Row title="Main bot permissions" subtitle={current ? current.detail : 'Loading…'} value={current?.label}
           onPress={live && mode ? chooseMode : undefined} />
         <Row title="Instructions for every bot" subtitle="Standing rules all your bots follow." onPress={() => router.push('/owner-rules')} />
+        <Row title="Claude and Codex" subtitle="Let Claude Code or Codex send tasks to your bots." onPress={() => router.push('/agents')} />
         {stealth ? (
           <Row title="Make the bots’ browser harder for shops to detect" chevron={false}
             subtitle="Shops like noon, namshi and zara block the plain automated browser the bots use. This runs their Chrome in a quieter mode so those sites load. Take-over, screenshots and logins stay the same."

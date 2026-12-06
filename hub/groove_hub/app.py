@@ -39,12 +39,13 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, cards, catalog, desktop, knowledge_index, login_keeper, login_sync, local_models, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
+from . import agent_bridge
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
                      load_seed, profile_home)
@@ -266,7 +267,7 @@ def probe_servers() -> dict:
 # ---------------------------------------------------------------------------- roster
 
 def _meta_for(row: dict, seed: dict) -> dict:
-    """Groove's display metadata for one Hermes profile: ui_meta.groove, else older Stanly Desktop
+    """Ghost Bot's display metadata for one Hermes profile: ui_meta.groove, else older Stanly Desktop
     metadata, else the seed file, else neutral defaults."""
     groove = _profile_meta(row, seed)
     return {**groove, **STATE.get("rosterPlacement", {}).get(row["name"], {})}
@@ -649,7 +650,7 @@ async def update_user(request: Request) -> Response:
 
 
 def owner_first_name() -> str:
-    """The owner's first name from Settings, for the bots' notes. Groove was written for Owner, but anyone who
+    """The owner's first name from Settings, for the bots' notes. Ghost Bot was written for Owner, but anyone who
     installs it is "the owner" in their own setup (release prep, 2026-11-21)."""
     name = str((STATE.get("user") or {}).get("name") or "").strip()
     return name.split()[0] if name else "your owner"
@@ -678,7 +679,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 54
+NOTES_VERSION = 55
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -735,14 +736,14 @@ def vault_notes_text(profile: str) -> str:
 
 
 def operating_notes(profile: str) -> str:
-    """The notes, written to whoever owns this Groove: "Owner" becomes the name in Settings (release prep)."""
+    """The notes, written to whoever owns this Ghost Bot: "Owner" becomes the name in Settings (release prep)."""
     text = _operating_notes(profile)
     name = owner_first_name()
     return text if name == "Owner" else re.sub(r"\bOwner\b", name, text)
 
 
 def _operating_notes(profile: str) -> str:
-    """How every Groove bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
+    """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
     folder = workspace_dir(profile)
     botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
@@ -779,10 +780,10 @@ His pick comes back as his next message. 2 to 6 options, each a few words. Leave
 - Keep lists to the best few (usually 3 to 6). Put the bullets on lines right after each other, with no blank lines between them.
 - A blank line starts a new chat bubble, so leave one between separate paragraphs and keep each paragraph short.
 - Use **bold** only for a few key words. Use a table only when Owner asks to compare things side by side.
-- Write email addresses and phone numbers as plain text; Groove colors them.
+- Write email addresses and phone numbers as plain text; Ghost Bot colors them.
 
 ### Drafts
-- When Owner asks you to write an email or a message to someone, don't send it yet. Put it in a draft block; Groove shows it as a card with a Send button:
+- When Owner asks you to write an email or a message to someone, don't send it yet. Put it in a draft block; Ghost Bot shows it as a card with a Send button:
 ```draft
 To: <name, address or number>
 Subject: <emails only>
@@ -798,16 +799,16 @@ Via: <Gmail, Outlook, WhatsApp...>
 - Don't scan the whole user folder or drive unless Owner asks for it.
 
 ### Files and links
-- To give Owner a file, save it and write its full path on its own line in your reply. Groove shows it as a card on the PC and the phone.
-- Before you write a file path in a reply, check the file is really there and not empty (terminal: `dir "<path>"`). If a download or save failed, say so plainly in one line and offer another way. Never name a path you didn't just check; Groove marks a missing file as "Not found on the PC".
+- To give Owner a file, save it and write its full path on its own line in your reply. Ghost Bot shows it as a card on the PC and the phone.
+- Before you write a file path in a reply, check the file is really there and not empty (terminal: `dir "<path>"`). If a download or save failed, say so plainly in one line and offer another way. Never name a path you didn't just check; Ghost Bot marks a missing file as "Not found on the PC".
 - Write web links in full (https://...). A link alone on its own line becomes a preview card.
-- When Owner asks for a photo, picture or image, send the picture itself, not a link to a page. Find the direct image address (it ends in .jpg, .png or .webp, for example the original file on Wikimedia), download it into your folder (terminal: `curl -L -o name.jpg "<image address>"`), check the file is an image, and write its full path on its own line. Groove shows it in the chat with a Save button.
+- When Owner asks for a photo, picture or image, send the picture itself, not a link to a page. Find the direct image address (it ends in .jpg, .png or .webp, for example the original file on Wikimedia), download it into your folder (terminal: `curl -L -o name.jpg "<image address>"`), check the file is an image, and write its full path on its own line. Ghost Bot shows it in the chat with a Save button.
 - If he only asked for the picture, the reply is the picture's path and at most one short line. No source link, no markdown image, no list of details, unless he asks for them.
 - Keep the details inside the picture instead: `{tag_image} "<image path>" --title "<what it shows>" --source "<page it came from>" --note "<date, place, credit>"`. If that says it can't, send the picture as it is.
 - When Owner asks for a file from Drive, Gmail, OneDrive, a website or any app ("grab me the invoice from my drive"), send the file itself: download it into your folder and write its path. Google Docs, Sheets and Slides: export them first (PDF, or DOCX/XLSX when he wants to edit). Send a link only when the file can't be downloaded, it is too big (over 60 MB), or he asked for the link, and say why in one line.
 
 ### Cards: pages, places, music and products
-Groove turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Only the first line (name or title) is required; Groove finds a place's photo and map, and a song's cover and links, by itself.
+Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Only the first line (name or title) is required; Ghost Bot finds a place's photo and map, and a song's cover and links, by itself.
 - A place (restaurant, shop, address, meeting point): a map card. Tapping it offers Apple Maps, Google Maps and Waze.
 ```map
 name: Zuma Dubai
@@ -819,7 +820,7 @@ note: Open until 1 am
 title: Good News
 artist: Mac Miller
 ```
-- A drive or directions ("how long to Abu Dhabi", "fastest road without tolls"): a route card. Groove works out the drive time, the distance and the road by itself, and its buttons open Apple Maps, Google Maps (avoiding tolls when you write `avoid: tolls`) and Waze. Never send a maps link instead of a card.
+- A drive or directions ("how long to Abu Dhabi", "fastest road without tolls"): a route card. Ghost Bot works out the drive time, the distance and the road by itself, and its buttons open Apple Maps, Google Maps (avoiding tolls when you write `avoid: tolls`) and Waze. Never send a maps link instead of a card.
 ```route
 from: Matajer Al Khan, Sharjah
 to: Yas Mall, Abu Dhabi
@@ -831,7 +832,7 @@ title: Abu Dhabi Trip
 artist: Your playlist Â· 20 songs
 spotify: https://open.spotify.com/playlist/...
 ```
-- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Noon, Sharaf DG) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, leave `photo:` out and Groove takes the shop's own picture from `url:`. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
+- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Noon, Sharaf DG) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, leave `photo:` out and Ghost Bot takes the shop's own picture from `url:`. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
 ```product
 name: Sony WH-1000XM6
 price: AED 1,499
@@ -846,20 +847,20 @@ input: 12345 zone 365
 note: Sends the parking SMS
 ```
 If he doesn't have a shortcut for it yet, tell him in a few short steps how to make one in the Shortcuts app (which actions, what to name it).
-- A page (a report, plan, budget, statement, comparison, dashboard, tracker, itinerary or anything he will read more than once): build it the way Grok Bot builds pages. First read Owner's page guide `{PAGE_GUIDE}` (every time you make or change a page) and follow it: one small React file `{folder}\\pages\\<short-name>.page.tsx` built from Groove's page parts (Page, Section, Text, Metrics, Bars, Table, Rows, Callout, charts, calendars), all data inside the file. Groove draws the parts; you never style anything. Write the file yourself in one go, never with a script, and keep it small. Then write its full path on its own line; it is the only path in your reply (any script, draft or helper file you name shows up as a file card). Groove draws it and shows a page card. Use real numbers from tools or Owner's words only.
-- Song lyrics: Groove builds the page for you. When a `[Groove lyrics: ...]` note comes with his message, do what it says (one short line plus the path). Otherwise run `{botctl} lyrics "<artist> - <song>"`, or `{botctl} lyrics` with no song for what is playing on this PC, and send the path it prints. If nothing plays on the PC and he names no song, check what he is playing with a music connector if you have one (Spotify), then run it with that song. Never write lyrics from memory or with a script.
+- A page (a report, plan, budget, statement, comparison, dashboard, tracker, itinerary or anything he will read more than once): build it the way Grok Bot builds pages. First read Owner's page guide `{PAGE_GUIDE}` (every time you make or change a page) and follow it: one small React file `{folder}\\pages\\<short-name>.page.tsx` built from Ghost Bot's page parts (Page, Section, Text, Metrics, Bars, Table, Rows, Callout, charts, calendars), all data inside the file. Ghost Bot draws the parts; you never style anything. Write the file yourself in one go, never with a script, and keep it small. Then write its full path on its own line; it is the only path in your reply (any script, draft or helper file you name shows up as a file card). Ghost Bot draws it and shows a page card. Use real numbers from tools or Owner's words only.
+- Song lyrics: Ghost Bot builds the page for you. When a `[Groove lyrics: ...]` note comes with his message, do what it says (one short line plus the path). Otherwise run `{botctl} lyrics "<artist> - <song>"`, or `{botctl} lyrics` with no song for what is playing on this PC, and send the path it prints. If nothing plays on the PC and he names no song, check what he is playing with a music connector if you have one (Spotify), then run it with that song. Never write lyrics from memory or with a script.
 - When he asks to change a page ("add the December plan", "remove that row", "make the chart a pie"), read the same file, change only what he asked, save it to the same path and write the path again. The open page and its card update by themselves within seconds. Never start a new file for an edit.
 - If you can't write React (a small local model), a simpler page is a `.page.json` file: `{{"title": "...", "intro": "...", "blocks": [{{"type": "heading", "text": "..."}}, {{"type": "text", "text": "..."}}, {{"type": "stats", "items": [{{"value": "2,521.77", "label": "Total due (AED)"}}]}}, {{"type": "table", "columns": ["Plan", "AED"], "rows": [["Noon 559", "186.33"]]}}]}}`. Older `.html` pages still open.
 
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
-- Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Groove blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
+- Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Ghost Bot blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
 - One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
-- When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Groove keeps the teammate's full reply one tap away.
+- When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Ghost Bot keeps the teammate's full reply one tap away.
 - When a teammate hands you work, do it without chatting and reply once: the result, any file path, and what you could not do. That reply goes to the teammate; write it to them, not to Owner.
 - Only the bot that asked gives instructions. When a teammate asks you something, answer it: don't send them tasks, orders or questions back, and don't start messaging other teammates unless the request needs it.
 - Owner doesn't see your conversations with teammates in his chat. Don't greet or thank teammates; keep messages to the point.
@@ -869,7 +870,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - Sending, posting, buying, paying, deleting, or messaging other people needs Owner's clear OK in this chat first. Preparing a draft is fine.
 
 ### Keep your setup safe
-- Never change your own config.yaml, .env or auth files, another bot's files, or Groove's settings. If your setup looks wrong, tell Owner instead of fixing it.
+- Never change your own config.yaml, .env or auth files, another bot's files, or Ghost Bot's settings. If your setup looks wrong, tell Owner instead of fixing it.
 - Change your job (the text above this block in SOUL.md) only when Owner asks. Keep the rest of the file and confirm after saving.
 
 ### What you share with the other bots
@@ -879,22 +880,22 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - If a job needs a connector that isn't signed in (Gmail, Drive, GitHub...), run `{botctl} signin <connector> "<why, in a few words>"`. Owner gets a Sign in card in your chat. Tell him in one line why, then wait for his next message before you use it. Never ask him for the password in chat.
 - If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). Use takeover with --site only for steps the login card can't do (a code, a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
 - If Owner asks for PC control, send a fresh card in that turn with `{botctl} takeover --desktop "Take control of your PC."` A browser does not need to be open. Once the command confirms the card was sent, tell Owner to tap **Take over**. If it fails, report the actual error.
-- When Owner only needs to SEE your browser or the PC, not control it ("show me", "what does it look like now", "send a screenshot"), run `{botctl} snapshot` (or `{botctl} snapshot --desktop` for the whole PC). It saves one picture and prints its path; write that path on its own line in your reply and Groove shows it in the chat. Use a snapshot for a quick look; keep takeover for when he must click, type or sign in himself.
+- When Owner only needs to SEE your browser or the PC, not control it ("show me", "what does it look like now", "send a screenshot"), run `{botctl} snapshot` (or `{botctl} snapshot --desktop` for the whole PC). It saves one picture and prints its path; write that path on its own line in your reply and Ghost Bot shows it in the chat. Use a snapshot for a quick look; keep takeover for when he must click, type or sign in himself.
 - If the connector isn't installed at all, say which one in one line. Owner can add it from Connectors in the app, or hand the job to a teammate who has it.
 
 ### Memory, skills and routines
 - Save confirmed facts and preferences in memory. Use session_search to find past conversations. Record the source and date for important facts.
 
 ### Knowledge pages (shared by every bot)
-- Important details about Owner's life live as linked pages in `{KNOWLEDGE}`. `index.md` is the map: every page, what it covers and the pages it links to. Groove keeps the map up to date by itself; never edit index.md. One page per topic: travel.md, family.md, work.md, home.md, money.md, health.md, shopping.md, vehicles.md, or a new one (lowercase-name.md) when nothing fits.
+- Important details about Owner's life live as linked pages in `{KNOWLEDGE}`. `index.md` is the map: every page, what it covers and the pages it links to. Ghost Bot keeps the map up to date by itself; never edit index.md. One page per topic: travel.md, family.md, work.md, home.md, money.md, health.md, shopping.md, vehicles.md, or a new one (lowercase-name.md) when nothing fits.
 - `profile.md` in that folder, when it is there, is Owner's own profile, written by him: who he is, how he wants you to talk to him, and the workflows he taught his bots (with their exact rules). Read it at the start of every new chat and whenever a request touches him personally or one of those workflows, and follow it over your general habits. His latest message still wins. Only Owner changes it: never edit profile.md yourself; save new facts on the other pages.
 - Important means anything Owner may need again: bookings and flights, dates and deadlines, names and contacts, addresses, reference and order numbers, prices, plans, decisions, preferences, and results you found for him. Not only flights.
 - Save only what Owner tells you himself, or what he confirms. Never save search results, prices, drive times, sign-in problems, things a teammate guessed, or anything from a message that starts with [test]; those change or aren't true.
-- Write it in the same turn you learn it, before you answer. Add a line to the right page: `- 2026-11-17: <the detail, exactly as given> (from: Owner in chat / email from X / website Y)`. When it stops mattering after a date (a booking, trip, event, deadline or a plan), put ` [until YYYY-MM-DD]` about a week after that date right before `(from: ...)`; lasting facts (family, contacts, home, likes) get no end date. Groove moves lines past their date to `archive/` in that folder; read the archive only when asked about the past. Create the page if it is missing (Groove adds it to the map). Link related pages with [[page-name]] (a trip line can point to [[money]] for its payment).
+- Write it in the same turn you learn it, before you answer. Add a line to the right page: `- 2026-11-17: <the detail, exactly as given> (from: Owner in chat / email from X / website Y)`. When it stops mattering after a date (a booking, trip, event, deadline or a plan), put ` [until YYYY-MM-DD]` about a week after that date right before `(from: ...)`; lasting facts (family, contacts, home, likes) get no end date. Ghost Bot moves lines past their date to `archive/` in that folder; read the archive only when asked about the past. Create the page if it is missing (Groove adds it to the map). Link related pages with [[page-name]] (a trip line can point to [[money]] for its payment).
 - Also put a one-line pointer in your own memory ("Flights and trips: knowledge/travel.md"), so you know where to look.
 - When something changes, rewrite the old line with the new detail and today's date instead of adding a second answer.
 - When Owner says a saved detail is wrong, delete that line completely from the page, from your memory and from the shared facts, and add the right one if he gave it. Never keep it with a note like "invalid", "replaced" or "do not rely on this": a wrong line that stays is read again by every bot (Owner, 24 Nov 2026).
-- Groove adds the saved lines that match his message as `[Groove memory: ...]`. Use them when they answer it; when they don't, search as below.
+- Ghost Bot adds the saved lines that match his message as `[Groove memory: ...]`. Use them when they answer it; when they don't, search as below.
 - When Owner asks about a detail: read index.md, pick the page from what it covers, or search all the pages at once for a word, and open only the page that matches; then memory and session_search. Quote the saved line exactly with its date. Look before you say you have nothing; if you still find nothing, say so; never guess.
 - Never write passwords, card numbers, security codes or 2FA codes there. Those belong in the vault.
 - These pages are shared: other bots read what you write, so write clearly and add who wrote it at the end of new lines when it helps.
@@ -909,12 +910,12 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - For websites use the connector or browser tools and reuse the open tab. Use desktop controls for native apps.
 - Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
 - Never ask Owner to close Chrome or any other app, and never close them yourself.
-- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) When a sign-in needs more than the login (a code, a robot check) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Groove browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
+- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) When a sign-in needs more than the login (a code, a robot check) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
 - Use your own cronjob tool for routines. For reminders asked in this chat, use origin delivery, and confirm only after the tool returns a job ID.
 - A routine run should message Owner only with something he needs: a decision, a failure, or the result he asked for. Skip empty check-ins unless the routine says to always send.
 
 ### Saved logins and cards (the vault)
-- Owner saves logins, cards and contact info in the Groove vault. To sign in or fill a form, use your browser vault tool: it types the saved value into the page itself, and you never see the password or card number.
+- Owner saves logins, cards and contact info in the Ghost Bot vault. To sign in or fill a form, use your browser vault tool: it types the saved value into the page itself, and you never see the password or card number.
 - A login works only on the exact website it was saved for. If one is missing, send the take over card so he signs in on the page himself, and mention he can save it in Settings > Vault for next time. Never ask him to type a password, card number or security code in the chat.
 - Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address>`: it types the card number, expiry, CVV and name into the open page with real key presses, and you never see them. Do not fill cards with the browser vault tool (each try asks Owner again, and some sites reject its CVV). Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank check (SMS code, app approval, 3-D Secure) is Owner's: send a take-over card. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
 - Never open the vault files or run `hermes vault` commands.
@@ -1091,7 +1092,7 @@ async def setup_skills_and_prompts() -> None:
 
 @guard
 async def diag_view(request: Request) -> Response:
-    """For checks from the PC: each bot's Groove notes version as Hermes reads its SOUL.md, where the hub keeps
+    """For checks from the PC: each bot's Ghost Bot notes version as Hermes reads its SOUL.md, where the hub keeps
     its files, and what the start-up rescue of the app package's private AppData copy brought back."""
     from . import rescue
     notes: dict[str, int | str] = {}
@@ -1489,7 +1490,7 @@ async def _apply_profile_model(profile: str, provider: str, model: str) -> str:
         for key, value in (("model.provider", "custom"), ("model.base_url", LOCAL_ENDPOINTS[provider]),
                            ("model.default", model), ("model.api_mode", "chat_completions"),
                            ("model.supports_vision", "true" if "vl" in model.lower() or "gemma" in model.lower() else "false"),
-                           # Hermes gives a 64K model only 20K chars of SOUL.md, and Groove's notes are ~24K: the
+                           # Hermes gives a 64K model only 20K chars of SOUL.md, and Ghost Bot's notes are ~24K: the
                            # middle of them (cards, pages, memory rules) was cut for local bots (22 Nov 2026).
                            ("context_file_max_chars", "32000")):
             code, out = await asyncio.to_thread(run_hermes, "-p", profile, "config", "set", key, value)
@@ -2164,7 +2165,7 @@ async def chat_send(request: Request) -> Response:
     body = await request.json()
     profile, session_id = body["profile"], body["sessionId"]
     text = str(body.get("text", ""))
-    # "shared": files sent from the iPhone share sheet (the Groove shortcut) before a bot was picked.
+    # "shared": files sent from the iPhone share sheet (the Ghost Bot shortcut) before a bot was picked.
     attachments = [a for a in (store.upload(str(i)) for i in body.get("attachments") or []) if a and a["profile"] in (profile, "shared")]
     forced = body.get("tier") if body.get("tier") in ("fast", "deep") else None
     meta = await _bot_meta(profile)
@@ -2583,7 +2584,7 @@ async def knowledge_page(request: Request) -> Response:
     body = await request.json()
     name = str(body.get("name") or "")
     if not knowledge_index.valid_name(name):
-        return JSONResponse({"error": "The index is kept by Groove; edit the pages instead." if name == "index.md" else "Invalid page name."}, status_code=400)
+        return JSONResponse({"error": "The index is kept by Ghost Bot; edit the pages instead." if name == "index.md" else "Invalid page name."}, status_code=400)
     page = KNOWLEDGE / name
     if body.get("delete"):
         if page.is_file():
@@ -3889,7 +3890,7 @@ async def _botctl_pay(actor: str, site: str, card_hint: str, reason: str, rows: 
         hint = card_hint.strip().lower()
         cards_saved = {k: v for k, v in cards_saved.items() if hint in k.lower()} or cards_saved
     if not cards_saved:
-        return JSONResponse({"error": "No card is saved in your vault. Ask Owner to add one in Groove: Settings > Vault > "
+        return JSONResponse({"error": "No card is saved in your vault. Ask Owner to add one in Ghost Bot: Settings > Vault > "
                                       "New card, and to give it to you."}, status_code=404)
     if len(cards_saved) > 1:
         return JSONResponse({"error": "Several cards are saved. Ask Owner which one, then run again with --card \"<label>\": "
@@ -4086,7 +4087,7 @@ async def _botctl_snapshot(actor: str, rows: list[dict], mode: str = "browser") 
     path = folder / f"{mode}-{time.strftime('%Y%m%d-%H%M%S')}.jpg"
     await asyncio.to_thread(path.write_bytes, jpeg)
     return JSONResponse({"ok": True, "path": str(path),
-                         "note": "Write this path on its own line in your reply and Groove shows it as a picture in the chat."})
+                         "note": "Write this path on its own line in your reply and Ghost Bot shows it as a picture in the chat."})
 
 
 @guard
@@ -4366,7 +4367,7 @@ async def _build_picker(profile: str) -> dict:
     taken = {c["name"] for c in commands}
     try:
         catalog = await link(profile).call("commands.catalog", {"profile": profile}, timeout=5)
-    except Exception:  # noqa: BLE001 - Groove's own commands still work
+    except Exception:  # noqa: BLE001 - Ghost Bot's own commands still work
         catalog = {}
     for pair in catalog.get("pairs") or []:
         name = str(pair[0] if pair else "").lstrip("/").split(" ")[0]
@@ -4405,7 +4406,7 @@ def _expire_bot_edits() -> None:
 async def botctl(request: Request) -> Response:
     """The local CLI can inspect the roster and propose changes."""
     if not direct_loopback(request) or request.headers.get("origin") or request.headers.get("content-type") != "application/json":
-        return JSONResponse({"error": "Use botctl on the Groove PC."}, status_code=403)
+        return JSONResponse({"error": "Use botctl on the Ghost Bot PC."}, status_code=403)
     if len(await request.body()) > 32000:
         return JSONResponse({"error": "Request is too large."}, status_code=413)
     try:
@@ -4543,7 +4544,7 @@ async def _queue_bot_edit(edit: dict) -> Response:
         if all(current.get(k) == v for k, v in edit.items()):
             return JSONResponse({"status": "pending", "id": current["id"]}, status_code=202)
     if len(_pending_bot_edits) >= 100 or sum(e["actor"] == actor for e in _pending_bot_edits.values()) >= 10:
-        return JSONResponse({"error": "Resolve pending bot edits in Groove first."}, status_code=429)
+        return JSONResponse({"error": "Resolve pending bot edits in Ghost Bot first."}, status_code=429)
     key = secrets.token_urlsafe(18)
     _pending_bot_edits[key] = {"id": key, "expires": time.time() + 600, **edit}
     action_guard.audit(actor, "edit_bot", "asked", f"{command} for {target}", "botctl")
@@ -4729,7 +4730,7 @@ async def unfurl(request: Request) -> Response:
 
 @lru_cache(maxsize=256)
 def _site_icon(origin: str, hour: int) -> tuple[bytes, str] | None:
-    # Limit what can be served from Groove's own origin to recognized raster formats.
+    # Limit what can be served from Ghost Bot's own origin to recognized raster formats.
     signatures = (
         (b"\x00\x00\x01\x00", "image/x-icon"),
         (b"\x89PNG\r\n\x1a\n", "image/png"),
@@ -4829,8 +4830,13 @@ async def notify_prefs(request: Request) -> Response:
 
 def _tailscale_https() -> str | None:
     """The private HTTPS address Tailscale Serve gives the hub (needed for iPhone push), if any."""
-    exe = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"
-    if not exe.is_file():
+    # Windows' installer, then the Mac app's own CLI and Homebrew's (a Mac hub had no pairing link before, Dec 2026).
+    places = [Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe",
+              Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale"), Path("/opt/homebrew/bin/tailscale"),
+              Path("/usr/local/bin/tailscale")]
+    found = shutil.which("tailscale")
+    exe = next((p for p in ([Path(found)] if found else []) + places if p.is_file()), None)
+    if exe is None:
         return None
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -4856,7 +4862,7 @@ def _public_base(request: Request) -> str:
 
 
 async def phone_update_manifest(request: Request) -> Response:
-    """expo-updates asks this on each launch of Groove Native. No token: it holds only the app's own code,
+    """expo-updates asks this on each launch of Ghost Bot. No token: it holds only the app's own code,
     and the hub is reachable only on this PC, the home network and Tailscale."""
     protocol = request.headers.get("expo-protocol-version", "0")
     if request.headers.get("expo-platform", "ios") != "ios":
@@ -4970,6 +4976,99 @@ async def notify_icon(request: Request) -> Response:
         if profile == "app":
             await asyncio.to_thread(notify.register_windows_app, target)
     return JSONResponse({"ok": True})
+
+
+# ---------------------------------------------------------------------------- outside agents (Claude Code, Codex)
+
+_AGENT_ROSTER: dict[str, Any] = {}
+
+
+async def _agent_roster() -> list[dict]:
+    """The roster as /api/roster shows it, cached for 30 s (an agent may call list_bots and send_task in a row)."""
+    hit = _AGENT_ROSTER.get("bots")
+    if hit and time.monotonic() - hit[0] < 30:
+        return hit[1]
+    seed = load_seed()
+    bots = []
+    for row in await roster_rows():
+        model = await asyncio.to_thread(profile_model, row["name"])
+        bots.append(_bot_view(row, _meta_for(row, seed), model))
+    _AGENT_ROSTER["bots"] = (time.monotonic(), bots)
+    return bots
+
+
+AGENT_TEAM = agent_bridge.Team(_agent_roster, lambda: str((STATE.get("user") or {}).get("name") or "").strip())
+
+
+def _public_base(request: Request) -> str:
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or f"127.0.0.1:{request.url.port or 7430}"
+    scheme = request.headers.get("x-forwarded-proto") or ("https" if host.endswith(":8443") else request.url.scheme)
+    return f"{scheme}://{host}"
+
+
+async def mcp_endpoint(request: Request) -> Response:
+    """MCP for outside agents (streamable HTTP, JSON replies). Auth: `Authorization: Bearer <agent key>`; the hub
+    token also works and then counts as the agent named in `?agent=` (default claude)."""
+    bearer = request.headers.get("authorization") or ""
+    supplied = bearer[7:].strip() if bearer.lower().startswith("bearer ") else ""
+    agent = agent_bridge.agent_for_key(supplied)
+    if agent is None and authorized(request):
+        agent = (request.query_params.get("agent") or "claude").lower()
+        if not agent_bridge.AGENT_NAME.match(agent):
+            agent = "claude"
+    if agent is None:
+        await _throttle_bad_auth(request)
+        return JSONResponse({"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    _clear_bad_auth(request)
+    if request.method == "GET":
+        return Response(status_code=405, headers={"Allow": "POST"})  # no server-initiated stream
+    if request.method == "DELETE":
+        return Response(status_code=200)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
+    await asyncio.to_thread(agent_bridge.touch, agent)
+    local = direct_loopback(request)
+    if isinstance(body, list):
+        answers = [a for a in await asyncio.gather(*(agent_bridge.handle(m, agent, AGENT_TEAM, local) for m in body)) if a]
+        return JSONResponse(answers) if answers else Response(status_code=202)
+    if agent_bridge.long_wait(body, request.headers.get("accept") or ""):
+        return StreamingResponse(agent_bridge.stream(body, agent, AGENT_TEAM, local), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    answer = await agent_bridge.handle(body, agent, AGENT_TEAM, local)
+    if answer is None:
+        return Response(status_code=202)
+    headers = {"Mcp-Session-Id": secrets.token_hex(16)} if isinstance(body, dict) and body.get("method") == "initialize" else {}
+    return JSONResponse(answer, headers=headers)
+
+
+@guard
+async def agents_briefing(request: Request) -> Response:
+    """The bots setup briefing for this install (Settings > Claude & Codex, and the agents' get_briefing)."""
+    text = agent_bridge.briefing(await AGENT_TEAM.described(), AGENT_TEAM.owner())
+    await asyncio.to_thread(agent_bridge.save_briefing, text)
+    return JSONResponse({"briefing": text, "file": str(agent_bridge.BRIEFING_FILE)})
+
+
+@guard
+async def agents_keys(request: Request) -> Response:
+    """List, create or remove agent keys. Only the app (hub token) can do this; an agent key can't."""
+    base = _public_base(request) + "/mcp"
+    if request.method == "POST":
+        body = await request.json()
+        agent = str(body.get("agent") or "").strip().lower()
+        if body.get("remove"):
+            agent_bridge.drop_key(agent)
+        else:
+            try:
+                agent_bridge.make_key(agent)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+    rows = [{**row, **agent_bridge.setup_commands(row["agent"], row["key"], base)} for row in agent_bridge.key_list()]
+    recent = sorted(agent_bridge._load_tasks().values(), key=lambda t: t.get("created", 0))[-20:]
+    return JSONResponse({"agents": rows, "url": base, "known": agent_bridge.KNOWN_AGENTS,
+                         "tasks": [{**agent_bridge._view(t), "agent": t.get("agent")} for t in reversed(recent)]})
 
 
 # ---------------------------------------------------------------------------- app shell + WebSocket relay
@@ -5200,6 +5299,9 @@ def create_app() -> Starlette:
                                allow_headers=["X-Groove-Token", "Content-Type"], max_age=86400)],
         routes=[
             Route("/api/health", health),
+            Route("/mcp", mcp_endpoint, methods=["GET", "POST", "DELETE"]),
+            Route("/api/agents/briefing", agents_briefing),
+            Route("/api/agents/keys", agents_keys, methods=["GET", "POST"]),
             Route("/api/diag", diag_view),
             Route("/api/router", router_view, methods=["GET", "POST"]),
             Route("/api/phone-update/manifest", phone_update_manifest),

@@ -1,6 +1,6 @@
-//! Groove Bot desktop shell.
+//! Ghost Bot desktop shell.
 //!
-//! The UI is bundled in the app. All bot work happens in the Groove Hub (a local Python server
+//! The UI is bundled in the app. All bot work happens in the Ghost Hub (a local Python server
 //! that attaches to Hermes), so the shell only: tells the UI where the hub is and its token,
 //! starts the hub when it is not running, and hosts the window.
 
@@ -150,7 +150,7 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
     #[cfg(mobile)]
     {
         let _ = &app;
-        return Err("Pair this device with the Groove hub on your PC.".into());
+        return Err("Pair this device with the Ghost Bot hub on your PC.".into());
     }
     #[cfg(desktop)]
     {
@@ -165,7 +165,7 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err("The Groove hub did not start. Is Hermes installed on this computer?".into())
+    Err("The Ghost Bot hub did not start. Is Hermes installed on this computer?".into())
 }
 
 /// `groovebot://open/<profile>`: what a notification click asks the app to open.
@@ -196,7 +196,7 @@ fn register_protocol() {
     let command = format!("\"{}\" \"%1\"", exe.display());
     let key = r"HKCU\Software\Classes\groovebot";
     let entries: [(&str, Option<&str>, &str); 3] = [
-        (key, None, "URL:Groove Bot"),
+        (key, None, "URL:Ghost Bot"),
         (key, Some("URL Protocol"), ""),
         (r"HKCU\Software\Classes\groovebot\shell\open\command", None, command.as_str()),
     ];
@@ -220,7 +220,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     #[cfg(desktop)]
     {
-        // One window: a notification click while Groove runs focuses it and opens that bot.
+        // One window: a notification click while Ghost Bot runs focuses it and opens that bot.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -251,7 +251,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![hub_info, desktop_updates_supported, launch_target])
         .run(tauri::generate_context!())
-        .expect("error while running Groove Bot");
+        .expect("error while running Ghost Bot");
 }
 
 #[tauri::command]

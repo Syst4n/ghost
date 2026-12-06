@@ -432,7 +432,7 @@ function PhoneDetails({ bot, onEdit, onPhoto }: { bot: Bot; onEdit: () => void; 
             <div className="menu phone-chat-menu">
               <button className="menu-item" onClick={() => {
                 setActions(false)
-                if (!navigator.clipboard) say('Open Groove over HTTPS to copy the bot ID.')
+                if (!navigator.clipboard) say('Open Ghost Bot over HTTPS to copy the bot ID.')
                 else void copyText(profile).then(() => say('Bot ID copied.'), () => say('Could not copy the bot ID.'))
               }}><Copy size={17} /> Copy ID</button>
             </div>

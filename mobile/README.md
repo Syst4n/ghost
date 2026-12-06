@@ -1,4 +1,4 @@
-# Groove Bot for iPhone (React Native)
+# Ghost Bot for iPhone (React Native)
 
 The native iPhone app. Expo SDK 58, React Native 0.88, Expo Router (native stack), FlashList,
 Reanimated 4, Keyboard Controller, expo-haptics, Liquid Glass (expo-glass-effect) with a blur
@@ -44,7 +44,7 @@ On the MacBook, once:
 Then, with the iPhone plugged in (or on the same Wi-Fi after the first time):
 
 ```sh
-git clone https://github.com/Syst4n/Groove-Bot.git   # first time only
+git clone https://github.com/Syst4n/Ghost-Bot.git   # first time only
 cd Groove-Bot && git checkout rn/iphone
 cd mobile
 npm run iphone
@@ -55,7 +55,7 @@ npm run iphone
 asks for a signing team, pick your Personal Team. If it says the bundle id is taken, change
 `ios.bundleIdentifier` in `app.json` to something unique (for example `ai.groove.bot.yourname`) and run again.
 
-On the phone: open **Groove Bot**, allow Local Network, then Settings → Pair with your PC and
+On the phone: open **Ghost Bot**, allow Local Network, then Settings → Pair with your PC and
 paste the pairing link from the PC (Groove Bot → Settings → Phone).
 
 ## Cloud updates (no Mac needed)
@@ -77,7 +77,7 @@ With a paid Apple Developer account, `eas.json` is ready for TestFlight (`npx ea
 `npm run iphone:dev` makes a development build instead: it reloads live from the Mac while you
 work, but needs the Mac running Metro.
 
-The bundle id is `ai.groove.bot.native` and the home screen name is "Groove Bot", so it installs
+The bundle id is `ai.groove.bot.native` and the home screen name is "Ghost Bot", so it installs
 next to the old Tauri app (`ai.groove.bot`) instead of replacing it.
 
 Expo Go is not enough: the app uses native modules (glass, SwiftUI buttons, keyboard controller,

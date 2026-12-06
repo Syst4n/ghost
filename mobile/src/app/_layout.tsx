@@ -3,12 +3,13 @@ import { useFonts } from 'expo-font'
 import { Figtree_400Regular, Figtree_400Regular_Italic, Figtree_500Medium, Figtree_600SemiBold } from '@expo-google-fonts/figtree'
 import { StatusBar } from 'expo-status-bar'
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router'
-import { Image, View } from 'react-native'
+import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useGroove } from '../lib/store'
 import { UpdateBanner } from '../components/UpdateBanner'
+import { GhostLogo } from '../components/GhostLogo'
 import { AppearanceProvider } from '../lib/AppearanceProvider'
 import { useColors } from '../theme'
 
@@ -35,7 +36,7 @@ function Navigation() {
   if (!waited && ((!fontsReady && !fontsFailed) || (!startupReady && conn !== 'unauthorized' && conn !== 'closed'))) return (
     <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
       {status}
-      <Image source={require('../../assets/splash-icon.png')} style={{ width: 160, height: 160 }} />
+      <GhostLogo size={120} animated />
     </View>
   )
   return (
@@ -60,6 +61,7 @@ function Navigation() {
               <Stack.Screen name="bot-skills" options={{ title: 'Skills', presentation: 'formSheet', sheetAllowedDetents: [0.7, 1], sheetGrabberVisible: true, sheetCornerRadius: 38, headerShown: false }} />
               <Stack.Screen name="owner-facts" options={{ title: 'About You', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="owner-profile" options={{ title: 'Your Profile', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="agents" options={{ title: 'Claude and Codex', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="owner-rules" options={{ title: 'Rules for Every Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="approval-rules" options={{ title: 'Approval Rules', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="vault" options={{ title: 'Vault', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />

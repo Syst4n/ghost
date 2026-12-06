@@ -4,6 +4,7 @@ import { useGroove } from '../lib/store'
 import { Avatar } from './Avatar'
 import { Markdown } from './Markdown'
 import { relayLines } from '../lib/relay'
+import { agentBot, findBot } from '../lib/agents'
 import { AHEAD_SCREENS, initialHidden, rowsForScreens } from '../lib/chatWindow'
 
 export interface RelayPair {
@@ -15,7 +16,7 @@ export { relayLines } from '../lib/relay'
 
 export function RelayPill({ pair, onClose }: { pair: RelayPair; onClose: () => void }) {
   const a = useGroove((s) => s.bots.find((x) => x.profile === pair.a))
-  const b = useGroove((s) => s.bots.find((x) => x.profile === pair.b))
+  const b = useGroove((s) => s.bots.find((x) => x.profile === pair.b)) ?? agentBot(pair.b)
   if (!a || !b) return null
   return (
     <button className="head-pill relay-pill" onClick={onClose} aria-pressed="true" aria-label={`Close ${a.name} and ${b.name}’s conversation`}>
@@ -32,8 +33,8 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
   const chats = useGroove((s) => s.chats)
   const bots = useGroove((s) => s.bots)
   const lines = useMemo(() => relayLines(pair.a, pair.b, chats), [pair, chats])
-  const name = (p: string) => bots.find((x) => x.profile === p)?.name ?? p
-  const color = (p: string) => bots.find((x) => x.profile === p)?.color
+  const name = (p: string) => findBot(bots, p)?.name ?? p
+  const color = (p: string) => findBot(bots, p)?.color
 
   // Opens at the newest message like a bot chat; older ones are added as the reader scrolls up (lib/chatWindow).
   const scroller = useRef<HTMLDivElement>(null)
@@ -105,7 +106,7 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
         <div className="transcript-inner" ref={inner}>
           {!lines.length && <div className="empty-note center">No messages between {name(pair.a)} and {name(pair.b)} yet.</div>}
           {rendered.map((l) => {
-            const bot = bots.find((x) => x.profile === l.from)
+            const bot = findBot(bots, l.from)
             return (
               <div key={l.id} className="msg incoming relay-msg">
                 <span className="msg-avatar">{bot && <Avatar bot={bot} size={22} />}</span>

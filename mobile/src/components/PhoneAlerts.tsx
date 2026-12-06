@@ -1,6 +1,6 @@
 /**
  * Alerts on the iPhone without a paid Apple developer account. Apple only lets apps signed with a paid
- * account receive push, so Groove sends alerts through the free ntfy app from the App Store: the PC posts to
+ * account receive push, so Ghost Bot sends alerts through the free ntfy app from the App Store: the PC posts to
  * a private topic, Apple's push wakes ntfy, and tapping the alert opens this app on that bot's chat.
  */
 import { useEffect, useState } from 'react'

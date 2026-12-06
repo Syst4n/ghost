@@ -1,7 +1,7 @@
 """The shared knowledge pages as one linked map (Owner, 24 Nov 2026: "all the memories and MD files linked together, to
 be reached whenever a bot wants to know where to look, instead of reading the whole files").
 
-Groove rebuilds index.md itself whenever a page changes: every page, what it holds, the subjects on it and the pages
+Ghost Bot rebuilds index.md itself whenever a page changes: every page, what it holds, the subjects on it and the pages
 it links to. A bot reads this one short file, then opens only the page it needs (or searches all pages for a word).
 Bots don't edit the index; they only write pages.
 """
@@ -34,7 +34,7 @@ ABOUT = {
 
 HEADER = """# What the bots know (index)
 
-Groove rebuilds this map by itself whenever a page changes, so don't edit it: write the pages.
+Ghost Bot rebuilds this map by itself whenever a page changes, so don't edit it: write the pages.
 To find something, don't read every page. Pick the page here from what it covers, or search all pages at once for a
 word (search_files or grep in this folder), then open only the page that matches. Pages link to each other with
 [[page-name]].
@@ -119,7 +119,7 @@ def rebuild(folder: Path, force: bool = False) -> bool:
 
 
 def delete(folder: Path, name: str, keep: Path) -> None:
-    """A deleted page leaves the bots' folder for good; a copy goes to Groove's own folder in case of a slip."""
+    """A deleted page leaves the bots' folder for good; a copy goes to Ghost Bot's own folder in case of a slip."""
     page = folder / name
     keep.mkdir(parents=True, exist_ok=True)
     shutil.copy2(page, keep / f"{page.stem}-{time.strftime('%Y%m%d-%H%M%S')}.md")

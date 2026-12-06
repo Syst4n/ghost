@@ -5,7 +5,7 @@
   planning   a per-turn note that tells the bot to plan from memory, skills and connected tools,
              with the matching skills and connectors already looked up by the hub
   picker     data for the composer's "/" command menu and "@" picker
-  botctl     proposes edits for the owner to review in the Groove app
+  botctl     proposes edits for the owner to review in the Ghost Bot app
 
 Everything is built on Hermes features: `browser.user_data_dir`, shell hooks with the `approve`
 directive, `commands.catalog`, skills and MCP servers. The user signs in inside the bot's browser window.
@@ -155,7 +155,7 @@ def clear_model_leftovers(profile: str) -> list[str]:
 # --------------------------------------------------------------------------- browser profile
 
 def browser_dir(profile: str) -> Path:
-    # One Groove browser profile shared by every bot (23 Nov 2026): sign in to a site once and every bot is signed in,
+    # One Ghost Bot browser profile shared by every bot (23 Nov 2026): sign in to a site once and every bot is signed in,
     # like Grok. Before, bots browsed a copy of the everyday Chrome profile, which Windows locks while Chrome is open,
     # so they mostly got a fresh signed-out browser ("your Chrome profile was locked").
     return BROWSER_DIR / "shared"
@@ -209,7 +209,7 @@ def _launcher():
 
 
 def pin_shared_browser(profile: str) -> str | None:
-    """Every bot on the shared Groove browser must open it with the same Chrome build. Cherri, Forge and Lyrics had
+    """Every bot on the shared Ghost Bot browser must open it with the same Chrome build. Cherri, Forge and Lyrics had
     no `executable_path`, so Hermes opened the shared profile with its own bundled Chromium (v145) while the others
     used the installed Chrome (v158). Chrome treats an older build opening a newer profile as a downgrade and resets
     the profile, and the two builds can't read each other's cookies: on 1 Dec 2026 that signed every bot out of
@@ -324,7 +324,7 @@ def https_browser_url(url: str) -> str:
 
 def open_browser(profile: str, url: str = "", *, shared_signin: bool = False) -> dict:
     """Open the bot's own browser profile in a visible window on this PC so the user can sign in
-    themselves. Groove never sees what is typed there."""
+    themselves. Ghost Bot never sees what is typed there."""
     state = browser_state(profile)
     if not state["ours"] and not shared_signin:
         raise ValueError("Select the shared browser first.")
@@ -525,7 +525,7 @@ def edit_note() -> str:
     tool = f'"{PYTHON}" "{BOTCTL_FILE}"'
     return (f"[Groove bot editing: To read or propose changes to a profile use this tool in the terminal: {tool} list | "
             "show <bot> | set-job <bot> \"<text>\" | set-role <bot> \"<text>\" | set-model <bot> <provider> <model>. "
-            "A change request waits for the user to approve it in Groove. Report it as pending until applied. "
+            "A change request waits for the user to approve it in Ghost Bot. Report it as pending until applied. "
             "Do not edit another bot's files directly.]")
 
 
@@ -535,11 +535,11 @@ BROWSER_NOTE = ("[Groove browser: Bots set to the shared browser reuse its sign-
                 "Never ask the user to paste a password or card number into chat.]")
 
 
-# Files, links, photos and teammates: the turns where a bot may need to know how sharing works in Groove.
+# Files, links, photos and teammates: the turns where a bot may need to know how sharing works in Ghost Bot.
 SHARE = re.compile(r"\b(send|share|forward|attach|give|export|save|download|link|url|file|files|pdf|report|document|doc|"
                    r"photo|picture|image|screenshot|spreadsheet|csv|page|html)\b|https?://|@[a-z]", re.I)
 SHARE_NOTE = ("[Groove sharing: To give the user a file, save it on this PC and write its full path on its own line in "
-              "your reply (for example C:\\Users\\you\\Documents\\report.pdf). Groove shows it as a card the user can open "
+              "your reply (for example C:\\Users\\you\\Documents\\report.pdf). Ghost Bot shows it as a card the user can open "
               "on the PC and on the phone. Every kind of file works (zip, Office, PDF, images, audio, video, code); "
               "a folder goes as a .zip. When the user says \"send it here\", write the path again on its own line. "
               "When the user asks for a picture, send only the image path and at most one short line, no source link. "

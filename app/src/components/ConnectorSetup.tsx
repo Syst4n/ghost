@@ -187,7 +187,7 @@ export function ConnectorSetup({ setup, profile, onClose, onSaved }: {
               </button>
             ))}
             {!plugin && !error && <p className="page-note">Loading setup…</p>}
-            {plugin && !plugin.env.length && !plugin.oauth.length && <p className="page-note">{name === 'gmail' ? 'This Gmail plugin runs in Hermes Desktop. To give a Groove bot Gmail tools, set up the Google Workspace plugin.' : 'This plugin has no setup fields declared in Hermes.'}</p>}
+            {plugin && !plugin.env.length && !plugin.oauth.length && <p className="page-note">{name === 'gmail' ? 'This Gmail plugin runs in Hermes Desktop. To give a bot Gmail tools, set up the Google Workspace plugin.' : 'This plugin has no setup fields declared in Hermes.'}</p>}
           </>}
           {setup.kind === 'mcp-connection' && <div className="dialog-foot">
             {mcpLink ? <a className="pill-btn" href={mcpLink.auth_url} target="_blank" rel="noopener noreferrer">Open sign-in</a> : <>

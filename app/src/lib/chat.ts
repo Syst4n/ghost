@@ -1,5 +1,5 @@
 /**
- * Turns Hermes' stored transcript rows and live events into Groove transcript items.
+ * Turns Hermes' stored transcript rows and live events into Ghost Bot transcript items.
  * Event shapes are the ones Hermes' canonical gateway sends (message.start / message.delta /
  * tool.start / tool.complete / message.complete / approval.request / clarify.request ...).
  */
@@ -260,7 +260,9 @@ export function itemsFromHistory(messages: any[]): Item[] {
       if (inbound) {
         const from = handle(inbound[2]!)
         items.push({ id: uid('m'), kind: 'meta', variant: 'message-from', bots: [from] })
-        items.push({ id: uid('in'), kind: 'incoming', from, text: text.slice(inbound[0].length), relay: 'request', ts })
+        // A task from an outside agent (Claude, Codex) ends with the hub's note to the bot; people don't need to read it.
+        const said = text.slice(inbound[0].length).replace(/\s*\[Groove bridge: [\s\S]*\]\s*$/, '')
+        items.push({ id: uid('in'), kind: 'incoming', from, text: said, relay: 'request', ts })
         continue
       }
       if (row.display_kind === 'process_complete' && addRelayCompletion(items, deliveries, text, ts)) continue

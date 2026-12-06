@@ -140,12 +140,12 @@ def browser_port(profile: str) -> int | None:
 def no_browser_reason(profile: str) -> str:
     """A clear message for the take-over when the bot's browser can't be found (Owner, 27 Nov 2026). The common
     cause is "own Chrome profile": Chrome locks a profile that is already open, so a second debug-enabled instance
-    can't attach, and the bot's page opens in the Chrome Groove can't see."""
+    can't attach, and the bot's page opens in the Chrome Ghost Bot can't see."""
     with contextlib.suppress(Exception):
         if abilities.browser_state(profile).get("mode") == "own":
             return ("This bot is set to use your own Chrome profile, and Chrome locks a profile that is already open, "
-                    "so Groove can't open it for the take-over. Close Chrome first, or switch the bot to the shared "
-                    "Groove browser in its Abilities, then try again.")
+                    "so Ghost Bot can't open it for the take-over. Close Chrome first, or switch the bot to the shared "
+                    "Ghost Bot browser in its Abilities, then try again.")
     return "The bot's browser isn't open. Ask it to open the page first, then try again."
 
 

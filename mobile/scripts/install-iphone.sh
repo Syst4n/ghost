@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Groove Bot and install it on the iPhone plugged into this Mac (or on the same Wi-Fi).
+# Build Ghost Bot and install it on the iPhone plugged into this Mac (or on the same Wi-Fi).
 #
 #   ./scripts/install-iphone.sh            release build: runs on its own, no Mac needed afterwards
 #   ./scripts/install-iphone.sh --dev      development build: live reload from this Mac while you work
@@ -24,7 +24,7 @@ fi
 say "Installing packages"
 npm ci --no-audit --no-fund
 
-say "Finding your Groove hub (the app takes its updates from it)"
+say "Finding your Ghost Bot hub (the app takes its updates from it)"
 node scripts/find-hub.js
 
 say "Generating the Xcode project"
@@ -39,4 +39,4 @@ else
   npx expo run:ios --device --configuration Release
 fi
 
-say "Done. On the iPhone: open Groove Bot, allow Local Network, then Settings > Pair with your PC."
+say "Done. On the iPhone: open Ghost Bot, allow Local Network, then Settings > Pair with your PC."

@@ -91,7 +91,7 @@ export default function Takeover() {
     connect()
     // Leaving the app stops the stream at once (nothing streams to a phone in a pocket); coming back picks it up.
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'background') { link.current?.close(); setPaused('Paused while Groove was in the background.') }
+      if (next === 'background') { link.current?.close(); setPaused('Paused while Ghost Bot was in the background.') }
       else if (next === 'active' && !link.current?.closedOnPurpose && live.current.state !== 'open') connect()
     })
     return () => { sub.remove(); link.current?.finish() }
