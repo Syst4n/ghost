@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Check, ExternalLink, Loader2, Plug, Plus, Search, Trash2, Wrench, X } from 'lucide-react'
-import { hub, isTauri } from '../lib/hub'
+import { hub, isTauri, computerWord } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
 import { Avatar } from './Avatar'
@@ -30,7 +30,7 @@ function SharedSummary({ onPick }: { onPick: (profile: string) => void }) {
   return (
     <section className="conn-shared">
       <p className="conn-shared-line">
-        <strong>Shared by every bot:</strong> this PC, its installed tools, browser sign-ins and skills.{' '}
+        <strong>Shared by every bot:</strong> this {computerWord()}, its installed tools, browser sign-ins and skills.{' '}
         <strong>Connectors are per bot:</strong> each bot only uses the ones added for it.
       </p>
       {rows && rows.length > 0 && (

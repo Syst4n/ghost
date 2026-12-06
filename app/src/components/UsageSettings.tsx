@@ -1,7 +1,7 @@
 /** Settings → Usage and costs (PC and web): spend per day, per model and per bot, as bars. Twin of the iPhone's
  *  Usage screen; both read `/api/usage` and shape it with lib/usage.ts. */
 import { useEffect, useState } from 'react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usagePath, type Subscription, type Usage, type UsageBar } from '../lib/usage'
 
 /** The ChatGPT/Codex subscription windows (short + weekly) as "% used" meters with their reset time. Shown only
@@ -91,7 +91,7 @@ export function UsageSettings() {
           <h3 className="usage-h">By bot</h3>
           <BarList bars={botBars(usage)} />
         </> : <p className="usage-note">No chats in this time yet.</p>}
-        <p className="usage-note">From each bot's own records on this PC. "~" marks an estimate from public prices; a ChatGPT subscription is included in its monthly price.</p>
+        <p className="usage-note">From each bot's own records on this {computerWord()}. "~" marks an estimate from public prices; a ChatGPT subscription is included in its monthly price.</p>
       </>}
     </div>
   )

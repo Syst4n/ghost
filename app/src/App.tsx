@@ -10,7 +10,7 @@ import { SettingsModal, SettingsPage, SkillsPage } from './components/Pages'
 import { ConnectorsModal, ConnectorsPage } from './components/ConnectorsPage'
 import { SearchPalette } from './components/SearchPalette'
 import { PageViewer } from './components/FileCard'
-import { hub, isTauri } from './lib/hub'
+import { hub, isTauri, computerWord } from './lib/hub'
 import { WindowControls } from './components/WindowControls'
 import { AskHost } from './components/AskHost'
 import { DesktopUpdatePrompt } from './components/AppUpdates'
@@ -24,7 +24,7 @@ import { downloadFile, nameFromUrl } from './lib/files'
 
 function PairScreen({ rejected }: { rejected: boolean }) {
   const [value, setValue] = useState('')
-  const [error, setError] = useState(rejected ? 'Your saved pairing was rejected. Use a fresh link from your PC.' : '')
+  const [error, setError] = useState(rejected ? `Your saved pairing was rejected. Use a fresh link from your ${computerWord()}.` : '')
   const [busy, setBusy] = useState(false)
   const native = isTauri()
   return (
@@ -42,7 +42,7 @@ function PairScreen({ rejected }: { rejected: boolean }) {
         }
       }}>
         <h1>Pair with Ghost Bot</h1>
-        <p>{native ? 'Paste the full pairing link from Ghost Bot on your PC.' : 'Open the pairing link from your PC in this browser, or paste it below.'}</p>
+        <p>{native ? `Paste the full pairing link from Ghost Bot on your ${computerWord()}.` : `Open the pairing link from your ${computerWord()} in this browser, or paste it below.`}</p>
         <label htmlFor="pair-code">{native ? 'Pairing link' : 'Pairing link or code'}</label>
         <input id="pair-code" type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} value={value} onChange={(event) => setValue(event.target.value)} />
         {error && <p className="pair-error" role="alert">{error}</p>}
@@ -481,7 +481,7 @@ export function App() {
         <AnimatePresence>{newBotOpen && <NewBotDialog key="newbot" />}</AnimatePresence>
         <AnimatePresence>{resetPending && (
           <Dialog title="Start a new chat?" onClose={() => set({ resetPending: undefined })}>
-            <p>Ghost Bot saves the current conversation on this PC before opening a fresh chat.</p>
+            <p>Ghost Bot saves the current conversation on this {computerWord()} before opening a fresh chat.</p>
             <div className="dialog-foot">
               <button className="pill-btn" autoFocus onClick={() => set({ resetPending: undefined })}>Cancel</button>
               <button className="pill-btn primary" onClick={() => void confirmReset(resetPending)}>Start new chat</button>

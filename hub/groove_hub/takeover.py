@@ -92,9 +92,8 @@ def _candidates(profile: str) -> list[Path]:
     home = profile_home(profile)
     dirs = [home / "browser-profile", home / "cache" / "browser" / "chromium",
             home / "bot-desktop" / "browser-profile"]
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        dirs.append(Path(local) / "GrooveBot" / "browser" / (profile or "default"))
+    from .config import STATE_DIR  # %LOCALAPPDATA%\GrooveBot on Windows, ~/Library/Application Support/GrooveBot on a Mac
+    dirs.append(STATE_DIR / "browser" / (profile or "default"))
     with contextlib.suppress(Exception):
         pinned = abilities.browser_state(profile).get("dir")
         if pinned and abilities.browser_state(profile).get("mode") == "own":

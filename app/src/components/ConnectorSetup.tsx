@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { hub, isTauri } from '../lib/hub'
+import { hub, isTauri, computerWord } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { Dialog } from './NewBotDialog'
 
@@ -102,7 +102,7 @@ export function ConnectorSetup({ setup, profile, onClose, onSaved }: {
     const result = await mcp<{ auth_url?: string; session_id?: string; started?: boolean; detail?: string; error?: string }>('signin')
     if (result.started) {
       setWaiting(true)
-      setNotice(result.detail ?? 'A sign-in window opened on the PC. Finish signing in there.')
+      setNotice(result.detail ?? `A sign-in window opened on the ${computerWord()}. Finish signing in there.`)
       return
     }
     if (!result.auth_url || !result.session_id) throw new Error(result.error ?? 'Hermes did not return a sign-in page.')

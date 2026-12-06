@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CreditCard, KeyRound, LogIn, Lock, Monitor, ShieldCheck } from 'lucide-react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
 import { TakeoverDialog } from './Takeover'
@@ -80,8 +80,8 @@ function TakeoverCardView({ card }: { card: SignInCard }) {
         <small className="takeover-card-text">{card.done === 'skipped' ? `Skipped. ${name} carries on without it.` : `Done. ${name} carries on.`}</small>
       ) : <>
         <div className="secure-title">
-          <strong>{desktop ? 'Whole PC' : 'Action needed'}</strong>
-          <small>{card.reason || (desktop ? 'Take control of your PC.' : `${name} needs you for a step in its browser.`)}</small>
+          <strong>{desktop ? `Whole ${computerWord()}` : 'Action needed'}</strong>
+          <small>{card.reason || (desktop ? `Take control of your ${computerWord()}.` : `${name} needs you for a step in its browser.`)}</small>
         </div>
         {!desktop && <button type="button" className="takeover-preview" onClick={() => setOpen(true)} aria-label={`Open ${name}'s browser`}>
           {shot && <img src={shot} alt="" style={shown ? undefined : { opacity: 0 }} onLoad={() => setShown(true)} onError={() => setShown(false)} />}
@@ -187,7 +187,7 @@ function LoginCardView({ card }: { card: SignInCard }) {
         <div className="secure-title">
           <strong>{card.done === 'done' ? `Signed in to ${site}` : card.done ? 'Sign-in skipped' : `Sign in to ${site}`}</strong>
           <small>{card.done === 'done' ? `${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done ? `${name} carries on without it.`
-            : `${card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into ${name}'s page on your PC. ${name} never sees it.`}</small>
+            : `${card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into ${name}'s page on your ${computerWord()}. ${name} never sees it.`}</small>
           {error && <small className="secure-error">{error}</small>}
         </div>
       </div>

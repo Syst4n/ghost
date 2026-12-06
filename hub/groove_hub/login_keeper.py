@@ -9,8 +9,8 @@ Closing the browser also signs out of sites that use "session cookies": Chrome t
 (Owner, 5 Dec 2026: "if i close the bots browser not to reset and login again to everything").
 
 While that Chrome is open, this saves its cookies every few seconds (read over DevTools, so it works while Chrome
-holds its files) into `%LOCALAPPDATA%/GrooveBot/login-backup/cookies.bin`, encrypted for this Windows user with
-DPAPI, as Chrome's own store is. When the browser has been closed and opened again, or suddenly has far fewer
+holds its files) into `<GrooveBot state>/login-backup/cookies.bin`, encrypted for this user: with DPAPI on Windows,
+as Chrome's own store is, and on a Mac with AES-GCM under a key kept in the login Keychain. When the browser has been closed and opened again, or suddenly has far fewer
 sign-ins than the backup (a reset), the cookies it lost are put back, session cookies included. Signing out of a
 site while the browser is open stays signed out: the next save no longer has those cookies. A site that ends the
 sign-in on its own server (many banks) still asks again.
@@ -22,6 +22,8 @@ import ctypes
 import json
 import logging
 import os
+import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -54,6 +56,61 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:
         kernel32.LocalFree(out.pbData)
+
+
+MAC_MAGIC = b"GBK1"  # a Mac backup: magic, 12-byte nonce, AES-GCM ciphertext
+KEYCHAIN_SERVICE = "Ghost Bot login backup"
+KEYCHAIN_ACCOUNT = "cookies"
+SECURITY = "/usr/bin/security"
+KEYCHAIN_NOT_FOUND = 44  # `security find-generic-password`: no such item
+
+
+def _keychain_key(create: bool) -> bytes:
+    """The Mac backup's 256-bit key from the login Keychain, made on first use."""
+    try:
+        found = subprocess.run([SECURITY, "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
+                               capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise OSError(f"the Keychain did not answer: {type(exc).__name__}") from exc
+    if found.returncode == 0 and len(found.stdout.strip()) == 64:
+        return bytes.fromhex(found.stdout.strip())
+    # Only a key that truly doesn't exist yet (exit 44) is made. A locked or busy Keychain must never get a new key:
+    # it would replace the one the existing backup is sealed with, and that backup could never be read again.
+    if found.returncode != KEYCHAIN_NOT_FOUND:
+        raise OSError(f"the Keychain refused the login backup's key (exit {found.returncode})")
+    if not create:
+        raise OSError("the login backup's Keychain key is missing")
+    key = os.urandom(32)
+    # Through `security -i` on stdin, so the key never shows in the process list. No -U: never overwrite a key.
+    command = f'add-generic-password -s "{KEYCHAIN_SERVICE}" -a "{KEYCHAIN_ACCOUNT}" -w {key.hex()}\n'
+    try:
+        added = subprocess.run([SECURITY, "-i"], input=command, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise OSError(f"the Keychain did not answer: {type(exc).__name__}") from exc
+    if added.returncode:
+        raise OSError("could not keep the login backup's key in the Keychain: " + added.stderr.strip()[:200])
+    return key
+
+
+def _mac_crypt(data: bytes, protect: bool) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if protect:
+        nonce = os.urandom(12)
+        return MAC_MAGIC + nonce + AESGCM(_keychain_key(create=True)).encrypt(nonce, data, MAC_MAGIC)
+    if not data.startswith(MAC_MAGIC):
+        return data  # a backup from before Mac backups were encrypted; the next save encrypts it
+    body = data[len(MAC_MAGIC):]
+    try:
+        return AESGCM(_keychain_key(create=False)).decrypt(body[:12], body[12:], MAC_MAGIC)
+    except Exception as exc:  # noqa: BLE001 - a wrong or missing key reads as no backup
+        raise OSError(f"the login backup could not be decrypted: {type(exc).__name__}") from exc
+
+
+def _protect(data: bytes, protect: bool) -> bytes:
+    """Encrypt or decrypt the backup for this user: DPAPI on Windows, the Keychain's key on a Mac."""
+    if sys.platform == "darwin":
+        return _mac_crypt(data, protect)
+    return _dpapi(data, protect)
 
 
 def _sites(cookies: list[dict]) -> set[str]:
@@ -91,7 +148,7 @@ def _browser_call(port: int, method: str, params: dict | None = None) -> dict:
 
 def _read(backup: Path) -> dict:
     try:
-        return json.loads(_dpapi(backup.read_bytes(), protect=False).decode("utf-8"))
+        return json.loads(_protect(backup.read_bytes(), protect=False).decode("utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -156,6 +213,6 @@ def keep(port: int | None, backup_dir: Path) -> dict:
         return report
     backup_dir.mkdir(parents=True, exist_ok=True)
     tmp = backup.with_suffix(".tmp")
-    tmp.write_bytes(_dpapi(json.dumps({"saved": now, "browser": run, "cookies": live}).encode("utf-8"), protect=True))
+    tmp.write_bytes(_protect(json.dumps({"saved": now, "browser": run, "cookies": live}).encode("utf-8"), protect=True))
     os.replace(tmp, backup)
     return report

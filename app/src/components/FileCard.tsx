@@ -10,6 +10,7 @@ import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { isPageApp, isPageDoc, isPageFile, pageAppTitle, pageViewUrl } from '../lib/page'
 import { pageFileTitle } from '../lib/files'
 import { PageDocView, PagePreview, usePage } from './PageDoc'
+import { computerWord } from '../lib/hub'
 
 /** One file in a chat, whoever sent it. `url` is ready to load (already carries the hub token). */
 export interface FileRef {
@@ -41,11 +42,11 @@ export function FileCard({ file: given }: { file: FileRef }) {
   if (missing) {
     return (
       <div className="file-card-row">
-        <div className="file-card missing" aria-label={`${file.name} is not on the PC`}>
+        <div className="file-card missing" aria-label={`${file.name} is not on the ${computerWord()}`}>
           <span className="file-card-tile doc" aria-hidden="true"><DocIcon name={file.name} mime={file.mime} size={32} /></span>
           <span className="file-card-text">
             <span className="file-card-name">{file.name}</span>
-            <span className="file-card-sub">Not found on the PC: the bot didn't save it</span>
+            <span className="file-card-sub">Not found on the {computerWord()}: the bot didn't save it</span>
           </span>
         </div>
       </div>

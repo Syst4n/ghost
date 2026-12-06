@@ -8,6 +8,7 @@ events), reads the new rows with `session.history`, and decides per device:
   in the app, looking at that chat   nothing (the message is on screen)
   in the app, somewhere else         the app shows its own banner (frontend)
   Windows, app not focused           a Windows toast: title = bot name, app = "Ghost Bot", bot picture
+  Mac, app not focused               a macOS notification from GhostBotNotifier (mac_notify.py), same look
   phone / browser in the background  Web Push to every subscribed device (iOS 16.4+ Home Screen app,
                                      desktop browsers). Title = bot name, the app is Ghost Bot.
 
@@ -27,6 +28,7 @@ import re
 import struct
 import urllib.request
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -205,6 +207,23 @@ def icon_for(profile: str) -> Path | None:
                 left, top = (img.width - side) // 2, (img.height - side) // 2
                 img.crop((left, top, left + side, top + side)).resize((96, 96), Image.LANCZOS).save(target, "PNG")
     return target if target.is_file() else None
+
+
+# ---------------------------------------------------------------------------- this computer's own banner
+
+# Which native notification this hub's computer shows: a Windows toast or a macOS notification ('' elsewhere).
+DESKTOP = "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else ""
+
+
+async def desktop_notify(profile: str, title: str, body: str) -> tuple[int, str]:
+    """Show the bot's message as this computer's own notification, with the bot's picture."""
+    image = await asyncio.to_thread(icon_for, profile)
+    if DESKTOP == "windows":
+        return await asyncio.to_thread(windows_toast, profile, title, body, image)
+    if DESKTOP == "mac":
+        from . import mac_notify
+        return await asyncio.to_thread(mac_notify.show, profile, title, body, image)
+    return 1, "no desktop notifications on this system"
 
 
 # ---------------------------------------------------------------------------- message text
@@ -469,10 +488,9 @@ class Notifier:
             if active:
                 record["sent"].append(f"quiet ({active} in use)")
             else:
-                if os.name == "nt" and self.store.data.get("desktop", True):
-                    image = await asyncio.to_thread(icon_for, profile)
-                    code, out = await asyncio.to_thread(windows_toast, profile, name, body, image)
-                    record["sent"].append("windows" if code == 0 else f"windows failed: {out[:120]}")
+                if DESKTOP and self.store.data.get("desktop", True):
+                    code, out = await desktop_notify(profile, name, body)
+                    record["sent"].append(DESKTOP if code == 0 else f"{DESKTOP} failed: {out[:120]}")
                 record["sent"] += await self.push_all({"title": name, "body": body, "profile": profile,
                                                         "url": f"/?bot={profile}", "tag": f"groove-{profile}"},
                                                        skip=self._visible_push_endpoints())
@@ -543,14 +561,13 @@ class Notifier:
         """Send a sample through every route regardless of focus, for the Settings test button."""
         body = f"This is how {name} reaches you."
         out: dict[str, Any] = {}
-        if os.name == "nt" and self.store.data.get("desktop", True):
-            image = await asyncio.to_thread(icon_for, profile)
-            code, text = await asyncio.to_thread(windows_toast, profile, name, body, image)
-            out["windows"] = "shown" if code == 0 else text[:200]
+        if DESKTOP and self.store.data.get("desktop", True):
+            code, text = await desktop_notify(profile, name, body)
+            out[DESKTOP] = "shown" if code == 0 else text[:200]
         out["push"] = await self.push_all({"title": name, "body": body, "profile": profile, "url": f"/?bot={profile}",
                                            "tag": f"groove-test-{profile}"})
         out["ntfy"] = await self.ntfy({"title": name, "body": body, "profile": profile})
-        sent = [s for s in out["push"] + out["ntfy"]] + ([f"windows {out['windows']}"] if "windows" in out else [])
+        sent = [s for s in out["push"] + out["ntfy"]] + ([f"{DESKTOP} {out[DESKTOP]}"] if DESKTOP in out else [])
         self.log = (self.log + [{"ts": time.time(), "profile": profile, "title": f"{name} (test)", "body": body,
                                  "kind": "test", "sent": sent}])[-40:]
         _write_log(self.log)

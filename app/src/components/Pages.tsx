@@ -6,7 +6,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Bell, BarChart3, Bot as BotIcon, Brain, Check, ChevronRight, Cloud, CloudDownload, Cpu, Lock, Monitor, Plug, Search, Settings, Shield, Sparkles, Trash2, Wrench, X } from 'lucide-react'
 import { Dialog } from './NewBotDialog'
 import type { Skill } from '../types'
-import { hub, isHostedHubPage, isTauri } from '../lib/hub'
+import { hub, isHostedHubPage, isTauri, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { Avatar } from './Avatar'
@@ -265,7 +265,7 @@ function OwnerProfile() {
     <div className="owner-rules">
       <div className="tile-desc">
         Paste a profile about yourself, for example the one ChatGPT or another assistant made for you: who you are, how you
-        like to be spoken to, your projects and the routines you want your bots to follow. It stays on this PC and every bot reads it.
+        like to be spoken to, your projects and the routines you want your bots to follow. It stays on this {computerWord()} and every bot reads it.
       </div>
       <textarea className="field" rows={12} aria-label="Your profile" value={text ?? ''} disabled={text === null}
         maxLength={max} onChange={(e) => setText(e.target.value)}
@@ -456,7 +456,7 @@ function VersionHistory() {
       </div>
       {RELEASES.map((r) => (
         <div key={r.version} className="version-row">
-          <div className="version-row-head"><strong>{r.version}</strong>{r.version === __APP_VERSION__ && <small>This PC</small>}<span>{r.date}</span></div>
+          <div className="version-row-head"><strong>{r.version}</strong>{r.version === __APP_VERSION__ && <small>This {computerWord()}</small>}<span>{r.date}</span></div>
           <ul>{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </div>
       ))}
@@ -483,7 +483,7 @@ const SECTION_TITLES: Record<string, string> = {
   rules: 'Instructions for every bot', agents: 'Claude and Codex', memory: 'Memory', chats: 'Chat history', hidden: 'Hidden bots',
   models: 'Models and API keys', usage: 'Usage and costs',
   approvals: 'Approvals', vault: 'Vault',
-  computer: 'This PC', updates: 'About Ghost Bot',
+  get computer() { return `This ${computerWord()}` }, updates: 'About Ghost Bot',
 }
 
 /** PC settings: a left nav of groups, each showing its sections as cards (phones keep the drill-down list). */
@@ -496,7 +496,7 @@ const DESK_GROUPS: { id: string; label: string; icon: React.ReactNode; sections?
   { id: 'bots', label: 'Bots', icon: <BotIcon size={16} />, sections: ['rules', 'agents', 'browser', 'chats', 'hidden'] },
   { id: 'memory', label: 'Memory', icon: <Brain size={16} />, sections: ['memory'] },
   { id: 'models', label: 'Models and API keys', icon: <Cloud size={16} />, sections: ['models'] },
-  { id: 'computer', label: 'This PC', icon: <Monitor size={16} />, sections: ['computer'] },
+  { id: 'computer', get label() { return `This ${computerWord()}` }, icon: <Monitor size={16} />, sections: ['computer'] },
   { id: 'updates', label: 'About', icon: <CloudDownload size={16} />, sections: ['updates'] },
 ]
 
@@ -622,7 +622,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       <section className="page-section" data-settings-section="chats">
         <h2>Chat history</h2>
         <p className="page-note-line">
-          Start every bot with an empty chat. Each conversation is first saved on this PC (GrooveBot/archive) as a readable file, and the bots keep what they stored in memory.
+          Start every bot with an empty chat. Each conversation is first saved on this {computerWord()} (GrooveBot/archive) as a readable file, and the bots keep what they stored in memory.
         </p>
         <div className="form-grid">
           <div className="form-row">
@@ -680,11 +680,11 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       </section>
 
       <section className="page-section" data-settings-section="computer">
-        <h2>This PC</h2>
+        <h2>This {computerWord()}</h2>
         <div className="stat-grid">
           <Stat label="Hub" value={conn === 'demo' ? 'Demo data (no hub)' : conn === 'open' ? `Connected · v${health?.hub ?? ''}` : conn} ok={conn === 'open'} />
           <Stat label="Hermes" value={hermesUp ? (health?.hermes.version.split('·')[0] ?? 'Connected') : (health?.hermes.links[0]?.detail || 'Not connected')} ok={!!hermesUp} />
-          <Stat label="PC" value={health ? `${health.hostname} · ${health.os}` : '…'} />
+          <Stat label={computerWord()} value={health ? `${health.hostname} · ${health.os}` : '…'} />
           <Stat label="GPU" value={health?.gpu.name ? `${health.gpu.name} · ${((health.gpu.vramUsedMiB ?? 0) / 1024).toFixed(1)}/${((health.gpu.vramTotalMiB ?? 0) / 1024).toFixed(1)} GB · ${health.gpu.temperatureC}°C` : 'Not detected'} />
           <Stat label="Ollama" value={health?.servers.ollama.up ? `${health.servers.ollama.models?.length ?? 0} models` : 'Not running'} ok={!!health?.servers.ollama.up} />
           {health?.servers.llamacpp && <Stat label="llama.cpp" value={health.servers.llamacpp.up ? `${health.servers.llamacpp.models?.join(', ')}` : 'Not running on :8080'} ok={health.servers.llamacpp.up} />}
@@ -743,7 +743,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         <div className="phone-settings-list">
           {row('profile', userName.trim() || 'You', 'Appearance, name and bot groups', <span className="settings-initials">{initials}</span>)}
           {row('about-you', 'About you', 'What every bot knows about you')}
-          {row('notifications', 'Notifications', 'Alerts on your phone and this PC')}
+          {row('notifications', 'Notifications', `Alerts on your phone and this ${computerWord()}`)}
         </div>
         <h2 className="phone-settings-label">Bots</h2>
         <div className="phone-settings-list">
@@ -765,7 +765,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         </div>
         <h2 className="phone-settings-label">System</h2>
         <div className="phone-settings-list">
-          {row('computer', 'This PC', health?.hostname)}
+          {row('computer', `This ${computerWord()}`, health?.hostname)}
           {row('updates', 'About Ghost Bot', `Version ${__APP_VERSION__}${BETA ? ' Beta' : ''} · history`)}
         </div>
       </>}

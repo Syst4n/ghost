@@ -9,7 +9,7 @@ import { PluginKey } from '@tiptap/pm/state'
 import { ArrowUp, AudioLines, Camera, ChevronDown, ChevronLeft, Clock, Cpu, FileText, FolderOpen, Image, Mic, Plus, Puzzle, Sparkles, Square, X, Zap, Brain, Wand2 } from 'lucide-react'
 import { ModelPicker } from './ModelPicker'
 import { shortModel } from '../lib/models'
-import { hub, isTauri } from '../lib/hub'
+import { hub, isTauri, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
@@ -280,7 +280,7 @@ export function Composer({ bot }: { bot: Bot }) {
       return
     }
     if (!hub.isOpen) {
-      say('Reconnecting to your PC. Your draft is still here.')
+      say(`Reconnecting to your ${computerWord()}. Your draft is still here.`)
       return
     }
     if (busy && (files.length || reply || text.startsWith('/'))) {

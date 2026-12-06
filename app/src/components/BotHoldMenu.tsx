@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import { createPortal } from 'react-dom'
 import { AnimatePresence } from 'motion/react'
 import { ChevronRight, Copy, EyeOff, Trash2, Folder, MessageCircle, MoreHorizontal, Pin, Share, UserRound, Wrench } from 'lucide-react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { plain, previewOf } from '../lib/chat'
 import { copyMessage, nativeMenu, phoneHaptic, shareMessage, type MenuChoice } from '../lib/nativeActions'
 import { usePhoneLayout } from '../lib/phoneLayout'
@@ -85,13 +85,13 @@ export function useBotHoldMenu(bot: Bot) {
     } else if (choice === 'delete') {
       // Deleting is for good: the bot's chats, memory and routines go, and the other bots are told. Typing the name
       // confirms it; a backup is kept on the PC.
-      if (!await ask(`Delete ${bot.name} for good? Its chats, memory and routines are removed, and your other bots are told it no longer exists. A backup stays on your PC. Type ${bot.name} to confirm.`, { confirm: 'Delete', danger: true, typed: bot.name })) return
+      if (!await ask(`Delete ${bot.name} for good? Its chats, memory and routines are removed, and your other bots are told it no longer exists. A backup stays on your ${computerWord()}. Type ${bot.name} to confirm.`, { confirm: 'Delete', danger: true, typed: bot.name })) return
       void hub.rest('/api/bots/delete', { profile: bot.profile, confirm: bot.name }).then(() => {
         state.say(`${bot.name} was deleted.`)
         void useGroove.getState().loadRoster()
       }, (error: Error) => state.say(error.message))
     } else if (choice === 'clear') {
-      if (!await ask(`Clear ${bot.name}'s chat? It is saved in the archive on your PC and a new empty chat starts. The bot keeps its memory.`, { confirm: 'Clear chat' })) return
+      if (!await ask(`Clear ${bot.name}'s chat? It is saved in the archive on your ${computerWord()} and a new empty chat starts. The bot keeps its memory.`, { confirm: 'Clear chat' })) return
       if (state.active === bot.profile && state.chats[bot.profile]?.sessionId) {
         state.set({ resetPending: bot.profile })
         void state.confirmReset(bot.profile)

@@ -32,6 +32,7 @@ async def main() -> None:
         patch.object(notify, "icon_for", return_value=None),
         patch.object(notify, "_write_log"),
         patch.object(notify, "os", SimpleNamespace(name="nt")),
+        patch.object(notify, "DESKTOP", "windows"),
     ):
         async def deliver() -> None:
             toast.reset_mock()
@@ -61,6 +62,51 @@ async def main() -> None:
         assert push.call_args.args[2]["title"] == "Annatar"
 
 
+async def mac() -> None:
+    """On a Mac the same moment shows a macOS notification through the bundled helper, never a Windows toast."""
+    from groove_hub import mac_notify
+    notifier = notify.Notifier.__new__(notify.Notifier)
+    notifier.hub = SimpleNamespace(send=AsyncMock())
+    notifier.store = SimpleNamespace(data={"desktop": True, "muted": {}, "subs": []})
+    notifier.presence, notifier.log = {}, []
+    notifier.ntfy = AsyncMock(return_value=[])
+    with (
+        patch.object(notify, "DESKTOP", "mac"),
+        patch.object(notify, "windows_toast") as toast,
+        patch.object(mac_notify, "show", return_value=(0, "shown")) as shown,
+        patch.object(notify, "icon_for", return_value=None),
+        patch.object(notify, "_write_log"),
+    ):
+        await notifier.deliver("annatar", "Annatar", [{"text": "Hi **there**", "kind": "reply"}])
+        toast.assert_not_called()
+        shown.assert_called_once()
+        assert shown.call_args.args[:3] == ("annatar", "Annatar", "Hi there")
+        assert "mac" in notifier.log[-1]["sent"]
+
+        notifier.store.data["desktop"] = False  # the Settings switch turns the Mac banner off
+        shown.reset_mock()
+        await notifier.deliver("annatar", "Annatar", [{"text": "Again", "kind": "reply"}])
+        shown.assert_not_called()
+
+        out = await notifier.test("annatar", "Annatar")
+        assert "mac" not in out
+        notifier.store.data["desktop"] = True
+        out = await notifier.test("annatar", "Annatar")
+        assert out["mac"] == "shown"
+
+    # The helper is missing: AppleScript still shows the message, with quotes escaped.
+    with (
+        patch.object(mac_notify, "IS_MAC", True),
+        patch.object(mac_notify, "helper", return_value=None),
+        patch.object(mac_notify.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")) as run,
+    ):
+        code, _ = mac_notify.show("annatar", 'Say "hi"', "back\\slash", None)
+        assert code == 0
+        script = run.call_args.args[0][2]
+        assert 'with title "Say \\"hi\\""' in script and '"back\\\\slash"' in script
+
+
 if __name__ == "__main__":
     asyncio.run(main())
+    asyncio.run(mac())
     print("Notification routing passed.")

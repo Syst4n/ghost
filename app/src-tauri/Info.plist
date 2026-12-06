@@ -4,5 +4,16 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Ghost Bot uses the microphone for dictation and voice chat with your bots.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>Ghost Bot link</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>groovebot</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

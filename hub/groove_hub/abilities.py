@@ -538,9 +538,10 @@ BROWSER_NOTE = ("[Groove browser: Bots set to the shared browser reuse its sign-
 # Files, links, photos and teammates: the turns where a bot may need to know how sharing works in Ghost Bot.
 SHARE = re.compile(r"\b(send|share|forward|attach|give|export|save|download|link|url|file|files|pdf|report|document|doc|"
                    r"photo|picture|image|screenshot|spreadsheet|csv|page|html)\b|https?://|@[a-z]", re.I)
-SHARE_NOTE = ("[Groove sharing: To give the user a file, save it on this PC and write its full path on its own line in "
-              "your reply (for example C:\\Users\\you\\Documents\\report.pdf). Ghost Bot shows it as a card the user can open "
-              "on the PC and on the phone. Every kind of file works (zip, Office, PDF, images, audio, video, code); "
+EXAMPLE_FILE = r"C:\Users\you\Documents\report.pdf" if os.name == "nt" else "/Users/you/Documents/report.pdf"
+SHARE_NOTE = ("[Groove sharing: To give the user a file, save it on this computer and write its full path on its own line "
+              f"in your reply (for example {EXAMPLE_FILE}). Ghost Bot shows it as a card the user can open "
+              "on the computer and on the phone. Every kind of file works (zip, Office, PDF, images, audio, video, code); "
               "a folder goes as a .zip. When the user says \"send it here\", write the path again on its own line. "
               "When the user asks for a picture, send only the image path and at most one short line, no source link. "
               "When they ask for a file from Drive, email or a website, download it and send the path, not a link. "

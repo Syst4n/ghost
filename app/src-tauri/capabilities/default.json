@@ -17,7 +17,7 @@
     "opener:default",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "spotify:*" }]
+      "allow": [{ "url": "spotify:*" }, { "url": "maps:*" }, { "url": "music:*" }, { "url": "shortcuts:*" }]
     }
   ],
   "platforms": [

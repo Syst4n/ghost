@@ -7,6 +7,7 @@ import { modelPrice } from '../lib/models'
 import { THINKING_LEVELS, thinkingLevel } from '../lib/thinking'
 import { groupOpen, toggleGroup } from '../lib/modelGroups'
 import { seesPictures } from '../lib/vision'
+import { computerWord } from '../lib/hub'
 
 const MODES: { id: RouteMode; label: string; hint: string; icon: typeof Zap }[] = [
   { id: 'single', label: 'One model', hint: 'Every message uses the same model', icon: Cpu },
@@ -18,7 +19,7 @@ const MODES: { id: RouteMode; label: string; hint: string; icon: typeof Zap }[] 
 export function providerLabel(slug: string): string {
   const p = useGroove.getState().models.find((m) => m.slug === slug)
   if (p) return p.name
-  if (slug === 'custom' || slug === 'llamacpp') return 'llama.cpp (this PC)'
+  if (slug === 'custom' || slug === 'llamacpp') return `llama.cpp (this ${computerWord()})`
   return slug || 'Not set'
 }
 

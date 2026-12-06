@@ -5,7 +5,7 @@ Each bot browses in its own Chrome on its own copy of a Chrome profile (Hermes `
 bots can't see each other's tabs or history. Hermes fills those copies from Owner's own Chrome, but only while his
 Chrome is closed, which it never is: on 2026-11-21 six of the seven bot copies had no cookies at all.
 
-This keeps one master cookie store (`%LOCALAPPDATA%/GrooveBot/login-master/Cookies`) and, for every bot copy whose
+This keeps one master cookie store (`<GrooveBot state>/login-master/Cookies`) and, for every bot copy whose
 Chrome is not running, merges the copy into the master and the master back into the copy, the newest version of
 each cookie winning. A site Owner or any bot signs in to in one bot's browser reaches every other bot the next time
 their browser is closed (bots' browsers close when idle, or Ghost Bot closes an idle one after a take over).
@@ -24,6 +24,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -62,6 +63,8 @@ def key_id(copy: Path) -> str:
 def running_dirs() -> set[str]:
     """User-data dirs of Chrome browsers running now (lower case). A running Chrome holds its cookie store."""
     found: set[str] = set()
+    if sys.platform == "darwin":
+        return _running_dirs_mac()
     if os.name != "nt":
         return found
     try:
@@ -74,6 +77,25 @@ def running_dirs() -> set[str]:
     import re
     for line in out.splitlines():
         m = re.search(r'--user-data-dir="?([^"]+?)"?(?:\s--|$)', line)
+        if m:
+            found.add(os.path.normcase(os.path.normpath(m.group(1))))
+    return found
+
+
+def _running_dirs_mac() -> set[str]:
+    """A Mac: the --user-data-dir of every running Chrome or Chromium (`ps` shows each process's full command)."""
+    import re
+    import subprocess
+    try:
+        out = subprocess.run(["/bin/ps", "-axww", "-o", "command="], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {"*"}  # can't tell: treat every copy as busy
+    found: set[str] = set()
+    for line in out.splitlines():
+        if "--user-data-dir=" not in line or not re.search(r"Chrome|Chromium|chrome", line):
+            continue
+        # The path may contain spaces ("Application Support"): it runs up to the next " --" option.
+        m = re.search(r'--user-data-dir="?(.+?)"?(?=\s--|$)', line)
         if m:
             found.add(os.path.normcase(os.path.normpath(m.group(1))))
     return found

@@ -1,7 +1,7 @@
 /**
  * Device side of per-bot notifications. The hub decides who to notify (see hub/groove_hub/notify.py):
- *  - Windows: the hub shows a toast titled with the bot's name under the "Ghost Bot" app name.
- *    This module gives it each bot's picture as a PNG once.
+ *  - Windows and Mac: the hub shows a native notification titled with the bot's name under the "Ghost Bot"
+ *    app name (a toast, or a macOS notification). This module gives it each bot's picture as a PNG once.
  *  - Phones and browsers: Web Push through this page's service worker (iOS needs the Home Screen app).
  */
 import { hub, isTauri } from './hub'
@@ -89,7 +89,7 @@ async function toPng(src: string, svg: boolean): Promise<Blob | null> {
   return await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
 }
 
-/** Windows toasts show the bot's picture: hand the hub a PNG of each one (only on the desktop app). */
+/** Windows and Mac notifications show the bot's picture: hand the hub a PNG of each one (only on the desktop app). */
 export async function syncNotificationIcons(bots: Bot[]) {
   if (!isTauri() || hub.demo) return
   const jobs: [string, string, boolean][] = [['app', '/icon-256.png', false]]

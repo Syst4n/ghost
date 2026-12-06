@@ -27,6 +27,7 @@ import unicodedata
 import socket
 import ssl
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -43,7 +44,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import HUB_VERSION, abilities, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
+from . import HUB_VERSION, abilities, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from . import agent_bridge
 from .avatar_color import avatar_color
@@ -742,6 +743,10 @@ def operating_notes(profile: str) -> str:
     return text if name == "Owner" else re.sub(r"\bOwner\b", name, text)
 
 
+
+# Example paths in the bots' instructions, in this computer's own style (a Mac bot copied "C:\\..." literally).
+EXAMPLE_PHOTO = r"C:\path\to\sony.jpg" if os.name == "nt" else "/Users/you/Pictures/sony.jpg"
+
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
@@ -838,7 +843,7 @@ name: Sony WH-1000XM6
 price: AED 1,499
 store: Amazon.ae
 url: https://www.amazon.ae/...
-photo: C:\\path\\to\\sony.jpg
+photo: {EXAMPLE_PHOTO}
 ```
 - Something on Owner's iPhone that only a Shortcut can do (send an SMS or iMessage, a HomeKit scene, an alarm or timer, a Focus mode, Wallet, Health, a phone call): a shortcut card with a Run button. iOS needs his one tap; never say it ran. Use the exact name of one of his shortcuts: check the shared facts, and if you don't know it, ask him once and save it with `{botctl} remember "Shortcut '<name>': <what it does, what input it takes>"`. `input` is passed to the shortcut as text.
 ```shortcut
@@ -847,7 +852,7 @@ input: 12345 zone 365
 note: Sends the parking SMS
 ```
 If he doesn't have a shortcut for it yet, tell him in a few short steps how to make one in the Shortcuts app (which actions, what to name it).
-- A page (a report, plan, budget, statement, comparison, dashboard, tracker, itinerary or anything he will read more than once): build it the way Grok Bot builds pages. First read Owner's page guide `{PAGE_GUIDE}` (every time you make or change a page) and follow it: one small React file `{folder}\\pages\\<short-name>.page.tsx` built from Ghost Bot's page parts (Page, Section, Text, Metrics, Bars, Table, Rows, Callout, charts, calendars), all data inside the file. Ghost Bot draws the parts; you never style anything. Write the file yourself in one go, never with a script, and keep it small. Then write its full path on its own line; it is the only path in your reply (any script, draft or helper file you name shows up as a file card). Ghost Bot draws it and shows a page card. Use real numbers from tools or Owner's words only.
+- A page (a report, plan, budget, statement, comparison, dashboard, tracker, itinerary or anything he will read more than once): build it the way Grok Bot builds pages. First read Owner's page guide `{PAGE_GUIDE}` (every time you make or change a page) and follow it: one small React file `{os.path.join(folder, 'pages', '<short-name>.page.tsx')}` built from Ghost Bot's page parts (Page, Section, Text, Metrics, Bars, Table, Rows, Callout, charts, calendars), all data inside the file. Ghost Bot draws the parts; you never style anything. Write the file yourself in one go, never with a script, and keep it small. Then write its full path on its own line; it is the only path in your reply (any script, draft or helper file you name shows up as a file card). Ghost Bot draws it and shows a page card. Use real numbers from tools or Owner's words only.
 - Song lyrics: Ghost Bot builds the page for you. When a `[Groove lyrics: ...]` note comes with his message, do what it says (one short line plus the path). Otherwise run `{botctl} lyrics "<artist> - <song>"`, or `{botctl} lyrics` with no song for what is playing on this PC, and send the path it prints. If nothing plays on the PC and he names no song, check what he is playing with a music connector if you have one (Spotify), then run it with that song. Never write lyrics from memory or with a script.
 - When he asks to change a page ("add the December plan", "remove that row", "make the chart a pie"), read the same file, change only what he asked, save it to the same path and write the path again. The open page and its card update by themselves within seconds. Never start a new file for an edit.
 - If you can't write React (a small local model), a simpler page is a `.page.json` file: `{{"title": "...", "intro": "...", "blocks": [{{"type": "heading", "text": "..."}}, {{"type": "text", "text": "..."}}, {{"type": "stats", "items": [{{"value": "2,521.77", "label": "Total due (AED)"}}]}}, {{"type": "table", "columns": ["Plan", "AED"], "rows": [["Noon 559", "186.33"]]}}]}}`. Older `.html` pages still open.
@@ -4804,7 +4809,9 @@ async def notify_view(request: Request) -> Response:
         "publicKey": NOTIFIER.store.public_key, "muted": data["muted"], "desktop": data.get("desktop", True),
         "devices": [{"device": s["device"], "added": s["added"], "endpoint": s["endpoint"],
                      "service": (notify.urlsplit(s["endpoint"]).hostname or "")} for s in data["subs"]],
-        "windows": os.name == "nt", "log": NOTIFIER.log[-15:], "lastNtfy": NOTIFIER.last_ntfy(),
+        "windows": os.name == "nt", "desktopKind": notify.DESKTOP,
+        "macPermission": await asyncio.to_thread(mac_notify.permission) if notify.DESKTOP == "mac" else None,
+        "log": NOTIFIER.log[-15:], "lastNtfy": NOTIFIER.last_ntfy(),
         "ntfy": {k: v for k, v in (data.get("ntfy") or {}).items() if k != "token"} | {"hasToken": bool((data.get("ntfy") or {}).get("token"))},
         # Live presence of every connected client + which one (if any) counts as "in use" now, so a
         # "notifies everywhere" can be read without guessing (Owner, 28 Nov 2026).
@@ -5005,8 +5012,20 @@ async def notify_test(request: Request) -> Response:
 
 
 @guard
+async def notify_mac_permission(request: Request) -> Response:
+    """Mac: ask for notification permission, or open System Settings when it was turned off."""
+    body = await request.json()
+    if notify.DESKTOP != "mac":
+        return JSONResponse({"error": "Only a Mac hub has macOS notifications."}, status_code=400)
+    if body.get("action") == "settings":
+        await asyncio.to_thread(mac_notify.open_settings)
+        return JSONResponse({"ok": True})
+    return JSONResponse({"permission": await asyncio.to_thread(mac_notify.request_permission)})
+
+
+@guard
 async def notify_icon(request: Request) -> Response:
-    """The app renders each bot's picture (shape mascots are SVG) to a PNG once for Windows toasts."""
+    """The app renders each bot's picture (shape mascots are SVG) to a PNG once for Windows and Mac notifications."""
     profile = re.sub(r"[^A-Za-z0-9_.-]", "", request.query_params.get("profile", ""))[:64]
     data = await request.body()
     if not profile or data[1:4] != b"PNG" or len(data) > 512_000:
@@ -5150,7 +5169,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
     _clear_bad_auth(ws)
     await ws.accept()
     HUB.sockets.add(ws)
-    await ws.send_text(json.dumps({"type": "hello", "hub": HUB_VERSION, "heartbeat": True, "links": [l.status() for l in LINKS.values()]}))
+    await ws.send_text(json.dumps({"type": "hello", "hub": HUB_VERSION, "heartbeat": True, "platform": sys.platform, "links": [l.status() for l in LINKS.values()]}))
 
     async def handle(msg: dict) -> None:
         rid = msg.get("id")
@@ -5448,6 +5467,7 @@ Route("/api/interim", interim_view),
             Route("/api/notify/prefs", notify_prefs, methods=["POST"]),
             Route("/api/notify/test", notify_test, methods=["POST"]),
             Route("/api/notify/icon", notify_icon, methods=["POST"]),
+            Route("/api/notify/mac-permission", notify_mac_permission, methods=["POST"]),
             Route("/api/push/subscribe", push_subscribe, methods=["POST"]),
             Route("/api/pair/links", pair_links),
             Route("/api/push/unsubscribe", push_unsubscribe, methods=["POST"]),
