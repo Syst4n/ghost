@@ -138,7 +138,7 @@ export function musicLinks(card: { title: string; artist?: string; spotify?: str
 /**
  * The map around a place, as OpenStreetMap tiles laid out so the place sits in the middle of a `width` x `height`
  * box (Owner, 2026-11-21: map cards show the location on a map, not a photo of the place). Each tile is 256 px.
- * Esri's dark grey map with its label layer (free, no key; dark like Apple Maps at night, to suit the chat): OpenStreetMap's own tile servers refuse apps and CARTO now needs a key.
+ * Esri's satellite imagery with its place-name label layer (free, no key; Owner, 2026-12-06: cards show satellite view): OpenStreetMap's own tile servers refuse apps and CARTO now needs a key.
  */
 export function mapMosaic(lat: number, lng: number, width: number, height: number, zoom = 16): { url: string; left: number; top: number }[] {
   const n = 2 ** zoom
@@ -151,14 +151,14 @@ export function mapMosaic(lat: number, lng: number, width: number, height: numbe
   for (let tx = Math.floor(px / 256); tx * 256 < px + width; tx++) {
     for (let ty = Math.floor(py / 256); ty * 256 < py + height; ty++) {
       if (ty < 0 || ty >= n) continue
-      out.push({ url: `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${zoom}/${ty}/${((tx % n) + n) % n}`, left: tx * 256 - px, top: ty * 256 - py })
+      out.push({ url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${((tx % n) + n) % n}`, left: tx * 256 - px, top: ty * 256 - py })
     }
   }
   return out
 }
 
-/** The street names and place labels drawn over a dark map tile (a second, transparent layer). */
-export const mapLabels = (tileUrl: string) => tileUrl.replace('World_Dark_Gray_Base', 'World_Dark_Gray_Reference')
+/** The street names and place labels drawn over a satellite tile (a second, transparent layer). */
+export const mapLabels = (tileUrl: string) => tileUrl.replace('services/World_Imagery', 'services/Reference/World_Boundaries_and_Places')
 
 /** An OpenStreetMap tile around the place, for a card with coordinates but no photo. */
 export function mapTile(lat: number, lng: number, zoom = 15): string {

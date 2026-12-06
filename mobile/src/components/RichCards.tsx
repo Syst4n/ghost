@@ -88,7 +88,7 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
               <View style={s.pinTip} />
               <View style={s.pinDot} />
             </View>
-            <Text style={s.credit}>Esri, OpenStreetMap</Text>
+            <Text style={s.credit}>Esri, Maxar, Earthstar Geographics, OpenStreetMap</Text>
           </>
         ) : <View style={s.empty}><Icon name="mappin.and.ellipse" size={28} color={colors.text3} /></View>}
       </Pressable>
@@ -191,7 +191,7 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
               {end && <Circle cx={end.x} cy={end.y - 22} r={13} fill="#ff3b30" stroke="#fff" strokeWidth={2.5} />}
               {end && <Path d={`M${end.x - 5} ${end.y - 10} L${end.x} ${end.y} L${end.x + 5} ${end.y - 10} Z`} fill="#fff" />}
             </Svg>
-            <Text style={s.credit}>Esri, OpenStreetMap, OSRM</Text>
+            <Text style={s.credit}>Esri, Maxar, Earthstar Geographics, OpenStreetMap, OSRM</Text>
           </>
         ) : <View style={s.empty}><ActivityIndicator color={colors.text3} /></View>}
       </Pressable>
