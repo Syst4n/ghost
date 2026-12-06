@@ -1,6 +1,27 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "_comment": "macOS build overrides. The base tauri.conf.json targets NSIS (Windows only); on the Mac, build with: pnpm tauri build --config src-tauri/tauri.macos.conf.json . Signing is optional for a local/personal build (Tauri ad-hoc signs by default); to notarize, set the APPLE_* env vars in docs/MAC-SETUP.md and add a signingIdentity below.",
+  "_comment": "macOS overrides, merged over tauri.conf.json automatically on a Mac (passing --config src-tauri/tauri.macos.conf.json also works). The window keeps the Mac's own close / minimize / full-screen buttons at the top left, over the sidebar, instead of the Windows ones the app draws on a PC. Signing is optional for a local/personal build (Tauri ad-hoc signs by default); to notarize, set the APPLE_* env vars in docs/MAC-SETUP.md and add a signingIdentity below.",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ghost Bot",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 400,
+        "minHeight": 560,
+        "center": true,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 30 },
+        "disableInputAccessoryView": true,
+        "shadow": true,
+        "backgroundColor": "#121212",
+        "dragDropEnabled": false
+      }
+    ]
+  },
   "bundle": {
     "targets": ["app", "dmg"],
     "macOS": {

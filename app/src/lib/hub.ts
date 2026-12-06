@@ -69,6 +69,9 @@ const TOKEN_KEY = 'groove.hubToken'
 const URL_KEY = 'groove.hubUrl'
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+/** A Mac computer (not an iPad, which also says "Macintosh" but has touch). */
+export const isMacDesktop = () =>
+  typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints < 2
 
 const isHubPage = () => document.querySelector('meta[name="groove-hub"]') !== null
 export const isHostedHubPage = () => document.querySelector('meta[name="ghost-hosted"]') !== null

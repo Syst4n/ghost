@@ -34,7 +34,7 @@ export default function OwnerFacts() {
       <Text style={s.hint}>Facts about you, one per line: who you are, your work, your family, your things. Every bot knows them, and a bot can add one when you tell it about yourself.</Text>
       {text === null ? <ActivityIndicator color={colors.text3} /> : (
         <TextInput style={s.field} value={text} onChangeText={setText} multiline keyboardAppearance={colors.scheme}
-          placeholder={'I work at the airport.\nI drive a white car.'} placeholderTextColor={colors.text4} />
+          placeholder={'I work from home.\nI have a dog called Milo.'} placeholderTextColor={colors.text4} />
       )}
       {!!error && <Text style={s.error}>{error}</Text>}
     </Sheet>

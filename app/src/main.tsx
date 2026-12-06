@@ -9,10 +9,12 @@ import './styles/mobile.css'
 import './styles/desktop.css'
 import './styles/polish.css'
 import { App } from './App'
-import { isTauri } from './lib/hub'
+import { isMacDesktop, isTauri } from './lib/hub'
 import { routeExternalLinks } from './lib/open'
 
 if (isTauri()) document.documentElement.classList.add('tauri')
+// The Mac app keeps macOS's own window buttons (tauri.macos.conf.json), so it draws no Windows ones.
+if (isTauri() && isMacDesktop()) document.documentElement.classList.add('mac')
 routeExternalLinks()
 
 createRoot(document.getElementById('root')!).render(<App />)

@@ -1,12 +1,12 @@
 [package]
-name = "groove-bot"
+name = "ghost-bot"
 version = "0.1.6-beta.1"
 description = "Ghost Bot desktop shell"
 edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "groove_bot_lib"
+name = "ghost_bot_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

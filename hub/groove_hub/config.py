@@ -35,7 +35,7 @@ LLAMACPP_URL = os.environ.get("GROOVE_LLAMACPP_URL", "http://127.0.0.1:8080")
 # and probing a server that is not running made every health check wait for a timeout.
 LLAMACPP_ENABLED = bool(os.environ.get("GROOVE_LLAMACPP_URL"))
 
-DEFAULT_SECTIONS = ["Mellons", "OPS", "Work"]
+DEFAULT_SECTIONS: list[str] = []  # a new install starts with no groups; the owner adds their own
 
 
 def add_hermes_to_path() -> None:
@@ -50,7 +50,7 @@ def load_seed() -> dict:
     try:
         return json.loads((local if local.is_file() else SEED_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"sections": DEFAULT_SECTIONS, "bots": {}}
+        return {"sections": list(DEFAULT_SECTIONS), "bots": {}}
 
 
 class State:
@@ -67,7 +67,7 @@ class State:
             self.data["token"] = secrets.token_urlsafe(32)
             changed = True
         if "sections" not in self.data:
-            self.data["sections"] = load_seed().get("sections") or DEFAULT_SECTIONS
+            self.data["sections"] = load_seed().get("sections") or list(DEFAULT_SECTIONS)
             changed = True
         if changed:
             self.save()

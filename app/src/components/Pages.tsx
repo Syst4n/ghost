@@ -229,7 +229,7 @@ function SharedList({ path, field, label, hint, placeholder, noun }: {
 const OwnerFacts = () => (
   <SharedList path="/api/owner-facts" field="facts" noun="Facts" label="What every bot knows about you"
     hint="Facts about you, one per line: who you are, your work, your family, your things. Every bot knows them, and a bot can add one when you tell it about yourself."
-    placeholder={'I work at the airport.\nI drive a white car.'} />
+    placeholder={'I work from home.\nI have a dog called Milo.'} />
 )
 
 /** Your own profile, pasted in once (from ChatGPT's memory, a note, anything): who you are, how to talk to you, the
