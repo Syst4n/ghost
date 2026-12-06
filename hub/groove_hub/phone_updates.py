@@ -35,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from .config import ROOT, STATE_DIR
+from .code_updates import node_env
 
 log = logging.getLogger("groove.phone")
 
@@ -79,12 +80,11 @@ def _flags() -> int:
 
 
 def _run(args: list[str], cwd: Path, timeout: int) -> str:
-    npx = shutil.which("npx.cmd") or shutil.which("npx") or "npx"
-    npm = shutil.which("npm.cmd") or shutil.which("npm") or "npm"
-    exe = {"npx": npx, "npm": npm}.get(args[0], args[0])
+    env = node_env({**os.environ, "CI": "1", "EXPO_NO_TELEMETRY": "1"})
+    exe = shutil.which(f"{args[0]}.cmd", path=env["PATH"]) or shutil.which(args[0], path=env["PATH"]) or args[0]
     done = subprocess.run([exe, *args[1:]], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=timeout, creationflags=_flags(),
-                          env={**os.environ, "CI": "1", "EXPO_NO_TELEMETRY": "1"})
+                          env=env)
     if done.returncode:
         tail = (done.stderr or done.stdout or "").strip().splitlines()[-8:]
         raise RuntimeError(f"{' '.join(args[:3])} failed: " + " | ".join(tail)[:600])

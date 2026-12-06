@@ -15,6 +15,7 @@ import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
+import { AppUpdateSettings } from './AppUpdates'
 import { AgentBridgeSettings } from './AgentBridge'
 import type { Bot } from '../types'
 import { BETA, RELEASES } from '../lib/releases'
@@ -389,8 +390,6 @@ function LocalModels() {
   )
 }
 
-type PhoneUpdate = { runtimeVersion: string; upToDate: boolean; latest: { id?: string; commit?: string; createdAt: string } | null; released?: { id?: string; commit?: string; createdAt: string } | null; status: { state: string; message?: string } }
-
 type Runaway = {
   settings: { enabled: boolean; maxMinutes: number; idleMinutes: number; repeat: number; maxTools: number }
   log: { profile: string; at: number; why: string; minutes: number; stopped: boolean; error?: string }[]
@@ -444,102 +443,6 @@ function RunawayGuard() {
   )
 }
 
-type CodeUpdate = {
-  ok: boolean; error?: string; available: boolean; behind?: number; ahead?: number; upstream?: string; current?: string
-  changes?: string[]; localEdits?: string[]; desktop?: boolean; iphoneRebuild?: boolean; checkedAt?: number; platform?: string
-  status: { state: string; message?: string; restart?: boolean; notes?: string[] }
-  last?: { from: string; to: string; at: number; notes?: string[] } | null
-}
-
-/** Ghost Bot's own code (hub, apps): new code from this install's GitHub copy, installed only when the owner taps
- *  Update. Their bots, groups, facts and chats are never part of it (hub/groove_hub/code_updates.py). */
-function CodeUpdates() {
-  const [view, setView] = useState<CodeUpdate | null>(null)
-  const load = (check = false) => hub.rest<CodeUpdate>(`/api/code-update${check ? '?check=1' : ''}`).then(setView).catch(() => undefined)
-  useEffect(() => { void load(true) }, [])
-  useEffect(() => {
-    const again = () => void load()
-    window.addEventListener('ghost-code-update', again)
-    return () => window.removeEventListener('ghost-code-update', again)
-  }, [])
-  const busy = view?.status.state === 'updating'
-  useEffect(() => {
-    if (!busy) return
-    const t = setInterval(() => void load(), 4000)
-    return () => clearInterval(t)
-  }, [busy])
-  const apply = () => hub.rest<CodeUpdate>('/api/code-update/apply', {}).then(setView).catch(() => undefined)
-  if (!view) return null
-  const mac = view.platform === 'darwin'
-  const when = view.checkedAt ? new Date(view.checkedAt * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''
-  return (
-    <div className="local-models">
-      <div className="local-models-head">
-        <div>
-          <div className="tile-title">Ghost Bot updates</div>
-          <div className="tile-desc">New Ghost Bot code from GitHub for the hub{mac ? ', the Mac app' : ''} and the iPhone app. Your bots, groups, facts, chats and settings stay as they are. Nothing changes until you tap Update.</div>
-        </div>
-        {view.available && !busy
-          ? <button className="pill-btn primary" onClick={() => void apply()}>Update</button>
-          : <button className="pill-btn" disabled={busy} onClick={() => void load(true)}>{busy ? 'Updating…' : 'Check now'}</button>}
-      </div>
-      <div className="form-row">
-        <span className="label">Status</span>
-        <span className="tile-desc">{!view.ok ? view.error : busy ? view.status.message : view.available ? `${view.behind} new change${view.behind === 1 ? '' : 's'} waiting` : `Up to date${view.current ? ` (${view.current})` : ''}${when ? ` · checked ${when}` : ''}`}</span>
-      </div>
-      {view.available && !busy && !!view.changes?.length && (
-        <ul className="tile-desc code-update-list">{view.changes.slice(0, 8).map((c) => <li key={c}>{c}</li>)}</ul>
-      )}
-      {view.available && !busy && !!view.localEdits?.length && (
-        <div className="tile-desc">This copy has its own edits ({view.localEdits.slice(0, 3).join(', ')}{view.localEdits.length > 3 ? '…' : ''}). They are kept; if they clash with the new code, nothing changes and you're told which files.</div>
-      )}
-      {view.available && !busy && mac && view.desktop && <div className="tile-desc">The Mac app is rebuilt too (a few minutes); quit and reopen it afterwards.</div>}
-      {view.available && !busy && view.iphoneRebuild && <div className="tile-desc">This one also needs a new iPhone build from the Mac (`npm run iphone` in mobile).</div>}
-      {(view.status.state === 'failed' || view.status.state === 'done') && <div className="tile-desc">{view.status.message}</div>}
-      {view.status.state === 'done' && view.status.notes?.map((n) => <div className="tile-desc" key={n}>{n}</div>)}
-    </div>
-  )
-}
-
-/** iPhone app updates: the hub builds the phone app's code and Ghost Bot picks it up on its next launch. */
-function PhoneUpdates() {
-  const [view, setView] = useState<PhoneUpdate | null>(null)
-  const load = () => hub.rest<PhoneUpdate>('/api/phone-update').then(setView).catch(() => setView(null))
-  useEffect(() => { void load() }, [])
-  useEffect(() => {
-    if (view?.status.state !== 'publishing') return
-    const t = setInterval(load, 4000)
-    return () => clearInterval(t)
-  }, [view?.status.state])
-  const publish = () => hub.rest<PhoneUpdate>('/api/phone-update/publish', {}).then(setView).catch(() => undefined)
-  // Owner's own OK on the PC, the same as tapping Update on the iPhone: the phone may now download this update.
-  const release = (id: string) => hub.rest('/api/phone-update/release', { id }).then(load).catch(() => undefined)
-  const waiting = view?.latest?.id && view.latest.id !== view.released?.id ? view.latest.id : ''
-  const busy = view?.status.state === 'publishing'
-  const when = view?.latest ? new Date(view.latest.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''
-  return (
-    <div className="local-models">
-      <div className="local-models-head">
-        <div>
-          <div className="tile-title">iPhone app updates</div>
-          <div className="tile-desc">New app code reaches Ghost Bot over Tailscale, with no Mac needed. Only you decide: a new version reaches the iPhone after you approve it here or tap Update there. Changes to native parts still need a rebuild on the Mac.</div>
-        </div>
-        <button className="pill-btn" disabled={!view || busy} onClick={() => void publish()}>{busy ? 'Building…' : 'Send update now'}</button>
-      </div>
-      <div className="form-row">
-        <span className="label">Latest</span>
-        <span className="tile-desc">{view?.latest ? `${view.latest.commit || 'update'} · ${when} · app version ${view.runtimeVersion}${view.upToDate ? '' : ' · newer code waiting'}` : view ? 'None yet' : 'Checking…'}</span>
-      </div>
-      <div className="form-row">
-        <span className="label">On your iPhone</span>
-        <span className="tile-desc">{!view ? '…' : !view.released ? 'Nothing approved yet.' : view.released.id === view.latest?.id ? `${view.released.commit || 'update'} (the latest)` : `${view.released.commit || 'update'} · a newer one waits for your OK`}</span>
-        {waiting && <button className="pill-btn sm primary" onClick={() => void release(waiting)}>Approve for my iPhone</button>}
-      </div>
-      {view?.status.state === 'failed' && <div className="tile-desc">{view.status.message}</div>}
-    </div>
-  )
-}
-
 /** The logo, the version with its Beta label, and what each version brought (same list as the iPhone). */
 function VersionHistory() {
   return (
@@ -548,7 +451,7 @@ function VersionHistory() {
         <img src="/icon.svg" alt="" width={56} height={56} />
         <div>
           <div className="tile-title">Ghost Bot {__APP_VERSION__} {BETA && <span className="beta-badge">BETA</span>}</div>
-          <div className="tile-desc">A beta for you only. Nothing changes on your iPhone until you tap Update there.</div>
+          <div className="tile-desc">Version history</div>
         </div>
       </div>
       {RELEASES.map((r) => (
@@ -638,7 +541,6 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
   const setSections = useGroove((s) => s.setSections)
   const say = useGroove((s) => s.say)
   const [groups, setGroups] = useState(sections.join(', '))
-  const [update, setUpdate] = useState('')
   const allBots = useGroove((state) => state.bots)
   const hiddenBots = allBots.filter((bot) => bot.hidden)
   useEffect(() => setGroups(sections.join(', ')), [sections])
@@ -667,21 +569,6 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
     }
   }
 
-  // Updates come from this install's own GitHub copy through the hub (Ghost Bot updates, below). The desktop
-  // app's built-in updater read release files from a private repo and always failed (6 Dec 2026).
-  const checkUpdate = async () => {
-    setUpdate('Checking…')
-    try {
-      const view = await hub.rest<CodeUpdate>('/api/code-update?check=1')
-      window.dispatchEvent(new Event('ghost-code-update'))
-      setUpdate(!view.ok ? `Couldn't check: ${view.error}` : view.available
-        ? `${view.behind} new change${view.behind === 1 ? '' : 's'} waiting. Tap Update under Ghost Bot updates.`
-        : 'You are on the latest version.')
-    } catch (e) {
-      const message = String((e as Error)?.message ?? e)
-      setUpdate(/404|not found/i.test(message) ? 'This hub is older than the update button. Update once by hand (see the install guide), then restart the hub.' : `Update check failed: ${message}`)
-    }
-  }
   const hermesUp = health?.hermes.links.some((l) => l.state === 'connected')
 
   const content = (
@@ -831,15 +718,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
 
       <section className="page-section" data-settings-section="updates">
         <h2>Updates</h2>
-        <div className="page-actions">
-          <span className="settings-version">Ghost Bot {__APP_VERSION__}{BETA ? ' Beta' : ''}</span>
-          <button className="pill-btn sm" onClick={() => void checkUpdate()}>
-            Check for updates
-          </button>
-          {update && <span className="page-note inline">{update}</span>}
-        </div>
-        <CodeUpdates />
-        <PhoneUpdates />
+        {(section === 'updates' || (desk && group === 'updates')) && <AppUpdateSettings />}
         <VersionHistory />
       </section>
     </>

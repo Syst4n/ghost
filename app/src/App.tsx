@@ -13,6 +13,7 @@ import { PageViewer } from './components/FileCard'
 import { hub, isTauri } from './lib/hub'
 import { WindowControls } from './components/WindowControls'
 import { AskHost } from './components/AskHost'
+import { DesktopUpdatePrompt } from './components/AppUpdates'
 import { GhostLogo } from './components/GhostLogo'
 import { usePhoneLayout } from './lib/phoneLayout'
 import { installPhoneBack, usePhoneBackDismiss } from './lib/phoneBack'
@@ -489,6 +490,7 @@ export function App() {
         )}</AnimatePresence>
         <SearchPalette />
         <AskHost />
+        <DesktopUpdatePrompt />
         <PageViewer />
         <Lightbox />
         <NoticeBanner />

@@ -40,6 +40,7 @@ export type HubMessage =
   | ({ type: 'signin' } & SignInCard)
   | { type: 'roster' }
   | { type: 'bot-edits' }
+  | { type: 'code-update' | 'phone-update' }
   | { type: 'reaction'; profile: string; key: string; emoji: string; actor: string; on: boolean }
   | { type: 'deleted'; profile: string; key: string }
   | { type: 'notify'; profile: string; title: string; body: string; kind: string; ts?: number | null }

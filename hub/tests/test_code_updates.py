@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("GROOVE_STATE_DIR", tempfile.mkdtemp())
@@ -89,6 +90,22 @@ def test_local_commits_are_merged_not_lost():
     result = cu.apply()
     assert result["ok"], result
     assert (friend / "extra.txt").is_file() and (friend / "hub/groove_hub/a.py").read_text() == "X = 3\n"
+
+
+def test_failed_app_build_can_retry_after_merge():
+    owner, friend = setup()
+    (owner / "app").mkdir()
+    (owner / "app/index.html").write_text("new app")
+    git(owner, "add", "app"), git(owner, "commit", "-m", "App update"), git(owner, "push")
+    (friend / "notes.txt").write_text("my edit\n")
+    with patch.object(cu, "_run", side_effect=RuntimeError("Node failed to start")):
+        result = cu.apply()
+    assert not result["ok"] and cu.view()["retry"] and not cu.view()["available"], result
+    with patch.object(cu, "_run") as run:
+        result = cu.apply()
+    assert result["ok"] and not cu.view()["retry"], result
+    assert any(call.args[0] == ["pnpm", "build"] for call in run.call_args_list)
+    assert (friend / "notes.txt").read_text() == "my edit\n"
 
 
 if __name__ == "__main__":
