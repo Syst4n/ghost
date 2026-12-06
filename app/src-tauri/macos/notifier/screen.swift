@@ -1,10 +1,10 @@
 // Screen pictures for the hub's whole-Mac take-over, through ScreenCaptureKit (much faster than running
-// `screencapture` once per frame). The hub starts `GhostBotNotifier --screen-server` once and keeps it running:
+// `screencapture` once per frame). server.swift answers the hub's `screen` requests with these:
 //
-//   request (one line on stdin):   <display id> <max width> <jpeg quality 1-100>
-//   answer (on stdout):            OK <byte count> <width> <height>\n<jpeg bytes>     or     ERR <reason>\n
+//   answer:   OK <byte count> <width> <height>\n<jpeg bytes>     or     ERR <reason>\n
 //
-// macOS still asks for Screen Recording permission, for the hub that runs this helper.
+// macOS asks for Screen Recording permission for whichever app is responsible for this helper: Ghost Bot itself
+// when the hub launches it through Launch Services (`--serve`), the hub's Python when the hub runs it as a child.
 import AppKit
 import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -65,18 +65,4 @@ final class ScreenServer {
         guard CGImageDestinationFinalize(out) else { return reply("ERR jpeg") }
         reply("OK \(data.length) \(picture.width) \(picture.height)", data as Data)
     }
-}
-
-func serveScreens() -> Never {
-    guard #available(macOS 14.0, *) else {
-        reply("ERR needs macOS 14")
-        exit(5)
-    }
-    let server = ScreenServer()
-    while let line = readLine() {
-        let parts = line.split(separator: " ").compactMap { Int($0) }
-        guard parts.count == 3 else { reply("ERR bad request"); continue }
-        server.grab(id: CGDirectDisplayID(parts[0]), maxWidth: parts[1], quality: parts[2])
-    }
-    exit(0)
 }

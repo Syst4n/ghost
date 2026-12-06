@@ -42,8 +42,9 @@ def helper() -> Path | None:
     return next((p for p in helper_paths() if (p / EXECUTABLE).is_file()), None)
 
 
-def _register(app: Path) -> None:
-    """Tell Launch Services about the helper once, so macOS can relaunch it to deliver a click."""
+def register(app: Path) -> None:
+    """Tell Launch Services about the helper once, so macOS can relaunch it to deliver a click (and the hub can
+    launch it through `open` for whole-Mac take-over, see mac_helper.py)."""
     key = str(app)
     if key in _registered or not LSREGISTER.is_file():
         return
@@ -56,7 +57,7 @@ def _run_helper(args: list[str], timeout: float) -> tuple[int, str]:
     if app is None:
         return 127, "helper missing"
     try:
-        _register(app)
+        register(app)
         done = subprocess.run([str(app / EXECUTABLE), *args], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 4, "timeout"
