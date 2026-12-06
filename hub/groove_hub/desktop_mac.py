@@ -1,12 +1,13 @@
 """Whole-Mac take-over: the macOS side of desktop.py, with the same functions.
 
-The picture comes from ScreenCaptureKit through the notifier helper (GhostBotNotifier --screen-server, kept running),
-or from macOS' own `screencapture` tool when the helper can't (macOS before 14, no helper installed). Mouse and
-keyboard go in as CoreGraphics events through ctypes, so the hub needs nothing beyond the standard library and Pillow.
+The notifier helper does the work when it can (mac_helper.py: GhostBotNotifier --serve, launched through Launch
+Services and kept running): the picture through ScreenCaptureKit, mouse and keyboard as CoreGraphics events. macOS
+then asks for Screen Recording and Accessibility for "Ghost Bot", a grant that outlives Hermes updating its Python.
+Without a usable helper (a checkout that never built the app, an old build) the hub's own Python does both: the
+picture through macOS' `screencapture` tool, the events through ctypes, needing Python itself to be allowed.
 
-macOS asks the person first: the hub's Python needs Screen Recording (to see the screen) and Accessibility (to move
-the mouse and type) in System Settings → Privacy & Security. `unavailable()` says which one is missing and opens
-the right pane once.
+`problem()` says which permission is missing and for which program; `unavailable()` also shows macOS' prompt and
+opens the right pane once.
 
 Coordinates: CoreGraphics works in points on one global plane whose origin is the main display's top-left corner;
 screens are (left, top, right, bottom) rectangles in those points, the main one first.
@@ -18,12 +19,13 @@ import ctypes
 import ctypes.util
 import io
 import os
-import select
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+
+from . import mac_helper
 
 Rect = tuple[int, int, int, int]
 
@@ -94,19 +96,43 @@ def _open_privacy(pane: str) -> None:
     subprocess.run(["/usr/bin/open", PRIVACY_PANE.format(pane)], capture_output=True, timeout=15)
 
 
+SCREEN_PANE, ACCESS_PANE = "ScreenCapture", "Accessibility"
+SCREEN_SETTING = "Screen & System Audio Recording"
+GHOST_BOT = "\"Ghost Bot\""
+
+
+def _missing() -> tuple[str, str] | None:
+    """The first permission take-over still lacks, as (pane, program to turn on), or None when it has both. With a
+    helper only Ghost Bot's own permissions count: the hub's Python stands in only on a Mac without the app."""
+    status = mac_helper.helper.status(recheck=True)
+    if status is None:
+        if not _cg.CGPreflightScreenCaptureAccess():
+            return SCREEN_PANE, hub_program()
+        if not _ax.AXIsProcessTrusted():
+            return ACCESS_PANE, hub_program()
+        return None
+    if not status.screen:
+        return SCREEN_PANE, GHOST_BOT
+    if not status.access:
+        return ACCESS_PANE, GHOST_BOT
+    return None
+
+
 def problem() -> str:
     """Why the whole Mac can't be shown right now, or "" when it can. Only looks: safe to call often."""
     try:
         from PIL import Image  # noqa: F401
     except ImportError:
         return "Whole-Mac take-over needs Pillow in the hub's Python."
-    if not _cg.CGPreflightScreenCaptureAccess():
-        return (f"macOS hasn't let Ghost Bot's hub see the screen yet. In System Settings → Privacy & Security → "
-                f"Screen & System Audio Recording, turn on {hub_program()}, then try again.")
-    if not _ax.AXIsProcessTrusted():
-        return (f"macOS hasn't let Ghost Bot's hub use the mouse and keyboard yet. In System Settings → Privacy & "
-                f"Security → Accessibility, turn on {hub_program()}, then try again.")
-    return ""
+    missing = _missing()
+    if missing is None:
+        return ""
+    pane, program = missing
+    if pane == SCREEN_PANE:
+        return (f"macOS hasn't let Ghost Bot see the screen yet. In System Settings → Privacy & Security → "
+                f"{SCREEN_SETTING}, turn on {program}, then try again.")
+    return (f"macOS hasn't let Ghost Bot use the mouse and keyboard yet. In System Settings → Privacy & Security → "
+            f"Accessibility, turn on {program}, then try again.")
 
 
 def hub_program() -> str:
@@ -116,13 +142,18 @@ def hub_program() -> str:
 
 
 def unavailable() -> str:
-    """Like problem(), and the first time also asks macOS for the missing permission and opens its settings pane."""
+    """Like problem(), and the first time also asks macOS for the missing permission (which lists Ghost Bot, or the
+    hub's Python, in that pane) and opens its settings pane."""
     why = problem()
-    if why and not _cg.CGPreflightScreenCaptureAccess():
+    missing = _missing() if why else None
+    if missing is None or missing[0] in _asked:
+        return why
+    pane, program = missing
+    if program == GHOST_BOT:
+        mac_helper.helper.ask("screen" if pane == SCREEN_PANE else "access")
+    elif pane == SCREEN_PANE:
         _cg.CGRequestScreenCaptureAccess()
-        _open_privacy("ScreenCapture")
-    elif why and not _ax.AXIsProcessTrusted():
-        _open_privacy("Accessibility")
+    _open_privacy(pane)
     return why
 
 
@@ -165,75 +196,12 @@ def virtual() -> Rect:
     return (min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects))
 
 
-class _ScreenHelper:
-    """The notifier helper's ScreenCaptureKit mode (`--screen-server`), kept running between frames: a frame costs
-    a few tens of milliseconds there, against a few hundred for a fresh `screencapture` run."""
-
-    def __init__(self) -> None:
-        self.proc: subprocess.Popen | None = None
-        self.lock = threading.Lock()
-        self.broken_until = 0.0
-
-    def _start(self) -> subprocess.Popen | None:
-        from . import mac_notify
-        app = mac_notify.helper()
-        if app is None:
-            return None
-        return subprocess.Popen([str(app / mac_notify.EXECUTABLE), "--screen-server"], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
-
-    def _read(self, proc: subprocess.Popen, size: int) -> bytes:
-        out = b""
-        while len(out) < size:
-            ready, _, _ = select.select([proc.stdout], [], [], HELPER_WAIT_S)
-            chunk = proc.stdout.read(size - len(out)) if ready else b""
-            if not chunk:
-                raise OSError("the screen helper stopped answering")
-            out += chunk
-        return out
-
-    def _line(self, proc: subprocess.Popen) -> str:
-        line = b""
-        while not line.endswith(b"\n"):
-            line += self._read(proc, 1)
-        return line.decode("utf-8", errors="replace").strip()
-
-    def grab(self, display: int, max_width: int, quality: int) -> tuple[bytes, int, int] | None:
-        """A JPEG of one display, or None (no helper, too old a macOS, no permission): then the caller falls back."""
-        if time.monotonic() < self.broken_until:
-            return None
-        with self.lock:
-            try:
-                if self.proc is None or self.proc.poll() is not None:
-                    self.proc = self._start()
-                if self.proc is None:
-                    self.broken_until = time.monotonic() + HELPER_RETRY_S
-                    return None
-                self.proc.stdin.write(f"{display} {max_width} {quality}\n".encode())
-                head = self._line(self.proc).split()
-                if not head or head[0] != "OK" or len(head) != 4:
-                    self.broken_until = time.monotonic() + HELPER_RETRY_S
-                    return None
-                size, width, height = int(head[1]), int(head[2]), int(head[3])
-                return self._read(self.proc, size), width, height
-            except (OSError, ValueError):
-                with contextlib.suppress(OSError):
-                    self.proc.kill()
-                self.proc = None
-                self.broken_until = time.monotonic() + HELPER_RETRY_S
-                return None
-
-
-HELPER_WAIT_S = 6.0
-HELPER_RETRY_S = 30.0
-_helper = _ScreenHelper()
-
-
 def grab(screen: Rect | None = None, max_width: int = 1600, quality: int = 60) -> tuple[bytes, int, int]:
     """One display (or the main one) as JPEG: (bytes, picture width, picture height)."""
     screen = screen or screens()[0]
     display = _display_ids.get(screen)
-    fast = _helper.grab(display, max_width, quality) if display is not None else None
+    status = mac_helper.helper.status()
+    fast = mac_helper.screens.grab(display, max_width, quality) if display is not None and status and status.screen else None
     if fast:
         return fast
     return _grab_screencapture(screen, max_width, quality)
@@ -284,11 +252,35 @@ def _post(event) -> None:
     _cf.CFRelease(event)
 
 
-def _mouse_event(kind: int, where: CGPoint, button: int, clicks: int = 1):
+def _helper_input() -> mac_helper.Helper | None:
+    """The helper, when macOS lets it (Ghost Bot) use the mouse and keyboard; else the hub posts events itself."""
+    status = mac_helper.helper.status()
+    return mac_helper.helper if status and status.access else None
+
+
+def _send_mouse(kind: int, where: CGPoint, button: int, clicks: int = 1) -> None:
+    via = _helper_input()
+    if via and via.mouse(kind, where.x, where.y, button, clicks):
+        return
     event = _cg.CGEventCreateMouseEvent(None, kind, where, button)
     if event and kind not in (MOVED, LEFT_DRAGGED, RIGHT_DRAGGED):
         _cg.CGEventSetIntegerValueField(event, CLICK_STATE, clicks)
-    return event
+    _post(event)
+
+
+def _send_scroll(vertical: int, horizontal: int) -> None:
+    via = _helper_input()
+    if via and via.scroll(vertical, horizontal):
+        return
+    _post(_cg.CGEventCreateScrollWheelEvent2(None, SCROLL_PIXELS, 2, vertical, horizontal, 0))
+
+
+def _send_key(code: int, flags: int = 0) -> None:
+    via = _helper_input()
+    if via and via.key(code, flags):
+        return
+    _post(_key_event(code, True, flags=flags))
+    _post(_key_event(code, False, flags=flags))
 
 
 def _click_count(where: CGPoint) -> int:
@@ -308,24 +300,24 @@ def mouse(kind: str, x: float, y: float, button: str = "left", dx: float = 0, dy
     down, up = (RIGHT_DOWN, RIGHT_UP) if right else (LEFT_DOWN, LEFT_UP)
     if kind == "move":
         dragging = LEFT_DRAGGED if _held["left"] else RIGHT_DRAGGED if _held["right"] else MOVED
-        _post(_mouse_event(dragging, where, RIGHT_BUTTON if dragging == RIGHT_DRAGGED else LEFT_BUTTON))
+        _send_mouse(dragging, where, RIGHT_BUTTON if dragging == RIGHT_DRAGGED else LEFT_BUTTON)
     elif kind == "down":
         _held["right" if right else "left"] = True
-        _post(_mouse_event(down, where, which, _click_count(where)))
+        _send_mouse(down, where, which, _click_count(where))
     elif kind == "up":
         _held["right" if right else "left"] = False
-        _post(_mouse_event(up, where, which, _last_click["count"] or 1))
+        _send_mouse(up, where, which, _last_click["count"] or 1)
     elif kind == "click":
         clicks = _click_count(where)
-        _post(_mouse_event(MOVED, where, LEFT_BUTTON))
-        _post(_mouse_event(down, where, which, clicks))
-        _post(_mouse_event(up, where, which, clicks))
+        _send_mouse(MOVED, where, LEFT_BUTTON)
+        _send_mouse(down, where, which, clicks)
+        _send_mouse(up, where, which, clicks)
     elif kind == "wheel":
-        _post(_mouse_event(MOVED, where, LEFT_BUTTON))
+        _send_mouse(MOVED, where, LEFT_BUTTON)
         # The page moves down for a positive dy; a scroll event's positive value moves it up.
         vertical = int(max(min(-dy, 1200), -1200))
         horizontal = int(max(min(-dx, 1200), -1200))
-        _post(_cg.CGEventCreateScrollWheelEvent2(None, SCROLL_PIXELS, 2, vertical, horizontal, 0))
+        _send_scroll(vertical, horizontal)
 
 
 def _key_event(code: int, down: bool, text: str = "", flags: int = 0):
@@ -340,6 +332,9 @@ def _key_event(code: int, down: bool, text: str = "", flags: int = 0):
 
 
 def type_text(text: str) -> None:
+    via = _helper_input()
+    if via and via.type_text(text):
+        return
     for ch in text:
         if ch in "\r\n":
             key("Enter")
@@ -350,10 +345,8 @@ def type_text(text: str) -> None:
 
 def key(name: str) -> None:
     code = KEYCODES.get(name)
-    if code is None:
-        return
-    _post(_key_event(code, True))
-    _post(_key_event(code, False))
+    if code is not None:
+        _send_key(code)
 
 
 def clipboard_text() -> str:
@@ -363,7 +356,6 @@ def clipboard_text() -> str:
 
 def copy_selection() -> str:
     """Cmd+C in whatever has focus, then what landed on the Mac's clipboard."""
-    _post(_key_event(KEY_C, True, flags=COMMAND_FLAG))
-    _post(_key_event(KEY_C, False, flags=COMMAND_FLAG))
+    _send_key(KEY_C, COMMAND_FLAG)
     time.sleep(0.25)
     return clipboard_text()

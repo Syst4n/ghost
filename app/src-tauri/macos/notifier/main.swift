@@ -5,6 +5,7 @@
 //   GhostBotNotifier --title T --body B --profile P [--image /path.png] [--silent]   show one (prints "shown")
 //   GhostBotNotifier --status                                                         print the permission state
 //   GhostBotNotifier --request                                                        ask for permission
+//   GhostBotNotifier --serve <socket> <token>                                         whole-Mac take-over (server.swift)
 //
 // Launched with no arguments it is macOS delivering a click: it opens the bot and quits.
 import AppKit
@@ -152,7 +153,8 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 }
 
-if CommandLine.arguments.contains("--screen-server") { serveScreens() }  // screen.swift; never returns
+let serverModes: Set<String> = ["--serve", "--screen-server"]
+if CommandLine.arguments.contains(where: serverModes.contains) { serve(CommandLine.arguments) }  // server.swift; never returns
 
 let app = NSApplication.shared
 let delegate = Notifier()
