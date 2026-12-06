@@ -27,6 +27,7 @@ import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { Icon } from '../components/Icon'
 import { DocIcon } from '../components/DocIcon'
+import { UsageButton } from '../components/UsageButton'
 import { PressScale, crossfade } from '../components/Motion'
 import { size, useColors, themedStyles } from '../theme'
 
@@ -471,6 +472,7 @@ export default function Home() {
       <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 118 }]} pointerEvents="none" />
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 6 }} style={s.dockWrap}>
         <GlassGroup style={[s.dock, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          {!searching && <UsageButton />}
           {!searching && (
             <Animated.View entering={popIn} exiting={popOut}>
               <GlassCircle icon="square.grid.2x2" label="Connectors & Plugins" onPress={() => router.push('/connect-apps')} />
