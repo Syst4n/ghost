@@ -13,5 +13,10 @@ arch="$(uname -m)"
 swiftc -O -target "$arch-apple-macos11.0" -framework AppKit -framework UserNotifications \
   -Xlinker -weak_framework -Xlinker ScreenCaptureKit -framework UniformTypeIdentifiers \
   "$here/screen.swift" "$here/input.swift" "$here/server.swift" "$here/main.swift" -o "$out/Contents/MacOS/GhostBotNotifier"
-codesign --force --sign - "$out" >/dev/null
+# Signed like the installed app when the Keychain has a signing identity (GHOSTBOT_SIGN_IDENTITY, else the first
+# "Apple Development" one): macOS grants Screen Recording and Accessibility to the bundle id plus that identity, and
+# an ad hoc copy of the helper with the same bundle id can leave macOS checking the grant against the wrong copy.
+identity="${GHOSTBOT_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
+  | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1)}"
+codesign --force --timestamp=none --sign "${identity:--}" "$out" >/dev/null 2>&1 || codesign --force --sign - "$out" >/dev/null
 echo "built $out"
