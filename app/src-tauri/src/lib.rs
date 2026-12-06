@@ -4,6 +4,9 @@
 //! that attaches to Hermes), so the shell only: tells the UI where the hub is and its token,
 //! starts the hub when it is not running, and hosts the window.
 
+#[cfg(target_os = "macos")]
+mod mac_shell;
+
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -198,7 +201,7 @@ fn launch_target() -> Option<String> {
 
 /// Bring the window forward (unhidden, unminimized, focused).
 #[cfg(desktop)]
-fn show_main(app: &tauri::AppHandle) {
+pub(crate) fn show_main(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -206,9 +209,48 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+/// A reply typed into a Mac notification: `groovebot://reply/<profile>?text=...`.
+#[derive(Serialize, Clone)]
+struct NotificationReply {
+    profile: String,
+    text: String,
+}
+
+/// Replies that arrived before the page could listen (the app was launched by the reply).
+static PENDING_REPLIES: std::sync::Mutex<Vec<NotificationReply>> = std::sync::Mutex::new(Vec::new());
+
+fn reply_from_url(url: &tauri::Url) -> Option<NotificationReply> {
+    if url.scheme() != "groovebot" || url.host_str() != Some("reply") {
+        return None;
+    }
+    let profile = url.path().trim_matches('/').to_string();
+    let valid = !profile.is_empty()
+        && profile.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    let text = url.query_pairs().find(|(k, _)| k == "text")?.1.trim().to_string();
+    (valid && !text.is_empty()).then_some(NotificationReply { profile, text })
+}
+
+/// The page asks once it listens: replies that came in before then.
+#[tauri::command]
+fn pending_replies() -> Vec<NotificationReply> {
+    PENDING_REPLIES.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
+}
+
 /// macOS hands `groovebot://` links (a notification click) to the running app as an Apple event.
 #[cfg(target_os = "macos")]
 fn open_links(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    // A reply is sent from the background, like replying in Messages: the window stays where it is.
+    let replies: Vec<NotificationReply> = urls.iter().filter_map(reply_from_url).collect();
+    if !replies.is_empty() {
+        for reply in replies {
+            if PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = app.emit("groove-reply", reply);
+            } else if let Ok(mut list) = PENDING_REPLIES.lock() {
+                list.push(reply);
+            }
+        }
+        return;
+    }
     let Some(profile) = target_from_args(urls.iter().map(|u| u.to_string())) else {
         show_main(app);
         return;
@@ -280,9 +322,23 @@ pub fn run() {
         .setup(|_app| {
             #[cfg(all(desktop, windows))]
             std::thread::spawn(register_protocol);
+            #[cfg(target_os = "macos")]
+            {
+                mac_shell::install(_app.handle())?;
+                if let Some(window) = _app.get_webview_window("main") {
+                    mac_shell::apply_glass(&window);
+                }
+                _app.on_menu_event(mac_shell::on_menu_event);
+            }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![hub_info, desktop_updates_supported, launch_target])
+        .invoke_handler(tauri::generate_handler![
+            hub_info,
+            desktop_updates_supported,
+            launch_target,
+            pending_replies,
+            update_mac_shell
+        ])
         .build(tauri::generate_context!())
         .expect("error while running Ghost Bot")
         .run(|_app, _event| {
@@ -303,6 +359,29 @@ pub fn run() {
                 _ => {}
             }
         });
+}
+
+/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); nothing to do elsewhere.
+#[tauri::command]
+fn update_mac_shell(
+    app: tauri::AppHandle,
+    bots: Vec<serde_json::Value>,
+    unread: u32,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let bots = bots
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        return mac_shell::update_mac_shell(app, bots, unread);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, bots, unread);
+        Ok(())
+    }
 }
 
 #[tauri::command]

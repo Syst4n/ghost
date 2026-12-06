@@ -1,6 +1,7 @@
 """Whole-Mac take-over: the macOS side of desktop.py, with the same functions.
 
-The picture comes from macOS' own `screencapture` (one display at a time, in the display's real pixels). Mouse and
+The picture comes from ScreenCaptureKit through the notifier helper (GhostBotNotifier --screen-server, kept running),
+or from macOS' own `screencapture` tool when the helper can't (macOS before 14, no helper installed). Mouse and
 keyboard go in as CoreGraphics events through ctypes, so the hub needs nothing beyond the standard library and Pillow.
 
 macOS asks the person first: the hub's Python needs Screen Recording (to see the screen) and Accessibility (to move
@@ -12,12 +13,15 @@ screens are (left, top, right, bottom) rectangles in those points, the main one 
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import ctypes.util
 import io
 import os
+import select
 import subprocess
 import tempfile
+import threading
 import time
 
 Rect = tuple[int, int, int, int]
@@ -115,6 +119,7 @@ def _bounds(display: int) -> Rect:
 
 SCREENS_FRESH_S = 2.0  # every mouse move maps through the display layout; ask CoreGraphics at most this often
 _screens_cache: dict = {"at": 0.0, "rects": []}
+_display_ids: dict[Rect, int] = {}  # each screen's CoreGraphics display id, for the ScreenCaptureKit helper
 
 
 def screens() -> list[Rect]:
@@ -130,10 +135,13 @@ def screens() -> list[Rect]:
 def _list_screens() -> list[Rect]:
     ids = (ctypes.c_uint32 * 16)()
     count = ctypes.c_uint32(0)
-    if _cg.CGGetActiveDisplayList(16, ids, ctypes.byref(count)) != 0 or not count.value:
-        return [_bounds(_cg.CGMainDisplayID())]
     main = _cg.CGMainDisplayID()
-    found = sorted(ids[: count.value], key=lambda d: (d != main, _bounds(d)[0], _bounds(d)[1]))
+    if _cg.CGGetActiveDisplayList(16, ids, ctypes.byref(count)) != 0 or not count.value:
+        found = [main]
+    else:
+        found = sorted(ids[: count.value], key=lambda d: (d != main, _bounds(d)[0], _bounds(d)[1]))
+    _display_ids.clear()
+    _display_ids.update({_bounds(d): d for d in found})
     return [_bounds(d) for d in found]
 
 
@@ -142,11 +150,85 @@ def virtual() -> Rect:
     return (min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects))
 
 
+class _ScreenHelper:
+    """The notifier helper's ScreenCaptureKit mode (`--screen-server`), kept running between frames: a frame costs
+    a few tens of milliseconds there, against a few hundred for a fresh `screencapture` run."""
+
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen | None = None
+        self.lock = threading.Lock()
+        self.broken_until = 0.0
+
+    def _start(self) -> subprocess.Popen | None:
+        from . import mac_notify
+        app = mac_notify.helper()
+        if app is None:
+            return None
+        return subprocess.Popen([str(app / mac_notify.EXECUTABLE), "--screen-server"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+
+    def _read(self, proc: subprocess.Popen, size: int) -> bytes:
+        out = b""
+        while len(out) < size:
+            ready, _, _ = select.select([proc.stdout], [], [], HELPER_WAIT_S)
+            chunk = proc.stdout.read(size - len(out)) if ready else b""
+            if not chunk:
+                raise OSError("the screen helper stopped answering")
+            out += chunk
+        return out
+
+    def _line(self, proc: subprocess.Popen) -> str:
+        line = b""
+        while not line.endswith(b"\n"):
+            line += self._read(proc, 1)
+        return line.decode("utf-8", errors="replace").strip()
+
+    def grab(self, display: int, max_width: int, quality: int) -> tuple[bytes, int, int] | None:
+        """A JPEG of one display, or None (no helper, too old a macOS, no permission): then the caller falls back."""
+        if time.monotonic() < self.broken_until:
+            return None
+        with self.lock:
+            try:
+                if self.proc is None or self.proc.poll() is not None:
+                    self.proc = self._start()
+                if self.proc is None:
+                    self.broken_until = time.monotonic() + HELPER_RETRY_S
+                    return None
+                self.proc.stdin.write(f"{display} {max_width} {quality}\n".encode())
+                head = self._line(self.proc).split()
+                if not head or head[0] != "OK" or len(head) != 4:
+                    self.broken_until = time.monotonic() + HELPER_RETRY_S
+                    return None
+                size, width, height = int(head[1]), int(head[2]), int(head[3])
+                return self._read(self.proc, size), width, height
+            except (OSError, ValueError):
+                with contextlib.suppress(OSError):
+                    self.proc.kill()
+                self.proc = None
+                self.broken_until = time.monotonic() + HELPER_RETRY_S
+                return None
+
+
+HELPER_WAIT_S = 6.0
+HELPER_RETRY_S = 30.0
+_helper = _ScreenHelper()
+
+
 def grab(screen: Rect | None = None, max_width: int = 1600, quality: int = 60) -> tuple[bytes, int, int]:
     """One display (or the main one) as JPEG: (bytes, picture width, picture height)."""
+    screen = screen or screens()[0]
+    display = _display_ids.get(screen)
+    fast = _helper.grab(display, max_width, quality) if display is not None else None
+    if fast:
+        return fast
+    return _grab_screencapture(screen, max_width, quality)
+
+
+def _grab_screencapture(screen: Rect, max_width: int, quality: int) -> tuple[bytes, int, int]:
+    """The fallback: macOS' `screencapture` tool, one run per frame."""
     from PIL import Image
 
-    left, top, right, bottom = screen or screens()[0]
+    left, top, right, bottom = screen
     with tempfile.TemporaryDirectory(prefix="ghostbot-screen-") as folder:
         path = os.path.join(folder, "screen.png")
         # -x: no shutter sound; -C: include the pointer; -R: just this display's rectangle (points).

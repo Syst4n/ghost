@@ -274,12 +274,7 @@ def _mac_app() -> None:
     built = ROOT / "app/src-tauri/target/release/bundle/macos" / APP_NAME
     if not built.is_dir():
         raise RuntimeError("The Mac build finished but Ghost Bot.app was missing from the build folder.")
-    # A local build carries only the linker's signature, which doesn't cover the bundle's files (or the notifier
-    # helper inside it): sign the whole app ad hoc so macOS opens it and lets it show notifications.
-    signed = subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(built)], capture_output=True,
-                            text=True, timeout=300)
-    if signed.returncode:
-        raise RuntimeError("Could not sign the new Mac app: " + (signed.stderr or signed.stdout).strip()[-300:])
+    _sign_mac_app(built)
     target = Path("/Applications") / APP_NAME
     fresh = target.with_name(f".{APP_NAME}.new")
     old = target.with_name(f".{APP_NAME}.old")
@@ -296,6 +291,45 @@ def _mac_app() -> None:
             old.rename(target)
         raise
     shutil.rmtree(old, ignore_errors=True)
+
+
+SIGN_IDENTITY_ENV = "GHOSTBOT_SIGN_IDENTITY"  # a codesign identity to use instead of the one found in the Keychain
+_IDENTITY_LINE = re.compile(r'^\s*\d+\)\s+([0-9A-F]{40})\s+"([^"]+)"', re.M)
+
+
+def signing_identity() -> str:
+    """The certificate the Mac app is signed with: a Developer ID or Apple Development identity from this Mac's
+    Keychain (stable, so macOS sees every update as the same app), else "-" (ad hoc)."""
+    chosen = os.environ.get(SIGN_IDENTITY_ENV, "").strip()
+    if chosen:
+        return chosen
+    try:
+        listed = subprocess.run(["security", "find-identity", "-v", "-p", "codesigning"], capture_output=True,
+                                text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return "-"
+    found = _IDENTITY_LINE.findall(listed)
+    for kind in ("Developer ID Application:", "Apple Development:"):
+        for sha1, name in found:
+            if name.startswith(kind):
+                return sha1  # the hash, not the name: two certificates can share a name
+    return "-"
+
+
+def _sign_mac_app(app: Path) -> str:
+    """Sign the whole bundle, notifier helper included (a local build carries only the linker's signature, which
+    doesn't cover the bundle's files). With a certificate first; if that fails (a locked Keychain, an expired
+    certificate) ad hoc, so an update never fails over signing. Returns the identity used."""
+    identity = signing_identity()
+    for attempt in dict.fromkeys([identity, "-"]):
+        signed = subprocess.run(["codesign", "--force", "--deep", "--timestamp=none", "--sign", attempt, str(app)],
+                                capture_output=True, text=True, timeout=300)
+        if signed.returncode == 0:
+            if attempt != identity:
+                log.warning("signed the Mac app ad hoc: the certificate failed (%s)", (signed.stderr or "").strip()[-200:])
+            return attempt
+        last = (signed.stderr or signed.stdout).strip()[-300:]
+    raise RuntimeError("Could not sign the new Mac app: " + last)
 
 
 def mac_build_command() -> list[str]:

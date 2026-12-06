@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import { openWhenListed, useGroove } from './lib/store'
+import { menuOwnsKey, startMacShell } from './lib/macShell'
 import { installServiceWorker, syncNotificationIcons } from './lib/notifications'
 import { Sidebar } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
@@ -203,6 +204,9 @@ export function App() {
     init()
   }, [init])
 
+  // The Mac menu bar, Dock badge and menu-bar icon follow the bots.
+  useEffect(() => startMacShell(), [])
+
   // Notification taps: a service worker message (phones, browsers) or a groovebot:// link (Windows).
   useEffect(() => {
     installServiceWorker(openWhenListed)
@@ -312,6 +316,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (menuOwnsKey(e)) return // the Mac menu bar runs these (lib/macShell.ts)
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault()

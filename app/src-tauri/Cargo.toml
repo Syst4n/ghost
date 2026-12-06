@@ -13,11 +13,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-opener = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+# A transparent window, so macOS' glass shows through the page (tauri.macos.conf.json: macOSPrivateApi).
+tauri = { version = "2", features = ["macos-private-api"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-groove-native = { path = "native-ui" }

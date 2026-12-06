@@ -19,10 +19,12 @@
         },
         "disableInputAccessoryView": true,
         "shadow": true,
-        "backgroundColor": "#121212",
-        "dragDropEnabled": false
+        "backgroundColor": "#00000000",
+        "dragDropEnabled": false,
+        "transparent": true
       }
-    ]
+    ],
+    "macOSPrivateApi": true
   },
   "bundle": {
     "targets": [
