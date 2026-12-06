@@ -3843,6 +3843,7 @@ button.tile {
 .settings-content[data-settings-active="profile"] > [data-settings-section="profile"],
 .settings-content[data-settings-active="about-you"] > [data-settings-section="about-you"],
 .settings-content[data-settings-active="rules"] > [data-settings-section="rules"],
+.settings-content[data-settings-active="agents"] > [data-settings-section="agents"],
 .settings-content[data-settings-active="approvals"] > [data-settings-section="approvals"],
 .settings-content[data-settings-active="vault"] > [data-settings-section="vault"],
 .settings-content[data-settings-active="memory"] > [data-settings-section="memory"],
@@ -4147,7 +4148,7 @@ button.tile {
 .settings-content.desk { padding-top: 0; }
 .settings-content.desk[data-settings-group="general"] > :is([data-settings-section="profile"], [data-settings-section="about-you"]),
 .settings-content.desk[data-settings-group="notifications"] > [data-settings-section="notifications"],
-.settings-content.desk[data-settings-group="bots"] > :is([data-settings-section="rules"], [data-settings-section="chats"], [data-settings-section="hidden"]),
+.settings-content.desk[data-settings-group="bots"] > :is([data-settings-section="rules"], [data-settings-section="agents"], [data-settings-section="chats"], [data-settings-section="hidden"]),
 .settings-content.desk[data-settings-group="memory"] > [data-settings-section="memory"],
 .settings-content.desk[data-settings-group="models"] > [data-settings-section="models"],
 .settings-content.desk[data-settings-group="usage"] > [data-settings-section="usage"],
@@ -4588,5 +4589,13 @@ button.tile {
   justify-content: center;
   gap: 16px;
   background: var(--bg);
-  color: var(--text-3);
+  color: var(--text);
 }
+
+/* The loading logo: the ghost floats and its shadow breathes with it (same motion as the boot screen in index.html). */
+.ghost-logo { display: block; overflow: visible; }
+.ghost-logo.animated .ghost-body { animation: ghost-float 2.4s var(--ease-in-out, ease-in-out) infinite; }
+.ghost-logo.animated .ghost-shadow { opacity: .16; transform-box: fill-box; transform-origin: center; animation: ghost-shadow 2.4s var(--ease-in-out, ease-in-out) infinite; }
+@keyframes ghost-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
+@keyframes ghost-shadow { 0%, 100% { transform: scaleX(1); opacity: .16; } 50% { transform: scaleX(.78); opacity: .08; } }
+@media (prefers-reduced-motion: reduce) { .ghost-logo.animated .ghost-body, .ghost-logo.animated .ghost-shadow { animation: none; } }

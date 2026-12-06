@@ -128,6 +128,10 @@ export class DemoBackend {
         }
       case '/api/approval-rules':
         return { rules: q.get('kind') === 'allow' ? [] : ['send email', 'git push'], max: 20 }
+      case '/api/agents/keys':
+        return { url: 'http://127.0.0.1:7430/mcp', agents: [], tasks: [] }
+      case '/api/agents/briefing':
+        return { briefing: '# Bots setup briefing\n\nDemo data: connect to your PC to see your own team.\n', file: '' }
       case '/api/signins':
         return { signins: [] }
       case '/api/router':

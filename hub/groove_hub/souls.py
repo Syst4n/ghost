@@ -2,7 +2,7 @@
 
 A SOUL has two parts:
 - Above the notes block: who the bot is, its job, its teammates. Owner edits the job from the app.
-- The hub's notes block (see app.operating_notes): how every Groove bot works, refreshed on each hub start.
+- The hub's notes block (see app.operating_notes): how every bot works, refreshed on each hub start.
 """
 from __future__ import annotations
 

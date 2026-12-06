@@ -6,7 +6,7 @@ import { useColors } from '../theme'
 import type { Bot } from '@shared/types'
 import { hub } from '../lib/hub'
 
-/** The Groove mascot, drawn natively from the same shapes as the PC app. */
+/** The Ghost Bot mascot, drawn natively from the same shapes as the PC app. */
 export const Avatar = memo(function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar'>; size?: number }) {
   const colors = useColors()
   if (bot.avatar) {

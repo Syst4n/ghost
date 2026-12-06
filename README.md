@@ -13,9 +13,13 @@ Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the 
 | iPhone | Build and install from a Mac with Xcode using the steps below. If the release has an unsigned IPA, it requires signing and provisioning before it can run. There's no App Store or TestFlight build for this beta. |
 | Web | Run your own hub and open [http://127.0.0.1:7430](http://127.0.0.1:7430) on the host. |
 
+### Install on a Mac with Claude Code
+
+Open Claude Code on the Mac and paste the master prompt in [docs/INSTALL-WITH-CLAUDE.md](docs/INSTALL-WITH-CLAUDE.md). It installs Hermes, connects your ChatGPT (Codex) account, builds the hub, the Mac app and your own iPhone app, pairs the iPhone over Tailscale and sets up ntfy alerts, with fresh data of your own. Each step it can't do for you (Apple ID, sign-ins, taps on the iPhone) it explains in plain words.
+
 ### Set up your hub
 
-Install [the Hermes Agent source distribution](https://hermes-agent.nousresearch.com/docs/getting-started/installation) on the host and configure a model provider. Ghost Bot uses Hermes's Python environment at `~/.hermes/hermes-agent/venv` on macOS or `%LOCALAPPDATA%\hermes\hermes-agent\venv` on Windows. You can set `HERMES_HOME` if your setup is in a different location. The hub was checked against Hermes [v0.23.6](https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.6) (commit a6d60ed). From v0.23 Hermes runs on its own managed Python 3.14; the hub still runs on the `venv` Python and imports Hermes from its source folder. A store-only Hermes install may not have the required source checkout. A fresh setup starts with a generic Assistant. If you already run Hermes or Groove Bot, use a separate OS account for an empty setup.
+Install [the Hermes Agent source distribution](https://hermes-agent.nousresearch.com/docs/getting-started/installation) on the host and configure a model provider. Ghost Bot uses Hermes's Python environment at `~/.hermes/hermes-agent/venv` on macOS or `%LOCALAPPDATA%\hermes\hermes-agent\venv` on Windows. You can set `HERMES_HOME` if your setup is in a different location. The hub was checked against Hermes [v0.23.6](https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.6) (commit a6d60ed). From v0.23 Hermes runs on its own managed Python 3.14; the hub still runs on the `venv` Python and imports Hermes from its source folder. A store-only Hermes install may not have the required source checkout. A fresh setup starts with a generic Assistant. If you already run Hermes or Ghost Bot, use a separate OS account for an empty setup.
 
 The desktop app can start the bundled hub. To use the web client, start the hub from source. If the release has Ghost-Bot-Web.zip, extract it into the checkout's `app/` directory so that `app/dist/index.html` exists, then skip the web build commands.
 
@@ -38,7 +42,7 @@ Start the hub with `bash scripts/mac/start-hub.sh` on macOS or `.\scripts\start-
 ### Install on your iPhone
 
 1. On a Mac, install Xcode with the iOS platform, Node.js 24, and CocoaPods. Add your Apple Account in Xcode under Settings → Accounts.
-2. Plug in the iPhone and enable Developer Mode on it. From the cloned repository, run the following and choose the iPhone. If Xcode asks for a team, select your own team.
+2. Plug in the iPhone and enable Developer Mode on it. From the cloned repository, run the following and choose the iPhone. If Xcode asks for a team, select your own team. Give the app a bundle id of your own first: copy `mobile/app.local.json.example` to `mobile/app.local.json` and change `ios.bundleIdentifier`.
 
    ```sh
    cd mobile

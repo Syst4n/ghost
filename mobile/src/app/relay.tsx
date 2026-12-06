@@ -11,6 +11,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { relayLines } from '@shared/lib/relay'
+import { findBot } from '@shared/lib/agents'
 import { timeLabel } from '@shared/lib/chat'
 import { useGroove } from '../lib/store'
 import { Avatar } from '../components/Avatar'
@@ -32,7 +33,7 @@ export default function Relay() {
   const bots = useGroove((s) => s.bots)
   const chats = useGroove((s) => s.chats)
   const lines = useMemo(() => relayLines(a, b, chats, by || undefined), [a, b, by, chats])
-  const bot = (p: string) => bots.find((x) => x.profile === p)
+  const bot = (p: string) => findBot(bots, p)
   const name = (p: string) => bot(p)?.name ?? p
   const first = by || a
   const second = first === a ? b : a

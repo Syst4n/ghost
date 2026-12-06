@@ -1,8 +1,8 @@
 """botctl: the one supported way for a bot to read or change a teammate's profile, and to add to the
 facts about Owner that every bot shares.
 
-A bot runs this in its terminal. It talks to the Groove hub on loopback. Profile changes are
-submitted as requests for the owner to review in the Groove app, or applied at once when the owner set this
+A bot runs this in its terminal. It talks to the Ghost Bot hub on loopback. Profile changes are
+submitted as requests for the owner to review in the Ghost Bot app, or applied at once when the owner set this
 bot's "Edit other bots" ability to Allow.
 
     botctl.py list
@@ -104,7 +104,7 @@ def main(argv: list[str]) -> int:
     try:
         state = json.loads((SHARED_DIR / "hub.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        print("Groove hub state not found. Is Groove running?")
+        print("Ghost Bot hub state not found. Is Ghost Bot running?")
         return 1
     port = state.get("port") or 7430
     request = urllib.request.Request(f"http://127.0.0.1:{port}/api/botctl", method="POST", data=json.dumps(body).encode(),
@@ -118,7 +118,7 @@ def main(argv: list[str]) -> int:
         except ValueError:
             out = {"error": f"hub answered {exc.code}"}
     except OSError as exc:
-        print(f"Could not reach the Groove hub: {exc}")
+        print(f"Could not reach the Ghost Bot hub: {exc}")
         return 1
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 1 if out.get("error") else 0

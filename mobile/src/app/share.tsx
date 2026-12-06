@@ -1,5 +1,5 @@
 /**
- * "Send to Groove" from the iPhone share sheet. The free Apple account can't add Groove itself to the share list,
+ * "Send to Ghost Bot" from the iPhone share sheet. The free Apple account can't add Ghost Bot itself to the share list,
  * so a Shortcut does it: it uploads the shared file to the PC (profile "shared") and opens
  * groovebot://share?id=…&name=…&mime=…&size=…, which lands here. Pick a bot and the file waits in its composer.
  */

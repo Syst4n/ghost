@@ -1,4 +1,4 @@
-"""Bring back Groove files that landed in an app package's private copy of AppData.
+"""Bring back Ghost Bot files that landed in an app package's private copy of AppData.
 
 On Windows, a program started from a packaged app (the Claude desktop app is one) has its new files under
 %LOCALAPPDATA% redirected to %LOCALAPPDATA%\\Packages\\<package>\\LocalCache\\Local\\..., while edits to files

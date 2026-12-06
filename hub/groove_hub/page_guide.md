@@ -1,12 +1,12 @@
-# How to build a page in Groove
+# How to build a page in Ghost Bot
 
 Read this every time you make or change a page. Pages work like Grok Bot's: you write one small React file that puts
-ready-made parts together, and Groove draws them with its own design. You never style anything yourself.
+ready-made parts together, and Ghost Bot draws them with its own design. You never style anything yourself.
 
 ## The file
 
 - Save it as `<your workspace>\pages\<short-name>.page.tsx`, then write its full path on its own line in your reply.
-  Groove shows a page card; tapping it opens the page. On a phone it is one column.
+  Ghost Bot shows a page card; tapping it opens the page. On a phone it is one column.
 - `export default function App() { return <Page ...>...</Page> }`. The parts below are already there: no import line
   needed (you may still `import { useState } from "react"`). Nothing else can be imported: no fetch, no network.
 - Put every number in the file, from tools or Owner's own words. Never invent figures. No "TODO", no empty charts.
@@ -88,7 +88,7 @@ Songs
   both, side by side, original only or translation only. Use it for every lyrics page, inside
   `<Page title="<song name>">`, and nothing else on the page is needed. Write the words exactly as the song has them.
   `color="#rrggbb"` (the cover's main color) themes the whole page; `apple` and `spotify` add listen links.
-  Groove builds a lyrics page by itself: run `botctl lyrics "<artist> - <song>"` (or `botctl lyrics` for what is
+  Ghost Bot builds a lyrics page by itself: run `botctl lyrics "<artist> - <song>"` (or `botctl lyrics` for what is
   playing on the PC) and send the path it prints. Only write a Lyrics page by hand when that fails.
 
 Time

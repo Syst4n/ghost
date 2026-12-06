@@ -15,6 +15,7 @@ import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
+import { AgentBridgeSettings } from './AgentBridge'
 import type { Bot } from '../types'
 import { BETA, RELEASES } from '../lib/releases'
 import { keySavedText, keyStatusText, type ProviderKeyInfo, type ProviderKeySaved } from '../lib/providerKey'
@@ -518,7 +519,7 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
 // what they cost, privacy, this PC, and the app. Section ids stay the same so deep links keep working.
 const SECTION_TITLES: Record<string, string> = {
   profile: 'Profile', 'about-you': 'About you', 'my-profile': 'Your profile', notifications: 'Notifications',
-  rules: 'Instructions for every bot', memory: 'Memory', chats: 'Chat history', hidden: 'Hidden bots',
+  rules: 'Instructions for every bot', agents: 'Claude and Codex', memory: 'Memory', chats: 'Chat history', hidden: 'Hidden bots',
   models: 'Models and API keys', usage: 'Usage and costs',
   approvals: 'Approvals', vault: 'Vault',
   computer: 'This PC', updates: 'About Ghost Bot',
@@ -531,7 +532,7 @@ const DESK_GROUPS: { id: string; label: string; icon: React.ReactNode; sections?
   { id: 'usage', label: 'Usage and costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
   { id: 'privacy', label: 'Privacy and security', icon: <Shield size={16} />, sections: ['vault', 'approvals'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
-  { id: 'bots', label: 'Bots', icon: <BotIcon size={16} />, sections: ['rules', 'browser', 'chats', 'hidden'] },
+  { id: 'bots', label: 'Bots', icon: <BotIcon size={16} />, sections: ['rules', 'agents', 'browser', 'chats', 'hidden'] },
   { id: 'memory', label: 'Memory', icon: <Brain size={16} />, sections: ['memory'] },
   { id: 'models', label: 'Models and API keys', icon: <Cloud size={16} />, sections: ['models'] },
   { id: 'computer', label: 'This PC', icon: <Monitor size={16} />, sections: ['computer'] },
@@ -617,7 +618,7 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
     try {
       const { invoke } = await import('@tauri-apps/api/core')
       if (!await invoke<boolean>('desktop_updates_supported')) {
-        setUpdate('Install new iPhone builds through the same method you used to install Groove.')
+        setUpdate('Install new iPhone builds through the same method you used to install Ghost Bot.')
         return
       }
       const { check } = await import('@tauri-apps/plugin-updater')
@@ -630,7 +631,7 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
     } catch (e) {
       const message = String((e as Error)?.message ?? e)
       // The repo is private, so GitHub's public release feed can't be read: the update source is this PC, which
-      // runs the latest Groove from GitHub. Compare with the hub's version instead of showing the raw error.
+      // runs the latest Ghost Bot from GitHub. Compare with the hub's version instead of showing the raw error.
       if (/release JSON|fetch|404|network|request/i.test(message)) {
         const hubVersion = health?.hub
         setUpdate(!hubVersion || hubVersion === __APP_VERSION__
@@ -679,6 +680,11 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
           Each bot notifies you under its own name, including routines and messages it starts on its own. Inside the app a banner appears when you are in another chat.
         </p>
         <NotificationSettings />
+      </section>
+
+      <section className="page-section" data-settings-section="agents">
+        <h2>Claude and Codex</h2>
+        {(section === 'agents' || (desk && group === 'bots')) && <AgentBridgeSettings />}
       </section>
 
       <section className="page-section" data-settings-section="browser">
@@ -822,6 +828,7 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
         <h2 className="phone-settings-label">Bots</h2>
         <div className="phone-settings-list">
           {row('rules', 'Instructions for every bot', 'Standing rules all your bots follow')}
+          {row('agents', 'Claude and Codex', 'Let Claude Code or Codex send tasks to your bots')}
           {row('memory', 'Memory', 'What bots remember for you')}
           {row('chats', 'Chat history', 'Archive and clear all chats')}
           {hiddenBots.length > 0 && row('hidden', 'Hidden bots')}

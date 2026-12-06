@@ -1,5 +1,5 @@
 /**
- * The Groove mascot shapes, shared by the web/PC app (components/Avatar.tsx) and the iPhone app
+ * The Ghost Bot mascot shapes, shared by the web/PC app (components/Avatar.tsx) and the iPhone app
  * (mobile/). Plain data and math only: no DOM, no React.
  */
 /** Original mascots drawn for Ghost Bot: a soft colored blob with two eyes. Static, like a

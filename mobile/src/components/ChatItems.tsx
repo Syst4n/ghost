@@ -26,6 +26,7 @@ import { LinkCard } from './Links'
 import { openFile, saveFile } from './openFile'
 import { MessageMenu } from './MessageMenu'
 import { standaloneLink } from '@shared/lib/links'
+import { agentBot, findBot } from '@shared/lib/agents'
 import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, shortPaths, withoutFileLines } from '@shared/lib/files'
 
 /** New messages rise a little and fade in with a soft spring; history and Reduce Motion skip it. */
@@ -171,6 +172,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
     : undefined
   useSyncExternalStore(subscribeUploadTypes, uploadTypesVersion)
   const from = useGroove((s) => (item.kind === 'incoming' ? s.bots.find((b) => b.profile === item.from) : undefined))
+    ?? (item.kind === 'incoming' ? agentBot(item.from) : undefined)
   // A long reply shows as a few consecutive bubbles (lists, tables and code stay whole), as on the PC.
   // A reply ending in a ```choices block offers its options as buttons under the bubbles (same rule as the PC).
   const streamingNow = item.kind === 'assistant' && !!item.streaming
@@ -436,7 +438,7 @@ export function MetaLine({ item }: { item: MetaItem }) {
   }
   if (item.variant === 'relay-thread') {
     const other = item.bots?.[0] ?? ''
-    const b = bots.find((x) => x.profile === other)
+    const b = findBot(bots, other)
     const count = Math.max(1, item.count ?? 1)
     return (
       <Pressable style={({ pressed }) => [s.meta, s.relayRow, pressed && s.pressed]} hitSlop={6}
@@ -456,7 +458,7 @@ export function MetaLine({ item }: { item: MetaItem }) {
   const startedHere = item.variant === 'messaged' || item.relay === 'answer'
   return (
     <Pressable style={({ pressed }) => [s.meta, s.relayLine, pressed && s.pressed]} hitSlop={8} disabled={!other}
-      accessibilityRole="button" accessibilityLabel={`Open the conversation with ${bots.find((x) => x.profile === other)?.name ?? other}`}
+      accessibilityRole="button" accessibilityLabel={`Open the conversation with ${findBot(bots, other)?.name ?? other}`}
       onPress={() => {
         haptic('light')
         const me = useGroove.getState().open
@@ -464,7 +466,7 @@ export function MetaLine({ item }: { item: MetaItem }) {
       }}>
       <Text style={s.relayText}>{item.variant === 'messaged' ? 'Messaged' : 'Message from'}</Text>
       {(item.bots ?? []).map((p) => {
-        const b = bots.find((x) => x.profile === p)
+        const b = findBot(bots, p)
         return (
           <View key={p} style={s.metaBot}>
             {b && <Avatar bot={b} size={16} />}

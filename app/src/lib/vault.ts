@@ -1,4 +1,4 @@
-/** The Groove Vault as the apps see it (PC and iPhone share this file). Hermes encrypts and keeps the values on
+/** The Ghost Bot Vault as the apps see it (PC and iPhone share this file). Hermes encrypts and keeps the values on
  *  the PC; the apps can add, re-hint and remove items, and never get a password, card number or code back. */
 
 export type VaultKind = 'login' | 'card' | 'contact'

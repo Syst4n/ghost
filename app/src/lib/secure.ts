@@ -20,7 +20,7 @@ export interface SecureAsk {
 
 const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 
-/** The card for one request, or null when Groove can't show that kind (the app then declines it). */
+/** The card for one request, or null when Ghost Bot can't show that kind (the app then declines it). */
 export function secureAsk(profile: string, frame: { id?: unknown; method?: unknown; params?: Record<string, unknown> }): SecureAsk | null {
   const id = frame.id === undefined || frame.id === null ? '' : String(frame.id)
   const p = frame.params ?? {}
@@ -66,8 +66,8 @@ export const secureReady = (ask: SecureAsk, values: Record<string, string>) => a
 /** A reply frame: the value, or "" to skip. */
 export const secureReply = (id: string, value: string) => ({ jsonrpc: '2.0', id, result: { value } })
 
-/** Hermes' "no window shows this chat" answer, for asks Groove can't show. */
-export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { code: 4404, message: 'Groove can not show this request' } })
+/** Hermes' "no window shows this chat" answer, for asks Ghost Bot can't show. */
+export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { code: 4404, message: 'Ghost Bot can not show this request' } })
 
 /**
  * A bot asked Owner to sign in to a connector (botctl signin): the link opens the service's own sign-in page.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Finds the Groove hub this iPhone app should take its updates from, and writes it to app.local.json (not in git).
+// Finds the Ghost Bot hub this iPhone app should take its updates from, and writes it to app.local.json (not in git).
 //
 // The app's update address is built into the app, so a build without it can never update over the air. On 23 Nov 2026
 // the address moved out of app.json (no personal details in GitHub), and a Mac build without app.local.json got a
@@ -59,7 +59,7 @@ async function main() {
       return
     }
   }
-  console.error('Could not find your Groove hub on Tailscale, so the app would never get updates.\n' +
+  console.error('Could not find your Ghost Bot hub on Tailscale, so the app would never get updates.\n' +
     'Turn on Tailscale on this Mac and on the PC that runs the hub, then run this again.\n' +
     'Or set it yourself: GROOVE_UPDATE_URL=https://<pc>.<tailnet>.ts.net:8443/api/phone-update/manifest npm run iphone')
   process.exit(1)

@@ -82,7 +82,7 @@ function ModelSelect({ label, value, onPick }: { label: string; value?: ModelRef
   )
 }
 
-/** Per-bot model policy: which model answers, and whether Groove routes between a fast and a deep one. */
+/** Per-bot model policy: which model answers, and whether Ghost Bot routes between a fast and a deep one. */
 export function ModelPicker({ bot }: { bot: Bot }) {
   const setModels = useGroove((s) => s.setModels)
   const say = useGroove((s) => s.say)

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "What the Groove Bot screen may ask the shell to do on iOS and Android",
+  "description": "What the Ghost Bot screen may ask the shell to do on iOS and Android",
   "windows": [
     "main"
   ],

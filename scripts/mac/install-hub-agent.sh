@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keeps the Groove Hub running on a Mac: starts it at login and restarts it if it stops (launchd, per user).
+# Keeps the Ghost Hub running on a Mac: starts it at login and restarts it if it stops (launchd, per user).
 # Usage: scripts/mac/install-hub-agent.sh [--remove]
 set -euo pipefail
 LABEL="bot.groove.hub"
@@ -25,4 +25,4 @@ cat >"$PLIST" <<EOF
 EOF
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "Groove Hub runs at login and restarts by itself. Web app: http://127.0.0.1:7430"
+echo "Ghost Hub runs at login and restarts by itself. Web app: http://127.0.0.1:7430"

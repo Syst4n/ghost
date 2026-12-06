@@ -18,13 +18,13 @@ interface NotifyInfo {
 }
 
 const SUPPORT_TEXT: Record<string, string> = {
-  'needs-https': 'Open Groove from its secure https link to get notifications on this device.',
-  'needs-home-screen': 'On iPhone, open the https link in Safari, tap Share, then Add to Home Screen. Open Groove from the Home Screen and turn notifications on there.',
+  'needs-https': 'Open Ghost Bot from its secure https link to get notifications on this device.',
+  'needs-home-screen': 'On iPhone, open the https link in Safari, tap Share, then Add to Home Screen. Open Ghost Bot from the Home Screen and turn notifications on there.',
   'native-app': '',
   unsupported: 'This browser cannot receive push notifications.',
 }
 
-/** On the PC: the link that installs Groove on the iPhone as a Home Screen app with lock-screen push.
+/** On the PC: the link that installs Ghost Bot on the iPhone as a Home Screen app with lock-screen push.
  *  Works with a free Apple account (no App Store, no APNs): iOS Web Push over the Tailscale HTTPS address. */
 function PhoneSetup() {
   const [links, setLinks] = useState<{ https: string | null; lan: string | null }>()
@@ -42,7 +42,7 @@ function PhoneSetup() {
       <div className="notify-device-text">
         <strong>iPhone notifications</strong>
         {link ? <small>
-          Send this link to your iPhone (Tailscale on) and open it in Safari. Tap Share → Add to Home Screen. Open Groove from the
+          Send this link to your iPhone (Tailscale on) and open it in Safari. Tap Share → Add to Home Screen. Open Ghost Bot from the
           Home Screen, paste the same link once if it asks to pair, then Settings → Notifications → Turn on. Keep the link private.
         </small> : <small>{error || 'Turn on Tailscale Serve for the hub to get a secure link for the iPhone.'}</small>}
       </div>
@@ -94,10 +94,10 @@ export function NotificationSettings() {
           <strong>{isTauri() && !phoneApp ? 'This PC' : 'This device'}</strong>
           <small>
             {isTauri() && !phoneApp
-              ? 'Windows shows each bot’s message under its own name and picture while Groove is in the background.'
+              ? 'Windows shows each bot’s message under its own name and picture while Ghost Bot is in the background.'
               : phoneApp
-                ? 'The iPhone app shows banners while it is open. For lock-screen notifications add Groove to the Home Screen from Safari and turn them on there.'
-                : here ? 'Notifications are on for this device.' : SUPPORT_TEXT[support] || 'Get a notification from each bot, even when Groove is closed.'}
+                ? 'The iPhone app shows banners while it is open. For lock-screen notifications add Ghost Bot to the Home Screen from Safari and turn them on there.'
+                : here ? 'Notifications are on for this device.' : SUPPORT_TEXT[support] || 'Get a notification from each bot, even when Ghost Bot is closed.'}
           </small>
         </div>
         {isTauri() && !phoneApp ? (

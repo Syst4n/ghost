@@ -11,7 +11,7 @@ interface Abilities {
 }
 
 const modes = { ask: 'Ask Every Time', allow: 'Allow', block: 'Block' }
-const browserModes = { own: 'Groove browser (all bots share sign-ins)', chrome: 'Use my Chrome profile', fresh: 'Temporary browser' }
+const browserModes = { own: 'Ghost Bot browser (all bots share sign-ins)', chrome: 'Use my Chrome profile', fresh: 'Temporary browser' }
 const computerModes = { manual: 'Ask Every Time', smart: 'Ask for Risky Steps', off: 'Work on Its Own' }
 const opts = (map: Record<string, string>) => Object.entries(map).map(([value, label]) => ({ value, label }))
 
@@ -62,7 +62,7 @@ export function BotAbilities({ profile }: { profile: string }) {
     setError('')
     try {
       await hub.rest('/api/abilities/browser/open', { profile })
-      say('Browser opened on the Groove PC. Close its window when you finish signing in.')
+      say('Browser opened on the Ghost Bot PC. Close its window when you finish signing in.')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -70,7 +70,7 @@ export function BotAbilities({ profile }: { profile: string }) {
     }
   }
 
-  if (hub.demo) return <p className="phone-caption">Pair with Groove to manage bot abilities.</p>
+  if (hub.demo) return <p className="phone-caption">Pair with Ghost Bot to manage bot abilities.</p>
   if (!abilities) return <p className="phone-caption" role="status">{error || 'Loading abilities…'}</p>
 
   const { settings, browser, guard } = abilities

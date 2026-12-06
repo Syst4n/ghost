@@ -26,7 +26,7 @@ export function openFile(file: FileRef) {
   const kind = fileKind(file.name, file.mime)
   if (kind === 'image') window.dispatchEvent(new CustomEvent('groove:lightbox', { detail: file.url }))
   else if (kind !== 'file' && extOf(file.name) !== 'xls') window.dispatchEvent(new CustomEvent<FileRef>('groove:page', { detail: file }))
-  // Zip files, installers and other kinds Groove can't show are saved, so they land in Downloads (24 Nov 2026).
+  // Zip files, installers and other kinds Ghost Bot can't show are saved, so they land in Downloads (24 Nov 2026).
   else downloadFile(file)
 }
 
@@ -120,7 +120,7 @@ export function FileGroup({ files }: { files: FileRef[] }) {
   )
 }
 
-/** "groove-project-status_demo.html" -> "Groove project status demo" until the page's own <title> is read. */
+/** "groove-project-status_demo.html" -> "Ghost Bot project status demo" until the page's own <title> is read. */
 const pageName = (name: string) => {
   const base = name.replace(/\.html?$/i, '').replace(/[-_]+/g, ' ').trim()
   return base ? base[0]!.toUpperCase() + base.slice(1) : 'Page'

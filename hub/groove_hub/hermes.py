@@ -1,6 +1,6 @@
 """Attached connections to Hermes' canonical gateway, one per bot profile.
 
-Groove never runs a second agent loop: every turn, tool call, memory write and bot-to-bot message
+Ghost Bot never runs a second agent loop: every turn, tool call, memory write and bot-to-bot message
 happens inside Hermes. This module only attaches (the same way Hermes' own TUI/Desktop do, through
 `hermes_cli.gateway_client.connect_gateway`) and relays JSON-RPC both ways.
 """

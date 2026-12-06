@@ -1,5 +1,5 @@
 /** One memory page, editable (Owner, 24 Nov): fix or delete a line, or delete the whole page. What you delete here is
- *  gone for every bot. The index is Groove's map of the pages and only shows here. */
+ *  gone for every bot. The index is Ghost Bot's map of the pages and only shows here. */
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -46,7 +46,7 @@ export default function MemoryPage() {
   return (
     <Sheet title={title || name} right={readOnly ? undefined : <SheetAction label="Save" onPress={() => void save()} busy={busy} disabled={text === null || text === saved} />}>
       <Text style={s.hint}>{readOnly
-        ? 'Groove’s map of the pages. It updates by itself when a page changes, and bots read it to find the right page.'
+        ? 'Ghost Bot’s map of the pages. It updates by itself when a page changes, and bots read it to find the right page.'
         : 'Edit or delete any line. Deleted lines are gone for every bot, so a wrong detail never comes back.'}</Text>
       {text === null ? <ActivityIndicator color={colors.text3} /> : (
         <TextInput style={s.field} value={text} onChangeText={setText} multiline editable={!readOnly} keyboardAppearance={colors.scheme} scrollEnabled={false} />

@@ -5,7 +5,7 @@ import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withT
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 
-/** Groove's press: shrink a little and dim, ease back on release with no bounce. */
+/** Ghost Bot's press: shrink a little and dim, ease back on release with no bounce. */
 export function PressScale({ children, style, scaleTo = 0.97, ...rest }: Omit<PressableProps, 'style' | 'children'> & { children: ReactNode; style?: StyleProp<ViewStyle>; scaleTo?: number }) {
   const pressed = useSharedValue(0)
   const anim = useAnimatedStyle(() => ({

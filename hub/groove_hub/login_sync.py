@@ -8,7 +8,7 @@ Chrome is closed, which it never is: on 2026-11-21 six of the seven bot copies h
 This keeps one master cookie store (`%LOCALAPPDATA%/GrooveBot/login-master/Cookies`) and, for every bot copy whose
 Chrome is not running, merges the copy into the master and the master back into the copy, the newest version of
 each cookie winning. A site Owner or any bot signs in to in one bot's browser reaches every other bot the next time
-their browser is closed (bots' browsers close when idle, or Groove closes an idle one after a take over).
+their browser is closed (bots' browsers close when idle, or Ghost Bot closes an idle one after a take over).
 
 Only cookies move: tabs, history, downloads and saved passwords stay in each bot's own copy. All copies come from
 the same Chrome profile and share its encryption key ("Local State"), so a cookie one copy encrypted opens in the

@@ -8,6 +8,7 @@ import type { ApprovalItem, ComputerItem, MetaItem, ToolItem } from '../types'
 import { BotChip } from './Markdown'
 import { activityFor } from '../lib/chat'
 import { webUrl } from '../lib/links'
+import { agentBot } from '../lib/agents'
 
 export { standaloneLink, webUrl } from '../lib/links'
 
@@ -140,7 +141,7 @@ function openRelay(profile: string) {
 }
 
 function RelayBot({ profile }: { profile: string }) {
-  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile)) ?? agentBot(profile)
   if (!bot) return <span>{profile === 'teammate' || !profile ? 'a teammate' : profile}</span>
   return (
     <span className="relay-bot">
@@ -151,7 +152,7 @@ function RelayBot({ profile }: { profile: string }) {
 }
 
 function RelayName({ profile }: { profile: string }) {
-  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile)) ?? agentBot(profile)
   if (!bot) return <span>{profile === 'teammate' ? 'a teammate' : profile}</span>
   return (
     <button className="relay-name" onClick={() => openRelay(profile)}>
