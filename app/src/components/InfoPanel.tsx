@@ -20,6 +20,7 @@ import { openExternal } from '../lib/open'
 import { SiteIcon, webUrl } from './Cards'
 import { DocIcon } from './DocIcon'
 import { CHAT_ACCENTS } from '../lib/avatarShapes'
+import { ask } from '../lib/ask'
 
 function SectionLabel({ children, action }: { children: string; action?: { label: string; onClick: () => void } }) {
   return (
@@ -392,7 +393,8 @@ function RoutineEditor({ profile, draft, onClose }: { profile: string; draft: Ro
         <div className="dialog-foot">
           {draft.id && (
             <button type="button" className="pill-btn danger" disabled={busy} onClick={() => {
-              if (window.confirm(`Delete ${draft.name || 'this routine'}? It stops running.`)) void run('/api/routines/delete', { profile, id: draft.id })
+              void ask(`Delete ${draft.name || 'this routine'}? It stops running.`, { confirm: 'Delete', danger: true })
+                .then((yes) => { if (yes) void run('/api/routines/delete', { profile, id: draft.id }) })
             }}>Delete</button>
           )}
           <button className="pill-btn primary" type="submit" disabled={busy || !when.trim() || !prompt.trim()}>{busy ? 'Saving…' : 'Save'}</button>
