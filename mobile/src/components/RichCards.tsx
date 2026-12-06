@@ -61,12 +61,9 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
   const colors = useColors()
   const s = useStyles()
   const c = useFilled(card)
-  const [failed, setFailed] = useState(false)
-  // The map of the location comes first; a photo of the place only when the map can't find it (Owner, 2026-11-21).
   const { width: screen } = useWindowDimensions()
   const boxW = Math.min(screen - 48, 520)
   const hasMap = c.lat !== undefined && c.lng !== undefined
-  const picture = !hasMap && !failed ? imageUrl(c.photo) : undefined
   const links = mapLinks(c)
   const [apple, google, waze] = links as [AppLink, AppLink, AppLink]
   // Apple Maps style (Owner, 2026-11-21: "look like something from Apple or Google"): a dark map with street
@@ -93,8 +90,7 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
             </View>
             <Text style={s.credit}>Esri, OpenStreetMap</Text>
           </>
-        ) : picture ? <Image source={{ uri: picture }} style={s.fill} contentFit="cover" transition={150} onError={() => setFailed(true)} />
-          : <View style={s.empty}><Icon name="mappin.and.ellipse" size={28} color={colors.text3} /></View>}
+        ) : <View style={s.empty}><Icon name="mappin.and.ellipse" size={28} color={colors.text3} /></View>}
       </Pressable>
       <View style={[s.mapBody, s.placeBody]}>
         <Text style={s.placeName} numberOfLines={1}>{c.name}</Text>

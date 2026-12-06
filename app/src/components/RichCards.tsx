@@ -34,10 +34,7 @@ const MAP_H = 220
 
 function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
   const c = useFilled(card) as typeof card
-  const [failed, setFailed] = useState(false)
-  // The map of the location comes first; a photo of the place only when the bot gave no address the map can find.
   const hasMap = c.lat !== undefined && c.lng !== undefined
-  const picture = !hasMap && !failed ? imageUrl(c.photo) : undefined
   const links = mapLinks(c)
   return (
     <div className="rich-card map-card">
@@ -56,7 +53,7 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
               <span className="map-pin"><span className="map-pin-head"><MapPin size={15} color="#fff" strokeWidth={2.4} /></span><span className="map-pin-tip" /></span>
             </span>
           </span>
-        ) : picture ? <img src={picture} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span className="rich-media-empty"><MapPin size={28} /></span>}
+        ) : <span className="rich-media-empty"><MapPin size={28} /></span>}
       </button>
       <div className="rich-body map-body">
         <div className="map-name">{c.name}</div>
