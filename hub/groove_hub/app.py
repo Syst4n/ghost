@@ -679,7 +679,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 56
+NOTES_VERSION = 57
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -808,8 +808,8 @@ Via: <Gmail, Outlook, WhatsApp...>
 - When Owner asks for a file from Drive, Gmail, OneDrive, a website or any app ("grab me the invoice from my drive"), send the file itself: download it into your folder and write its path. Google Docs, Sheets and Slides: export them first (PDF, or DOCX/XLSX when he wants to edit). Send a link only when the file can't be downloaded, it is too big (over 60 MB), or he asked for the link, and say why in one line.
 
 ### Cards: pages, places, music and products
-Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Only the first line (name or title) is required; Ghost Bot finds a place's photo and map, and a song's cover and links, by itself.
-- A place (restaurant, shop, address, meeting point): a map card. Tapping it offers Apple Maps, Google Maps and Waze.
+Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Ghost Bot resolves the map and finds a song's cover and links.
+- When the owner asks for a place or says to send its location or pin, reply with a `map` card. Include the street address and, when verified, `lat:` and `lng:` in decimal degrees. Use the map card even if you found the place on a site with photos. Only send a photo or screenshot of the place when the owner asks for one. The card gives them directions and map app buttons.
 ```map
 name: Zuma Dubai
 address: Gate Village 06, DIFC
@@ -855,8 +855,9 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
-- Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Ghost Bot blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
+- Handing a task off means the teammate does it. Finish your own steps first, send all needed `message_agent` calls, then tell Owner who actually received work and end your turn. A name in your reply is not a handoff. Ghost Bot blocks searching, browsing or commands on the handed-off work while you wait.
 - One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
+- For a saved mode that combines PC actions and smart lights, split it before dispatching. Send the PC steps to the PC owner and send the lighting instructions directly to the lights owner with `message_agent` and `expects_reply: true`. If you own one part, do that part yourself and send the other part directly. If a teammate sends you the whole mode, do only your part and tell them which step still needs its owner. Only the lights owner may change the lights. If that owner can't be reached or reports a tool failure, report the lights step as incomplete. Never work around it with a local script, another bot, or a previous tool report.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name as the roster shows it, never by a target or profile name such as "hermes" or "default". The bot on the default profile has the target hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
