@@ -3,7 +3,7 @@
 Ghost Bot runs on the owner's own computer: a small local server (the hub), the desktop app, a web app
 and the iPhone app all talk to it. The bots are Hermes Agent profiles. This page sets it up on a Mac.
 
-> The repo is `github.com/Syst4n/Ghost-Bot`, active branch `rn/iphone`. The app, the Mac desktop build and
+> The repo is `github.com/Syst4n/ghost`, branch `main` (a Mac tester works on their own `macbook` branch; see INSTALL-WITH-CLAUDE.md). The app, the Mac desktop build and
 > the iPhone app all already carry the **Ghost Bot** name (Tauri `productName`, Expo `name`); nothing here
 > needs renaming by hand.
 
@@ -18,7 +18,7 @@ and the iPhone app all talk to it. The bots are Hermes Agent profiles. This page
 ## 2. Get Ghost Bot and start the hub
 
 ```bash
-git clone -b rn/iphone https://github.com/Syst4n/Ghost-Bot.git && cd Ghost-Bot
+git clone https://github.com/Syst4n/ghost.git ~/GhostBot && cd ~/GhostBot
 cd app && pnpm install && pnpm build && cd ..        # builds the web app the hub serves
 scripts/mac/install-hub-agent.sh                     # starts the hub now and at every login
 ```
@@ -47,7 +47,7 @@ export APPLE_SIGNING_IDENTITY="Developer ID Application: <name> (<TEAMID>)"
 export APPLE_ID="<apple-id-email>"; export APPLE_PASSWORD="<app-specific-password>"; export APPLE_TEAM_ID="<TEAMID>"
 ```
 
-The auto-updater points at `github.com/Syst4n/Ghost-Bot/releases`; signing the updater artifact uses the same
+Updates come through Settings > About Ghost Bot > Ghost Bot updates. The old auto-updater pointed at a private releases page; signing the updater artifact uses the same
 minisign key pair as the Windows build (`TAURI_SIGNING_PRIVATE_KEY`), so releases from either OS verify.
 
 ## 4. iPhone app (optional)
@@ -82,7 +82,7 @@ then uses that sign-in.
 
 Everything below is already named **Ghost Bot** and ready to build — no renaming needed.
 
-1. `git clone -b rn/iphone https://github.com/Syst4n/Ghost-Bot.git && cd Ghost-Bot`
+1. `git clone https://github.com/Syst4n/ghost.git ~/GhostBot && cd ~/GhostBot`
 2. `cd app && pnpm install && pnpm build` — the web app the hub and the desktop app both use.
 3. Hub: `scripts/mac/install-hub-agent.sh` (or `scripts/mac/start-hub.sh`), then open <http://127.0.0.1:7430>.
 4. Desktop app: `cd app && pnpm tauri build --bundles app` → `.app` in
