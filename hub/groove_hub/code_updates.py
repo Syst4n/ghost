@@ -21,10 +21,12 @@ reaches the phone only after the owner taps Update there.
 from __future__ import annotations
 
 import compileall
+import contextlib
 import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +41,7 @@ log = logging.getLogger("groove.code")
 STATE_FILE = STATE_DIR / "code-update.json"
 CHECK_EVERY = 6 * 3600
 _LOCK = threading.Lock()
+_SAVE_LOCK = threading.Lock()
 STATUS: dict = {"state": "idle"}  # idle | checking | updating | failed | done, with message and at
 APP_NAME = "Ghost Bot.app"
 _WHO = ("-c", "user.name=Ghost Bot update", "-c", "user.email=update@ghost-bot.invalid")  # stash and merge need a name
@@ -59,11 +62,6 @@ def _env() -> dict:
     return {**os.environ, "PATH": path, "CI": "1", "GIT_TERMINAL_PROMPT": "0"}
 
 
-def _tool(name: str) -> str:
-    env_path = _env()["PATH"]
-    return shutil.which(f"{name}.cmd", path=env_path) or shutil.which(name, path=env_path) or name
-
-
 def _git(*args: str, timeout: int = 60, check: bool = True) -> str:
     done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=timeout, creationflags=_flags(), env=_env())
@@ -73,11 +71,30 @@ def _git(*args: str, timeout: int = 60, check: bool = True) -> str:
 
 
 def _run(args: list[str], cwd: Path, timeout: int) -> None:
-    done = subprocess.run([_tool(args[0]), *args[1:]], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=timeout, creationflags=_flags(), env=_env())
+    env = node_env(_env()) if args[0] == "pnpm" else _env()
+    exe = shutil.which(f"{args[0]}.cmd", path=env["PATH"]) or shutil.which(args[0], path=env["PATH"]) or args[0]
+    done = subprocess.run([exe, *args[1:]], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=timeout, creationflags=_flags(), env=env)
     if done.returncode:
         tail = (done.stderr or done.stdout or "").strip().splitlines()[-8:]
         raise RuntimeError(f"{' '.join(args[:3])} failed: " + " | ".join(tail)[:600])
+
+
+def node_env(env: dict) -> dict:
+    """Prefer a working Node 24 on the Mac, even if Homebrew's global Node symlink points to a broken build."""
+    if sys.platform != "darwin":
+        return env
+    preferred = [Path(p) / "opt/node@24/bin/node" for p in ("/opt/homebrew", "/usr/local")]
+    path_nodes = [Path(p) / "node" for p in env["PATH"].split(os.pathsep) if p]
+    for node in dict.fromkeys([*preferred, *path_nodes]):
+        if not node.is_file():
+            continue
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            check = subprocess.run([str(node), "--version"], env=env, capture_output=True, text=True, timeout=8)
+            if check.returncode == 0 and re.match(r"v(?:2[4-9]|[3-9]\d)\.", check.stdout):
+                return {**env, "PATH": str(node.parent) + os.pathsep + env["PATH"]}
+    raise RuntimeError("Node could not start on this Mac. Repair Node 24 in Terminal with `brew install node@24` "
+                       "(or `brew reinstall node@24` if it is installed), then retry the update.")
 
 
 def _saved() -> dict:
@@ -88,9 +105,12 @@ def _saved() -> dict:
 
 
 def _save(**changes) -> None:
-    data = {**_saved(), **changes}
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    with _SAVE_LOCK:
+        data = {**_saved(), **changes}
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        temp = STATE_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        temp.replace(STATE_FILE)
 
 
 def _status(state: str, message: str = "", **more) -> None:
@@ -124,7 +144,8 @@ def check(fetch: bool = True) -> dict:
     titles = _git("log", "--format=%s", "--no-merges", "-15", "HEAD..@{u}").splitlines() if behind else []
     return {
         "ok": True, "available": behind > 0, "behind": behind, "ahead": ahead, "upstream": upstream,
-        "current": _git("rev-parse", "--short", "HEAD"), "changes": [t[:140] for t in titles if t.strip()],
+        "current": _git("rev-parse", "--short", "HEAD"), "target": _git("rev-parse", "--short", "@{u}"),
+        "changes": [t[:140] for t in titles if t.strip()],
         "localEdits": _dirty()[:20],
         "desktop": any(f.startswith("app/") and not f.startswith("app/src-tauri/gen/") for f in files),
         "iphoneRebuild": _native_phone_change(files),
@@ -151,7 +172,7 @@ def view() -> dict:
         info = check(fetch=False)
     except Exception as exc:  # noqa: BLE001 - shown in Settings
         info = {"ok": False, "available": False, "error": str(exc)[:300]}
-    return {**info, "status": dict(STATUS), "last": saved.get("last"), "platform": sys.platform}
+    return {**info, "status": dict(STATUS), "last": saved.get("last"), "retry": bool(saved.get("pending")), "platform": sys.platform}
 
 
 def _lock_hash(path: Path) -> str:
@@ -174,18 +195,21 @@ def apply() -> dict:
     try:
         _status("updating", "Getting the new code")
         info = check(fetch=True)
-        if not info.get("available"):
+        if not info.get("ok"):
+            raise RuntimeError(info["error"])
+        pending = _saved().get("pending") or {}
+        if not info.get("available") and not pending:
             _status("idle", "Ghost Bot is up to date.")
             return {"ok": True, "upToDate": True}
         before = _git("rev-parse", "HEAD")
         app_lock, mobile_lock = _lock_hash(ROOT / "app/pnpm-lock.yaml"), _lock_hash(ROOT / "mobile/package-lock.json")
-        stashed = bool(_dirty())
+        stashed = info["available"] and bool(_dirty())
         if stashed:
             _git(*_WHO, "stash", "push", "-m", f"ghost-update {time.strftime('%Y-%m-%d %H:%M')}")
         try:
-            if info["ahead"]:
+            if info["available"] and info["ahead"]:
                 _git(*_WHO, "merge", "--no-edit", "@{u}", timeout=120)  # local commits stay; upstream is merged in
-            else:
+            elif info["available"]:
                 _git("merge", "--ff-only", "@{u}", timeout=120)
         except RuntimeError as exc:
             _restore(before, stashed)
@@ -206,25 +230,32 @@ def apply() -> dict:
                 raise RuntimeError("Your own edits and the new code change the same files ("
                                    + ", ".join(clash[:6] or ["several files"]) + "), so nothing was changed. "
                                    "Ask Claude Code to run `git stash && git pull && git stash pop` and settle them.")
-        changed = _git("diff", "--name-only", before, "HEAD").splitlines()
+        first = pending.get("from", before)
+        changed = _git("diff", "--name-only", first, "HEAD").splitlines()
+        changes = [*info.get("changes", []), *pending.get("changes", [])][:10]
+        iphone_rebuild = info.get("iphoneRebuild") or pending.get("iphoneRebuild")
+        _save(pending={"from": first, "changes": changes, "iphoneRebuild": iphone_rebuild})
         notes: list[str] = []
+        relaunch = False
         if any(f.startswith("app/") for f in changed):
-            if _lock_hash(ROOT / "app/pnpm-lock.yaml") != app_lock or not (ROOT / "app/node_modules").is_dir():
+            if pending or _lock_hash(ROOT / "app/pnpm-lock.yaml") != app_lock or not (ROOT / "app/node_modules").is_dir():
                 _status("updating", "Installing the app's packages")
                 _run(["pnpm", "install", "--frozen-lockfile"], ROOT / "app", 900)
-            _status("updating", "Building the web app")
-            _run(["pnpm", "build"], ROOT / "app", 600)
             if sys.platform == "darwin":
                 _status("updating", "Building the Mac app (a few minutes)")
-                notes.append(_mac_app())
+                _mac_app()
+                relaunch = True
+            else:
+                _status("updating", "Building the web app")
+                _run(["pnpm", "build"], ROOT / "app", 600)
         if _lock_hash(ROOT / "mobile/package-lock.json") != mobile_lock:
             notes.append("The iPhone app's packages changed; the next iPhone update installs them first.")
-        if info.get("iphoneRebuild"):
+        if iphone_rebuild:
             notes.append("This version needs a new iPhone build: in the Ghost Bot folder run `cd mobile && npm run iphone` "
                          "with the iPhone plugged in.")
-        last = {"from": before[:7], "to": _git("rev-parse", "--short", "HEAD"), "at": time.time(),
-                "changes": info.get("changes", [])[:10], "notes": [n for n in notes if n]}
-        _save(last=last)
+        last = {"from": first[:7], "to": _git("rev-parse", "--short", "HEAD"), "at": time.time(),
+                "changes": changes, "notes": notes, "relaunch": relaunch}
+        _save(last=last, pending=None)
         _status("done", "Updated.", **{k: v for k, v in last.items() if k != "at"})
         log.info("code updated %s -> %s", last["from"], last["to"])
         return {"ok": True, **last}
@@ -236,12 +267,12 @@ def apply() -> dict:
         _LOCK.release()
 
 
-def _mac_app() -> str:
+def _mac_app() -> None:
     """Build the Mac app and put it in /Applications (the open window keeps running the old one until reopened)."""
     _run(["pnpm", "tauri", "build", "--bundles", "app"], ROOT / "app", 2400)
     built = ROOT / "app/src-tauri/target/release/bundle/macos" / APP_NAME
     if not built.is_dir():
-        return "The Mac app was built but not found; open it from app/src-tauri/target/release/bundle/macos."
+        raise RuntimeError("The Mac build finished but Ghost Bot.app was missing from the build folder.")
     target = Path("/Applications") / APP_NAME
     fresh = target.with_name(f".{APP_NAME}.new")
     old = target.with_name(f".{APP_NAME}.old")
@@ -251,15 +282,25 @@ def _mac_app() -> str:
     shutil.rmtree(old, ignore_errors=True)
     if target.exists():
         target.rename(old)
-    fresh.rename(target)
+    try:
+        fresh.rename(target)
+    except OSError:
+        if old.exists():
+            old.rename(target)
+        raise
     shutil.rmtree(old, ignore_errors=True)
-    return "The Mac app is updated: quit Ghost Bot (Cmd+Q) and open it again."
 
 
 def restart_soon(delay: float = 3.0) -> bool:
     """Exit so launchd starts the new hub (the Mac agent keeps it alive). Elsewhere nothing restarts the hub at once,
     so it keeps running and Settings asks for a restart instead."""
-    if not os.environ.get("XPC_SERVICE_NAME", "").startswith("bot.groove"):
+    managed = os.environ.get("XPC_SERVICE_NAME", "").startswith("bot.groove")
+    if not managed and sys.platform == "darwin":
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            job = subprocess.run(["/bin/launchctl", "print", f"gui/{os.getuid()}/bot.groove.hub"],
+                                 capture_output=True, text=True, timeout=4)
+            managed = job.returncode == 0 and bool(re.search(rf"^\s*pid = {os.getpid()}\s*$", job.stdout, re.M))
+    if not managed:
         return False
     threading.Timer(delay, lambda: os._exit(0)).start()
     return True

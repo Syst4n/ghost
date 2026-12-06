@@ -401,6 +401,8 @@
   justify-content: space-between;
   padding-bottom: var(--safe-bottom);
 }
+.sidebar-foot .usage-shortcut { flex: none; color: var(--text-2); }
+.sidebar-foot .usage-shortcut + .me { margin-inline-end: auto; }
 .me {
   display: flex;
   align-items: center;

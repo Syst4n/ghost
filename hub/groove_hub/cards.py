@@ -1,7 +1,6 @@
 """Fills the gaps in a bot's map and music cards (app/src/lib/cards.ts), using free services with no account:
 
-- a place: coordinates from OpenStreetMap's Nominatim, and a photo from Wikipedia (the place's own article when
-  OpenStreetMap links one, else Wikipedia's best search hit);
+- a place: coordinates from OpenStreetMap's Nominatim;
 - a song: the album cover, album name and an Apple Music link from Apple's public search, plus a Spotify search
   link (Spotify's own API needs an account).
 
@@ -27,27 +26,6 @@ def _get(url: str, timeout: float = 6) -> dict | list:
         return json.loads(r.read().decode("utf-8"))
 
 
-def _wiki_photo(title: str, lang: str = "en") -> str | None:
-    try:
-        data = _get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title.replace(' ', '_'))}")
-        thumb = (data.get("thumbnail") or {}).get("source")
-        if thumb:  # the summary's thumbnail is ~320 px; ask Wikimedia for a card-sized one
-            return thumb.replace("/320px-", "/800px-")
-        return (data.get("originalimage") or {}).get("source")
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def _wiki_search_photo(query: str) -> str | None:
-    params = urllib.parse.urlencode({"action": "query", "format": "json", "prop": "pageimages", "piprop": "thumbnail",
-                                     "pithumbsize": 900, "generator": "search", "gsrsearch": query, "gsrlimit": 1})
-    try:
-        pages = (_get(f"https://en.wikipedia.org/w/api.php?{params}").get("query") or {}).get("pages") or {}
-        return next((p.get("thumbnail", {}).get("source") for p in pages.values() if p.get("thumbnail")), None)
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def place(card: dict) -> dict:
     out = dict(card)
     name, address = card.get("name"), card.get("address")
@@ -69,13 +47,6 @@ def place(card: dict) -> dict:
         out["lat"], out["lng"] = float(hit["lat"]), float(hit["lon"])
     if hit and not out.get("address"):
         out["address"] = ", ".join(hit.get("display_name", "").split(", ")[1:4]) or None
-    if not out.get("photo"):
-        wiki = (hit.get("extratags") or {}).get("wikipedia") if hit else None
-        if wiki and ":" in wiki:
-            lang, title = wiki.split(":", 1)
-            out["photo"] = _wiki_photo(title, lang)
-        if not out.get("photo"):
-            out["photo"] = _wiki_search_photo(card.get("name", ""))
     return out
 
 

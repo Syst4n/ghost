@@ -27,7 +27,7 @@ const CHECK_EVERY_MS = 10 * 60 * 1000
 export const updatesOn = !__DEV__ && Updates.isEnabled
 
 interface HubUpdate { id: string; createdAt: string; notes?: string[] }
-interface HubView { approval?: boolean; latest: HubUpdate | null; released: HubUpdate | null }
+interface HubView { approval?: boolean; runtimeVersion?: string; latest: HubUpdate | null; released: HubUpdate | null }
 /** The newest update on the PC that this phone doesn't run yet, when the hub asks for approval first. */
 let waiting: HubUpdate | null = null
 
@@ -49,15 +49,17 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
     set({ state: 'checking', error: '' })
     try {
       const view = await hub.rest<HubView>('/api/phone-update').catch(() => null)
-      if (view?.approval) {
+      if (view?.approval && (!view.runtimeVersion || view.runtimeVersion === Updates.runtimeVersion)) {
         const newest = view.latest
         const running = Updates.updateId
         const runningAt = Updates.createdAt?.getTime() ?? 0
+        const previous = waiting?.id
         waiting = newest && newest.id !== running && Date.parse(newest.createdAt) > runningAt ? newest : null
-        if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
+        if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), checkedAt: Date.now(), dismissed: quiet && waiting.id === previous ? get().dismissed : false })
         else set({ state: 'current', checkedAt: Date.now() })
         return
       }
+      waiting = null
       const found = await Updates.checkForUpdateAsync()
       if (found.isAvailable) {
         set({ state: 'available', notes: notesOf(found.manifest), checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
@@ -71,7 +73,7 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
   },
 
   install: async () => {
-    if (!updatesOn) return
+    if (!updatesOn || ['downloading', 'ready', 'checking'].includes(get().state)) return
     set({ state: 'downloading', error: '' })
     try {
       // Owner's tap is the OK: the hub now offers this update to the phone.
@@ -98,9 +100,10 @@ export function watchUpdates(): () => void {
     const { checkedAt, check } = useUpdates.getState()
     if (Date.now() - checkedAt >= CHECK_EVERY_MS) void check(true)
   }
-  run()
+  const connected = hub.onConnection((state) => { if (state === 'open') run() })
+  const updated = hub.on((event) => { if (event.type === 'phone-update' && AppState.currentState === 'active') void useUpdates.getState().check(true) })
   const sub = AppState.addEventListener('change', (s) => { if (s === 'active') run() })
-  return () => sub.remove()
+  return () => { connected(); updated(); sub.remove() }
 }
 
 /** "Version 0.1.4 · update from 17 Nov, 13:40" for Settings. */

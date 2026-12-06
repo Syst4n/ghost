@@ -10,8 +10,8 @@
  *   lng: 55.2744               url: <Spotify or Apple link> photo: <image url or path>
  *   ```                        ```                          ```
  *
- * Only the name (map, product) or title + artist (music) is required: the hub fills a missing place photo and
- * coordinates (OpenStreetMap + Wikipedia) and a missing album cover and link (Apple's free music search).
+ * Only the name (map, product) or title + artist (music) is required: the hub fills missing place coordinates
+ * (OpenStreetMap) and a missing album cover and link (Apple's free music search).
  * The blocks are taken out of the text; each becomes a card under the message.
  */
 
@@ -186,7 +186,7 @@ export function lookupPath(card: RichCard): string {
 
 /** True when the hub could add something (a photo, cover, link or coordinates). */
 export function needsLookup(card: RichCard): boolean {
-  if (card.kind === 'map') return !card.photo || card.lat === undefined || card.lng === undefined
+  if (card.kind === 'map') return card.lat === undefined || card.lng === undefined
   if (card.kind === 'music') return !card.artwork || (!card.url && !card.spotify)
   if (card.kind === 'route') return card.minutes === undefined || !card.path
   // A product's own picture comes from the shop page of its link: the bot's saved photo can belong to another

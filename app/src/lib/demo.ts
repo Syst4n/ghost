@@ -175,9 +175,11 @@ export class DemoBackend {
         return { facts: ['Their name is Sam.', 'They work from home.'], max: 40 }
       case '/api/owner-rules':
         return { rules: ['Use this computer\'s local time for dates, times and reminders.', 'Write in simple, plain English.'] }
+      case '/api/code-update':
+        return { ok: true, available: false, current: 'Preview', status: { state: 'idle' } }
       case '/api/phone-update':
       case '/api/phone-update/publish':
-        return { runtimeVersion: '0.1.4', approval: true, released: null, upToDate: true, latest: { commit: '00276e1', createdAt: new Date().toISOString() }, status: { state: 'idle' } }
+        return { runtimeVersion: '0.1.4', approval: true, released: null, upToDate: true, latest: { id: 'demo', commit: '00276e1', createdAt: new Date().toISOString() }, status: { state: 'idle' } }
       case '/api/local-models':
         return { hold: '30m', loaded: [{ name: 'qwen-hauhau-9b', sizeVram: 6.1 * 1024 ** 3, size: 6.4 * 1024 ** 3, expiresAt: new Date(Date.now() + 22 * 60000).toISOString(), busy: [] }] }
       case '/api/local-models/unload':
@@ -191,6 +193,7 @@ export class DemoBackend {
           ],
         }
       case '/api/usage': {
+        if (q.get('summary') === 'subscription') return { available: false }
         const days = Number(q.get('days') ?? 30)
         const daily = Array.from({ length: days }, (_, i) => {
           const d = new Date(Date.now() - (days - 1 - i) * 86400000)
