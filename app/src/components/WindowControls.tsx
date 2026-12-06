@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { isTauri } from '../lib/hub'
+import { isMacDesktop, isTauri } from '../lib/hub'
 
 async function win() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -11,7 +11,7 @@ export function WindowControls() {
   const [desktop, setDesktop] = useState(false)
   const [max, setMax] = useState(false)
   useEffect(() => {
-    if (!isTauri()) return
+    if (!isTauri() || isMacDesktop()) return // the Mac window has its own buttons
     let disposed = false
     let off: (() => void) | undefined
     void (async () => {

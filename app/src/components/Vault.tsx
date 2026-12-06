@@ -36,7 +36,7 @@ export function VaultSettings() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string>('')  // the expanded item's key
   const [busyKey, setBusyKey] = useState('')
-  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Stanly' : p)
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
   const load = () => hub.rest<VaultView>('/api/vault').then((v) => { setView(v); setError('') }).catch((e) => setError((e as Error).message))
   useEffect(() => { void load() }, [])
 

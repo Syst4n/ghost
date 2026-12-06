@@ -104,6 +104,21 @@ bash scripts/mac/install-hub-agent.sh      # starts the hub now and at every log
   edits apply at once or wait for the owner's OK.
 - Sign-ins: any bot's Details > Abilities > **Open browser**, sign in to a site once, close the window. Every
   bot then uses that sign-in.
+- A new install has **no groups**, no saved facts about the owner, and no sample bots. The owner adds their own
+  groups in the sidebar and their own facts in Settings > **Your profile**.
+
+### Installed before 6 Dec 2026? Clear the leftovers
+
+Builds from before 6 Dec 2026 started with sample groups, sample "about me" lines and a fixed time-zone rule
+that belong to the person who made Ghost Bot. Update the code (`git pull`), restart the hub, then:
+
+- Groups: the old ones were saved into the hub state on the first start. Delete them in the iPhone app (hold a
+  group name > Delete Group; its bots move to Unassigned), or stop the hub and set `"sections": []` in
+  `~/Library/Application Support/GrooveBot/hub-state.json`, then start it again.
+- Settings > **Your profile**: remove any line that isn't about the owner. New installs start empty.
+- Rules for every bot: they now say to use this computer's local time. If the owner edited them earlier, check
+  that no line names a city or time zone that isn't theirs.
+- Rebuild the Mac app (Step 7) so it uses the Mac's own window buttons and the new name.
 
 ## Step 6: Make Hermes match the working setup
 
@@ -126,7 +141,9 @@ pnpm tauri build --config src-tauri/tauri.macos.conf.json
 ```
 
 The app is in `app/src-tauri/target/release/bundle/macos/Ghost Bot.app` (and a `.dmg` next to it). Copy it
-to Applications. It isn't notarized, so macOS blocks the first open:
+to Applications. On a Mac it uses macOS's own close, minimize and full-screen buttons at the top left (the round
+red, yellow and green ones), not the Windows ones. If you still see Windows-style buttons at the top right, the
+app was built from old code: `git pull` and build again. It isn't notarized, so macOS blocks the first open:
 
 - Right-click (or Control-click) the app > **Open** > Open. Or System Settings > Privacy & Security >
   **Open Anyway**.

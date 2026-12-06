@@ -1,5 +1,5 @@
 {
-  "name": "groove-bot-mobile",
+  "name": "ghost-bot-mobile",
   "version": "0.1.6",
   "main": "expo-router/entry",
   "dependencies": {

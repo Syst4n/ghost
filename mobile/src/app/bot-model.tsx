@@ -109,7 +109,7 @@ export default function BotModel() {
         <Text style={s.hint}>
           {MODES.find((m) => m.id === policy.mode)?.hint}{' '}
           {bot.profile === 'default'
-            ? 'For Stanly this changes his chat here only; Discord and Telegram keep their own model.'
+            ? 'For the main bot this changes its chat here only; Discord and Telegram keep their own model.'
             : 'Saved in the bot’s own settings, so its routines and teammates use it too.'}
         </Text>
       </View>

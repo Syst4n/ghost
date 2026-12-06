@@ -115,7 +115,7 @@ function SaveLoginCardView({ card }: { card: SignInCard }) {
     void hub.rest('/api/signins/done', { id: card.id, how }).catch(() => {})
   }
   const site = (card.site || '').replace(/^https:\/\//, '')
-  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Stanly' : p)
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
   return (
     <div className={`secure-card${done ? ' done' : ''}`}>
       <div className="secure-head">

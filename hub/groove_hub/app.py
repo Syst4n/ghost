@@ -679,7 +679,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 55
+NOTES_VERSION = 56
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -690,8 +690,8 @@ def workspace_dir(profile: str) -> Path:
 
 
 DEFAULT_OWNER_RULES = [
-    "Use Dubai time (Asia/Dubai) for dates, times and reminders.",
-    "Write in simple, plain English. Answer in the language Owner writes in; when you write Arabic, use Levantine Arabic.",
+    "Use this computer's local time for dates, times and reminders.",
+    "Write in simple, plain English. Answer in the language Owner writes in.",
 ]
 
 
@@ -707,7 +707,7 @@ def owner_rules_text() -> str:
 
 # Facts about Owner himself that every bot knows, like Grok's shared memory (name, time zone). Owner edits them in the
 # app; a bot adds one with `botctl remember`. Each bot's own memory stays its own.
-DEFAULT_OWNER_FACTS = ["His name is Owner.", "He lives in Dubai. His time zone is Asia/Dubai (UTC+4)."]
+DEFAULT_OWNER_FACTS: list[str] = []  # a new install knows nothing about its owner until they add it
 MAX_FACTS, FACT_LEN = 40, 300
 
 
@@ -858,7 +858,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Ghost Bot blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
 - One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
-- When you talk to Owner, call teammates by their name (Stanly, Ghost, Gandalf), never by a target or profile name such as "hermes" or "default". Stanly is the bot whose target is hermes.
+- When you talk to Owner, call teammates by their name as the roster shows it, never by a target or profile name such as "hermes" or "default". The bot on the default profile has the target hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
 - When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Ghost Bot keeps the teammate's full reply one tap away.
 - When a teammate hands you work, do it without chatting and reply once: the result, any file path, and what you could not do. That reply goes to the teammate; write it to them, not to Owner.
@@ -1605,7 +1605,7 @@ async def bot_thinking(request: Request) -> Response:
             await _save_meta(profile, {"tierThinking": {**saved, tier: level}})
         await HUB.send({"type": "roster"})
         return JSONResponse({"ok": True, "tier": tier, "level": level, "note": "this tier in Bot Chat"})
-    note = "the Bot Chat only (Stanly's settings also run Discord and Telegram)"
+    note = "the Bot Chat only (the main bot's settings also run Discord and Telegram)"
     if level == "auto":
         note = "this bot's Bot Chat: each message gets its own level; routines keep the saved one"
     elif profile != "default":
@@ -2222,7 +2222,7 @@ async def chat_send(request: Request) -> Response:
         except Exception as exc:  # noqa: BLE001 - send on the current model rather than drop the message
             log.warning("model switch for %s failed: %s", profile, exc)
             if profile == "default":
-                return JSONResponse({"error": f"Could not verify Stanly's chat model. {exc}"}, status_code=503)
+                return JSONResponse({"error": f"Could not verify the main bot's chat model. {exc}"}, status_code=503)
             reason = f"{reason}; switch failed: {exc}"[:160]
     running = target if target and target.get("model") else (
         (STATE.get("sessionModels") or {}).get(profile) if profile == "default" else await asyncio.to_thread(profile_model, profile))
@@ -2407,7 +2407,7 @@ def _keeper_save(**changes) -> dict:
 
 async def _bot_display(profile: str) -> str:
     meta = await _bot_meta(profile)
-    return str(meta.get("name") or ("Stanly" if profile == "default" else profile.title()))
+    return str(meta.get("name") or ("Assistant" if profile == "default" else profile.title()))
 
 
 def _is_local(model: dict | None) -> bool:

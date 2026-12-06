@@ -74,7 +74,7 @@ export default function NewBot() {
       <View style={s.models}>
         <Label>Model</Label>
         <Card>
-          {[{ key: SAME_AS_STANLY, title: 'Same as Stanly', subtitle: 'May not read photos' },
+          {[{ key: SAME_AS_STANLY, title: 'Same as the main bot', subtitle: 'May not read photos' },
             ...choices.map((c) => ({ key: `${c.provider}|${c.model}`, title: c.model, subtitle: `${c.group}${c.vision ? ' · sees photos' : ' · no photos'}` }))]
             .map((o) => (
               <Row key={o.key} title={o.title} subtitle={o.subtitle} chevron={false} onPress={() => setModel(o.key)}

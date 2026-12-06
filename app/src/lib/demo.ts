@@ -172,9 +172,9 @@ export class DemoBackend {
         return { ok: true, items: this.vault.map((v) => ({ ...v })), bots: all, unreachable: [] }
       }
       case '/api/owner-facts':
-        return { facts: ['His name is Owner.', 'He lives in Dubai. His time zone is Asia/Dubai (UTC+4).'], max: 40 }
+        return { facts: ['Their name is Sam.', 'They work from home.'], max: 40 }
       case '/api/owner-rules':
-        return { rules: ['Owner lives in Dubai. Use Dubai time (Asia/Dubai) for dates, times and reminders.', 'Write in simple, plain English.'] }
+        return { rules: ['Use this computer\'s local time for dates, times and reminders.', 'Write in simple, plain English.'] }
       case '/api/phone-update':
       case '/api/phone-update/publish':
         return { runtimeVersion: '0.1.4', approval: true, released: null, upToDate: true, latest: { commit: '00276e1', createdAt: new Date().toISOString() }, status: { state: 'idle' } }
@@ -203,13 +203,13 @@ export class DemoBackend {
           total: { cost, tokens: daily.reduce((n, d) => n + d.tokens, 0), sessions: days * 3, estimated: false },
           models: [
             { model: 'moonshotai/kimi-k3', name: 'Kimi K3', provider: 'openrouter', cost: cost * 0.6, input: 2.1e6, output: 3.2e5, sessions: days, bots: ['Pace'], estimated: false, subscription: false },
-            { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: cost * 0.4, input: 1.4e6, output: 2.1e5, sessions: days, bots: ['Lyrics', 'Gandalf'], estimated: false, subscription: false },
+            { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: cost * 0.4, input: 1.4e6, output: 2.1e5, sessions: days, bots: ['Atlas', 'Sage'], estimated: false, subscription: false },
             { model: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex', cost: 0, input: 3.3e6, output: 4e5, sessions: days, bots: ['Ghost'], estimated: false, subscription: true },
           ],
           bots: [
             { profile: 'pace', name: 'Pace', cost: cost * 0.6, tokens: 2.4e6, sessions: days },
             { profile: 'lyrics', name: 'Lyrics', cost: cost * 0.3, tokens: 1.2e6, sessions: days },
-            { profile: 'gandalf', name: 'Gandalf', cost: cost * 0.1, tokens: 4e5, sessions: days },
+            { profile: 'sage', name: 'Sage', cost: cost * 0.1, tokens: 4e5, sessions: days },
           ],
           openrouter: { valid: true, usage: 3.42, limit: 10, remaining: 6.58 },
         }

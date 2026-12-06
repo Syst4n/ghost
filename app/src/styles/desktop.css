@@ -190,3 +190,7 @@
 /* settings notes (GPU, iPhone updates and their error messages, memory keeper) are read in full too */
 .local-models .tile-desc, .memory-keeper .tile-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .owner-profile-foot { display: flex; align-items: center; gap: 12px; }
+
+/* Mac app: macOS draws its own close / minimize / full-screen buttons at the top left (tauri.macos.conf.json),
+   so keep the sidebar's first row clear of them in every layout. */
+.tauri.mac .sidebar-top { padding-left: 84px; }

@@ -38,7 +38,7 @@ export default function Vault() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState('')
   const params = useLocalSearchParams<{ add?: string; origin?: string }>()
-  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Stanly' : p)
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
   useEffect(() => {
     hub.rest<VaultView>('/api/vault').then(setView).catch((e) => setError((e as Error).message))
   }, [])
