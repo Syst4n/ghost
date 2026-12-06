@@ -2,10 +2,10 @@
 // native notification titled with the bot's name and picture, the way Windows shows a toast. Clicking it opens
 // groovebot://open/<profile>, which brings Ghost Bot forward on that bot's chat.
 //
-//   GhostBotNotifier --title T --body B --profile P [--image /path.png] [--silent]   show one (prints "shown")
-//   GhostBotNotifier --status                                                         print the permission state
-//   GhostBotNotifier --request                                                        ask for permission
-//   GhostBotNotifier --serve <socket> <token>                                         whole-Mac take-over (server.swift)
+//   Ghost Bot --title T --body B --profile P [--image /path.png] [--silent]   show one (prints "shown")
+//   Ghost Bot --status                                                         print the permission state
+//   Ghost Bot --request                                                        ask for permission
+//   Ghost Bot --serve <socket> <token>                                         whole-Mac take-over (server.swift)
 //
 // Launched with no arguments it is macOS delivering a click: it opens the bot and quits.
 import AppKit

@@ -107,6 +107,15 @@ def test_an_old_helper_build_is_never_launched():
     run.assert_not_called()
 
 
+def test_the_helper_is_found_under_its_new_and_its_old_name():
+    base = Path(os.environ.get("TMPDIR", "/tmp")) / "gb-test-names"
+    for name, program in mac_notify.HELPERS:
+        (base / name / program).parent.mkdir(parents=True, exist_ok=True)
+        (base / name / program).write_bytes(b"")
+        assert mac_notify.executable(base / name) == base / name / program
+    assert mac_notify.HELPERS[0] == ("Ghost Bot.app", "Contents/MacOS/Ghost Bot")
+
+
 def test_problem_names_ghost_bot_when_the_helper_lacks_accessibility():
     if sys.platform != "darwin":
         return

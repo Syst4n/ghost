@@ -1,4 +1,4 @@
-"""The hub's line to GhostBotNotifier's server mode, for whole-Mac take-over (see notifier/server.swift).
+"""The hub's line to the notifier helper's server mode, for whole-Mac take-over (see notifier/server.swift).
 
 The helper is launched through Launch Services (`open -n -g`), not as the hub's child: macOS then judges Screen
 Recording and Accessibility for the helper itself, which System Settings lists as "Ghost Bot". A permission granted

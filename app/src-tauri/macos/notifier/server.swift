@@ -1,10 +1,10 @@
 // The helper's server mode for the hub's whole-Mac take-over: screen pictures in, mouse and keyboard out.
 //
-//   GhostBotNotifier --serve <socket path> <token>   the hub launches it through Launch Services (`open -n -g`),
+//   Ghost Bot --serve <socket path> <token>          the hub launches it through Launch Services (`open -n -g`),
 //                                                    so macOS treats Ghost Bot, not the hub's Python, as the app
 //                                                    asking for Screen Recording and Accessibility. It connects
 //                                                    to the hub's Unix socket and says "HELLO <token>".
-//   GhostBotNotifier --screen-server                 the older way: the same requests on stdin, answers on stdout.
+//   Ghost Bot --screen-server                        the older way: the same requests on stdin, answers on stdout.
 //
 // One request per line, one answer each (exits when the hub hangs up):
 //   screen <display id> <max width> <jpeg quality>   OK <bytes> <width> <height>\n<jpeg>   (screen.swift)
