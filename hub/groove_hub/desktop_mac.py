@@ -1,6 +1,6 @@
 """Whole-Mac take-over: the macOS side of desktop.py, with the same functions.
 
-The notifier helper does the work when it can (mac_helper.py: GhostBotNotifier --serve, launched through Launch
+The notifier helper does the work when it can (mac_helper.py: the helper's --serve, launched through Launch
 Services and kept running): the picture through ScreenCaptureKit, mouse and keyboard as CoreGraphics events. macOS
 then asks for Screen Recording and Accessibility for "Ghost Bot", a grant that outlives Hermes updating its Python.
 Without a usable helper (a checkout that never built the app, an old build) the hub's own Python does both: the

@@ -1,6 +1,7 @@
 """Native macOS notifications: the Mac counterpart of notify.windows_toast.
 
-The hub runs GhostBotNotifier.app, a small helper bundled inside Ghost Bot.app (Contents/Helpers). It posts a
+The hub runs a small helper bundled inside Ghost Bot.app (Contents/Helpers/Ghost Bot.app, bundle id
+ai.groove.bot.notifier; builds before December 2026 named it GhostBotNotifier.app). It posts a
 UserNotifications banner titled with the bot's name, with the bot's picture, under the "Ghost Bot" app name and
 icon. A click opens groovebot://open/<profile>, which brings Ghost Bot forward on that bot's chat.
 
@@ -17,8 +18,9 @@ from pathlib import Path
 
 from .config import ROOT
 
-HELPER = "GhostBotNotifier.app"
-EXECUTABLE = "Contents/MacOS/GhostBotNotifier"
+# The helper's folder and program, newest name first: System Settings lists the helper under these names.
+HELPERS = (("Ghost Bot.app", "Contents/MacOS/Ghost Bot"), ("GhostBotNotifier.app", "Contents/MacOS/GhostBotNotifier"))
+HELPER, EXECUTABLE = HELPERS[0]
 LSREGISTER = Path("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
 SHOW_TIMEOUT_S = 25
 REQUEST_TIMEOUT_S = 120  # the person answers the permission prompt
@@ -33,13 +35,21 @@ def helper_paths() -> list[Path]:
     if os.environ.get("GROOVE_NOTIFIER"):
         places.append(Path(os.environ["GROOVE_NOTIFIER"]))
     for apps in (Path("/Applications"), Path.home() / "Applications"):
-        places.append(apps / "Ghost Bot.app" / "Contents" / "Helpers" / HELPER)
-    places.append(ROOT / "app" / "src-tauri" / "target" / "notifier" / HELPER)
+        places += [apps / "Ghost Bot.app" / "Contents" / "Helpers" / name for name, _ in HELPERS]
+    places += [ROOT / "app" / "src-tauri" / "target" / "notifier" / name for name, _ in HELPERS]
     return places
 
 
+def executable(app: Path) -> Path:
+    """The helper's program inside its bundle, under whichever name that build used."""
+    for _, program in HELPERS:
+        if (app / program).is_file():
+            return app / program
+    return app / EXECUTABLE
+
+
 def helper() -> Path | None:
-    return next((p for p in helper_paths() if (p / EXECUTABLE).is_file()), None)
+    return next((p for p in helper_paths() if executable(p).is_file()), None)
 
 
 def register(app: Path) -> None:
@@ -58,7 +68,7 @@ def _run_helper(args: list[str], timeout: float) -> tuple[int, str]:
         return 127, "helper missing"
     try:
         register(app)
-        done = subprocess.run([str(app / EXECUTABLE), *args], capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run([str(executable(app)), *args], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 4, "timeout"
     except OSError as exc:

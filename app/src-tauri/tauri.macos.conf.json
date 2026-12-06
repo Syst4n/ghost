@@ -33,7 +33,7 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "files": {
-        "Helpers/GhostBotNotifier.app": "target/notifier/GhostBotNotifier.app"
+        "Helpers/Ghost Bot.app": "target/notifier/Ghost Bot.app"
       }
     }
   },

@@ -8,7 +8,7 @@ events), reads the new rows with `session.history`, and decides per device:
   in the app, looking at that chat   nothing (the message is on screen)
   in the app, somewhere else         the app shows its own banner (frontend)
   Windows, app not focused           a Windows toast: title = bot name, app = "Ghost Bot", bot picture
-  Mac, app not focused               a macOS notification from GhostBotNotifier (mac_notify.py), same look
+  Mac, app not focused               a macOS notification from the Ghost Bot helper (mac_notify.py), same look
   phone / browser in the background  Web Push to every subscribed device (iOS 16.4+ Home Screen app,
                                      desktop browsers). Title = bot name, the app is Ghost Bot.
 
