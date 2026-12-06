@@ -187,6 +187,34 @@ one command for Claude Code (`claude mcp add ...`) and one for Codex (`codex mcp
 Then Claude or Codex can read the bots setup briefing, see who owns which job, send tasks and files to a bot
 and get the results back.
 
+## Getting updates
+
+New Ghost Bot code arrives through this GitHub copy. In the app: Settings > About Ghost Bot > **Ghost Bot
+updates**. The hub looks for new code every few hours (or tap **Check now**); nothing installs until the owner
+taps **Update**. One tap then:
+
+1. Gets the new code. The owner's bots, groups, facts, chats, settings, `mobile/app.local.json` and
+   `hub/seed/roster.local.json` are never touched: they aren't part of the code.
+2. Keeps local edits (yours, Claude Code's) and puts them back on the new code. If an edit and the new code
+   change the same lines, nothing changes and the app names the files. Settle them with
+   `git stash && git pull && git stash pop` in `~/GhostBot`, then tap Update again.
+3. Checks that the new hub code starts; if not, nothing changes.
+4. Rebuilds the web app and, when its code changed, the Mac app, and puts it in Applications (a few minutes).
+   Quit Ghost Bot (Cmd+Q) and open it again afterwards.
+5. Restarts the hub (the launchd agent from Step 4 starts it again by itself).
+6. A few minutes later the hub has the new iPhone update ready. It reaches the iPhone only when the owner taps
+   **Update** in the iPhone app, the same as every iPhone update.
+
+If an update says the iPhone app needs a new build, run `cd mobile && npm run iphone` with the iPhone plugged in.
+
+**Fixes you make yourself:** if Claude Code fixes a bug in the Ghost Bot code on this Mac, also send the fix to the
+person who gave you Ghost Bot (for example `git diff > my-fix.patch`), so the next update carries it for
+everyone and your copy stops differing from theirs.
+
+**Installed before this section existed?** Update once by hand, then the button takes over:
+`cd ~/GhostBot && git stash && git pull && git stash pop`, then `bash scripts/mac/start-hub.sh --restart` and
+build the Mac app again (Step 7).
+
 ## When something goes wrong on the Mac
 
 | What you see | What to do |
