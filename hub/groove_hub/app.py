@@ -43,7 +43,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import HUB_VERSION, abilities, cards, catalog, desktop, knowledge_index, login_keeper, login_sync, local_models, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
+from . import HUB_VERSION, abilities, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from . import agent_bridge
 from .avatar_color import avatar_color
@@ -4927,6 +4927,36 @@ async def phone_update_publish(request: Request) -> Response:
     return JSONResponse(await asyncio.to_thread(phone_updates.view))
 
 
+@guard
+async def code_update_view(request: Request) -> Response:
+    """Ghost Bot's own code: whether new code waits on GitHub for this install (code_updates.py)."""
+    if request.query_params.get("check") == "1":
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(code_updates.check, True)
+    return JSONResponse(await asyncio.to_thread(code_updates.view))
+
+
+@guard
+async def code_update_apply(request: Request) -> Response:
+    """The owner tapped Update: new code in, their data and edits kept, then the hub restarts (Settings polls)."""
+    if code_updates.STATUS.get("state") == "updating":
+        return JSONResponse(await asyncio.to_thread(code_updates.view))
+
+    async def run() -> None:
+        result = await asyncio.to_thread(code_updates.apply)
+        await HUB.send({"type": "code-update"})
+        if result.get("ok") and not result.get("upToDate"):
+            if code_updates.restart_soon(4.0):
+                code_updates.STATUS["message"] = "Updated. The hub is restarting; this page reconnects by itself."
+            else:
+                code_updates.STATUS["message"] = "Updated. Restart the hub to use the new code."
+                code_updates.STATUS["restart"] = True
+    code_updates.STATUS.update(state="updating", message="Getting the new code", at=time.time())
+    _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
+    task.add_done_callback(_BACKGROUND.discard)
+    return JSONResponse(await asyncio.to_thread(code_updates.view))
+
+
 async def pair_links(request: Request) -> Response:
     """Pairing links for a phone. Only the PC itself (direct loopback) may read them: they carry the token."""
     if not authorized(request) or not direct_loopback(request):
@@ -5250,6 +5280,17 @@ async def lifespan(_app):
     _BACKGROUND.add(phone_task := asyncio.get_running_loop().create_task(phone_update_later()))
     phone_task.add_done_callback(_BACKGROUND.discard)
 
+    async def code_update_later() -> None:
+        # Looks for new Ghost Bot code every few hours (git fetch only); Settings shows it, nothing installs by itself.
+        await asyncio.sleep(120)
+        while os.environ.get("GROOVE_CODE_UPDATES", "1") != "0":
+            with contextlib.suppress(Exception):
+                if code_updates.due() and (await asyncio.to_thread(code_updates.check, True)).get("available"):
+                    await HUB.send({"type": "code-update"})
+            await asyncio.sleep(3600)
+    _BACKGROUND.add(code_task := asyncio.get_running_loop().create_task(code_update_later()))
+    code_task.add_done_callback(_BACKGROUND.discard)
+
     async def logins_loop() -> None:
         """Every bot gets the sign-ins any bot's browser has (login_sync.py), every 3 minutes."""
         await asyncio.sleep(60)
@@ -5309,6 +5350,8 @@ def create_app() -> Starlette:
             Route("/api/phone-update", phone_update_view),
             Route("/api/phone-update/publish", phone_update_publish, methods=["POST"]),
             Route("/api/phone-update/release", phone_update_release, methods=["POST"]),
+            Route("/api/code-update", code_update_view),
+            Route("/api/code-update/apply", code_update_apply, methods=["POST"]),
             Route("/api/pair", pair_check),
             Route("/api/roster", roster_view),
             Route("/api/bots", update_bot, methods=["POST"]),

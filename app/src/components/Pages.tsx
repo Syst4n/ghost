@@ -443,6 +443,58 @@ function RunawayGuard() {
   )
 }
 
+type CodeUpdate = {
+  ok: boolean; error?: string; available: boolean; behind?: number; ahead?: number; upstream?: string; current?: string
+  changes?: string[]; localEdits?: string[]; desktop?: boolean; iphoneRebuild?: boolean; checkedAt?: number; platform?: string
+  status: { state: string; message?: string; restart?: boolean; notes?: string[] }
+  last?: { from: string; to: string; at: number; notes?: string[] } | null
+}
+
+/** Ghost Bot's own code (hub, apps): new code from this install's GitHub copy, installed only when the owner taps
+ *  Update. Their bots, groups, facts and chats are never part of it (hub/groove_hub/code_updates.py). */
+function CodeUpdates() {
+  const [view, setView] = useState<CodeUpdate | null>(null)
+  const load = (check = false) => hub.rest<CodeUpdate>(`/api/code-update${check ? '?check=1' : ''}`).then(setView).catch(() => undefined)
+  useEffect(() => { void load(true) }, [])
+  const busy = view?.status.state === 'updating'
+  useEffect(() => {
+    if (!busy) return
+    const t = setInterval(() => void load(), 4000)
+    return () => clearInterval(t)
+  }, [busy])
+  const apply = () => hub.rest<CodeUpdate>('/api/code-update/apply', {}).then(setView).catch(() => undefined)
+  if (!view) return null
+  const mac = view.platform === 'darwin'
+  const when = view.checkedAt ? new Date(view.checkedAt * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''
+  return (
+    <div className="local-models">
+      <div className="local-models-head">
+        <div>
+          <div className="tile-title">Ghost Bot updates</div>
+          <div className="tile-desc">New Ghost Bot code from GitHub for the hub{mac ? ', the Mac app' : ''} and the iPhone app. Your bots, groups, facts, chats and settings stay as they are. Nothing changes until you tap Update.</div>
+        </div>
+        {view.available && !busy
+          ? <button className="pill-btn primary" onClick={() => void apply()}>Update</button>
+          : <button className="pill-btn" disabled={busy} onClick={() => void load(true)}>{busy ? 'Updating…' : 'Check now'}</button>}
+      </div>
+      <div className="form-row">
+        <span className="label">Status</span>
+        <span className="tile-desc">{!view.ok ? view.error : busy ? view.status.message : view.available ? `${view.behind} new change${view.behind === 1 ? '' : 's'} waiting` : `Up to date${view.current ? ` (${view.current})` : ''}${when ? ` · checked ${when}` : ''}`}</span>
+      </div>
+      {view.available && !busy && !!view.changes?.length && (
+        <ul className="tile-desc code-update-list">{view.changes.slice(0, 8).map((c) => <li key={c}>{c}</li>)}</ul>
+      )}
+      {view.available && !busy && !!view.localEdits?.length && (
+        <div className="tile-desc">This copy has its own edits ({view.localEdits.slice(0, 3).join(', ')}{view.localEdits.length > 3 ? '…' : ''}). They are kept; if they clash with the new code, nothing changes and you're told which files.</div>
+      )}
+      {view.available && !busy && mac && view.desktop && <div className="tile-desc">The Mac app is rebuilt too (a few minutes); quit and reopen it afterwards.</div>}
+      {view.available && !busy && view.iphoneRebuild && <div className="tile-desc">This one also needs a new iPhone build from the Mac (`npm run iphone` in mobile).</div>}
+      {(view.status.state === 'failed' || view.status.state === 'done') && <div className="tile-desc">{view.status.message}</div>}
+      {view.status.state === 'done' && view.status.notes?.map((n) => <div className="tile-desc" key={n}>{n}</div>)}
+    </div>
+  )
+}
+
 /** iPhone app updates: the hub builds the phone app's code and Ghost Bot picks it up on its next launch. */
 function PhoneUpdates() {
   const [view, setView] = useState<PhoneUpdate | null>(null)
@@ -798,6 +850,7 @@ export function SettingsPage({ embedded = false, desk = false }: { embedded?: bo
           </button>
           {update && <span className="page-note inline">{update}</span>}
         </div>
+        <CodeUpdates />
         <PhoneUpdates />
         <VersionHistory />
       </section>
