@@ -57,7 +57,7 @@ def _env() -> dict:
     # Homebrew's rustup puts no cargo on the PATH: its toolchains' own bin folders are added too.
     toolchains = sorted((home / ".rustup/toolchains").glob("stable-*/bin")) + sorted((home / ".rustup/toolchains").glob("*/bin"))
     extra = [home / ".cargo/bin", *toolchains, Path("/opt/homebrew/opt/rustup/bin"), home / "Library/pnpm",
-             home / ".local/share/pnpm", home / ".volta/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
+             home / ".local/share/pnpm", home / ".volta/bin", Path("/opt/homebrew/opt/node@24/bin"), Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
     path = os.pathsep.join([*(str(p) for p in extra if p.is_dir()), os.environ.get("PATH", "")])
     return {**os.environ, "PATH": path, "CI": "1", "GIT_TERMINAL_PROMPT": "0"}
 

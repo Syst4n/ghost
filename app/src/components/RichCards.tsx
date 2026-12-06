@@ -48,7 +48,7 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
                   <img src={imageUrl(mapLabels(t.url))} alt="" loading="lazy" />
                 </span>
               ))}
-              <span className="map-credit">Esri, OpenStreetMap</span>
+              <span className="map-credit">Esri, Maxar, Earthstar Geographics, OpenStreetMap</span>
               {/* Apple Maps style pin: a red disc with a white rim and a small pointer to the spot */}
               <span className="map-pin"><span className="map-pin-head"><MapPin size={15} color="#fff" strokeWidth={2.4} /></span><span className="map-pin-tip" /></span>
             </span>
@@ -133,7 +133,7 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
                 {(() => { const s = frame.at(pts![0]!); return <circle cx={s.x} cy={s.y} r="7" fill="#fff" stroke="#0a84ff" strokeWidth="4" /> })()}
                 {(() => { const e = frame.at(pts![pts!.length - 1]!); return <g transform={`translate(${e.x - 14},${e.y - 38})`}><circle cx="14" cy="14" r="13" fill="#ff3b30" stroke="#fff" strokeWidth="2.5" /><path d="M9 26 L14 36 L19 26 Z" fill="#fff" /></g> })()}
               </svg>
-              <span className="map-credit">Esri, OpenStreetMap, OSRM</span>
+              <span className="map-credit">Esri, Maxar, Earthstar Geographics, OpenStreetMap, OSRM</span>
             </span>
           </span>
         ) : <span className="rich-media-empty"><MapPin size={28} /></span>}
