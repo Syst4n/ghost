@@ -13,6 +13,8 @@ import UserNotifications
 let TIMEOUT_S = 20.0
 let ASK_TIMEOUT_S = 110.0  // the person answers macOS' permission prompt
 let CLICK_WAIT_S = 6.0
+let REPLY_CATEGORY = "groove-reply"
+let REPLY_ACTION = "reply"
 
 /// Options as `--name value` pairs and lone `--flag`s, read left to right, so a value (a bot's message that happens
 /// to be "--status") is never taken for a flag.
@@ -57,6 +59,12 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         center.delegate = self  // must be set before launch finishes, or a click that launched us is lost
+        // A Reply box on every bot message, like Messages. Registered on every launch: macOS asks the app that
+        // delivers the reply (this helper, relaunched) for its categories.
+        let reply = UNTextInputNotificationAction(identifier: REPLY_ACTION, title: "Reply", options: [],
+                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        center.setNotificationCategories([UNNotificationCategory(identifier: REPLY_CATEGORY, actions: [reply],
+                                                                 intentIdentifiers: [], options: [])])
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -87,6 +95,7 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             let profile = self.opts.values["profile"] ?? ""
             content.userInfo = ["profile": profile]
             content.threadIdentifier = profile  // Notification Center groups each bot's messages together
+            if !profile.isEmpty { content.categoryIdentifier = REPLY_CATEGORY }
             if !self.opts.flags.contains("silent") { content.sound = .default }
             if let attachment = self.attachment() { content.attachments = [attachment] }
             // One notification per bot: a newer message replaces the older one, like the Windows toast tag.
@@ -110,12 +119,31 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let profile = response.notification.request.content.userInfo["profile"] as? String ?? ""
         let allowed = profile.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || "_-.".unicodeScalars.contains($0) }
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, allowed,
-           let url = URL(string: profile.isEmpty ? "groovebot://open" : "groovebot://open/\(profile)") {
-            NSWorkspace.shared.open(url)
+        var link: URL?
+        var bringForward = true
+        if let typed = response as? UNTextInputNotificationResponse, response.actionIdentifier == REPLY_ACTION,
+           allowed, !profile.isEmpty {
+            // The reply goes to Ghost Bot, which sends it like a message typed in that chat; its window stays put.
+            var parts = URLComponents()
+            parts.scheme = "groovebot"
+            parts.host = "reply"
+            parts.path = "/\(profile)"
+            parts.queryItems = [URLQueryItem(name: "text", value: String(typed.userText.prefix(4000)))]
+            link = typed.userText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : parts.url
+            bringForward = false
+        } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier, allowed {
+            link = URL(string: profile.isEmpty ? "groovebot://open" : "groovebot://open/\(profile)")
         }
         completionHandler()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
+        guard let link else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
+            return
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = bringForward
+        NSWorkspace.shared.open(link, configuration: config) { _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -123,6 +151,8 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         completionHandler([.banner, .list, .sound])
     }
 }
+
+if CommandLine.arguments.contains("--screen-server") { serveScreens() }  // screen.swift; never returns
 
 let app = NSApplication.shared
 let delegate = Notifier()

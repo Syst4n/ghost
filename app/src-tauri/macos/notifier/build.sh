@@ -10,6 +10,7 @@ cp "$here/Info.plist" "$out/Contents/Info.plist"
 cp "$here/../../icons/icon.icns" "$out/Contents/Resources/icon.icns"
 arch="$(uname -m)"
 swiftc -O -target "$arch-apple-macos11.0" -framework AppKit -framework UserNotifications \
-  "$here/main.swift" -o "$out/Contents/MacOS/GhostBotNotifier"
+  -Xlinker -weak_framework -Xlinker ScreenCaptureKit -framework UniformTypeIdentifiers \
+  "$here/screen.swift" "$here/main.swift" -o "$out/Contents/MacOS/GhostBotNotifier"
 codesign --force --sign - "$out" >/dev/null
 echo "built $out"

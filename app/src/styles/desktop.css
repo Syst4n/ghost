@@ -194,6 +194,22 @@
 /* Mac app: macOS draws its own close / minimize / full-screen buttons at the top left (tauri.macos.conf.json),
    so keep the sidebar's first row clear of them in every layout. */
 .tauri.mac .sidebar-top { padding-left: 84px; }
+
+/* Mac app: Liquid Glass. The window is transparent with macOS' glass behind the page (src-tauri/src/mac_shell.rs):
+   the sidebar lets it show through, like Finder's and Notes' sidebars, and the chat keeps a solid background for
+   reading. A narrow (phone-layout) window stays solid. */
+html.tauri.mac, html.tauri.mac body { background: transparent; }
+@media (min-width: 721px) {
+  .tauri.mac .app { background: transparent; }
+  .tauri.mac .sidebar {
+    background: color-mix(in srgb, var(--bg-sidebar) 38%, transparent);
+    border-right-color: color-mix(in srgb, var(--line) 55%, transparent);
+  }
+  .tauri.mac .stage { background: var(--bg); }
+}
+@media (max-width: 720px) {
+  .tauri.mac .app { background: var(--bg); }
+}
 .code-update-list { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 2px; }
 .update-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .update-row + .update-row { border-top: 1px solid var(--line); padding-top: 12px; }

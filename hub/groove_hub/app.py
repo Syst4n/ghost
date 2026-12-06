@@ -44,7 +44,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import HUB_VERSION, abilities, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
+from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from . import agent_bridge
 from .avatar_color import avatar_color
@@ -4655,7 +4655,7 @@ async def health(request: Request) -> Response:
     return JSONResponse({
         "hub": HUB_VERSION, "hostname": socket.gethostname(), "os": f"{platform.system()} {platform.release()}",
         "hermes": {"version": version, "home": str(HERMES_HOME), "links": [l.status() for l in LINKS.values()]},
-        "servers": servers, "gpu": gpu,
+        "servers": servers, "gpu": gpu, "addons": addons.STATUS,
     })
 
 
@@ -5232,6 +5232,15 @@ async def lifespan(_app):
     RUNAWAY.start()
     with contextlib.suppress(Exception):
         stt.preload()  # the first voice message doesn't wait for Whisper to load
+
+    async def addons_back() -> None:
+        """A Hermes update can drop the packages the hub added to its Python: put them back, then load Whisper."""
+        status = await asyncio.to_thread(addons.ensure)
+        if status["installed"]:
+            with contextlib.suppress(Exception):
+                stt.preload()
+
+    asyncio.create_task(addons_back(), name="addons")
 
     async def notes_later() -> None:
         await asyncio.sleep(20)  # let the Hermes links connect first
