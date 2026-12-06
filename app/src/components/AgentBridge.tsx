@@ -6,6 +6,7 @@ import { copyText } from '../lib/nativeActions'
 import { agentBot, type AgentKeys } from '../lib/agents'
 import { Avatar } from './Avatar'
 import { Markdown } from './Markdown'
+import { ask } from '../lib/ask'
 
 /** Settings > Bots > Claude and Codex: connect an outside agent to the bots (the hub's MCP bridge), and the bots
  *  setup briefing it reads. Each agent gets its own key; the hub token is never shown here. */
@@ -18,7 +19,7 @@ export function AgentBridgeSettings() {
   const load = () => hub.rest<AgentKeys>('/api/agents/keys').then(setData).catch((e: Error) => say(`Couldn't load agents: ${e.message}`))
   useEffect(() => { void load() }, [])
   const change = async (agent: string, remove = false) => {
-    if (remove && !window.confirm(`Disconnect ${agent === 'codex' ? 'Codex' : 'Claude'}? Its key stops working at once.`)) return
+    if (remove && !await ask(`Disconnect ${agent === 'codex' ? 'Codex' : 'Claude'}? Its key stops working at once.`, { confirm: 'Disconnect', danger: true })) return
     setBusy(agent)
     try {
       setData(await hub.rest<AgentKeys>('/api/agents/keys', { agent, remove }))

@@ -12,6 +12,7 @@ import { SearchPalette } from './components/SearchPalette'
 import { PageViewer } from './components/FileCard'
 import { hub, isTauri } from './lib/hub'
 import { WindowControls } from './components/WindowControls'
+import { AskHost } from './components/AskHost'
 import { GhostLogo } from './components/GhostLogo'
 import { usePhoneLayout } from './lib/phoneLayout'
 import { installPhoneBack, usePhoneBackDismiss } from './lib/phoneBack'
@@ -486,6 +487,7 @@ export function App() {
           </Dialog>
         )}</AnimatePresence>
         <SearchPalette />
+        <AskHost />
         <PageViewer />
         <Lightbox />
         <NoticeBanner />

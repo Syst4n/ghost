@@ -220,13 +220,48 @@ taps **Update**. One tap then:
 
 If an update says the iPhone app needs a new build, run `cd mobile && npm run iphone` with the iPhone plugged in.
 
-**Fixes you make yourself:** if Claude Code fixes a bug in the Ghost Bot code on this Mac, also send the fix to the
-person who gave you Ghost Bot (for example `git diff > my-fix.patch`), so the next update carries it for
-everyone and your copy stops differing from theirs.
-
 **Installed before this section existed?** Update once by hand, then the button takes over:
 `cd ~/GhostBot && git stash && git pull && git stash pop`, then `bash scripts/mac/start-hub.sh --restart` and
-build the Mac app again (Step 7).
+build the Mac app again (Step 7). Then set up the `macbook` branch below.
+
+## Fixing Mac problems yourself: the `macbook` branch
+
+The owner of Ghost Bot builds on Windows and doesn't test on a Mac. This Mac is where the Mac version gets tested
+and fixed. Rules:
+
+- **Your fixes live on your own branch, `macbook`, on this Mac.** Updates from the owner come in on top of it
+  (the Update button merges them and keeps your commits). Your fixes never reach the owner's app or hub unless the
+  owner chooses to take them.
+- **You can't push to the owner's GitHub repos, and must not try.** They only read from them. Share fixes through
+  your own fork (below). Never ask to be added as a collaborator.
+- Fix what's broken on the Mac. Keep changes small and Mac-only where you can (`sys.platform == "darwin"`,
+  `isMacDesktop()`), so they don't change how Windows works. Don't change the hub's rules, the bots' notes, the
+  guard or the update system; report those to the owner instead.
+
+One-time setup (Claude Code runs it in `~/GhostBot`):
+
+```bash
+git switch -c macbook 2>/dev/null || git switch macbook
+git branch --set-upstream-to=origin/main macbook   # updates still come from the owner's main
+git config push.default current
+```
+
+For each fix: commit it on `macbook` with a clear message saying what was broken on the Mac and how it's fixed,
+for example `Mac: Clear chats did nothing (window.confirm is blocked in the Mac app)`. Then run the checks:
+`cd hub && ~/.hermes/hermes-agent/venv/bin/python -m pytest tests -q`, and `npx tsc --noEmit -p .` in `app` and
+in `mobile`.
+
+To share your fixes with the owner: fork `github.com/Syst4n/ghost` on GitHub with your own account (one time),
+then:
+
+```bash
+git remote add mine https://github.com/<your-github-user>/ghost.git   # one time
+git config remote.pushDefault mine                                     # one time: pushes go to your fork
+git push mine macbook
+```
+
+Send the owner the link to your fork's `macbook` branch. The owner reviews it and puts the good fixes into the
+next update. After that update, your branch and theirs agree again.
 
 ## When something goes wrong on the Mac
 
