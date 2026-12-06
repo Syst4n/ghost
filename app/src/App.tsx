@@ -165,6 +165,7 @@ export function App() {
   const init = useGroove((s) => s.init)
   const conn = useGroove((s) => s.conn)
   const page = useGroove((s) => s.page)
+  const settingsStart = useGroove((s) => s.settingsStart)
   const searchOpen = useGroove((s) => s.searchOpen)
   const panelOpen = useGroove((s) => s.panelOpen)
   const [panelEver, setPanelEver] = useState(false)
@@ -179,7 +180,7 @@ export function App() {
   const canShowApp = conn !== 'unpaired' && conn !== 'unauthorized'
   // Settings is a floating card over the app (phone and desktop); a tap outside or a drag down closes it.
   const settingsSheet = page === 'settings'
-  const closeSettings = useCallback(() => set({ page: 'chat' }), [set])
+  const closeSettings = useCallback(() => set({ page: 'chat', settingsStart: undefined }), [set])
   const surfaces = useRef<HTMLDivElement>(null)
   // The iPhone app uses WebKit's own edge swipe for chat → roster; browsers and the Home Screen app use the JS strip.
   const backEdge = phone && !IOS_APP && mobileView === 'chat' && page === 'chat' && !panelOpen
@@ -468,9 +469,9 @@ export function App() {
         <WindowControls />
         <AnimatePresence>{settingsSheet && (phone ? (
           <Dialog key="settings-sheet" title="Settings" sheet floating onClose={closeSettings}>
-            <SettingsPage embedded />
+            <SettingsPage embedded initialSection={settingsStart} />
           </Dialog>
-        ) : <SettingsModal key="settings-modal" onClose={closeSettings} />)}</AnimatePresence>
+        ) : <SettingsModal key="settings-modal" onClose={closeSettings} initialSection={settingsStart} />)}</AnimatePresence>
         <AnimatePresence>{connectorsCard && (phone ? (
           <Dialog key="connectors-sheet" title="Connectors & Plugins" sheet floating onClose={closeSettings}>
             <ConnectorsPage card />

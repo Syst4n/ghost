@@ -1,9 +1,10 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, Clock, LayoutGrid, Plug, Plus, Search, Settings, Sparkles, Star, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
+import { subscriptionPath, usageIndicator, USAGE_REFRESH_MS, type Subscription } from '../lib/usage'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { rowPreview } from '../lib/chat'
 import { Avatar, lookAt, lookAway } from './Avatar'
@@ -16,6 +17,37 @@ import type { Bot } from '../types'
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || 'ME'
+}
+
+function UsageButton() {
+  const conn = useGroove((s) => s.conn)
+  const [subscription, setSubscription] = useState<Subscription>()
+  useEffect(() => {
+    if (conn !== 'open') return
+    let active = true
+    let loading = false
+    const refresh = async () => {
+      if (loading || document.hidden) return
+      loading = true
+      const value = await hub.rest<Subscription>(subscriptionPath).catch(() => undefined)
+      if (active) setSubscription(value)
+      loading = false
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, USAGE_REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
+  }, [conn])
+  const { percent, label } = usageIndicator(conn === 'open' ? subscription : undefined)
+  return <button className="icon-btn usage-shortcut" title={label} aria-label={`Usage and costs. ${label}`}
+    onClick={() => useGroove.getState().set({ page: 'settings', settingsStart: 'usage' })}>
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" opacity=".25" strokeWidth="2" />
+      {percent !== null && percent > 0 && <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2"
+        pathLength="100" strokeDasharray={`${percent} 100`} transform="rotate(-90 12 12)" strokeLinecap="round" />}
+      <path d="m12 8 4 4-4 4-4-4z" fill="currentColor" />
+    </svg>
+  </button>
 }
 
 function lastActiveLabel(timestamp: number): string {
@@ -338,6 +370,7 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-foot">
+        <UsageButton />
         <button className="me" onClick={() => set({ page: 'settings' })} aria-label="Settings">
           <span className="me-badge">{initials(userName || 'Me')}</span>
           <span className="me-name">{userName || 'You'}</span>

@@ -54,6 +54,7 @@ interface State {
   panel: Panel
   phoneDetail: PhoneDetail
   page: Page
+  settingsStart?: 'usage'
   collapsed: Record<string, boolean>
   searchOpen: boolean
   searchProfile?: string

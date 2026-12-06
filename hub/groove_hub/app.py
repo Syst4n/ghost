@@ -1355,11 +1355,26 @@ async def provider_key_view(request: Request) -> Response:
                          "connected": await _provider_connected(slug), "check": usage})
 
 
+_subscription_lock = asyncio.Lock()
+
+
+async def _subscription_usage() -> dict:
+    async with _subscription_lock:
+        hit = _cache.get("codex-usage")
+        if hit and time.monotonic() - hit[0] < 60:
+            return hit[1]
+        sub = await asyncio.to_thread(account_usage, "openai-codex")
+        _cache["codex-usage"] = (time.monotonic(), sub)
+        return sub
+
+
 @guard
 async def usage_view(request: Request) -> Response:
     """GET ?days=30&tz=<minutes, as JS getTimezoneOffset>: models used, tokens and cost per model, bot and day (from
     each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings â†’ Usage."""
     try:
+        if request.query_params.get("summary") == "subscription":
+            return JSONResponse(await _subscription_usage())
         days = min(max(int(request.query_params.get("days") or 30), 1), 365)
         tz = min(max(int(request.query_params.get("tz") or 0), -900), 900)
     except ValueError:
@@ -1370,13 +1385,7 @@ async def usage_view(request: Request) -> Response:
     out = await asyncio.to_thread(usage.summary, team, days, tz)
     key = await asyncio.to_thread(_saved_key, "openrouter")
     out["openrouter"] = await asyncio.to_thread(_key_check, "openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
-    # The ChatGPT/Codex subscription windows (short + weekly, % used + reset), straight from Hermes' own account
-    # snapshot. Heavy (a child process + a provider call), so cached ~3 min; real numbers only, never invented.
-    hit = _cache.get("codex-usage")
-    if not hit or time.monotonic() - hit[0] > 180:
-        sub = await asyncio.to_thread(account_usage, "openai-codex")
-        _cache["codex-usage"] = (time.monotonic(), sub)
-    out["subscription"] = _cache["codex-usage"][1]
+    out["subscription"] = await _subscription_usage()
     return JSONResponse(out)
 
 
@@ -5230,8 +5239,7 @@ async def lifespan(_app):
                 with contextlib.suppress(Exception):
                     await _build_picker(row["profile"])
         with contextlib.suppress(Exception):
-            sub = await asyncio.to_thread(account_usage, "openai-codex")
-            _cache["codex-usage"] = (time.monotonic(), sub)
+            await _subscription_usage()
     async def connectors_warm() -> None:
         # Connectors & Plugins opens at once for every bot: its lists are read right after start (three bots at a
         # time) instead of at the end of the slow start-up chain, then kept fresh every 10 minutes.

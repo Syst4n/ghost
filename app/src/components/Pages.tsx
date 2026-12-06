@@ -597,7 +597,7 @@ const DESK_GROUPS: { id: string; label: string; icon: React.ReactNode; sections?
   { id: 'updates', label: 'About', icon: <CloudDownload size={16} />, sections: ['updates'] },
 ]
 
-export function SettingsModal({ onClose }: { onClose: () => void }) {
+export function SettingsModal({ onClose, initialSection }: { onClose: () => void; initialSection?: 'usage' }) {
   const reduce = useReducedMotion()
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -611,16 +611,16 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         initial={{ opacity: 0, scale: 0.97, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98, y: 6 }}
         transition={reduce ? { duration: 0 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }}>
         <button className="icon-btn ghost sm settings-modal-close" onClick={onClose} aria-label="Close settings"><X size={17} /></button>
-        <SettingsPage desk />
+        <SettingsPage desk initialSection={initialSection} />
       </motion.div>
     </motion.div>
   )
 }
 
-export function SettingsPage({ embedded = false, desk = false }: { embedded?: boolean; desk?: boolean }) {
+export function SettingsPage({ embedded = false, desk = false, initialSection }: { embedded?: boolean; desk?: boolean; initialSection?: 'usage' }) {
   const preference = useSyncExternalStore(appearance.subscribe, appearance.get)
-  const [section, setSection] = useState('')
-  const [group, setGroup] = useState('general')
+  const [section, setSection] = useState<string>(desk ? '' : initialSection ?? '')
+  const [group, setGroup] = useState<string>(initialSection ?? 'general')
   const deskPane = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (deskPane.current) deskPane.current.scrollTop = 0 }, [group])
   const sheetContent = useRef<HTMLDivElement>(null)

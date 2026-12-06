@@ -191,6 +191,7 @@ export class DemoBackend {
           ],
         }
       case '/api/usage': {
+        if (q.get('summary') === 'subscription') return { available: false }
         const days = Number(q.get('days') ?? 30)
         const daily = Array.from({ length: days }, (_, i) => {
           const d = new Date(Date.now() - (days - 1 - i) * 86400000)
