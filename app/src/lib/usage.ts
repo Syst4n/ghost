@@ -33,6 +33,19 @@ const providerName = (slug: string) => PROVIDERS[slug] ?? slug
 export const USAGE_RANGES = [7, 30, 90] as const
 
 export const usagePath = (days: number) => `/api/usage?days=${days}&tz=${new Date().getTimezoneOffset()}`
+export const subscriptionPath = '/api/usage?summary=subscription'
+export const USAGE_REFRESH_MS = 60_000
+
+export function usageIndicator(subscription?: Subscription) {
+  const windows = subscription?.available ? (subscription.windows ?? []).flatMap((window) => {
+    if (typeof window.usedPercent !== 'number' || !Number.isFinite(window.usedPercent)) return []
+    return [{ ...window, percent: Math.max(0, Math.min(100, Math.round(window.usedPercent))) }]
+  }) : []
+  return {
+    percent: windows.length ? Math.max(...windows.map((w) => w.percent)) : null,
+    label: windows.length ? `ChatGPT usage · ${windows.map((w) => `${w.label}: ${w.percent}% used`).join(' · ')}` : 'ChatGPT usage unavailable',
+  }
+}
 
 export function money(usd: number): string {
   if (!usd) return '$0'

@@ -35,7 +35,7 @@ export function UpdateBanner() {
             <Text style={s.body}>
               {state === 'error'
                 ? `Check Tailscale is on and try again.${error ? `\n\n${error.slice(0, 200)}` : ''}`
-                : busy ? 'Downloading from your PC. The app restarts by itself.' : 'A newer Ghost Bot is ready on your PC. It takes a few seconds.'}
+                : busy ? 'Downloading the update. Ghost Bot will restart.' : 'An update is ready. Tap Update to install it.'}
             </Text>
             {notes.length && state !== 'error' ? (
               <View style={s.notes}>

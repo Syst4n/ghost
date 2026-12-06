@@ -679,7 +679,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 56
+NOTES_VERSION = 57
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -808,8 +808,8 @@ Via: <Gmail, Outlook, WhatsApp...>
 - When Owner asks for a file from Drive, Gmail, OneDrive, a website or any app ("grab me the invoice from my drive"), send the file itself: download it into your folder and write its path. Google Docs, Sheets and Slides: export them first (PDF, or DOCX/XLSX when he wants to edit). Send a link only when the file can't be downloaded, it is too big (over 60 MB), or he asked for the link, and say why in one line.
 
 ### Cards: pages, places, music and products
-Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Only the first line (name or title) is required; Ghost Bot finds a place's photo and map, and a song's cover and links, by itself.
-- A place (restaurant, shop, address, meeting point): a map card. Tapping it offers Apple Maps, Google Maps and Waze.
+Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Ghost Bot resolves the map and finds a song's cover and links.
+- When the owner asks for a place or says to send its location or pin, reply with a `map` card. Include the street address and, when verified, `lat:` and `lng:` in decimal degrees. Use the map card even if you found the place on a site with photos. Only send a photo or screenshot of the place when the owner asks for one. The card gives them directions and map app buttons.
 ```map
 name: Zuma Dubai
 address: Gate Village 06, DIFC
@@ -855,8 +855,9 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
-- Handing a task off means the teammate does it, not you. Right after `message_agent`, tell Owner in one short line who has it and end your turn: no searching, browsing or commands on that task while you wait, even if your job says to check or verify work. Ghost Bot blocks those tools until their answer arrives. If you only need a detail from a teammate for work that is yours, do your own part first and ask them last.
+- Handing a task off means the teammate does it. Finish your own steps first, send all needed `message_agent` calls, then tell Owner who actually received work and end your turn. A name in your reply is not a handoff. Ghost Bot blocks searching, browsing or commands on the handed-off work while you wait.
 - One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
+- For a saved mode that combines PC actions and smart lights, split it before dispatching. Send the PC steps to the PC owner and send the lighting instructions directly to the lights owner with `message_agent` and `expects_reply: true`. If you own one part, do that part yourself and send the other part directly. If a teammate sends you the whole mode, do only your part and tell them which step still needs its owner. Only the lights owner may change the lights. If that owner can't be reached or reports a tool failure, report the lights step as incomplete. Never work around it with a local script, another bot, or a previous tool report.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name as the roster shows it, never by a target or profile name such as "hermes" or "default". The bot on the default profile has the target hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
@@ -1355,11 +1356,26 @@ async def provider_key_view(request: Request) -> Response:
                          "connected": await _provider_connected(slug), "check": usage})
 
 
+_subscription_lock = asyncio.Lock()
+
+
+async def _subscription_usage() -> dict:
+    async with _subscription_lock:
+        hit = _cache.get("codex-usage")
+        if hit and time.monotonic() - hit[0] < 60:
+            return hit[1]
+        sub = await asyncio.to_thread(account_usage, "openai-codex")
+        _cache["codex-usage"] = (time.monotonic(), sub)
+        return sub
+
+
 @guard
 async def usage_view(request: Request) -> Response:
     """GET ?days=30&tz=<minutes, as JS getTimezoneOffset>: models used, tokens and cost per model, bot and day (from
     each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings â†’ Usage."""
     try:
+        if request.query_params.get("summary") == "subscription":
+            return JSONResponse(await _subscription_usage())
         days = min(max(int(request.query_params.get("days") or 30), 1), 365)
         tz = min(max(int(request.query_params.get("tz") or 0), -900), 900)
     except ValueError:
@@ -1370,13 +1386,7 @@ async def usage_view(request: Request) -> Response:
     out = await asyncio.to_thread(usage.summary, team, days, tz)
     key = await asyncio.to_thread(_saved_key, "openrouter")
     out["openrouter"] = await asyncio.to_thread(_key_check, "openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
-    # The ChatGPT/Codex subscription windows (short + weekly, % used + reset), straight from Hermes' own account
-    # snapshot. Heavy (a child process + a provider call), so cached ~3 min; real numbers only, never invented.
-    hit = _cache.get("codex-usage")
-    if not hit or time.monotonic() - hit[0] > 180:
-        sub = await asyncio.to_thread(account_usage, "openai-codex")
-        _cache["codex-usage"] = (time.monotonic(), sub)
-    out["subscription"] = _cache["codex-usage"][1]
+    out["subscription"] = await _subscription_usage()
     return JSONResponse(out)
 
 
@@ -4931,8 +4941,10 @@ async def phone_update_publish(request: Request) -> Response:
 async def code_update_view(request: Request) -> Response:
     """Ghost Bot's own code: whether new code waits on GitHub for this install (code_updates.py)."""
     if request.query_params.get("check") == "1":
-        with contextlib.suppress(Exception):
+        try:
             await asyncio.to_thread(code_updates.check, True)
+        except Exception as exc:  # noqa: BLE001 - shown in the updater
+            return JSONResponse({"error": str(exc)[:400]}, status_code=502)
     return JSONResponse(await asyncio.to_thread(code_updates.view))
 
 
@@ -4944,13 +4956,13 @@ async def code_update_apply(request: Request) -> Response:
 
     async def run() -> None:
         result = await asyncio.to_thread(code_updates.apply)
-        await HUB.send({"type": "code-update"})
         if result.get("ok") and not result.get("upToDate"):
             if code_updates.restart_soon(4.0):
                 code_updates.STATUS["message"] = "Updated. The hub is restarting; this page reconnects by itself."
             else:
                 code_updates.STATUS["message"] = "Updated. Restart the hub to use the new code."
                 code_updates.STATUS["restart"] = True
+        await HUB.send({"type": "code-update"})
     code_updates.STATUS.update(state="updating", message="Getting the new code", at=time.time())
     _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
     task.add_done_callback(_BACKGROUND.discard)
@@ -5230,8 +5242,7 @@ async def lifespan(_app):
                 with contextlib.suppress(Exception):
                     await _build_picker(row["profile"])
         with contextlib.suppress(Exception):
-            sub = await asyncio.to_thread(account_usage, "openai-codex")
-            _cache["codex-usage"] = (time.monotonic(), sub)
+            await _subscription_usage()
     async def connectors_warm() -> None:
         # Connectors & Plugins opens at once for every bot: its lists are read right after start (three bots at a
         # time) instead of at the end of the slow start-up chain, then kept fresh every 10 minutes.
