@@ -21,7 +21,7 @@
       #boot svg { width: 96px; height: 96px; color: var(--boot-fg); overflow: visible; }
       #boot .b { animation: boot-float 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
       @keyframes boot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
-      @media (prefers-reduced-motion: reduce) { #boot .b,
+      @media (prefers-reduced-motion: reduce) { #boot .b { animation: none; } }
       #root:not(:empty) + #boot { display: none; }
     </style>
   </head>
