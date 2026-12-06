@@ -4592,10 +4592,8 @@ button.tile {
   color: var(--text);
 }
 
-/* The loading logo: the ghost floats and its shadow breathes with it (same motion as the boot screen in index.html). */
+/* The loading logo: the ghost floats (same motion as the boot screen in index.html). */
 .ghost-logo { display: block; overflow: visible; }
 .ghost-logo.animated .ghost-body { animation: ghost-float 2.4s var(--ease-in-out, ease-in-out) infinite; }
-.ghost-logo.animated .ghost-shadow { opacity: .16; transform-box: fill-box; transform-origin: center; animation: ghost-shadow 2.4s var(--ease-in-out, ease-in-out) infinite; }
 @keyframes ghost-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
-@keyframes ghost-shadow { 0%, 100% { transform: scaleX(1); opacity: .16; } 50% { transform: scaleX(.78); opacity: .08; } }
-@media (prefers-reduced-motion: reduce) { .ghost-logo.animated .ghost-body, .ghost-logo.animated .ghost-shadow { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ghost-logo.animated .ghost-body { animation: none; } }
