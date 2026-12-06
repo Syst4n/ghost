@@ -1,19 +1,23 @@
 /** Map, music and product cards under a bot's reply (lib/cards.ts). iPhone twin: mobile/src/components/RichCards.tsx. */
 import { useEffect, useState } from 'react'
 import { MapPin, Music2, ShoppingBag, Zap } from 'lucide-react'
-import { hub, isTauri } from '../lib/hub'
+import { hub, isMacDesktop, isTauri } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, productPhoto, shortcutUrl, type AppLink, type RichCard } from '../lib/cards'
 
-/** A photo given as a path on the PC goes through the hub; a web address loads as is. */
+/** A photo given as a path on the computer goes through the hub; a web address loads as is. */
 const imageUrl = (src?: string) => (hub.demo ? src : cardImage(src, (p) => hub.media(p), (p) => hub.localFile(p)))
 const open = (url?: string) => { if (url) void openExternal(url).catch(() => window.open(url, '_blank', 'noopener')) }
-/** On a phone the app opens (Maps, Google Maps, Waze, Spotify, Music); on the PC Spotify opens its Windows app and
- *  the rest open on the web, since Apple Maps, Waze and Apple Music have no Windows app (Owner, 2026-11-21). */
+/** On a phone the app opens (Maps, Google Maps, Waze, Spotify, Music). On a Mac, Apple Maps, Apple Music and Spotify
+ *  open their Mac apps and the rest the web. On Windows Spotify opens its Windows app and the rest open on the web,
+ *  since Apple Maps, Waze and Apple Music have no Windows app (Owner, 2026-11-21). */
 const phoneBrowser = () => /iPhone|iPad|Android/i.test(navigator.userAgent)
+/** Apple's apps come first where they exist: phones and Macs. */
+const appleFirst = () => phoneBrowser() || isMacDesktop()
+const hasDesktopApp = (l: AppLink) => l.id === 'spotify' || (isMacDesktop() && l.id === 'apple')
 const openApp = (l: AppLink) => {
-  if (isTauri() && l.id === 'spotify') { void openExternal(l.app).catch(() => open(l.url)); return }
-  if (phoneBrowser() || l.id === 'spotify') { window.location.href = l.app; return }
+  if (isTauri() && hasDesktopApp(l)) { void openExternal(l.app).catch(() => open(l.url)); return }
+  if (phoneBrowser() || hasDesktopApp(l)) { window.location.href = l.app; return }
   open(l.url)
 }
 
@@ -38,7 +42,7 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
   const links = mapLinks(c)
   return (
     <div className="rich-card map-card">
-      <button className="rich-media" onClick={() => openApp(links[phoneBrowser() ? 0 : 1]!)} aria-label={`Open ${c.name} in maps`}>
+      <button className="rich-media" onClick={() => openApp(links[appleFirst() ? 0 : 1]!)} aria-label={`Open ${c.name} in maps`}>
         {hasMap ? (
           <span className="map-mosaic">
             <span className="map-mosaic-inner">
@@ -60,7 +64,7 @@ function MapCard({ card }: { card: Extract<RichCard, { kind: 'map' }> }) {
         {c.address && c.address !== c.name && <div className="rich-sub">{c.address}</div>}
         {c.note && <div className="rich-sub">{c.note}</div>}
         <div className="map-actions">
-          <button className="map-btn primary" onClick={() => openApp(phoneBrowser() ? { ...links[0]!, app: links[0]!.app.replace(/[?&](ll|q)=/, '?daddr=') } : links[1]!)}>Directions</button>
+          <button className="map-btn primary" onClick={() => openApp(appleFirst() ? { ...links[0]!, app: links[0]!.app.replace(/[?&](ll|q)=/, '?daddr=') } : links[1]!)}>Directions</button>
           {links.slice(1).map((l) => <button key={l.id} className="map-btn" onClick={() => openApp(l)}>{l.label}</button>)}
         </div>
       </div>
@@ -117,7 +121,7 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
   const frame = pts ? mapFrame(pts, MAP_W, MAP_H) : null
   return (
     <div className="rich-card map-card route-card">
-      <button className="rich-media" onClick={() => openApp(phoneBrowser() ? links[0]! : links[1]!)} aria-label={`Directions from ${c.from} to ${c.to}`}>
+      <button className="rich-media" onClick={() => openApp(appleFirst() ? links[0]! : links[1]!)} aria-label={`Directions from ${c.from} to ${c.to}`}>
         {frame ? (
           <span className="map-mosaic">
             <span className="map-mosaic-inner" style={{ top: 0 }}>
@@ -143,7 +147,7 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
         <div className="rich-sub">{routeSummary(c)}{/toll/i.test(c.avoid ?? '') ? ' \u00b7 toll-free option in Google Maps' : ''}</div>
         {c.note && <div className="rich-sub">{c.note}</div>}
         <div className="map-actions">
-          {links.map((l, i) => <button key={l.id} className={`map-btn${i === 0 ? ' primary' : ''}`} onClick={() => openApp(i === 0 && !phoneBrowser() ? links[1]! : l)}>{l.label}</button>)}
+          {links.map((l, i) => <button key={l.id} className={`map-btn${i === 0 ? ' primary' : ''}`} onClick={() => openApp(i === 0 && !appleFirst() ? links[1]! : l)}>{l.label}</button>)}
         </div>
       </div>
     </div>
@@ -153,7 +157,9 @@ function RouteCard({ card }: { card: Extract<RichCard, { kind: 'route' }> }) {
 /** One of the owner's iPhone Shortcuts. In the web app on a phone (or on a Mac) the button runs it; on Windows,
  *  which has no Shortcuts, the card says to tap it on the iPhone. */
 function ShortcutCard({ card }: { card: Extract<RichCard, { kind: 'shortcut' }> }) {
-  const runs = phoneBrowser() || /Macintosh/i.test(navigator.userAgent)
+  const runs = phoneBrowser() || isMacDesktop()
+  // The Mac app hands shortcuts:// to macOS (a web view can't follow it); a browser follows the link itself.
+  const run = () => { const url = shortcutUrl(card, ''); if (isTauri()) void openExternal(url).catch(() => {}); else window.location.href = url }
   return (
     <div className="rich-card shortcut-card">
       <span className="shortcut-icon" aria-hidden="true"><Zap size={20} fill="currentColor" /></span>
@@ -161,7 +167,7 @@ function ShortcutCard({ card }: { card: Extract<RichCard, { kind: 'shortcut' }> 
         <div className="rich-title">{card.name}</div>
         <div className="rich-sub">{card.note || (card.input ? `Shortcut \u00b7 ${card.input}` : 'Shortcut')}</div>
         <div className="rich-actions">
-          {runs ? <button className="pill-btn sm" onClick={() => { window.location.href = shortcutUrl(card, '') }}>Run shortcut</button>
+          {runs ? <button className="pill-btn sm" onClick={run}>Run shortcut</button>
             : <span className="rich-sub">Tap Run on your iPhone</span>}
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { copyText } from '../lib/nativeActions'
 import { useCallback, useEffect, useState } from 'react'
 import { BellRing, Smartphone, Trash2 } from 'lucide-react'
-import { hub, isTauri } from '../lib/hub'
+import { hub, isTauri, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { currentSubscription, disablePush, enablePush, pushSupport } from '../lib/notifications'
 import { Avatar } from './Avatar'
@@ -12,9 +12,20 @@ interface NotifyInfo {
   muted: Record<string, boolean>
   desktop: boolean
   windows: boolean
+  /** Which native notification the hub's computer shows. */
+  desktopKind?: 'windows' | 'mac' | ''
+  /** Mac only: whether macOS lets Ghost Bot show notifications ('missing' = the app's notifier is not installed). */
+  macPermission?: 'authorized' | 'denied' | 'not-determined' | 'missing' | 'unknown' | null
   devices: { device: string; added: number; endpoint: string; service: string }[]
   ntfy?: { enabled?: boolean; topic?: string; server?: string }
   lastNtfy?: LastNtfy | null
+}
+
+const MAC_PERMISSION_TEXT: Record<string, string> = {
+  'not-determined': 'Allow Ghost Bot to show notifications on this Mac.',
+  denied: 'Notifications for Ghost Bot are off in System Settings → Notifications.',
+  missing: 'Reinstall Ghost Bot (or update it from Settings) to get Mac notifications.',
+  unknown: 'macOS did not say whether Ghost Bot may show notifications.',
 }
 
 const SUPPORT_TEXT: Record<string, string> = {
@@ -71,6 +82,7 @@ export function NotificationSettings() {
   }, [])
   useEffect(() => { void load().catch(() => {}) }, [load])
 
+  const mac = info?.desktopKind === 'mac'
   const here = Boolean(subscribed && info?.devices.some((d) => d.endpoint === subscribed))
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true)
@@ -91,17 +103,25 @@ export function NotificationSettings() {
       <div className="notify-device card">
         <BellRing size={18} />
         <div className="notify-device-text">
-          <strong>{isTauri() && !phoneApp ? 'This PC' : 'This device'}</strong>
+          <strong>{isTauri() && !phoneApp ? (mac ? 'This Mac' : 'This PC') : 'This device'}</strong>
           <small>
             {isTauri() && !phoneApp
-              ? 'Windows shows each bot’s message under its own name and picture while Ghost Bot is in the background.'
+              ? mac
+                ? MAC_PERMISSION_TEXT[info?.macPermission ?? ''] || 'Your Mac shows each bot’s message under its own name and picture while Ghost Bot is in the background. Click one to open that bot.'
+                : 'Windows shows each bot’s message under its own name and picture while Ghost Bot is in the background.'
               : phoneApp
                 ? 'The iPhone app shows banners while it is open. For lock-screen notifications add Ghost Bot to the Home Screen from Safari and turn them on there.'
                 : here ? 'Notifications are on for this device.' : SUPPORT_TEXT[support] || 'Get a notification from each bot, even when Ghost Bot is closed.'}
           </small>
         </div>
-        {isTauri() && !phoneApp ? (
-          <button className="switch" role="switch" aria-checked={info?.desktop ?? true} aria-label="Windows notifications" disabled={busy || !info}
+        {isTauri() && !phoneApp && mac && info?.macPermission === 'not-determined' ? (
+          <button className="pill-btn sm" disabled={busy}
+            onClick={() => void run(() => hub.rest('/api/notify/mac-permission', { action: 'request' }))}>Allow</button>
+        ) : isTauri() && !phoneApp && mac && info?.macPermission === 'denied' ? (
+          <button className="pill-btn sm" disabled={busy}
+            onClick={() => void run(() => hub.rest('/api/notify/mac-permission', { action: 'settings' }))}>Open Settings</button>
+        ) : isTauri() && !phoneApp ? (
+          <button className="switch" role="switch" aria-checked={info?.desktop ?? true} aria-label={mac ? 'Mac notifications' : 'Windows notifications'} disabled={busy || !info}
             onClick={() => void run(() => hub.rest('/api/notify/prefs', { desktop: !(info?.desktop ?? true) }))} />
         ) : support === 'ready' ? (
           <button className="pill-btn sm" disabled={busy} onClick={() => void run(here ? disablePush : enablePush, here ? 'Notifications are off on this device.' : 'Notifications are on.')}>
@@ -117,8 +137,8 @@ export function NotificationSettings() {
           <BellRing size={18} />
           <div className="notify-device-text">
             <strong>iPhone alerts (ntfy)</strong>
-            <small>The PC sends alerts to <b>{info.ntfy.topic}</b> on {(info.ntfy.server || 'https://ntfy.sh').replace(/^https?:\/\//, '')}. Subscribe to this exact topic in the ntfy app. Keep it private.</small>
-            <small>{ntfyStatusText(info.lastNtfy)} If the PC sends but the iPhone shows nothing, the ntfy app is on another topic or its notifications are off.</small>
+            <small>The {computerWord()} sends alerts to <b>{info.ntfy.topic}</b> on {(info.ntfy.server || 'https://ntfy.sh').replace(/^https?:\/\//, '')}. Subscribe to this exact topic in the ntfy app. Keep it private.</small>
+            <small>{ntfyStatusText(info.lastNtfy)} If the {computerWord()} sends but the iPhone shows nothing, the ntfy app is on another topic or its notifications are off.</small>
           </div>
           <button className="pill-btn sm" onClick={() => void copyText(info.ntfy!.topic!).then(() => say('Topic copied'), () => say('Could not copy the topic.'))}>Copy topic</button>
         </div>
@@ -157,8 +177,8 @@ export function NotificationSettings() {
 
       {testBot && !hub.demo && (
         <button className="pill-btn sm notify-test" disabled={busy} onClick={() => void run(async () => {
-          const out = await hub.rest<{ windows?: string; push: string[]; ntfy?: string[] }>('/api/notify/test', { profile: testBot.profile })
-          say([out.windows ? `Windows: ${out.windows}` : '', out.push.length ? `Push: ${out.push.join(', ')}` : '', out.ntfy?.length ? `iPhone (ntfy): ${out.ntfy.join(', ')}` : ''].filter(Boolean).join(' · ') || 'No device is set up yet.')
+          const out = await hub.rest<{ windows?: string; mac?: string; push: string[]; ntfy?: string[] }>('/api/notify/test', { profile: testBot.profile })
+          say([out.windows ? `Windows: ${out.windows}` : '', out.mac ? `Mac: ${out.mac}` : '', out.push.length ? `Push: ${out.push.join(', ')}` : '', out.ntfy?.length ? `iPhone (ntfy): ${out.ntfy.join(', ')}` : ''].filter(Boolean).join(' · ') || 'No device is set up yet.')
         })}>
           Send a test from {testBot.name}
         </button>

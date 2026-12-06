@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { Dropdown } from './Dropdown'
 
@@ -62,7 +62,7 @@ export function BotAbilities({ profile }: { profile: string }) {
     setError('')
     try {
       await hub.rest('/api/abilities/browser/open', { profile })
-      say('Browser opened on the Ghost Bot PC. Close its window when you finish signing in.')
+      say(`Browser opened on the Ghost Bot ${computerWord()}. Close its window when you finish signing in.`)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -88,7 +88,7 @@ export function BotAbilities({ profile }: { profile: string }) {
           <Dropdown label="Browser" disabled={busy} value={browser.mode} options={opts(browserModes)} onChange={(v) => void update({ browser: v })} />
         </Setting>
         {browser.mode === 'own' && (
-          <Setting label="Sign in on the PC">
+          <Setting label={`Sign in on the ${computerWord()}`}>
             <button className="pill-btn sm" disabled={busy} onClick={() => void (browser.ours ? signIn() : update({ browser: 'own' }))}>
               {browser.ours ? 'Open browser' : 'Use separate profile'}
             </button>

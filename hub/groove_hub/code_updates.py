@@ -59,7 +59,8 @@ def _env() -> dict:
     extra = [home / ".cargo/bin", *toolchains, Path("/opt/homebrew/opt/rustup/bin"), home / "Library/pnpm",
              home / ".local/share/pnpm", home / ".volta/bin", Path("/opt/homebrew/opt/node@24/bin"), Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
     path = os.pathsep.join([*(str(p) for p in extra if p.is_dir()), os.environ.get("PATH", "")])
-    return {**os.environ, "PATH": path, "CI": "1", "GIT_TERMINAL_PROMPT": "0"}
+    # CI must be "true": the Tauri CLI reads CI as its --ci flag and rejects "1" before building anything.
+    return {**os.environ, "PATH": path, "CI": "true", "GIT_TERMINAL_PROMPT": "0"}
 
 
 def _git(*args: str, timeout: int = 60, check: bool = True) -> str:
@@ -269,10 +270,16 @@ def apply() -> dict:
 
 def _mac_app() -> None:
     """Build the Mac app and put it in /Applications (the open window keeps running the old one until reopened)."""
-    _run(["pnpm", "tauri", "build", "--bundles", "app"], ROOT / "app", 2400)
+    _run(mac_build_command(), ROOT / "app", 2400)
     built = ROOT / "app/src-tauri/target/release/bundle/macos" / APP_NAME
     if not built.is_dir():
         raise RuntimeError("The Mac build finished but Ghost Bot.app was missing from the build folder.")
+    # A local build carries only the linker's signature, which doesn't cover the bundle's files (or the notifier
+    # helper inside it): sign the whole app ad hoc so macOS opens it and lets it show notifications.
+    signed = subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(built)], capture_output=True,
+                            text=True, timeout=300)
+    if signed.returncode:
+        raise RuntimeError("Could not sign the new Mac app: " + (signed.stderr or signed.stdout).strip()[-300:])
     target = Path("/Applications") / APP_NAME
     fresh = target.with_name(f".{APP_NAME}.new")
     old = target.with_name(f".{APP_NAME}.old")
@@ -289,6 +296,16 @@ def _mac_app() -> None:
             old.rename(target)
         raise
     shutil.rmtree(old, ignore_errors=True)
+
+
+def mac_build_command() -> list[str]:
+    """`tauri build` for this Mac. Updater archives must be signed with the release key, which only the person who
+    publishes releases has: without it, skip them (the update installs from source, so they aren't needed), or
+    the build fails at the very end after making the app."""
+    command = ["pnpm", "tauri", "build", "--bundles", "app"]
+    if not os.environ.get("TAURI_SIGNING_PRIVATE_KEY"):
+        command += ["--config", json.dumps({"bundle": {"createUpdaterArtifacts": False}})]
+    return command
 
 
 def restart_soon(delay: float = 3.0) -> bool:

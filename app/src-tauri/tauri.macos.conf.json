@@ -13,7 +13,10 @@
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 20, "y": 30 },
+        "trafficLightPosition": {
+          "x": 20,
+          "y": 30
+        },
         "disableInputAccessoryView": true,
         "shadow": true,
         "backgroundColor": "#121212",
@@ -22,9 +25,17 @@
     ]
   },
   "bundle": {
-    "targets": ["app"],
+    "targets": [
+      "app"
+    ],
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "files": {
+        "Helpers/GhostBotNotifier.app": "target/notifier/GhostBotNotifier.app"
+      }
     }
+  },
+  "build": {
+    "beforeBuildCommand": "pnpm build && sh src-tauri/macos/notifier/build.sh"
   }
 }

@@ -168,10 +168,17 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
     Err("The Ghost Bot hub did not start. Is Hermes installed on this computer?".into())
 }
 
-/// `groovebot://open/<profile>`: what a notification click asks the app to open.
+/// A link a notification click handed over before the page could listen (a Mac launched by the click).
+static PENDING_TARGET: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// The page has asked for its launch target, so from now on it hears links as `groove-open` events.
+static PAGE_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `groovebot://open/<profile>` (or `chat/<profile>`): what a notification click asks the app to open.
 fn target_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     args.into_iter().find_map(|arg| {
-        let rest = arg.strip_prefix("groovebot://open/")?;
+        let rest = arg
+            .strip_prefix("groovebot://open/")
+            .or_else(|| arg.strip_prefix("groovebot://chat/"))?;
         let profile: String = rest
             .trim_end_matches('/')
             .chars()
@@ -184,7 +191,37 @@ fn target_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
 /// The bot a notification click launched the app for, if any.
 #[tauri::command]
 fn launch_target() -> Option<String> {
-    target_from_args(std::env::args())
+    PAGE_ASKED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let pending = PENDING_TARGET.lock().ok().and_then(|mut slot| slot.take());
+    pending.or_else(|| target_from_args(std::env::args()))
+}
+
+/// Bring the window forward (unhidden, unminimized, focused).
+#[cfg(desktop)]
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// macOS hands `groovebot://` links (a notification click) to the running app as an Apple event.
+#[cfg(target_os = "macos")]
+fn open_links(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    let Some(profile) = target_from_args(urls.iter().map(|u| u.to_string())) else {
+        show_main(app);
+        return;
+    };
+    // Kept only until the page is up to ask for it; afterwards the event below is enough, and a kept link would
+    // reopen an old bot when the page reloads.
+    if !PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst) {
+        if let Ok(mut slot) = PENDING_TARGET.lock() {
+            *slot = Some(profile.clone());
+        }
+    }
+    show_main(app);
+    let _ = app.emit("groove-open", profile);
 }
 
 /// Windows opens `groovebot://` links (notification clicks) with this executable.
@@ -222,11 +259,7 @@ pub fn run() {
     {
         // One window: a notification click while Ghost Bot runs focuses it and opens that bot.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main(app);
             if let Some(profile) = target_from_args(argv) {
                 let _ = app.emit("groove-open", profile);
             }
@@ -250,8 +283,26 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![hub_info, desktop_updates_supported, launch_target])
-        .run(tauri::generate_context!())
-        .expect("error while running Ghost Bot");
+        .build(tauri::generate_context!())
+        .expect("error while running Ghost Bot")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            match _event {
+                tauri::RunEvent::Opened { urls } => open_links(_app, &urls),
+                // Like other Mac apps: the red button hides the window and Ghost Bot keeps running in the
+                // Dock; clicking the Dock icon brings it back. Cmd+Q quits.
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
+                    if label == "main" =>
+                {
+                    api.prevent_close();
+                    if let Some(window) = _app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+                tauri::RunEvent::Reopen { .. } => show_main(_app),
+                _ => {}
+            }
+        });
 }
 
 #[tauri::command]

@@ -3,7 +3,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useL
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerUpLeft, FileText, Forward, MoreHorizontal, Search, SmilePlus, SquarePen, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { DRAFT_SEND, foldRelays, groupSteps, isSilent, messageKey, plain, splitBubbles, splitChoices, splitDraft, type Draft } from '../lib/chat'
 import { baseName, filesInText, shortPaths, withoutFileLines } from '../lib/files'
@@ -786,7 +786,7 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
     const timer = window.setTimeout(() => setOffline(true), 4000)
     return () => window.clearTimeout(timer)
   }, [closed])
-  const notice = offline ? { kind: 'offline', text: 'Reconnecting to your PC…' } : banner
+  const notice = offline ? { kind: 'offline', text: `Reconnecting to your ${computerWord()}…` } : banner
   const opening = useGroove((s) => s.chats[active]?.status === 'opening' && !s.chats[active]?.items.length)
   const panelOpen = useGroove((s) => s.panelOpen)
   const set = useGroove((s) => s.set)

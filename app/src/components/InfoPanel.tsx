@@ -5,7 +5,7 @@ import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '../lib/upl
 import { BotAbilities } from './BotAbilities'
 import { AnimatePresence, motion } from 'motion/react'
 import { Camera, ChevronLeft, ChevronRight, Clock, Copy, FileText, FolderOpen, Monitor, MoreHorizontal, Pencil, Plug, Sparkles, Star, X } from 'lucide-react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { Avatar, accentVars } from './Avatar'
 import { ModelPicker } from './ModelPicker'
@@ -114,7 +114,7 @@ function Activity({ bot }: { bot: Bot }) {
       <div className="card voice-card">
         <div className="voice-row">
           <span>Dictation</span>
-          <span className="voice-value">Whisper on this PC</span>
+          <span className="voice-value">Whisper on this {computerWord()}</span>
         </div>
         <div className="voice-row">
           <span>Language</span>

@@ -1,13 +1,13 @@
 """Lyrics pages, built in (Owner, 25 Nov 2026: "even a dumb model should be able to do this without spending usage").
 
 The hub does the whole job, so a bot only passes on a path:
-  * now_playing(): what this PC is playing, from Windows' media controls (Spotify, Apple Music, a browser tab...),
-    with Spotify's window title ("Artist - Song") as a fallback;
+  * now_playing(): what this computer is playing: on Windows from its media controls (Spotify, Apple Music, a browser
+    tab...) with Spotify's window title ("Artist - Song") as a fallback; on a Mac from the Music and Spotify apps;
   * find(): the song on Apple's public search (the original release, not a karaoke or cover version);
   * lyrics(): the words from LRCLIB, a free open lyrics database (no account);
   * the artwork's main color themes the page;
   * build_page(): writes <workspace>/pages/<artist>-<song>.page.tsx with the data as JSON and the Lyrics page part.
-Only the song's name leaves the PC.
+Only the song's name leaves the computer.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -52,8 +53,56 @@ def _ps_exe() -> str:
     return str(Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 
 
+# A Mac asks the Music and Spotify apps that are already open (it never starts one), one small script per app: a
+# script naming an app that isn't installed doesn't even compile, so Spotify's must not take Music's down with it.
+# Each prints: app, state, title, artist, album separated by tabs. The first time, macOS asks to let the hub control
+# each app.
+_MAC_PLAYERS = ("Music", "Spotify")
+_MAC_PLAYER_NAMES = {"Music": "Apple Music", "Spotify": "Spotify"}
+_NOW_PLAYING_APP = """
+if application "{app}" is running then
+  tell application "{app}"
+    if player state is not stopped then
+      set t to current track
+      return "{label}" & (ASCII character 9) & (player state as text) & (ASCII character 9) & (name of t) & (ASCII character 9) & (artist of t) & (ASCII character 9) & (album of t)
+    end if
+  end tell
+end if
+return ""
+"""
+
+
+def parse_mac_now_playing(text: str) -> dict | None:
+    """The playing track first, else a paused one."""
+    rows = []
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 5 and parts[2].strip():
+            rows.append({"title": parts[2].strip(), "artist": parts[3].strip(), "album": parts[4].strip(),
+                         "app": parts[0].strip(), "playing": parts[1].strip() == "playing"})
+    rows.sort(key=lambda r: not r["playing"])
+    return rows[0] if rows else None
+
+
+def _now_playing_mac() -> dict | None:
+    lines = []
+    for app in _MAC_PLAYERS:
+        script = _NOW_PLAYING_APP.format(app=app, label=_MAC_PLAYER_NAMES[app])
+        try:
+            out = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log.info("now playing lookup in %s failed: %s", app, exc)
+            continue
+        if out.returncode:  # not installed, or the hub may not control it yet
+            log.info("now playing lookup in %s failed: %s", app, out.stderr.strip()[:200])
+        lines.append(out.stdout.strip())
+    return parse_mac_now_playing("\n".join(lines))
+
+
 def now_playing() -> dict | None:
-    """{title, artist, album, app} for what the PC is playing now (a paused track counts if nothing plays), or None."""
+    """{title, artist, album, app} for what the computer is playing now (a paused track counts if nothing plays), or None."""
+    if sys.platform == "darwin":
+        return _now_playing_mac()
     try:
         out = subprocess.run([_ps_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _NOW_PLAYING_PS],
                              capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW)
@@ -214,7 +263,7 @@ def build_page(workspace: Path, query: str = "", cache_dir: Path | None = None) 
     else:
         playing = now_playing()
         if not playing:
-            return {"error": "Nothing is playing on this PC, and no song was named.", "reason": "nothing_playing"}
+            return {"error": "Nothing is playing on this computer, and no song was named.", "reason": "nothing_playing"}
         card, source = {"title": playing["title"], "artist": playing["artist"], "album": playing["album"]}, f"playing in {playing['app'] or 'a player'}"
     if not card.get("title"):
         return {"error": "No song title. Ask Owner which song."}

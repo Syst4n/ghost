@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy } from 'lucide-react'
-import { hub } from '../lib/hub'
+import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { copyText } from '../lib/nativeActions'
 import { agentBot, type AgentKeys } from '../lib/agents'
@@ -80,7 +80,7 @@ export function AgentBridgeSettings() {
                 {agent === 'codex' && row.codexTimeout && <div className="tile-desc" style={{ marginTop: 6 }}>
                   So Codex can wait for a bot's answer, add this line under [mcp_servers.ghost-bots] in ~/.codex/config.toml: <code>{row.codexTimeout}</code>
                 </div>}
-                <small className="tile-desc">Server address: {row.url}. From another computer, use this PC's Tailscale address instead of 127.0.0.1.</small>
+                <small className="tile-desc">Server address: {row.url}. From another computer, use this {computerWord()}'s Tailscale address instead of 127.0.0.1.</small>
               </div>
             )}
           </div>

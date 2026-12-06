@@ -1,6 +1,7 @@
 /** Settings → Usage on the PC and the iPhone: which models the bots used, how many tokens, and what it cost.
  *  The hub adds it up from each bot's Hermes records (`/api/usage`); this file shapes it for both apps' bars. */
 import type { KeyCheck } from './providerKey'
+import { computerWord } from './hub'
 
 export interface UsageModel {
   model: string; name: string; provider: string; cost: number; input: number; output: number; sessions: number
@@ -26,7 +27,7 @@ export interface Usage {
 
 const PROVIDERS: Record<string, string> = {
   openrouter: 'OpenRouter', 'openai-codex': 'ChatGPT', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google',
-  google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', custom: 'This PC', ollama: 'This PC', zai: 'Z.ai', nous: 'Nous',
+  google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', get custom() { return `This ${computerWord()}` }, get ollama() { return `This ${computerWord()}` }, zai: 'Z.ai', nous: 'Nous',
 }
 const providerName = (slug: string) => PROVIDERS[slug] ?? slug
 

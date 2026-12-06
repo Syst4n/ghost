@@ -1,7 +1,7 @@
 import { copyText } from '../lib/nativeActions'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ClipboardCopy, ClipboardPaste, Globe, HelpCircle, Monitor, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
-import { hub } from '../lib/hub'
+import { hub, computerWord, pasteKeys, isMacDesktop } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import {
   isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
@@ -95,7 +95,7 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
   }
 
   return (
-    <Dialog title={`${botName}'s ${mode === 'desktop' ? 'PC' : 'browser'}`} onClose={onClose} wide>
+    <Dialog title={`${botName}'s ${mode === 'desktop' ? computerWord() : 'browser'}`} onClose={onClose} wide>
       <div className="takeover">
         <div className="takeover-bar">
           {mode === 'browser' && <>
@@ -113,10 +113,10 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
           <span className="takeover-tools">
             <button className="icon-btn ghost sm" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => zoomBy(1 / 1.25)}><ZoomOut size={15} /></button>
             <button className="icon-btn ghost sm" aria-label="Zoom in" disabled={zoom >= 4} onClick={() => zoomBy(1.25)}><ZoomIn size={15} /></button>
-            <button className="icon-btn ghost sm" aria-label="Paste from this PC" onClick={() => void navigator.clipboard.readText().then((text) => { if (text) link.current?.send({ t: 'text', text }) }, () => say('Use Ctrl+V in the picture to paste.'))}><ClipboardPaste size={15} /></button>
+            <button className="icon-btn ghost sm" aria-label={`Paste from this ${isMacDesktop() ? 'Mac' : 'PC'}`} onClick={() => void navigator.clipboard.readText().then((text) => { if (text) link.current?.send({ t: 'text', text }) }, () => say(`Use ${pasteKeys()} in the picture to paste.`))}><ClipboardPaste size={15} /></button>
             <button className="icon-btn ghost sm" aria-label="Copy the selected text" onClick={() => link.current?.send({ t: 'copy' })}><ClipboardCopy size={15} /></button>
             <button className="pill-btn sm ghost" onClick={() => { setZoom(1); setMode(mode === 'desktop' ? 'browser' : 'desktop') }}>
-              {mode === 'desktop' ? `${botName}'s browser` : 'Whole PC'}
+              {mode === 'desktop' ? `${botName}'s browser` : `Whole ${computerWord()}`}
             </button>
             <button className="icon-btn ghost sm" aria-label="How this works" aria-pressed={help} onClick={() => setHelp((h) => !h)}><HelpCircle size={15} /></button>
           </span>
@@ -132,8 +132,8 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
         )}
         {help && (
           <div className="takeover-help">
-            Click, scroll and type in the picture as usual; paste with Ctrl+V. Zoom with the buttons, Ctrl + wheel or a trackpad pinch.
-            {mode === 'desktop' ? ' This is your whole PC: every bot waits with its mouse and keyboard while you\'re here, but can still look at the screen.' : ` ${botName}'s browser runs without a window, so it only shows up here.`}
+            Click, scroll and type in the picture as usual; paste with {pasteKeys()}. Zoom with the buttons, Ctrl + wheel or a trackpad pinch.
+            {mode === 'desktop' ? ` This is your whole ${computerWord()}: every bot waits with its mouse and keyboard while you\'re here, but can still look at the screen.` : ` ${botName}'s browser runs without a window, so it only shows up here.`}
             {' '}After 2.5 minutes without input this pauses, so it doesn't keep streaming.
           </div>
         )}
@@ -168,7 +168,7 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
                 }} />
             </>
           ) : (
-            <div className="takeover-wait">{error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? 'Opening the PC\'s screen…' : 'Opening the bot\'s browser…')}</div>
+            <div className="takeover-wait">{error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? `Opening the ${computerWord()}'s screen…` : 'Opening the bot\'s browser…')}</div>
           )}
           {paused && (
             <div className="takeover-paused">
@@ -180,7 +180,7 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
         </div>
         {frame && error && <div className="takeover-note">{error}</div>}
         <div className="takeover-foot">
-          <small>{botName} waits while you're here. What you type goes straight to the {mode === 'desktop' ? 'PC' : 'page'}, not to the chat.</small>
+          <small>{botName} waits while you're here. What you type goes straight to the {mode === 'desktop' ? computerWord() : 'page'}, not to the chat.</small>
           <button className="pill-btn sm primary" onClick={done}>I'm done</button>
         </div>
       </div>

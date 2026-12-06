@@ -101,11 +101,25 @@ def test_failed_app_build_can_retry_after_merge():
     with patch.object(cu, "_run", side_effect=RuntimeError("Node failed to start")):
         result = cu.apply()
     assert not result["ok"] and cu.view()["retry"] and not cu.view()["available"], result
-    with patch.object(cu, "_run") as run:
+    with patch.object(cu, "_run") as run, patch.object(cu, "_mac_app") as mac_app:
         result = cu.apply()
     assert result["ok"] and not cu.view()["retry"], result
-    assert any(call.args[0] == ["pnpm", "build"] for call in run.call_args_list)
+    if sys.platform == "darwin":  # a Mac builds the whole app (its build runs `pnpm build` too)
+        mac_app.assert_called_once()
+    else:
+        assert any(call.args[0] == ["pnpm", "build"] for call in run.call_args_list)
     assert (friend / "notes.txt").read_text() == "my edit\n"
+
+
+def test_build_env_and_command_suit_the_tauri_cli():
+    assert cu._env()["CI"] == "true"  # "1" made `tauri build` stop with "invalid value '1' for '--ci'"
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("TAURI_SIGNING_PRIVATE_KEY", None)
+        command = cu.mac_build_command()
+    assert command[:5] == ["pnpm", "tauri", "build", "--bundles", "app"]
+    assert '"createUpdaterArtifacts": false' in command[-1]
+    with patch.dict(os.environ, {"TAURI_SIGNING_PRIVATE_KEY": "release-key"}):
+        assert "--config" not in cu.mac_build_command()
 
 
 if __name__ == "__main__":

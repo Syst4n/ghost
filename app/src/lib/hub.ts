@@ -30,7 +30,7 @@ export interface HermesEvent {
 }
 
 export type HubMessage =
-  | { type: 'hello'; hub: string; heartbeat?: boolean; links: { profile: string; state: string; detail: string }[] }
+  | { type: 'hello'; hub: string; heartbeat?: boolean; platform?: string; links: { profile: string; state: string; detail: string }[] }
   | { type: 'pong' }
   | { type: 'link'; profile: string; state: 'connecting' | 'connected' | 'error'; detail: string }
   | { type: 'event'; profile: string; event: HermesEvent }
@@ -73,6 +73,26 @@ export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS
 /** A Mac computer (not an iPad, which also says "Macintosh" but has touch). */
 export const isMacDesktop = () =>
   typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints < 2
+
+const PLATFORM_KEY = 'groove.hubPlatform'
+
+/** The computer the hub runs on ('darwin', 'win32', ...), from its hello; the last one seen until then. */
+export function hubPlatform(): string {
+  try {
+    const saved = localStorage.getItem(PLATFORM_KEY)
+    if (saved) return saved
+  } catch { /* storage off */ }
+  return isTauri() && isMacDesktop() ? 'darwin' : ''
+}
+
+/** True when the hub (the computer the bots live on) is a Mac. */
+export const hubIsMac = () => hubPlatform() === 'darwin'
+
+/** How to name the hub's computer in the UI: "Mac" or "PC". */
+export const computerWord = () => (hubIsMac() ? 'Mac' : 'PC')
+
+/** The paste shortcut on the computer the person is using now. */
+export const pasteKeys = () => (isMacDesktop() ? '⌘V' : 'Ctrl+V')
 
 const isHubPage = () => document.querySelector('meta[name="groove-hub"]') !== null
 export const isHostedHubPage = () => document.querySelector('meta[name="ghost-hosted"]') !== null
@@ -296,7 +316,10 @@ export class HubClient {
       }
       window.clearTimeout(response)
       missed = 0
-      if (msg.type === 'hello') heartbeat = msg.heartbeat === true
+      if (msg.type === 'hello') {
+        heartbeat = msg.heartbeat === true
+        if (msg.platform) try { localStorage.setItem(PLATFORM_KEY, msg.platform) } catch { /* storage off */ }
+      }
       if (msg.type === 'pong') return
       if (msg.type === 'result') {
         const p = this.pending.get(msg.id)

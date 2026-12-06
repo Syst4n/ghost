@@ -1,4 +1,4 @@
-"""Whole-PC take-over on Windows: a picture of the desktop out, Owner's mouse and keyboard in.
+"""Whole-PC take-over on Windows (a Mac hub uses desktop_mac.py, imported at the end): a picture of the desktop out, Owner's mouse and keyboard in.
 
 Only the standard library (ctypes, SendInput) plus Pillow's ImageGrab, which the hub already uses for photos.
 It works when the hub runs in Owner's signed-in Windows session (the watchdog task does); a locked screen or a
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 import time
 
 IS_WINDOWS = os.name == "nt"
@@ -90,7 +91,7 @@ CTRL, KEY_C = 0x11, 0x43
 def unavailable() -> str:
     """Why the whole PC can't be shown right now, or "" when it can."""
     if not IS_WINDOWS:
-        return "Whole-PC take-over works only when the hub runs on Windows."
+        return "Whole-computer take-over works only when the hub runs on Windows or a Mac."
     try:
         from PIL import ImageGrab  # noqa: F401
     except ImportError:
@@ -240,3 +241,10 @@ def copy_selection() -> str:
     _send(_key_input(CTRL), _key_input(KEY_C), _key_input(KEY_C, flags=KEYUP), _key_input(CTRL, flags=KEYUP))
     time.sleep(0.25)
     return clipboard_text()
+
+
+# A Mac hub uses the same functions built on macOS' own screen capture and CoreGraphics events (desktop_mac.py).
+if sys.platform == "darwin":  # pragma: no cover - macOS only
+    from .desktop_mac import (  # noqa: F401,E402,F811
+        clipboard_text, copy_selection, grab, key, mouse, on_desktop, screens, type_text, unavailable, virtual,
+    )
