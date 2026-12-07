@@ -78,8 +78,7 @@ then uses that sign-in.
 - **Quick Ask box:** press ⌥ Option + Space in any app. A slim bar opens over it: pick a bot (Settings › This Mac
   › Opens on sets which one it starts on), then type or click the mic and speak, and press Return (⌘ Return also
   opens the chat). Drop files on it or paste a screenshot with ⌘V to send them along. The answer arrives as a
-  notification. The bar stays up while you use other apps, so you can drag files to it from Finder; Esc, the
-  shortcut or sending puts it away. Change or turn off the shortcut in Settings › This Mac. The box is also under
+  notification. A click elsewhere puts it away, except a drag that brings files to it from Finder. Change or turn off the shortcut in Settings › This Mac. The box is also under
   File › Ask Ghost Bot… and in the menu-bar icon's menu.
 - **From other apps:** select text, then right-click › Services › **Ask Ghost Bot** to open the box with it. Select
   files in Finder, then Services › **Send to Ghost Bot**, or drop them on the Dock icon: they land in the open bot's

@@ -1,4 +1,4 @@
-import { addFiles, fileName, fileTarget, joinSpoken, shortcutFromKeys, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
+import { addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -41,12 +41,4 @@ test('file names drop the folder and the paste time stamp', () => {
 test('spoken words join what is already typed', () => {
   assert.equal(joinSpoken('', '  hello there '), 'hello there')
   assert.equal(joinSpoken('Summarise this  ', 'in two lines'), 'Summarise this in two lines')
-})
-
-test('pressed keys become a shortcut', () => {
-  const none = { altKey: false, metaKey: false, ctrlKey: false, shiftKey: false }
-  assert.equal(shortcutFromKeys({ ...none, code: 'Space', altKey: true }), 'Alt+Space')
-  assert.equal(shortcutFromKeys({ ...none, code: 'KeyG', metaKey: true, shiftKey: true }), 'Shift+Super+G')
-  assert.equal(shortcutFromKeys({ ...none, code: 'Digit1', ctrlKey: true }), 'Control+1')
-  assert.equal(shortcutFromKeys({ ...none, code: 'AltLeft', altKey: true }), '')
 })

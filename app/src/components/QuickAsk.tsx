@@ -1,7 +1,6 @@
 /**
  * Ask from anywhere (Mac): the small floating box the Ask shortcut opens over any app (app/src-tauri/src/quick_ask.rs).
- * It stays up when you click another app (so files can be dragged to it from Finder); Esc, the shortcut or sending
- * puts it away. It has no hub connection of its own: Send (or Return) hands the question to the main window, which sends it like
+ * It goes away when you click elsewhere, unless that click drags files to it. It has no hub connection of its own: Send (or Return) hands the question to the main window, which sends it like
  * a reply typed into a notification; the bot's answer arrives as a notification. ⌘Return also opens that bot's chat.
  *
  * Files and screenshots dropped on the box, or pictures pasted with ⌘V, go with the question. The bot list is the
@@ -11,7 +10,7 @@
  * (the arrow). Esc throws a recording away, and so does putting the box away.
  *
  * It is a slim bar, like Spotlight: one row, and the window grows with the question, the files and the bot list
- * (quick_ask_fit keeps its top edge where it is).
+ * (quick_ask_fit keeps its bottom edge where it is, so it grows upward).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -46,6 +45,7 @@ export function QuickAsk() {
   const [dropping, setDropping] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const fitNow = useRef(() => {})
   const typed = useRef(text)
   typed.current = text
 
@@ -88,6 +88,7 @@ export function QuickAsk() {
     const el = box.current
     if (!el) return
     const fit = () => void invoke('quick_ask_fit', { height: Math.ceil(el.getBoundingClientRect().height) }).catch(() => undefined)
+    fitNow.current = fit
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     fit()
@@ -113,7 +114,8 @@ export function QuickAsk() {
     setBots(got.bots)
     // Each opening offers the default bot from Settings, else the one asked last.
     setProfile(pickBot(got.bots, '', got.last))
-    window.setTimeout(() => field.current?.focus(), 0)
+    // The shell opens the window at its slim height; fit it to the bar again in case the bar differs.
+    window.setTimeout(() => { field.current?.focus(); fitNow.current() }, 0)
   }, [])
 
   useEffect(() => {
