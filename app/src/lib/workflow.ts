@@ -91,6 +91,14 @@ const KEEP_S = 48 * 3600
 const ANSWER_GRACE_S = 90
 const STALE_S = 45 * 60
 const MAX_DONE = 40
+/** A follow-up to the same lead this soon after its task's last activity (or while it still runs) joins that task. */
+const MERGE_GAP_S = 120
+/** Only older rows than this are skipped when building (speed): 48 h kept plus an hour for late answers. */
+const SCAN_S = KEEP_S + 3600
+/** The Canvas shows projects: three or more bots, or two bots with real work between them (Owner, 7 Dec: a lights
+ *  on/off or a one-to-one chat isn't a project). */
+export const PROJECT_MIN_BOTS = 3
+export const PAIR_MIN_STEPS = 6
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
 
 const short = (text: string, max: number) => {
@@ -258,16 +266,30 @@ function turnState(chat: ChatState | undefined, turn: Turn, events: FlowEvent[],
 }
 
 /** The task list for the canvas, newest first: tasks still running and the ones finished in the last two days. */
-export function buildTasks(bots: Bot[], chats: Record<string, ChatState | undefined>, now = Date.now() / 1000): FlowTask[] {
+export function buildTasks(bots: Bot[], chats: Record<string, ChatState | undefined>, now = Date.now() / 1000,
+  opts: { projectsOnly?: boolean } = {}): FlowTask[] {
   const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? p
   const known = new Set([...bots.map((b) => b.profile), ...Object.keys(chats)])
-  const itemsOf = (p: string) => chats[p]?.items ?? []
+  const isBot = new Set(bots.map((b) => b.profile))
+  // Only the recent part of each chat (a long chat's older rows are never read again), the same array for the
+  // whole build so row positions stay valid.
+  const recent = new Map<string, Item[]>()
+  const itemsOf = (p: string): Item[] => {
+    let list = recent.get(p)
+    if (list) return list
+    const all = chats[p]?.items ?? []
+    let from = all.length
+    while (from > 0 && ((all[from - 1]!.ts ?? now) >= now - SCAN_S)) from--
+    list = from > 0 ? all.slice(from) : all
+    recent.set(p, list)
+    return list
+  }
 
   // Hand-offs each bot made, to start live turns in teammates whose request isn't in their transcript yet.
   const sentTo = new Map<string, { ts: number; from: string; text: string }[]>()
   const requests = new Map<string, Item[]>()
-  for (const [p, chat] of Object.entries(chats)) {
-    for (const it of chat?.items ?? []) {
+  for (const p of Object.keys(chats)) {
+    for (const it of itemsOf(p)) {
       if (it.kind === 'meta' && it.variant === 'messaged' && it.bots?.[0] && it.ts) {
         const list = sentTo.get(it.bots[0]) ?? []
         list.push({ ts: it.ts, from: p, text: it.text ?? '' })
@@ -327,6 +349,9 @@ export function buildTasks(bots: Bot[], chats: Record<string, ChatState | undefi
     for (const root of list) {
       if (claimed.has(root) || root.kind === 'live') continue
       if ((root.ts ?? 0) < now - KEEP_S) continue
+      // A teammate's turn whose asking bot we can't see (its side not loaded): part of that bot's task, never a
+      // second copy of it. Only Claude, Codex or other outside askers start a task in a teammate.
+      if (root.kind === 'relay' && root.from && isBot.has(root.from)) continue
       // A relay turn nobody matched: the asking side isn't loaded, or it came from Claude/Codex.
       const origin = root.kind === 'you' ? 'you' : root.from ?? 'you'
       const nodes: FlowNode[] = []
@@ -427,10 +452,74 @@ export function buildTasks(bots: Bot[], chats: Record<string, ChatState | undefi
       })
     }
   }
-  tasks.sort((a, b) => b.startedAt - a.startedAt)
-  const active = tasks.filter((t) => isActive(t.state))
-  const done = tasks.filter((t) => !isActive(t.state)).slice(0, MAX_DONE)
+  const shared = mergeFollowUps(tasks).filter((t) => opts.projectsOnly === false || isProject(t))
+  shared.sort((a, b) => b.startedAt - a.startedAt)
+  const active = shared.filter((t) => isActive(t.state))
+  const done = shared.filter((t) => !isActive(t.state)).slice(0, MAX_DONE)
   return assignColors([...active, ...done].sort((a, b) => b.startedAt - a.startedAt))
+}
+
+/** Big enough for the Canvas: see PROJECT_MIN_BOTS. */
+export function isProject(task: FlowTask): boolean {
+  const bots = new Set(task.nodes.map((n) => n.profile)).size
+  return bots >= PROJECT_MIN_BOTS || (bots === 2 && task.steps >= PAIR_MIN_STEPS)
+}
+
+const RANK: Record<FlowState, number> = { 'needs-you': 5, working: 4, waiting: 3, failed: 2, stopped: 1, done: 0 }
+
+/**
+ * One task per piece of work: a message to the same lead while its task still runs, or right after it ended
+ * ("again", "also add…"), joins that task. Its bots are merged by place in the tree, so a teammate asked twice is
+ * one bubble with both rounds, not two copies of the same task.
+ */
+function mergeFollowUps(tasks: FlowTask[]): FlowTask[] {
+  const out: FlowTask[] = []
+  const lastOf = new Map<string, FlowTask>()
+  for (const task of [...tasks].sort((a, b) => a.startedAt - b.startedAt)) {
+    const prev = lastOf.get(task.lead)
+    if (prev && prev.origin === task.origin && task.startedAt <= (prev.endedAt ?? Infinity) + MERGE_GAP_S) {
+      joinInto(prev, task)
+      continue
+    }
+    out.push(task)
+    lastOf.set(task.lead, task)
+  }
+  return out
+}
+
+function joinInto(a: FlowTask, b: FlowTask) {
+  for (const node of b.nodes) {
+    const same = a.nodes.find((n) => n.key === node.key)
+    if (!same) { a.nodes.push(node); continue }
+    same.events = [...same.events, ...node.events]
+    same.steps += node.steps
+    same.state = node.state
+    same.now = node.now
+    same.endedAt = node.endedAt
+    same.startedAt = Math.min(same.startedAt ?? Infinity, node.startedAt ?? Infinity)
+    if (!Number.isFinite(same.startedAt)) same.startedAt = undefined
+  }
+  for (const link of b.links) {
+    const same = a.links.find((l) => l.from === link.from && l.to === link.to)
+    if (!same) { a.links.push(link); continue }
+    same.sent = [same.sent, link.sent].filter(Boolean).join('\n\n')
+    same.state = link.state
+    same.flow = link.flow
+    same.reply = link.reply ?? same.reply
+  }
+  a.steps += b.steps
+  a.asked = `${a.asked}\n\n${b.asked}`.trim()
+  a.updatedAt = Math.max(a.updatedAt, b.updatedAt)
+  const states = a.nodes.map((n) => n.state)
+  a.state = isActive(b.state) || states.some(isActive)
+    ? states.reduce<FlowState>((best, st) => (RANK[st] > RANK[best] ? st : best), 'done')
+    : b.state
+  a.endedAt = isActive(a.state) ? undefined : Math.max(a.endedAt ?? 0, b.endedAt ?? 0) || b.endedAt
+  if (b.progress && isActive(b.state)) a.progress = b.progress
+  else if (a.nodes.length > 1) {
+    const done = a.nodes.filter((n) => !isActive(n.state)).length
+    a.progress = { done, total: a.nodes.length, label: `${done} of ${a.nodes.length} bots done` }
+  }
 }
 
 /** Colours already given out in this app session, so a running task keeps its colour when an older one ends. */

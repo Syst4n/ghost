@@ -55,7 +55,9 @@ pub struct QuickAskSettings {
 
 impl Default for QuickAskSettings {
     fn default() -> Self {
-        Self { shortcut: DEFAULT_SHORTCUT.into(), enabled: true, default_bot: String::new(), answer_in_box: false }
+        // Off until it is switched on in Settings on Windows (Owner, 7 Dec 2026): Alt+Space is Windows' own window
+        // menu, and the box copies the selection with Ctrl+C in the app in front. On a Mac it starts on.
+        Self { shortcut: DEFAULT_SHORTCUT.into(), enabled: !cfg!(windows), default_bot: String::new(), answer_in_box: false }
     }
 }
 
