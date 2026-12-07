@@ -6,7 +6,7 @@ import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
 import { TakeoverDialog } from './Takeover'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '../lib/takeover'
-import { connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
+import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
 import { VaultAddDialog } from './Vault'
 
 const DONE: Record<SecureAsk['status'], string> = { open: '', sent: 'Sent to the bot', skipped: 'Skipped', withdrawn: 'No longer needed' }
@@ -214,6 +214,66 @@ function LoginCardView({ card }: { card: SignInCard }) {
     </form>
   )
 }
+/** A page in the bot's browser wants a code sent to you by text or email (botctl code): a 2-step sign-in or a bank's
+ *  3-D Secure check. You type it here, the hub types it into the page (or the bank's box inside it) and presses Enter. */
+function CodeCardView({ card }: { card: SignInCard }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const finish = (updated: SignInCard, message: string) => {
+    useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+    void useGroove.getState().send(card.profile, message)
+  }
+  const submit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ error?: string }>('/api/vault/code', { id: card.id, code })
+      if (out.error) throw new Error(out.error)
+      setCode('')
+      const updated = { ...card, done: 'done' as const }
+      finish(updated, CODE_DONE(updated))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const skip = () => {
+    void hub.rest('/api/vault/code', { id: card.id, skip: true }).catch(() => {})
+    finish({ ...card, done: 'skipped' }, CODE_SKIPPED)
+  }
+  return (
+    <form className={`secure-card${card.done ? ' done' : ''}`} autoComplete="off"
+      onSubmit={(e) => { e.preventDefault(); if (!busy && code.trim()) void submit() }}>
+      <div className="secure-head">
+        <span className="secure-icon"><KeyRound size={16} /></span>
+        <div className="secure-title">
+          <strong>{card.done === 'done' ? `Code sent to ${site}` : card.done ? 'Code skipped' : `Enter the code for ${site}`}</strong>
+          <small>{card.done === 'done' ? `${name} carries on.` : card.done ? `${name} carries on without it.`
+            : `${card.reason ? `${card.reason}. ` : ''}Type the code you got and it goes straight into ${name}'s page. ${name} never sees it.`}</small>
+          {error && <small className="secure-error">{error}</small>}
+        </div>
+      </div>
+      {!card.done && (
+        <>
+          <label className="secure-field">
+            <span>Code</span>
+            <input className="field" type="text" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} autoFocus
+              maxLength={12} value={code} onChange={(e) => setCode(e.target.value)} />
+          </label>
+          <div className="secure-actions">
+            <button type="button" className="pill-btn sm ghost" disabled={busy} onClick={skip}>Skip</button>
+            <button type="submit" className="pill-btn sm primary" disabled={busy || !code.trim()}>{busy ? 'Sending…' : 'Send code'}</button>
+          </div>
+        </>
+      )}
+    </form>
+  )
+}
 /** A bot is at a checkout and asks to use your saved card there. Allow gives it that card for this one site; the
  *  card number is filled by the vault on your PC and never reaches the bot or the chat. */
 function PayCardView({ card }: { card: SignInCard }) {
@@ -262,6 +322,7 @@ function PayCardView({ card }: { card: SignInCard }) {
 export function SignInCardView({ card }: { card: SignInCard }) {
   if (card.kind === 'pay') return <PayCardView card={card} />
   if (card.kind === 'login') return <LoginCardView card={card} />
+  if (card.kind === 'code') return <CodeCardView card={card} />
   if (card.kind === 'takeover') return <TakeoverCardView card={card} />
   if (card.kind === 'save-login') return <SaveLoginCardView card={card} />
   return <ConnectorSignIn card={card} />
