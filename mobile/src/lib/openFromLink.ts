@@ -1,0 +1,20 @@
+/**
+ * Links from Siri, widgets and Control Center open a bot's chat the same way: close whatever sheet is open, back to
+ * the home list, then open the chat like a tap on the bot would (see open-chat.tsx for why).
+ */
+import { router } from 'expo-router'
+import { useGroove } from './store'
+
+/** Let the sheets finish closing before the chat slides in. */
+const AFTER_DISMISS_MS = 350
+
+export function openChatFromLink(profile: string, then?: () => void): void {
+  if (router.canDismiss()) router.dismissAll()
+  else router.replace('/')
+  if (!profile) return
+  setTimeout(() => {
+    useGroove.getState().openChat(profile)
+    router.push({ pathname: '/chat/[profile]', params: { profile } })
+    then?.()
+  }, AFTER_DISMISS_MS)
+}

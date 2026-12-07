@@ -76,14 +76,33 @@ export function useVoiceRecording(profile: string, onAudio: (audio: Blob, sendNo
   const active = useRef<Recorder | null>(null)
   const generation = useRef(0)
   const busy = useRef(false)
+  const starting = useRef(false)
   const finish = async (mode: 'stop' | 'send' | 'cancel') => {
     const recorder = active.current
-    if (!recorder) return
+    if (!recorder) {
+      // Put away while the mic is still starting: that recording must never begin unseen.
+      if (mode === 'cancel' && starting.current) {
+        generation.current++
+        starting.current = false
+        busy.current = false
+        setStatus('idle')
+      }
+      return
+    }
     active.current = null
+    if (mode === 'cancel') {
+      // Thrown away: free the mic at once for the next press (hold to talk right after closing the Ask box was
+      // lost while this waited); the recorder winds down on its own, which a hidden window can make slow.
+      generation.current++
+      busy.current = false
+      setStatus('idle')
+      void recorder.finish(true).catch(() => {})
+      return
+    }
     const own = generation.current
-    setStatus(mode === 'cancel' ? 'idle' : 'transcribing')
+    setStatus('transcribing')
     try {
-      const data = await recorder.finish(mode === 'cancel')
+      const data = await recorder.finish(false)
       if (generation.current === own && data && data.size >= 1200) await onAudio(data, mode === 'send')
     } catch (error) {
       if (generation.current === own) onError(String(error))
@@ -97,6 +116,7 @@ export function useVoiceRecording(profile: string, onAudio: (audio: Blob, sendNo
   useEffect(() => {
     setStatus('idle')
     busy.current = false
+    starting.current = false
     return () => {
       generation.current++
       const recorder = active.current
@@ -122,6 +142,7 @@ export function useVoiceRecording(profile: string, onAudio: (audio: Blob, sendNo
   const start = async () => {
     if (busy.current) return
     busy.current = true
+    starting.current = true
     setStatus('starting')
     const own = generation.current
     try {
@@ -130,12 +151,14 @@ export function useVoiceRecording(profile: string, onAudio: (audio: Blob, sendNo
         await recorder.finish(true)
         return
       }
+      starting.current = false
       active.current = recorder
       setLevel(0)
       setSeconds(0)
       setStatus('recording')
     } catch (error) {
       if (generation.current === own) {
+        starting.current = false
         busy.current = false
         setStatus('idle')
         onError(String(error))

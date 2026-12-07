@@ -49,6 +49,15 @@ def test_a_failed_install_is_reported_not_raised():
     assert status["error"] == "no network" and status["installed"] == []
 
 
+def test_mlx_whisper_goes_in_without_its_dependencies():
+    with patch.dict(addons.ADDONS, {"mlx": "mlx==0.32.5", "mlx_whisper": "mlx-whisper==0.4.3"}):
+        batches = addons.pip_batches(["yaml", "mlx", "mlx_whisper"])
+    assert batches == [(["PyYAML==6.0.3", "mlx==0.32.5"], []), (["mlx-whisper==0.4.3"], ["--no-deps"])]
+    with patch.dict(addons.ADDONS, {"mlx_whisper": "mlx-whisper==0.4.3"}):
+        assert addons.pip_batches(["mlx_whisper"]) == [(["mlx-whisper==0.4.3"], ["--no-deps"])]
+    assert addons.pip_batches(["yaml"]) == [(["PyYAML==6.0.3"], [])]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

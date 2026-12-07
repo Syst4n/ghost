@@ -1,0 +1,153 @@
+/**
+ * The pieces of the Ask box (QuickAsk.tsx): bot pictures and the bot list, file chips, the copied-item chip, the
+ * recording strip and the answer panel.
+ */
+import { useEffect, useRef } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { Clipboard, Copy, FileText, MessageSquare, Square, TextQuote, X } from 'lucide-react'
+import { fileName, type QuickBot } from '../lib/quickAsk'
+import type { BoxAnswer } from '../lib/boxAnswer'
+
+/** Bars in the recording level meter. */
+const METER_BARS = 18
+/** How much of a copied text the chip shows. */
+const COPIED_PREVIEW = 48
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
+export function BotPicture({ bot, size }: { bot: QuickBot | undefined; size: number }) {
+  if (!bot?.picture) return <span className="quick-ask-picture blank" style={{ width: size, height: size }} />
+  return <img className="quick-ask-picture" src={bot.picture} width={size} height={size} alt="" draggable={false} />
+}
+
+/** The bots to pick from: all of them, or the ones an "@name" fits (the first is picked by Return or Tab). */
+export function BotList({ bots, chosen, hint, onChoose }: {
+  bots: QuickBot[]; chosen: string; hint?: string; onChoose: (profile: string) => void
+}) {
+  return (
+    <div className="quick-ask-list" role="listbox" aria-label="Bots">
+      {bots.map((b, i) => (
+        <button key={b.profile} role="option" aria-selected={b.profile === chosen}
+          className={`quick-ask-option${b.profile === chosen ? ' chosen' : ''}`} onClick={() => onChoose(b.profile)}>
+          <BotPicture bot={b} size={26} />
+          <span>{b.name}</span>
+          {hint && i === 0 ? <kbd className="quick-ask-key">{hint}</kbd> : i < 9 && !hint ? <kbd className="quick-ask-key">{i + 1}</kbd> : null}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function FileChips({ files, onRemove }: { files: string[]; onRemove: (path: string) => void }) {
+  return (
+    <div className="quick-ask-files">
+      {files.map((path) => (
+        <span key={path} className="quick-ask-file">
+          <FileText size={13} />
+          <span>{fileName(path)}</span>
+          <button onClick={() => onRemove(path)} aria-label={`Remove ${fileName(path)}`}><X size={12} /></button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+export interface Copied { id: number; text?: string | null; picture?: string | null }
+
+/** Something copied in the last minute: tap to add it to the question, × to leave it. */
+export function CopiedChip({ copied, onUse, onDismiss }: { copied: Copied; onUse: () => void; onDismiss: () => void }) {
+  const label = copied.text
+    ? `“${copied.text.replace(/\s+/g, ' ').slice(0, COPIED_PREVIEW)}${copied.text.length > COPIED_PREVIEW ? '…' : ''}”`
+    : 'the picture you copied'
+  return (
+    <div className="quick-ask-copied">
+      <button className="quick-ask-copied-use" onClick={onUse} title="Add what you copied to the question">
+        <Clipboard size={13} />
+        <span>Add {label}</span>
+      </button>
+      <button className="quick-ask-copied-x" onClick={onDismiss} aria-label="Don't add what you copied"><X size={12} /></button>
+    </div>
+  )
+}
+
+/** The text that was selected when the shortcut opened the box: it goes with the question; × leaves it out. */
+export function SelectedChip({ text, onRemove }: { text: string; onRemove: () => void }) {
+  const flat = text.replace(/\s+/g, ' ')
+  return (
+    <div className="quick-ask-copied quick-ask-selected" title={text.slice(0, 600)}>
+      <span className="quick-ask-selected-text">
+        <TextQuote size={13} />
+        <span>“{flat.slice(0, COPIED_PREVIEW)}{flat.length > COPIED_PREVIEW ? '…' : ''}”</span>
+      </span>
+      <button className="quick-ask-copied-x" onClick={onRemove} aria-label="Leave the selected text out"><X size={12} /></button>
+    </div>
+  )
+}
+
+/** Selected text can't be read yet: one line to ask macOS for Accessibility, or hide this for good. */
+export function SelectionHint({ onAllow, onHide }: { onAllow: () => void; onHide: () => void }) {
+  return (
+    <div className="quick-ask-hint">
+      <span>Ask about text you select: allow Ghost Bot in Accessibility.</span>
+      <button onClick={onAllow}>Allow</button>
+      <button className="quick-ask-copied-x" onClick={onHide} aria-label="Hide this"><X size={12} /></button>
+    </div>
+  )
+}
+
+/** Recording: takes the field's place in the row. */
+export function VoiceStrip({ status, seconds, level, stopKeys, onStop }: {
+  status: string; seconds: number; level: number; stopKeys: string; onStop: () => void
+}) {
+  return (
+    <div className="quick-ask-voice" role="status">
+      <span className="quick-ask-voice-label">{status === 'recording' ? `Listening… ${clock(seconds)}` : 'Writing it down…'}</span>
+      <span className="quick-ask-meter" aria-hidden="true">
+        {Array.from({ length: METER_BARS }, (_, i) => (
+          <i key={i} style={{ transform: `scaleY(${0.2 + level * (0.4 + ((i * 7) % 11) / 14)})` }} />
+        ))}
+      </span>
+      <button className="quick-ask-icon" onClick={onStop} disabled={status !== 'recording'}
+        aria-label="Stop and edit the text" title={`Stop and put the words in the box to edit (${stopKeys})`}>
+        {status === 'transcribing' ? <span className="spinner sm" /> : <Square size={12} fill="currentColor" />}
+      </button>
+    </div>
+  )
+}
+
+/** The bot's answer, streaming in (Settings › Show answers in the box). */
+export function AnswerPanel({ answer, bot, onOpenChat }: { answer: BoxAnswer; bot: QuickBot | undefined; onOpenChat: () => void }) {
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = body.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [answer.text])
+  const state = answer.error ? 'Not answered' : answer.done ? '' : answer.text ? 'Answering…' : 'Thinking…'
+  return (
+    <section className="quick-ask-answer" aria-live="polite" aria-label={`${bot?.name ?? 'The bot'}'s answer`}>
+      <header>
+        <BotPicture bot={bot} size={20} />
+        <span className="quick-ask-answer-name">{bot?.name ?? answer.profile}</span>
+        {state && <span className="quick-ask-answer-state">{state}</span>}
+        <span className="quick-ask-answer-actions">
+          {answer.text && (
+            <button className="quick-ask-text-btn" onClick={() => void navigator.clipboard.writeText(answer.text)} title="Copy the answer">
+              <Copy size={13} />
+            </button>
+          )}
+          <button className="quick-ask-text-btn" onClick={onOpenChat} title="Open this chat in Ghost Bot">
+            <MessageSquare size={13} /> Open in chat
+          </button>
+        </span>
+      </header>
+      {(answer.text || answer.error || answer.needsChat) && (
+        <div className="quick-ask-answer-body" ref={body}>
+          {answer.text && <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer.text}</ReactMarkdown>}
+          {answer.needsChat && <p className="quick-ask-answer-note">The bot needs you in the chat (an approval or the computer).</p>}
+          {answer.error && <p className="quick-ask-error">{answer.error}</p>}
+        </div>
+      )}
+    </section>
+  )
+}

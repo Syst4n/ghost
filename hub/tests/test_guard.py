@@ -194,6 +194,40 @@ def handoff_cases() -> int:
     return failed
 
 
+def hermes_home_cases() -> int:
+    """The guard reads bots' transcripts from the hub's Hermes install, not a guessed default (~/.hermes)."""
+    import os
+    failed = 0
+    keys = ("GROOVE_HERMES_ROOT", "HERMES_HOME", "LOCALAPPDATA")
+    old = {key: os.environ.get(key) for key in keys}
+
+    def check(name, env, profile, expected):
+        nonlocal failed
+        for key in keys:
+            os.environ.pop(key, None)
+        os.environ.update(env)
+        got = guard._hermes_home(profile)
+        if got != Path(expected):
+            failed += 1
+            print(f"FAIL Hermes home: {name}: expected {expected}, got {got}")
+
+    try:
+        check("install from HERMES_HOME", {"HERMES_HOME": "/x/GhostHermes"}, "lead", "/x/GhostHermes/profiles/lead")
+        check("default bot from HERMES_HOME", {"HERMES_HOME": "/x/GhostHermes"}, "default", "/x/GhostHermes")
+        check("hook run inside another bot", {"HERMES_HOME": "/x/GhostHermes/profiles/pace"}, "lead",
+              "/x/GhostHermes/profiles/lead")
+        check("hook run inside the same bot", {"HERMES_HOME": "/x/GhostHermes/profiles/lead"}, "lead",
+              "/x/GhostHermes/profiles/lead")
+        check("explicit root wins", {"GROOVE_HERMES_ROOT": "/r", "HERMES_HOME": "/x/GhostHermes"}, "lead", "/r/profiles/lead")
+        check("Windows default", {"LOCALAPPDATA": "/w/AppData/Local"}, "lead", "/w/AppData/Local/hermes/profiles/lead")
+        check("Mac default", {}, "", Path.home() / ".hermes")
+    finally:
+        for key, value in old.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+    print(f"Hermes home checks: {'pass' if not failed else f'{failed} failed'}")
+    return failed
+
+
 def main() -> int:
     failed = 0
     for tool, args, expected in CASES:
@@ -204,6 +238,7 @@ def main() -> int:
             print(f"FAIL {tool}: expected {expected}, got {got} for {str(args)[:80]}")
     failed += takeover_cases()
     failed += handoff_cases()
+    failed += hermes_home_cases()
     assert "hunter2" not in guard.redact('type("#password", "x"); password = "hunter2"')
     print(f"{len(CASES) - failed}/{len(CASES)} guard cases pass")
     return 1 if failed else 0

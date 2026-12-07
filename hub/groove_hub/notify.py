@@ -363,7 +363,8 @@ class Notifier:
         self.presence[ws] = {
             "device": str(info.get("device") or "web")[:20], "visible": bool(info.get("visible")),
             "focused": bool(info.get("focused")), "profile": str(info.get("profile") or ""),
-            "view": str(info.get("view") or ""), "pushEndpoint": str(info.get("pushEndpoint") or "")[:4096],
+            "view": str(info.get("view") or ""), "box": str(info.get("box") or "")[:120],
+            "pushEndpoint": str(info.get("pushEndpoint") or "")[:4096],
             "seen": time.time(),
         }
 
@@ -372,6 +373,13 @@ class Notifier:
 
     def _desktop_focused(self) -> bool:
         return any(p["device"] == "desktop" and p["focused"] and p["visible"] for p in self.presence.values())
+
+    def _in_ask_box(self, profile: str) -> bool:
+        """The desktop app's Ask box is showing this bot's answer (Settings > "Answers in the box"): it is already on
+        screen, so no other alert is sent for it."""
+        now = time.time()
+        return any(p["device"] == "desktop" and p.get("box") == profile and now - p.get("seen", 0) < PHONE_FRESH_S
+                   for p in self.presence.values())
 
     def _active_device(self) -> str:
         """The client the owner is using right now (fresh, visible, foreground), or '' (Owner, 28 Nov 2026: while one
@@ -394,7 +402,7 @@ class Notifier:
         for p in self.presence.values():
             age = round(now - p.get("seen", 0), 1)
             out.append({"device": p.get("device"), "visible": p.get("visible"), "focused": p.get("focused"),
-                        "view": p.get("view"), "profile": p.get("profile"), "ageS": age,
+                        "view": p.get("view"), "profile": p.get("profile"), "box": p.get("box"), "ageS": age,
                         "fresh": age < PHONE_FRESH_S, "hasPush": bool(p.get("pushEndpoint"))})
         return out
 
@@ -485,7 +493,9 @@ class Notifier:
             # While the owner is actively using one device, the in-app banner there is enough: no Windows toast, push
             # or ntfy to any device (Owner, 28 Nov 2026: don't double-notify the devices he isn't on either).
             active = self._active_device()
-            if active:
+            if self._in_ask_box(profile):
+                record["sent"].append("quiet (answer shown in the Ask box)")
+            elif active:
                 record["sent"].append(f"quiet ({active} in use)")
             else:
                 if DESKTOP and self.store.data.get("desktop", True):

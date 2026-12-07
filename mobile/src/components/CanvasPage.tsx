@@ -26,7 +26,7 @@ import { FEED_ROW, HEAD_H, LABEL_H, layoutCanvas, type Placed, type Wire } from 
 import { ACTIVITY, duration, eventLine, isActive, latestEvents, STATE_LABEL, tasksByBot, type FlowNode, type FlowTask } from '@shared/lib/workflow'
 import { TaggedText } from './Markdown'
 import { useGroove } from '../lib/store'
-import { useFlows } from '../lib/flows'
+import { setCanvasShowing, useFlows } from '../lib/flows'
 import { haptic } from '../lib/haptics'
 import { shortWhen } from '../lib/when'
 import { Avatar } from './Avatar'
@@ -260,6 +260,9 @@ function Feed({ task, x, y, width, name, bot }: { task: FlowTask; x: number; y: 
 
 /** At most this many activity lines under a running task. */
 const FEED_MAX = 2
+/** Finished tasks drawn at first, and how many more each tap adds. */
+const DONE_FIRST = 8
+const DONE_STEP = 16
 
 export function CanvasPage({ active }: { active: boolean }) {
   const s = useStyles()
@@ -276,6 +279,9 @@ export function CanvasPage({ active }: { active: boolean }) {
 
   // Looking at the Canvas reads its new tasks (the number on the tab goes).
   useEffect(() => { if (active) markSeen() }, [active, tasks, markSeen])
+  useEffect(() => { setCanvasShowing(active); return () => setCanvasShowing(false) }, [active])
+  // The finished list is drawn a few rows at a time.
+  const [doneCount, setDoneCount] = useState(DONE_FIRST)
 
   const bottomPad = Math.max(insets.bottom, 12) + BAR_H + 24
   const visible = useMemo(() => bots.filter((b) => !b.hidden).map((b) => b.profile), [bots])
@@ -352,7 +358,7 @@ export function CanvasPage({ active }: { active: boolean }) {
             {finished.length > 0 && (
               <View style={s.done} onLayout={(e) => setListY(e.nativeEvent.layout.y)}>
                 <Text style={s.doneHead}>Completed</Text>
-                {finished.map((t) => {
+                {finished.slice(0, doneCount).map((t) => {
                   const others = [...new Set(t.nodes.map((n) => n.profile))].filter((p) => p !== t.lead)
                   return (
                     <PressScale key={t.id} onPress={() => openDetail({ task: t.id })} style={s.doneRow} accessibilityRole="button">
@@ -369,6 +375,12 @@ export function CanvasPage({ active }: { active: boolean }) {
                     </PressScale>
                   )
                 })}
+                {finished.length > DONE_FIRST && (
+                  <Pressable onPress={() => { haptic('selection'); setDoneCount((n) => (n >= finished.length ? DONE_FIRST : n + DONE_STEP)) }}
+                    style={s.moreRow} accessibilityRole="button">
+                    <Text style={s.moreText}>{doneCount >= finished.length ? 'Show less' : `Show ${Math.min(DONE_STEP, finished.length - doneCount)} more`}</Text>
+                  </Pressable>
+                )}
               </View>
             )}
           </ScrollView>
@@ -413,6 +425,8 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   liveDot: { width: 7, height: 7, borderRadius: 4 },
   empty: { textAlign: 'center', marginTop: 80, fontSize: 15 },
   done: { paddingHorizontal: 16, paddingTop: 8, gap: 2 },
+  moreRow: { paddingVertical: 12, alignItems: 'center' },
+  moreText: { color: colors.link, fontSize: 15, fontWeight: '500' },
   doneHead: { color: colors.text3, fontSize: 13, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, paddingBottom: 6 },
   doneRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   doneStripe: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
