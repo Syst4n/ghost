@@ -134,6 +134,11 @@ export default function Settings() {
         <Row title="Usage and costs" subtitle="Which models your bots used and what they cost." onPress={() => router.push('/usage')} />
       </Card>
 
+      <Label>Connectors and plugins</Label>
+      <Card>
+        <Row title="Connectors & Plugins" subtitle="Apps and tools your bots can use." onPress={() => router.push('/connect-apps')} />
+      </Card>
+
       <Label>Privacy and security</Label>
       <Card>
         <Row title="Vault" subtitle="Logins, cards and contact info your bots can use." onPress={() => router.push('/vault')} />

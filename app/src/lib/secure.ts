@@ -74,7 +74,7 @@ export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { co
  * kind "takeover" (botctl takeover): the bot wants him to drive its browser himself for a step (see takeover.ts).
  */
 export interface SignInCard {
-  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
+  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login' | 'code'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
   site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped'
   /** kind "pay" (botctl pay): the saved card's label, and the vault handle the bot got after Allow. */
   label?: string; handle?: string
@@ -89,7 +89,11 @@ export const payAllowed = (card: SignInCard) =>
   `Allowed: use my card on ${card.site} for ${card.reason}. Run botctl fill-card --site ${card.site} on the checkout page (not the browser vault tool), press pay once and tell me the result.`
 /** What the bot is told after Owner fills (or skips) its sign-in card. The login itself never goes in the chat. */
 export const LOGIN_DONE = (card: SignInCard) =>
-  `I typed my login into ${card.site ?? 'the sign-in page'} for you and it was sent. Check the page and carry on. If it asks for a code or a confirmation, send me a take-over card for that step.`
+  `I typed my login into ${card.site ?? 'the sign-in page'} for you and it was sent. Check the page and carry on. If it asks for a code sent to me, use botctl code; for anything else, send me a take-over card for that step.`
+/** What the bot is told after Owner types (or skips) a code on its code card (botctl code). The code never goes in the chat. */
+export const CODE_DONE = (card: SignInCard) =>
+  `I typed the code into ${card.site ?? 'the page'} for you and it was sent. Check the page and carry on.`
+export const CODE_SKIPPED = 'Skip the code for now. Leave the page as it is and tell me what is left.'
 export const LOGIN_SKIPPED = 'Skip the sign-in for now. Carry on without it and tell me what you could not do.'
 export const PAY_DENIED = 'Not now: do not pay. Leave the order as it is and tell me what is left.'
 

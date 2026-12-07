@@ -74,8 +74,12 @@ export interface UserItem extends BaseItem {
   kind: 'user'
   text: string
   pending?: boolean
-  /** Sent while the bot was still answering and added to that answer as it ran (Hermes session.steer). */
+  /** Sent while the bot was still answering and added to that answer as it ran (Hermes session.redirect /
+   *  steer). Shown as "Added to the answer in progress" only until that answer ends. */
   steered?: boolean
+  /** This device handed it to a running answer and has not yet seen it in the PC's transcript. If the answer
+   *  ends without it (Hermes kept it for later and dropped it), the app sends it again as a normal message. */
+  steerSent?: boolean
   reply?: ReplyRef
   attachments?: Attachment[]
   images?: string[]
@@ -191,6 +195,11 @@ export interface ChatState {
   activity?: string
   /** The bot's own task list for the running turn (Hermes todo tool), shown as live steps. */
   todos?: { text: string; status: string }[]
+  /** Paged history (hub history_pages.py): stored rows before the ones loaded, how many rows are loaded, and
+   *  whether an older page is on its way. */
+  older?: number
+  rawRows?: number
+  loadingOlder?: boolean
 }
 
 export interface Reaction {
