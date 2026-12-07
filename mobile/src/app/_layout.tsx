@@ -72,6 +72,7 @@ function Navigation() {
               <Stack.Screen name="memory-page" options={{ title: 'Memory page', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               {/* The bots' own conversation is a page that slides in, like a chat (read-only), not a sheet. */}
               <Stack.Screen name="relay" options={{ title: 'Bot conversation', headerShown: false }} />
+              <Stack.Screen name="canvas-detail" options={{ title: 'Canvas', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="shortcut-done" options={{ headerShown: false, animation: 'none', presentation: 'transparentModal' }} />
               <Stack.Screen name="open-chat" options={{ headerShown: false, animation: 'none' }} />
               <Stack.Screen name="viewer" options={{ title: 'File', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />

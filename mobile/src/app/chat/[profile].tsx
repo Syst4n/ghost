@@ -29,9 +29,9 @@ import { size, useColors, themedStyles } from '../../theme'
 type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
 
 /** Same visibility rules as the PC transcript: silent replies hidden, replies shown whole, tool calls grouped. */
-function rowsFor(items: Item[], deleted?: Record<string, true>): Row[] {
+function rowsFor(items: Item[], deleted?: Record<string, true>, working = false): Row[] {
   const kept: Item[] = []
-  for (const it of foldRelays(items)) {
+  for (const it of foldRelays(items, working)) {
     if (deleted && (it.kind === 'user' || it.kind === 'assistant' || it.kind === 'incoming') && !(it.kind === 'assistant' && it.streaming) &&
       deleted[messageKey(it.kind === 'user' ? 'user' : 'assistant', it.text)]) continue
     if ((it.kind === 'assistant' || it.kind === 'incoming') && isSilent(it.text)) continue
@@ -102,9 +102,9 @@ export default function Chat() {
   const busy = chat?.status === 'sending' || chat?.status === 'thinking' || chat?.status === 'streaming'
   // The thinking dots are the last row (not a list footer) so the list scrolls them into view.
   const rows = useMemo(() => {
-    const list = placeSignIns(rowsFor(chat?.items ?? [], deleted), signins, profile)
+    const list = placeSignIns(rowsFor(chat?.items ?? [], deleted, !!chat && chat.status !== 'idle' && chat.status !== 'opening'), signins, profile)
     return busy ? [...list, { kind: 'status' as const, id: '~status' }] : list
-  }, [chat?.items, busy, deleted, signins, profile])
+  }, [chat?.items, chat?.status, busy, deleted, signins, profile])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()

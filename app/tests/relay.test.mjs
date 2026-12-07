@@ -14,7 +14,7 @@ registerHooks({
   },
 })
 
-const { applyEvent, foldRelays, groupSteps, itemsFromHistory, mergeInterim, previewDetailsOf } = await import('../src/lib/chat.ts')
+const { applyEvent, foldRelays, groupSteps, itemsFromHistory, mergeInterim, previewDetailsOf, reconcile } = await import('../src/lib/chat.ts')
 const { relayLines } = await import('../src/lib/relay.ts')
 
 const user = (content, timestamp, display_kind) => ({ role: 'user', content, timestamp, display_kind })
@@ -89,7 +89,43 @@ test('live tool completions record delivery IDs for a later result', () => {
   event('tool.start', { tool_name: 'message_agent', tool_call_id: 'call', args: { target: 'luma', message: 'Check the devices.' } })
   event('tool.complete', { tool_call_id: 'call', result: '{"status":"queued","delivery_id":"one","to":"@luma"}' })
   event('agent.terminal.output', { chunk: '{"outcome":"@luma answered.","reply":"Verified.","delivery_id":"one"}' })
-  assert.deepEqual(replies(chat.items), ['Verified.'])
+  // The answer is linked from the "message from" line, not shown as a reply, while the asking bot is woken with it.
+  assert.deepEqual(replies(chat.items), [])
+  assert.equal(chat.items.filter((i) => i.kind === 'incoming').length, 1)
+})
+
+test("a teammate's answer never flashes in the asking bot's chat before its summary (Owner, 7 Dec 2026)", () => {
+  let chat = { profile: 'annatar', loaded: true, items: [], status: 'idle', thinking: false, deliveries: {} }
+  const seen = []
+  const event = (type, payload) => {
+    chat = applyEvent(chat, { type, payload })
+    seen.push(foldRelays(chat.items, chat.status !== 'idle').filter((i) => i.kind === 'assistant').map((i) => i.text))
+  }
+  event('message.start', {})
+  event('tool.start', { tool_name: 'message_agent', tool_call_id: 'call', args: { target: 'luma', message: 'Check the devices.' } })
+  event('tool.complete', { tool_call_id: 'call', result: '{"status":"queued","delivery_id":"one","to":"@luma"}' })
+  event('message.complete', { text: 'I asked Luma.' })
+  event('agent.terminal.output', { chunk: '{"outcome":"@luma answered.","reply":"Lights are off.","delivery_id":"one"}' })
+  // A reload after the first turn, before the transcript has the answer, keeps it (no vanish and come back).
+  chat = { ...chat, items: reconcile(chat.items, chat.items.filter((i) => i.kind !== 'incoming' && !(i.kind === 'meta' && i.variant === 'message-from'))) }
+  assert.equal(chat.items.filter((i) => i.kind === 'incoming').length, 1)
+  event('message.start', {})
+  event('message.delta', { text: 'Luma says the lights' })
+  event('message.delta', { text: ' are off.' })
+  event('message.complete', { text: 'Luma says the lights are off.' })
+  assert(seen.every((texts) => !texts.includes('Lights are off.')), JSON.stringify(seen))
+  assert.deepEqual(seen.at(-1), ['I asked Luma.', 'Luma says the lights are off.'])
+})
+
+test("an asking bot that answered [SILENT] still shows the teammate's answer once its turn ended", () => {
+  const items = itemsFromHistory([
+    ...send('luma', 'Check the devices', 10, 'one'),
+    completion('one', { reply: 'Lights are off.' }, 13),
+    assistant('[SILENT]', 14),
+  ])
+  assert.deepEqual(replies(items), ['Lights are off.'])
+  // Opened while the asking bot is still on it: nothing yet.
+  assert.deepEqual(foldRelays(items, true).filter((i) => i.kind === 'assistant').map((i) => i.text), [])
 })
 
 
