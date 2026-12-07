@@ -162,5 +162,73 @@ pub fn clipboard_png() -> Option<Vec<u8>> {
     pasteboard_data(c"public.png")
 }
 
+/// Everything on the clipboard, item by item and type by type, so it can be put back exactly.
+pub type ClipboardSnapshot = Vec<Vec<(String, Vec<u8>)>>;
+
+/// A copy of everything on the clipboard now.
+pub fn clipboard_snapshot() -> ClipboardSnapshot {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    objc2::rc::autoreleasepool(|_| {
+        let Some(board) = pasteboard() else { return Vec::new() };
+        let items: *mut AnyObject = unsafe { msg_send![board, pasteboardItems] };
+        if items.is_null() {
+            return Vec::new();
+        }
+        let count: usize = unsafe { msg_send![items, count] };
+        (0..count)
+            .map(|i| {
+                let item: *mut AnyObject = unsafe { msg_send![items, objectAtIndex: i] };
+                let types: *mut AnyObject = unsafe { msg_send![item, types] };
+                let kinds: usize = if types.is_null() { 0 } else { unsafe { msg_send![types, count] } };
+                (0..kinds)
+                    .filter_map(|k| {
+                        let kind: *mut AnyObject = unsafe { msg_send![types, objectAtIndex: k] };
+                        let name: *const std::ffi::c_char = unsafe { msg_send![kind, UTF8String] };
+                        let data: *mut AnyObject = unsafe { msg_send![item, dataForType: kind] };
+                        if name.is_null() || data.is_null() {
+                            return None;
+                        }
+                        let length: usize = unsafe { msg_send![data, length] };
+                        let bytes: *const u8 = unsafe { msg_send![data, bytes] };
+                        let bytes = if bytes.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(bytes, length) }.to_vec() };
+                        Some((unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned(), bytes))
+                    })
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+/// Put back what clipboard_snapshot copied (an empty snapshot leaves the clipboard empty).
+pub fn clipboard_restore(snapshot: &ClipboardSnapshot) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    objc2::rc::autoreleasepool(|_| {
+        let Some(board) = pasteboard() else { return };
+        let (Some(item_class), Some(data_class), Some(array_class)) =
+            (AnyClass::get(c"NSPasteboardItem"), AnyClass::get(c"NSData"), AnyClass::get(c"NSMutableArray"))
+        else {
+            return;
+        };
+        let _: isize = unsafe { msg_send![board, clearContents] };
+        if snapshot.is_empty() {
+            return;
+        }
+        let list: *mut AnyObject = unsafe { msg_send![array_class, array] };
+        for kinds in snapshot {
+            let item: *mut AnyObject = unsafe { msg_send![item_class, new] };
+            for (kind, bytes) in kinds {
+                let Ok(name) = std::ffi::CString::new(kind.as_str()) else { continue };
+                let data: *mut AnyObject = unsafe { msg_send![data_class, dataWithBytes: bytes.as_ptr().cast::<std::ffi::c_void>(), length: bytes.len()] };
+                let _: objc2::runtime::Bool = unsafe { msg_send![item, setData: data, forType: ns_string(&name)] };
+            }
+            let _: () = unsafe { msg_send![list, addObject: item] };
+            let _: () = unsafe { msg_send![item, release] };
+        }
+        let _: objc2::runtime::Bool = unsafe { msg_send![board, writeObjects: list] };
+    })
+}
+
 // Selected text in the app in front (selection_mac.rs).
 pub use crate::selection_mac::{ask_selection_access, selected_text, selection_allowed};

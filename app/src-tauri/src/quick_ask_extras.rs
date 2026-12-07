@@ -32,6 +32,16 @@ static LAST_CHANGE: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
 /// Pictures already saved from the clipboard, by change counter, so each is saved once.
 static SAVED: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
+/// Clipboard changes up to this counter were Ghost Bot's own (reading a selection by copying it, then putting the
+/// clipboard back): they are not offered as "copied just now".
+static OWN_CHANGES_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The clipboard changes up to `count` were made by Ghost Bot itself.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn own_clipboard_changes(count: u64) {
+    OWN_CHANGES_UNTIL.fetch_max(count, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Note when the clipboard changes, from now on.
 pub fn watch_clipboard() {
     std::thread::spawn(|| {
@@ -41,6 +51,9 @@ pub fn watch_clipboard() {
             let now = platform::clipboard_count();
             if now != seen {
                 seen = now;
+                if now <= OWN_CHANGES_UNTIL.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
                 if let Ok(mut last) = LAST_CHANGE.lock() {
                     *last = Some((now, Instant::now()));
                 }
