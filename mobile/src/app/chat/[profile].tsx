@@ -8,13 +8,13 @@ import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboar
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useLocalSearchParams } from 'expo-router'
-import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
 import { foldRelays, groupSteps, isSilent, messageKey } from '@shared/lib/chat'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
 import { initialHidden, MORE_ROWS, AHEAD_SCREENS } from '@shared/lib/chatWindow'
 import type { Item, ToolItem } from '@shared/types'
-import { useGroove } from '../../lib/store'
+import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
 import { ApprovalCard, Bubble, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
@@ -163,31 +163,53 @@ export default function Chat() {
   rowsRef.current = rows
   // A long chat opens with its newest few screens; older ones are added as you scroll up (shared lib/chatWindow).
   // FlashList keeps the message you are reading in place when rows go in above it.
-  const [hidden, setHidden] = useState<number | null>(null)
-  useEffect(() => setHidden(null), [profile])
-  const start = Math.min(hidden ?? initialHidden(rows.length), rows.length)
+  // The first drawn row is kept by its id, not its position: an older page from the PC or a refresh adds rows
+  // at the top, and a position would then point at another row (undefined: not set yet, null: all drawn).
+  const [fromId, setFromId] = useState<string | null | undefined>(undefined)
+  useEffect(() => setFromId(undefined), [profile])
+  const fromAt = fromId ? rows.findIndex((r) => r.id === fromId) : -1
+  const start = Math.min(fromId === undefined || (fromId && fromAt < 0) ? initialHidden(rows.length) : fromId === null ? 0 : fromAt, rows.length)
+  const hidden = fromId === undefined ? null : start
+  const setHidden = useCallback((n: number) => setFromId(n <= 0 ? null : rowsRef.current[n]?.id ?? null), [])
   useEffect(() => {
     if (hidden === null && chat?.loaded && rows.length) setHidden(start)
-  }, [hidden, chat?.loaded, rows.length, start])
+  }, [hidden, chat?.loaded, rows.length, start, setHidden])
+  // Rows from an older page go in above the reader: they are history, so they never play the arrival animation.
+  const firstRowId = rows[0]?.id
+  const prevFirst = useRef<string | undefined>(undefined)
+  if (firstRowId !== prevFirst.current) {
+    const was = prevFirst.current ? rows.findIndex((r) => r.id === prevFirst.current) : -1
+    for (let i = 0; i < was; i++) seen.current.add(rows[i]!.id)
+    prevFirst.current = firstRowId
+  }
+  const olderOnPC = chat?.older ?? 0
+  const fetchingOlder = Boolean(chat?.loadingOlder)
   const shownRows = useMemo(() => (start ? rows.slice(start) : rows), [rows, start])
   // Only your own scrolling loads more: while the list opens it passes the top on its way to the newest
   // message, and FlashList's start callback then added every older row at once.
   const dragged = useRef(false)
   const adding = useRef(false)
   useEffect(() => { dragged.current = false }, [profile])
-  useEffect(() => { adding.current = false }, [start])
+  useEffect(() => { adding.current = false }, [start, firstRowId, fetchingOlder])
   // Older rows go in only once the list is still: putting them in above you while a fast flick is still gliding
   // moved the list under your finger and dropped you somewhere else in the chat (Owner, 4 Dec). The last position
   // is kept so the add runs as soon as the glide ends.
   const lastPos = useRef({ y: 0, screen: 0 })
   const loadOlder = useCallback((offsetY: number, screen: number) => {
     lastPos.current = { y: offsetY, screen }
-    if (!dragged.current || adding.current || hidden === null || start <= 0 || screen <= 0) return
+    if (!dragged.current || adding.current || hidden === null || screen <= 0) return
     if (offsetY > AHEAD_SCREENS * screen) return
     if (touching.current) return
+    if (start <= 0) {
+      // Everything loaded is drawn: ask the PC for the page before it (a small loader shows at the top).
+      if (!olderOnPC || fetchingOlder) return
+      adding.current = true
+      void loadOlderHistory(profile)
+      return
+    }
     adding.current = true
     setHidden(Math.max(0, start - MORE_ROWS))
-  }, [hidden, start])
+  }, [hidden, start, setHidden, olderOnPC, fetchingOlder, profile])
   const loadOlderRef = useRef(loadOlder)
   loadOlderRef.current = loadOlder
   // History that arrives after the open delay (a slow hub) is still history: mark it before it renders.
@@ -213,6 +235,8 @@ export default function Chat() {
     if (index < start) { setHidden(Math.max(0, index - 10)); return }
     list.current?.scrollToIndex({ index: index - start, animated: true, viewPosition: 0.4 })
   }, [matches, hit, start])
+  // Find in Chat looks through the whole chat: bring in what is still on the PC.
+  useEffect(() => { if (finding && olderOnPC) void loadOlderHistory(profile, true) }, [finding, olderOnPC, profile])
   const closeFind = () => { setFinding(false); setQuery(''); setHit(0) }
 
   const menu = [
@@ -311,6 +335,7 @@ export default function Chat() {
               <Text style={s.helloRole}>{bot.description || bot.role}</Text>
             </View>
           ) : null}
+          ListHeaderComponent={<OlderLoader busy={fetchingOlder} />}
           ListFooterComponent={<SecureAsks profile={profile} />}
           extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}`}
         />
@@ -329,9 +354,11 @@ export default function Chat() {
           </Pressable>
         </Animated.View>
       )}
-      {/* Scrolled up: a round down arrow in the middle, just above the message box, jumps to the newest message. */}
+      {/* Scrolled up: a round down arrow in the middle, just above the message box, jumps to the newest message.
+          No fade: iOS draws Liquid Glass only when nothing above it changes opacity, so a fade-in from 0 left the
+          button invisible while you scrolled up (Owner, 7 Dec 2026). It grows in instead (scale only). */}
       {away && !unseen && !finding && (
-        <Animated.View entering={FadeIn.duration(140).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={[s.toBottomWrap, { bottom: composerH + 10 }]}>
+        <Animated.View entering={ZoomIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={ZoomOut.duration(120)} style={[s.toBottomWrap, { bottom: composerH + 10 }]}>
           <Pressable onPress={() => { haptic('selection'); list.current?.scrollToEnd({ animated: true }) }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jump to the newest message">
             <Glass style={s.toBottom} interactive>
               <Icon name="arrow.down" size={17} color={colors.text} />
@@ -384,6 +411,17 @@ export default function Chat() {
 }
 
 const Gap = () => <View style={{ height: 10 }} />
+
+/** A fixed-height slot at the top of the chat with a small spinner while older messages come from the PC.
+ *  Always there, so nothing above the reader changes height when it shows or hides. */
+function OlderLoader({ busy }: { busy: boolean }) {
+  const colors = useColors()
+  return (
+    <View style={{ height: 28, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={busy ? 'Loading older messages' : undefined}>
+      {busy ? <ActivityIndicator size="small" color={colors.text3} /> : null}
+    </View>
+  )
+}
 
 /** Row kinds for FlashList's size guesses. A card, a picture or a long reply is several times taller than a short
  *  line; sharing one type made the guess for rows above wrong, so a fast scroll up into rows not yet measured made

@@ -2,7 +2,8 @@ import { ChatReads, latestReply } from './chatReads'
 import { create } from 'zustand'
 import { hub, HubError, isTauri, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from './secure'
-import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
+import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from './historyPages'
+import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
 import { createLibraryLoader } from './library'
 import { warmProfiles } from './startup'
 import { isPhoneLayout } from './phoneLayout'
@@ -326,7 +327,7 @@ export const useGroove = create<State>((set, get) => ({
       if (steered) {
         patch(profile, (c) => {
           const base = steered === 'redirected' ? endLiveBubble(c) : c
-          return { ...base, items: base.items.map((i) => (i.id === item.id ? { ...i, pending: false, steered: true } : i)) as Item[] }
+          return { ...base, items: base.items.map((i) => (i.id === item.id ? { ...i, pending: false, steered: true, steerSent: true } : i)) as Item[] }
         })
         return
       }
@@ -568,7 +569,8 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
     const listed = await hub.call(profile, 'session.list', { title: 'Bot Chat', include_hidden: true }, 30)
     let stored: string | undefined = listed?.sessions?.[0]?.id
     if (!stored) stored = (await hub.call(profile, 'session.create', { title: 'Bot Chat', hidden: true, follow_profile_config: true }, 60))?.stored_session_id
-    const snap = await hub.call(profile, 'session.resume', { session_id: stored }, 60)
+    // Only the newest turns come from the PC; older pages load as the reader scrolls up (lib/historyPages).
+    const snap = await resumeTail((m, p, t) => hub.call(profile, m, p, t), stored!, existing?.loaded ? existing.rawRows : undefined)
     const history = itemsFromHistory(snap?.messages ?? [])
     const first = history.find((item) => item.ts !== undefined)?.ts
     const steps = first === undefined ? [] : await hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${first - 5}`)
@@ -586,7 +588,7 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
     patch(profile, (c) => {
       const merged = reconcile(c.items, items)
       return restorePrompts({
-        ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true,
+        ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true, ...pagingOf(snap),
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
         thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
@@ -746,11 +748,46 @@ function handleMessage(msg: HubMessage) {
   if (ev.type === 'message.complete') {
     void s.loadRoutines(profile)
     scheduleSend(profile)
+    checkSteers(profile)
     const text = previewOf(after)
     if (text) useGroove.setState({ bots: useGroove.getState().bots.map((b) => (b.profile === profile ? { ...b, preview: text.slice(0, 120), lastActive: Date.now() / 1000 } : b)) })
     // A turn this device started is already complete from its live events, so the transcript stays as it is.
     patch(profile, (c) => ({ ...c, foreignTurn: false }))
   }
+}
+
+/** The page of the chat before what is loaded, put on top. `all` loads everything left (search, reply jumps). */
+export async function loadOlderHistory(profile: string, all = false): Promise<void> {
+  const chat = useGroove.getState().chats[profile]
+  if (!chat?.loaded || !chat.older || chat.loadingOlder) return
+  patch(profile, (c) => ({ ...c, loadingOlder: true }))
+  try {
+    const steps = (since: number) => hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${since}`).then((d) => d.interim ?? [])
+    const got = await withOlderPage((m, p, t) => hub.call(profile, m, p, t), steps, chat, all ? 1_000_000 : undefined)
+    patch(profile, (c) => (got ? applyOlderPage(c, got) : { ...c, loadingOlder: false }))
+  } catch {
+    patch(profile, (c) => ({ ...c, loadingOlder: false }))
+  }
+}
+
+/** A message added to an answer must reach the bot. A few seconds after the answer ends (time for Hermes to
+ *  start a turn of its own with it), reload the transcript; anything still missing is sent as a normal message. */
+const steerChecks = new Map<string, number>()
+function checkSteers(profile: string) {
+  window.clearTimeout(steerChecks.get(profile))
+  if (!lostSteers(useGroove.getState().chats[profile]).length) return
+  steerChecks.set(profile, window.setTimeout(async () => {
+    steerChecks.delete(profile)
+    if (!lostSteers(useGroove.getState().chats[profile]).length) return
+    await loadChat(profile, true)
+    patch(profile, (c) => withoutDeliveredSteers(c))
+    const lost = lostSteers(useGroove.getState().chats[profile])
+    if (!lost.length) return
+    const ids = new Set(lost.map((i) => i.id))
+    patch(profile, (c) => ({ ...c, items: c.items.map((i) => (ids.has(i.id) && i.kind === 'user' ? { ...i, steerSent: false, steered: false, pending: true } : i)) as Item[] }))
+    queuedMessages.set(profile, [...(queuedMessages.get(profile) ?? []), ...lost.map((item) => ({ text: item.text, opts: {}, item }))])
+    scheduleSend(profile)
+  }, 4000))
 }
 
 const refreshTimers = new Map<string, number>()

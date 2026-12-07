@@ -84,6 +84,13 @@ def build(body: dict) -> tuple[str, dict]:
         # Hermes stores the sign-in name as an identifier with its type (checked on the PC, vault_store.add_item).
         kind_of = "email" if "@" in username else "phone" if re.fullmatch(r"\+?[\d\s()-]{6,}", username) else "username"
         params["secret"] = {"identifier_type": kind_of, "identifier": username, "password": password[:500]}
+        # Optional authenticator key (the text under the QR code, or the otpauth:// link): bots then type the 2-step
+        # code themselves when the site asks for it. Hermes checks and normalizes it.
+        otp = re.sub(r"\s+", "", str(given.get("otp_secret") or ""))
+        if otp:
+            if not (otp.lower().startswith("otpauth://totp/") or re.fullmatch(r"[A-Za-z2-7=-]{16,128}", otp)):
+                raise VaultError("The authenticator key is the code shown under the QR code (letters A-Z and digits 2-7).")
+            params["secret"]["otp_secret"] = otp[:500]
         label = label or urlsplit(params["origin"]).hostname.removeprefix("www.")
     elif kind == "card":
         number = re.sub(r"[\s-]", "", str(given.get("card_number") or ""))
@@ -138,6 +145,8 @@ def _public(entry: dict) -> dict:
         value = flat.get(field)
         if value not in (None, "") and not isinstance(value, (dict, list)) and not SECRET_KEYS.search(field):
             out[field] = value if isinstance(value, (int, float)) else _clean(value)
+    if flat.get("has_otp") is True:  # only that a key is saved, never the key
+        out["two_step"] = True
     if "last4" not in out and out.get("card_last4"):
         out["last4"] = out.pop("card_last4")
     if out.get("identifier") and not out.get("username"):

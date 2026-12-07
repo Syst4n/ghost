@@ -1,40 +1,39 @@
 /**
- * Home: your bots, laid out like Grok Bot's home. Round glass buttons on top (you, new bot), the
- * pinned bot, groups that fold, and a glass search dock at the bottom that opens full-screen search.
+ * The main screen: Search, Home and Canvas side by side under one Liquid Glass bar (see Main at the bottom).
+ * Home is your bots, laid out like Grok Bot's home: round glass buttons on top (you, new bot), the pinned bot
+ * and groups that fold.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type GestureResponderEvent, type TextInputInstance } from 'react-native'
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, ZoomIn, ZoomOut, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { Stack, router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
-import { describeWhen } from '@shared/lib/routines'
-import { plain, rowPreview } from '@shared/lib/chat'
-import type { Bot, LibraryItem, Routine } from '@shared/types'
-import { hub } from '../lib/hub'
-import { Chips } from '../components/Chips'
+import { rowPreview } from '@shared/lib/chat'
+import type { Bot } from '@shared/types'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Avatar } from '../components/Avatar'
 import { BotMenu, hideBot, pinBot } from '../components/BotMenu'
 import { GroupMenu } from '../components/GroupMenu'
-import { Glass, GlassCircle, GlassGroup } from '../components/Glass'
 import { GlassButton } from '../components/GlassButton'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { Icon } from '../components/Icon'
-import { DocIcon } from '../components/DocIcon'
-import { UsageButton } from '../components/UsageButton'
-import { PressScale, crossfade } from '../components/Motion'
+import { PressScale } from '../components/Motion'
+import { BAR_H, TabBar, type Tab } from '../components/TabBar'
+import { SearchPage } from '../components/SearchPage'
+import { CanvasPage } from '../components/CanvasPage'
 import { size, useColors, themedStyles } from '../theme'
 
-// The dock: buttons pop in and out of the search pill while it slides to make room (springs, as on iOS 26).
-const popIn = ZoomIn.springify().damping(29).stiffness(260).reduceMotion(ReduceMotion.System)
-const popOut = ZoomOut.duration(140).reduceMotion(ReduceMotion.System)
-const slide = LinearTransition.springify().damping(29).stiffness(240).reduceMotion(ReduceMotion.System)
+/** The pages settle like an iOS page swipe: quick start, soft landing, no bounce. */
+const pageGlide = { duration: 320, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }
+
+/** The pager's swipe, so Home's rows can claim a sideways swipe that starts on them. */
+type PagerPan = ReturnType<typeof usePanGesture>
+const PagerGesture = createContext<PagerPan | null>(null)
 
 const byOrder = (list: Bot[]) => [...list].sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
 
@@ -89,9 +88,12 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
     setOpened(true)
   }
   const didClose = () => { if (openRow === me) openRow = null; setOpened(false) }
+  const pager = useContext(PagerGesture)
   const pan = usePanGesture({
     activeOffsetX: [-18, 18],
     failOffsetY: [-10, 10],
+    // The row's own swipe wins over moving to the next page.
+    block: pager ?? undefined,
     onActivate: () => {
       'worklet'
       start.value = x.value
@@ -233,139 +235,9 @@ function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real:
   )
 }
 
-type Filter = 'all' | 'messages' | 'bots' | 'files' | 'routines'
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' }, { id: 'messages', label: 'Messages' }, { id: 'bots', label: 'Bots' },
-  { id: 'files', label: 'Files' }, { id: 'routines', label: 'Routines' },
-]
 
-type FileHit = LibraryItem & { bot: Bot; size?: number }
-type RoutineHit = Routine & { bot: Bot }
-
-/** Files and routines live on the PC per bot; fetch them for every bot when their chip is picked. */
-function useRemote(filter: Filter) {
-  const bots = useGroove((s) => s.bots)
-  const [files, setFiles] = useState<FileHit[] | null>(null)
-  const [routines, setRoutines] = useState<RoutineHit[] | null>(null)
-  useEffect(() => {
-    if (filter !== 'files' && filter !== 'routines') return
-    let gone = false
-    const visible = bots.filter((b) => !b.hidden)
-    const q = (b: Bot) => encodeURIComponent(b.profile)
-    if (filter === 'files') {
-      void Promise.all(visible.map((b) => useGroove.getState().loadLibrary(b.profile)
-        .then((items) => items.map((it) => ({ ...it, bot: b }))).catch(() => [] as FileHit[])))
-        .then((rows) => { if (!gone) setFiles(rows.flat().sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))) })
-    } else {
-      void Promise.all(visible.map((b) => hub.rest<{ routines?: Routine[] }>(`/api/routines?profile=${q(b)}`)
-        .then((d) => (d.routines ?? []).map((r) => ({ ...r, bot: b }))).catch(() => [] as RoutineHit[])))
-        .then((rows) => { if (!gone) setRoutines(rows.flat()) })
-    }
-    return () => { gone = true }
-  }, [filter, bots])
-  const toggle = (r: RoutineHit, enabled: boolean) => {
-    setRoutines((list) => list?.map((x) => x.id === r.id && x.bot.profile === r.bot.profile ? { ...x, enabled } : x) ?? null)
-    void hub.rest('/api/routines/toggle', { profile: r.bot.profile, id: r.id, enabled }).catch(() => {})
-  }
-  return { files, routines, toggle }
-}
-
-const sizeLabel = (n?: number) => !n ? '' : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
-
-type Hit = { kind: 'bot'; bot: Bot } | { kind: 'message'; bot: Bot; id: string; text: string; mine: boolean }
-
-function useSearch(query: string, filter: Filter): Hit[] {
-  const bots = useGroove((s) => s.bots)
-  const chats = useGroove((s) => s.chats)
-  return useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const visible = bots.filter((b) => !b.hidden)
-    const out: Hit[] = []
-    if (filter === 'files' || filter === 'routines') return out
-    if (filter !== 'messages') {
-      for (const bot of visible) if (!q || `${bot.name} ${bot.role}`.toLowerCase().includes(q)) out.push({ kind: 'bot', bot })
-    }
-    if (filter !== 'bots' && q) {
-      for (const bot of visible) {
-        const items = chats[bot.profile]?.items ?? []
-        for (let i = items.length - 1; i >= 0 && out.length < 60; i--) {
-          const it = items[i]!
-          if ((it.kind === 'user' || it.kind === 'assistant' || it.kind === 'incoming') && it.text.toLowerCase().includes(q)) {
-            out.push({ kind: 'message', bot, id: it.id, text: plain(it.text), mine: it.kind === 'user' })
-          }
-        }
-      }
-    }
-    return out
-  }, [bots, chats, query, filter])
-}
-
-/** A message snippet that starts near the match, so the matched words are visible on one line. */
-function around(text: string, q: string) {
-  const at = text.toLowerCase().indexOf(q.trim().toLowerCase())
-  return at > 40 ? `…${text.slice(at - 30)}` : text
-}
-
-function SearchResults({ query, filter, onFilter }: { query: string; filter: Filter; onFilter: (f: Filter) => void }) {
-  const colors = useColors()
-  const s = useStyles()
-  const insets = useSafeAreaInsets()
-  const hits = useSearch(query, filter)
-  const remote = useRemote(filter)
-  const q = query.trim().toLowerCase()
-  const files = filter !== 'files' ? undefined : remote.files?.filter((f) => !q || `${f.name} ${f.bot.name}`.toLowerCase().includes(q))
-  const routines = filter !== 'routines' ? undefined : remote.routines?.filter((r) => !q || `${r.name} ${r.schedule} ${r.bot.name}`.toLowerCase().includes(q))
-  const loading = (filter === 'files' && !remote.files) || (filter === 'routines' && !remote.routines)
-  const list = filter === 'files' ? files : filter === 'routines' ? routines : null
-  return (
-    <View style={StyleSheet.absoluteFill}>
-      <Chips items={FILTERS} value={filter} onChange={onFilter} style={{ marginTop: insets.top + 8 }} />
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 140 }}>
-        {loading && <ActivityIndicator style={{ marginTop: 40 }} color={colors.text3} />}
-        {files?.map((f) => (
-          <PressScale key={`f${f.bot.profile}${f.id}`} onPress={() => open(f.bot.profile)} style={s.hit} accessibilityRole="button" accessibilityLabel={f.name}>
-            {f.mime.startsWith('image/')
-              ? <View style={s.fileIcon}><Icon name="photo" size={20} color={colors.text2} /></View>
-              : <View style={[s.fileIcon, { backgroundColor: 'transparent' }]}><DocIcon name={f.name} mime={f.mime} size={34} /></View>}
-            <View style={{ flex: 1 }}>
-              <Text style={s.hitName} numberOfLines={1}>{f.name}</Text>
-              <Text style={s.hitText} numberOfLines={1}>{[f.source === 'sent' ? `You to ${f.bot.name}` : f.bot.name, sizeLabel(f.size), f.ts ? shortWhen(f.ts) : ''].filter(Boolean).join(' · ')}</Text>
-            </View>
-          </PressScale>
-        ))}
-        {routines?.map((r) => (
-          <View key={`r${r.bot.profile}${r.id}`} style={s.hit}>
-            <Avatar bot={r.bot} size={40} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.hitName} numberOfLines={1}>{r.name}</Text>
-              <Text style={s.hitText} numberOfLines={1}>{describeWhen(r.schedule)} · {r.bot.name}</Text>
-            </View>
-            <Switch value={r.enabled} onValueChange={(v) => { haptic('selection'); remote.toggle(r, v) }} />
-          </View>
-        ))}
-        {list && !list.length && <Text style={s.empty}>{q ? `Nothing found for “${query.trim()}”.` : filter === 'files' ? 'No files sent to your bots yet.' : 'No routines yet. Ask a bot to remind you of something.'}</Text>}
-        {hits.map((h) => h.kind === 'bot' ? (
-          <PressScale key={`b${h.bot.profile}`} onPress={() => open(h.bot.profile)} style={s.hit} accessibilityRole="button" accessibilityLabel={h.bot.name}>
-            <Avatar bot={h.bot} size={52} />
-            <Text style={s.hitName} numberOfLines={1}>{h.bot.name}</Text>
-            <Text style={s.hitKind}>Bot</Text>
-          </PressScale>
-        ) : (
-          <PressScale key={`m${h.id}`} onPress={() => open(h.bot.profile)} style={s.hit}>
-            <Avatar bot={h.bot} size={40} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.hitName} numberOfLines={1}>{h.mine ? `You to ${h.bot.name}` : h.bot.name}</Text>
-              <Text style={s.hitText} numberOfLines={2}>{around(h.text, query)}</Text>
-            </View>
-          </PressScale>
-        ))}
-        {!list && !loading && !hits.length && <Text style={s.empty}>{query.trim() ? `Nothing found for “${query.trim()}”.` : 'Type to search your messages.'}</Text>}
-      </ScrollView>
-    </View>
-  )
-}
-
-export default function Home() {
+/** Home: the bot list, unchanged, with the round Settings and New bot buttons floating over it. */
+function HomePage() {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -373,30 +245,8 @@ export default function Home() {
   const sections = useGroove((s) => s.sections)
   const conn = useGroove((s) => s.conn)
   const userName = useGroove((s) => s.userName)
-  const [searching, setSearching] = useState(false)
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
   const [tallest, setTallest] = useState(0)
   useEffect(() => setTallest(0), [bots.length, sections])
-  const field = useRef<TextInputInstance>(null)
-  const fade = useSharedValue(0)
-  const homeStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value }))
-  const searchStyle = useAnimatedStyle(() => ({ opacity: fade.value }))
-
-  const openSearch = () => {
-    haptic('selection')
-    setSearching(true)
-    fade.value = withTiming(1, crossfade)
-    // Focus inside the tap so the keyboard rises with the field.
-    field.current?.focus()
-  }
-  const closeSearch = () => {
-    field.current?.blur()
-    fade.value = withTiming(0, crossfade)
-    setSearching(false)
-    setQuery('')
-    setFilter('all')
-  }
 
   const [heldFeatured, setHeldFeatured] = useState<{ profile: string; at: number } | null>(null)
   const { pinned, groups } = useMemo(() => {
@@ -413,12 +263,10 @@ export default function Home() {
 
   return (
     <View style={s.screen}>
-      <Stack.Screen options={{ headerShown: false }} />
-
-      <Animated.View style={[StyleSheet.absoluteFill, homeStyle]} pointerEvents={searching ? 'none' : 'auto'}>
+      <View style={StyleSheet.absoluteFill}>
         {/* Collapsing a group never shrinks the list: it keeps the tallest height it reached, so the rows
             above stay where they are instead of the page dropping down (most visible with the bottom group). */}
-        <ScrollView contentContainerStyle={{ paddingTop: insets.top + 70, paddingBottom: insets.bottom + 110, minHeight: tallest || undefined }}
+        <ScrollView contentContainerStyle={{ paddingTop: insets.top + 70, paddingBottom: Math.max(insets.bottom, 12) + BAR_H + 40, minHeight: tallest || undefined }}
           onContentSizeChange={(_w, h) => { if (h > tallest) setTallest(h) }} showsVerticalScrollIndicator={false}>
           {conn === 'demo' && (
             <PressScale onPress={() => router.push('/settings')} style={s.banner}>
@@ -463,53 +311,85 @@ export default function Home() {
           <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
           <GlassButton icon="plus" label="New bot" onPress={() => router.push('/new-bot')} />
         </View>
-      </Animated.View>
+      </View>
+    </View>
+  )
+}
 
-      <Animated.View style={[StyleSheet.absoluteFill, searchStyle]} pointerEvents={searching ? 'auto' : 'none'}>
-        {searching && <SearchResults query={query} filter={filter} onFilter={setFilter} />}
-      </Animated.View>
-
-      <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 118 }]} pointerEvents="none" />
-      <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 6 }} style={s.dockWrap}>
-        <GlassGroup style={[s.dock, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-          {!searching && <UsageButton />}
-          {!searching && (
-            <Animated.View entering={popIn} exiting={popOut}>
-              <GlassCircle icon="square.grid.2x2" label="Connectors & Plugins" onPress={() => router.push('/connect-apps')} />
-            </Animated.View>
-          )}
-          <Animated.View style={{ flex: 1 }} layout={slide}>
-            <Pressable onPress={searching ? undefined : openSearch} accessibilityRole="search" accessibilityLabel="Search">
-              <Glass style={s.searchPill} interactive>
-                <Icon name="magnifyingglass" size={17} color={colors.text2} />
-                <TextInput
-                  ref={field}
-                  style={s.searchInput}
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Search"
-                  placeholderTextColor={colors.text3}
-                  keyboardAppearance={colors.scheme}
-                  returnKeyType="search"
-                  autoCorrect={false}
-                  onFocus={() => { if (!searching) openSearch() }}
-                  pointerEvents={searching ? 'auto' : 'none'}
-                />
-                {searching && query.length > 0 && (
-                  <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
-                    <Icon name="xmark.circle.fill" size={17} color={colors.text3} />
-                  </Pressable>
-                )}
-              </Glass>
-            </Pressable>
+/**
+ * The main screen: three pages side by side, Search, Home and Canvas, with the glass bar at the bottom.
+ * Swipe across the screen or along the bar to move between them, or tap a button. Home's rows keep their own
+ * sideways swipes (mark read, pin, hide): a swipe that starts on a row belongs to the row.
+ */
+export default function Main() {
+  const colors = useColors()
+  const s = useStyles()
+  const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  const [page, setPage] = useState<Tab>(1)
+  // Search and Canvas are drawn the first time you visit them, then kept, so Home opens as fast as before.
+  const [seen, setSeen] = useState<Record<Tab, boolean>>({ 0: false, 1: true, 2: false })
+  const [focusSearch, setFocusSearch] = useState(0)
+  const pos = useSharedValue(1)
+  const start = useSharedValue(1)
+  const land = (tab: Tab) => {
+    setPage(tab)
+    setSeen((v) => (v[tab] ? v : { ...v, [tab]: true }))
+  }
+  const go = (tab: Tab, focus = false) => {
+    // Draw the page before it slides in.
+    setSeen((v) => (v[tab] ? v : { ...v, [tab]: true }))
+    pos.value = withTiming(tab, pageGlide)
+    setPage(tab)
+    if (focus) setFocusSearch((n) => n + 1)
+  }
+  const pager = usePanGesture({
+    activeOffsetX: [-14, 14],
+    failOffsetY: [-12, 12],
+    onActivate: () => { 'worklet'; start.value = pos.value; cancelAnimation(pos) },
+    onUpdate: (e) => {
+      'worklet'
+      const v = start.value - e.translationX / width
+      // A little give past the first and last page.
+      pos.value = v < 0 ? v * 0.25 : v > 2 ? 2 + (v - 2) * 0.25 : v
+    },
+    onDeactivate: (e) => {
+      'worklet'
+      const fling = -e.velocityX / width
+      let target = Math.round(pos.value + fling * 0.18)
+      target = Math.max(0, Math.min(2, Math.max(Math.floor(start.value) - 1, Math.min(Math.ceil(start.value) + 1, target))))
+      pos.value = withTiming(target, pageGlide)
+      scheduleOnRN(land, target as Tab)
+    },
+  })
+  const scrub = (value: number, done: boolean) => {
+    if (!done) { cancelAnimation(pos); pos.value = value; return }
+    const tab = Math.round(value) as Tab
+    go(tab)
+  }
+  const row = useAnimatedStyle(() => ({ transform: [{ translateX: -pos.value * width }] }))
+  return (
+    <View style={s.screen}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <PagerGesture.Provider value={pager}>
+        <GestureDetector gesture={pager}>
+          <Animated.View style={[s.pages, { width: width * 3 }, row]}>
+            <View style={{ width }} pointerEvents={page === 0 ? 'auto' : 'none'}>
+              {seen[0] && <SearchPage active={page === 0} focusKey={focusSearch} />}
+            </View>
+            <View style={{ width }} pointerEvents={page === 1 ? 'auto' : 'none'}>
+              <HomePage />
+            </View>
+            <View style={{ width }} pointerEvents={page === 2 ? 'auto' : 'none'}>
+              {seen[2] && <CanvasPage active={page === 2} />}
+            </View>
           </Animated.View>
-          {searching && (
-            <Animated.View entering={popIn} exiting={popOut}>
-              <GlassCircle icon="xmark" label="Close search" onPress={closeSearch} />
-            </Animated.View>
-          )}
-        </GlassGroup>
-      </KeyboardStickyView>
+        </GestureDetector>
+      </PagerGesture.Provider>
+      <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 96 }]} pointerEvents="none" />
+      <View style={[s.barWrap, { paddingBottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
+        <TabBar pos={pos} page={page} onPick={(tab) => go(tab, tab === 0)} onScrub={scrub} />
+      </View>
     </View>
   )
 }
@@ -543,15 +423,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   rowPreviewUnread: { color: colors.text },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#3B8CF5' },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 60, fontSize: 15, paddingHorizontal: 32 },
-  dockWrap: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  pages: { flex: 1, flexDirection: 'row' },
+  barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
-  dock: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },
-  searchPill: { flexDirection: 'row', alignItems: 'center', gap: 10, height: size.dock, borderRadius: size.dock / 2, paddingHorizontal: 18 },
-  searchInput: { flex: 1, color: colors.text, fontSize: 16, height: size.dock },
-  fileIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
-  hit: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10, minHeight: 72 },
-  hitName: { color: colors.text, fontSize: 16, flexShrink: 1, flex: 1 },
-  hitKind: { color: colors.text4, fontSize: 14 },
-  hitText: { color: colors.text3, fontSize: 14, marginTop: 2 },
 }))
