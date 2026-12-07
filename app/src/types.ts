@@ -108,6 +108,8 @@ export interface IncomingItem extends BaseItem {
   relay?: 'request' | 'answer'
   deliveryId?: string
   relayPrivate?: boolean
+  /** A teammate's answer that arrived live: the asking bot hasn't written about it yet (cleared by the next reload). */
+  waiting?: boolean
 }
 
 export interface RelayDelivery {

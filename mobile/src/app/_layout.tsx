@@ -77,6 +77,7 @@ function Navigation() {
               <Stack.Screen name="relay" options={{ title: 'Bot conversation', headerShown: false }} />
               <Stack.Screen name="ask" options={{ headerShown: false, animation: 'none' }} />
               <Stack.Screen name="compose" options={{ headerShown: false, animation: 'none' }} />
+              <Stack.Screen name="canvas-detail" options={{ title: 'Canvas', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="shortcut-done" options={{ headerShown: false, animation: 'none', presentation: 'transparentModal' }} />
               <Stack.Screen name="open-chat" options={{ headerShown: false, animation: 'none' }} />
               <Stack.Screen name="viewer" options={{ title: 'File', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />

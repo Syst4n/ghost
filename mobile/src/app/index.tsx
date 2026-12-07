@@ -24,8 +24,10 @@ import { shortWhen } from '../lib/when'
 import { Icon } from '../components/Icon'
 import { PressScale } from '../components/Motion'
 import { BAR_H, TabBar, type Tab } from '../components/TabBar'
+import { UsageMeter } from '../components/UsageMeter'
 import { SearchPage } from '../components/SearchPage'
 import { CanvasPage } from '../components/CanvasPage'
+import { startFlows, useUnseenTasks } from '../lib/flows'
 import { size, useColors, themedStyles } from '../theme'
 
 /** The pages settle like an iOS page swipe: quick start, soft landing, no bounce. */
@@ -309,6 +311,7 @@ function HomePage() {
         <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
         <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
           <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
+          <UsageMeter />
           <GlassButton icon="plus" label="New bot" onPress={() => router.push('/new-bot')} />
         </View>
       </View>
@@ -330,6 +333,9 @@ export default function Main() {
   // Search and Canvas are drawn the first time you visit them, then kept, so Home opens as fast as before.
   const [seen, setSeen] = useState<Record<Tab, boolean>>({ 0: false, 1: true, 2: false })
   const [focusSearch, setFocusSearch] = useState(0)
+  // The Canvas follows the bots' work from the start, so its tab can show new tasks before you open it.
+  useEffect(() => startFlows(), [])
+  const newTasks = useUnseenTasks()
   const pos = useSharedValue(1)
   const start = useSharedValue(1)
   const land = (tab: Tab) => {
@@ -388,7 +394,7 @@ export default function Main() {
       </PagerGesture.Provider>
       <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 96 }]} pointerEvents="none" />
       <View style={[s.barWrap, { paddingBottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
-        <TabBar pos={pos} page={page} onPick={(tab) => go(tab, tab === 0)} onScrub={scrub} />
+        <TabBar pos={pos} page={page} onPick={(tab) => go(tab, tab === 0)} onScrub={scrub} canvasBadge={page === 2 ? 0 : newTasks} />
       </View>
     </View>
   )
