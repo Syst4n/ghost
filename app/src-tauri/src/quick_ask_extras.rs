@@ -99,10 +99,46 @@ pub fn quick_ask_copied(app: AppHandle) -> Option<Copied> {
 pub enum Capture {
     /// A picture was saved at the path asked for.
     Saved,
-    /// You pressed Esc: the box comes back as it was.
+    /// You pressed Esc (or Windows' snipping overlay closed with no picture): the box comes back as it was.
     Cancelled,
-    /// No picture came (Windows can't tell a cancelled snip from a slow one): the box stays away.
+    /// No picture came and nothing showed the snip ended: the box stays away (the shortcut brings it back).
     GaveUp,
+}
+
+/// Windows doesn't say when a snip is cancelled, but its overlay is the window in front while you pick: once it was
+/// in front and has gone for a moment with nothing on the clipboard, the snip was cancelled (Esc or a click away).
+#[derive(Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct SnipOverlay {
+    seen: bool,
+    gone_polls: u32,
+}
+
+/// Polls the overlay must stay gone (with no picture) before the box comes back: the picture can lag the overlay.
+#[cfg_attr(not(windows), allow(dead_code))]
+const GONE_POLLS: u32 = 4;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl SnipOverlay {
+    /// One look at the front window (`in_front`: it is the snipping overlay). True once the snip is over unanswered.
+    pub fn closed(&mut self, in_front: bool) -> bool {
+        if in_front {
+            self.seen = true;
+            self.gone_polls = 0;
+            return false;
+        }
+        if self.seen {
+            self.gone_polls += 1;
+        }
+        self.gone_polls >= GONE_POLLS
+    }
+}
+
+/// The program that draws the snipping overlay (Windows 10's and Windows 11's).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn is_snip_program(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(name.as_str(), "screenclippinghost.exe" | "snippingtool.exe" | "screensketch.exe")
 }
 
 /// The camera button: put the box away, let you pick part of the screen, then bring the box back with the
@@ -132,6 +168,30 @@ pub fn quick_ask_capture(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snip_closed_without_a_picture_is_cancelled() {
+        let mut overlay = SnipOverlay::default();
+        // Before the overlay shows, nothing is decided.
+        assert!((0..10).all(|_| !overlay.closed(false)));
+        assert!(!overlay.closed(true));
+        // It must stay gone a moment: the picture can arrive just after it closes.
+        assert!((1..GONE_POLLS).all(|_| !overlay.closed(false)));
+        assert!(overlay.closed(false));
+        // Back in front starts the count again.
+        let mut overlay = SnipOverlay::default();
+        overlay.closed(true);
+        overlay.closed(false);
+        assert!(!overlay.closed(true));
+    }
+
+    #[test]
+    fn snipping_programs_are_known_by_file_name() {
+        assert!(is_snip_program(r"C:\Windows\SystemApps\ScreenClippingHost.exe"));
+        assert!(is_snip_program(r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool\SnippingTool.exe"));
+        assert!(!is_snip_program(r"C:\Windows\explorer.exe"));
+        assert!(!is_snip_program(""));
+    }
 
     #[test]
     fn copies_are_offered_for_a_minute() {

@@ -345,6 +345,8 @@ pub fn hide(app: &AppHandle) {
         let _ = window.hide();
         let _ = window.emit_to(WINDOW, "quick-ask-hidden", ());
     }
+    // The main window stops keeping the box's answer from alerting (lib/boxAnswer.ts).
+    let _ = app.emit_to("main", "groove-box-hidden", ());
 }
 
 #[derive(Serialize)]

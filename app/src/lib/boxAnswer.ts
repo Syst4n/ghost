@@ -4,7 +4,7 @@
  * its own (components/QuickAsk.tsx), so this is how it sees the answer.
  */
 import { answerSoFar } from './quickAsk'
-import { useGroove } from './store'
+import { setBoxShowing, useGroove } from './store'
 
 export interface BoxAnswer {
   profile: string
@@ -20,11 +20,39 @@ const GIVE_UP_MS = 15 * 60 * 1000
 /** Streaming changes the chat many times a second; the box is told at most this often. */
 const SEND_EVERY_MS = 120
 
+/** After the box is put away with the answer already in it, the hub's alert for that answer can still be on its
+ * way (it checks the chat a moment after the bot finishes): it stays quiet this long. */
+const READ_GRACE_MS = 15 * 1000
+
 let stopWatching: (() => void) | undefined
+/** The answer now in the box has finished: you have seen it there. */
+let answered = false
+let graceTimer = 0
+let listening = false
+
+/** The box was put away (shell `groove-box-hidden`): an answer still coming gets its usual alert, one already shown
+ * in the box does not. */
+function boxHidden() {
+  window.clearTimeout(graceTimer)
+  if (answered) graceTimer = window.setTimeout(() => setBoxShowing(''), READ_GRACE_MS)
+  else setBoxShowing('')
+}
+
+function listenForHide() {
+  if (listening) return
+  listening = true
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) => listen('groove-box-hidden', boxHidden))
+    .catch(() => { listening = false })
+}
 
 /** Call just before sending the box's question to `profile`. */
 export function watchBoxAnswer(profile: string): void {
   stopWatching?.()
+  listenForHide()
+  window.clearTimeout(graceTimer)
+  answered = false
+  setBoxShowing(profile)
   const start = useGroove.getState().chats[profile]
   const before = new Set((start?.items ?? []).map((item) => item.id))
   const since = Date.now() / 1000 - 2
@@ -61,11 +89,17 @@ export function watchBoxAnswer(profile: string): void {
     const error = chat.banner?.kind === 'error' ? chat.banner.text : undefined
     const done = Boolean(error) || (sawWork && chat.status === 'idle')
     tell({ profile, text, done, needsChat, error })
-    if (done) stop()
+    if (done) {
+      answered = true
+      stop()
+    }
   }
 
   const offStore = useGroove.subscribe(look)
-  const giveUp = window.setTimeout(() => stop(), GIVE_UP_MS)
+  const giveUp = window.setTimeout(() => {
+    stop()
+    setBoxShowing('')
+  }, GIVE_UP_MS)
   const stop = () => {
     offStore()
     window.clearTimeout(giveUp)

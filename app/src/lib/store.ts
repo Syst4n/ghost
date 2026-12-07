@@ -665,7 +665,7 @@ function handleMessage(msg: HubMessage) {
     return
   }
   if (msg.type === 'notify') {
-    if (!isChatVisible(s, msg.profile) && (msg.ts == null || chatReads.received(msg.profile, msg.ts))) {
+    if (!isChatVisible(s, msg.profile) && msg.profile !== boxShowing && (msg.ts == null || chatReads.received(msg.profile, msg.ts))) {
       s.set({ unread: { ...s.unread, [msg.profile]: true } })
       s.notify(msg.profile, msg.body)
     }
@@ -786,6 +786,15 @@ export async function loadNotifyPrefs() {
   }
 }
 
+/** The bot whose answer the Ask box is showing (lib/boxAnswer.ts), or ''. That answer is on screen like an open
+ * chat, so neither the hub nor this window alerts about it a second time. */
+let boxShowing = ''
+export function setBoxShowing(profile: string) {
+  if (boxShowing === profile) return
+  boxShowing = profile
+  sendPresence(true)
+}
+
 /** Tell the hub what this device shows, so it can skip notifications for a chat already on screen. */
 let pushEndpoint: string | undefined
 let presenceKey = ''
@@ -794,7 +803,7 @@ function sendPresence(force = false) {
   const phone = isPhoneLayout()
   const device = isTauri() ? (/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'phone' : 'desktop') : phone ? 'phone' : 'web'
   const view = s.page === 'chat' && !s.relay && (s.mobileView === 'chat' || !phone) ? 'chat' : 'other'
-  const info = { device, visible: !document.hidden, focused: document.hasFocus(), profile: s.active, view, pushEndpoint }
+  const info = { device, visible: !document.hidden, focused: document.hasFocus(), profile: s.active, view, box: boxShowing, pushEndpoint }
   const key = JSON.stringify(info)
   if (!force && key === presenceKey) return
   presenceKey = key
