@@ -437,12 +437,6 @@ pub fn run() {
                         let _ = window.hide();
                     }
                 }
-                // The Ask box goes away when you click elsewhere, like Spotlight.
-                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. }
-                    if label == quick_ask::WINDOW =>
-                {
-                    quick_ask::lost_focus(_app);
-                }
                 tauri::RunEvent::Reopen { .. } => show_main(_app),
                 _ => {}
             }

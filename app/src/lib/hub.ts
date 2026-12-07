@@ -164,6 +164,26 @@ async function resolveHub(): Promise<{ base: string; token: string } | null> {
   return null
 }
 
+type Transcript = { text: string; language?: string; took?: number }
+
+async function postTranscription(base: string, token: string, audio: Blob, lang: string): Promise<Transcript> {
+  const res = await fetch(`${base}/api/stt?lang=${encodeURIComponent(lang)}`, {
+    method: 'POST',
+    headers: { 'X-Groove-Token': token, 'Content-Type': audio.type || 'application/octet-stream' },
+    body: audio,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new HubError({ message: data?.error ?? `HTTP ${res.status}`, code: res.status })
+  return data
+}
+
+/** Turn a recording into text without a hub connection (the Mac's Ask box has none): find the hub, ask its Whisper. */
+export async function transcribeAudio(audio: Blob, lang = 'auto'): Promise<Transcript> {
+  const target = await resolveHub()
+  if (!target) throw new Error('Ghost Bot is not connected to a hub, so it cannot turn speech into text.')
+  return postTranscription(target.base.replace(/\/$/, ''), target.token, audio, lang)
+}
+
 export class HubClient {
   private ws: WebSocket | null = null
   private seq = 0
@@ -433,16 +453,9 @@ export class HubClient {
   }
 
   /** Send a recording to the hub's local Whisper and get the text back. */
-  async transcribe(audio: Blob, lang = 'auto'): Promise<{ text: string; language?: string; took?: number }> {
+  async transcribe(audio: Blob, lang = 'auto'): Promise<Transcript> {
     if (this.demo) return { text: 'This is what dictation will type once a hub is connected.' }
-    const res = await fetch(`${this.base}/api/stt?lang=${encodeURIComponent(lang)}`, {
-      method: 'POST',
-      headers: { 'X-Groove-Token': this.token, 'Content-Type': audio.type || 'application/octet-stream' },
-      body: audio,
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new HubError({ message: data?.error ?? `HTTP ${res.status}`, code: res.status })
-    return data
+    return postTranscription(this.base, this.token, audio, lang)
   }
 
   /** A token-carrying WebSocket address on the hub (the browser take-over uses its own socket). */

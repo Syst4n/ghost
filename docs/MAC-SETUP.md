@@ -75,14 +75,17 @@ then uses that sign-in.
 
 ## Mac app extras
 
-- **Ask from anywhere:** press ⌥ Option + Space in any app. A small box opens over it: pick a bot, type, press
-  Return (⌘ Return also opens the chat). The answer arrives as a notification. Change or turn off the shortcut in
-  Settings › This Mac. The box is also under File › Ask Ghost Bot… and in the menu-bar icon's menu.
+- **Quick Ask box:** press ⌥ Option + Space in any app. A slim bar opens over it: pick a bot (Settings › This Mac
+  › Opens on sets which one it starts on), then type or click the mic and speak, and press Return (⌘ Return also
+  opens the chat). Drop files on it or paste a screenshot with ⌘V to send them along. The answer arrives as a
+  notification. The bar stays up while you use other apps, so you can drag files to it from Finder; Esc, the
+  shortcut or sending puts it away. Change or turn off the shortcut in Settings › This Mac. The box is also under
+  File › Ask Ghost Bot… and in the menu-bar icon's menu.
 - **From other apps:** select text, then right-click › Services › **Ask Ghost Bot** to open the box with it. Select
   files in Finder, then Services › **Send to Ghost Bot**, or drop them on the Dock icon: they land in the open bot's
   message box, as if dropped on the window. If the Services items don't show, turn them on in System Settings ›
   Keyboard › Keyboard Shortcuts › Services.
-- **Open at login:** Settings › This Mac. Ghost Bot then opens at login without a window (menu-bar icon, Dock badge
+- **Start when you log in:** Settings › This Mac. Ghost Bot then opens at login without a window (menu-bar icon, Dock badge
   and shortcut ready). The hub doesn't need it: its own service starts at login either way.
 
 ## Which Hermes

@@ -59,4 +59,4 @@ After installing the web dependencies above, install Rust and the [Tauri prerequ
 
 ### Platform limits
 
-Whole-computer control (take-over) and system notifications work on Windows and macOS; on a Mac, take-over needs Screen Recording and Accessibility for Ghost Bot (Settings asks for them). The Mac app also has an Ask-from-anywhere shortcut, Services menu items, Dock-icon file drops and Open at login (see [docs/MAC-SETUP.md](docs/MAC-SETUP.md)). The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.
+Whole-computer control (take-over) and system notifications work on Windows and macOS; on a Mac, take-over needs Screen Recording and Accessibility for Ghost Bot (Settings asks for them). The Mac app also has a Quick Ask box (shortcut, voice and files), Services menu items, Dock-icon file drops and start at login (see [docs/MAC-SETUP.md](docs/MAC-SETUP.md)). The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.
