@@ -5,6 +5,8 @@
 //! starts the hub when it is not running, and hosts the window.
 
 #[cfg(target_os = "macos")]
+mod mac_hub;
+#[cfg(target_os = "macos")]
 mod mac_shell;
 
 use std::net::{SocketAddr, TcpStream};
@@ -81,13 +83,24 @@ fn hub_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     dev.join("groove_hub").is_dir().then_some(dev)
 }
 
-/// Hermes ships its own Python environment; the hub runs on it to reuse Hermes' client library.
-fn hermes_python() -> Option<PathBuf> {
-    let home = std::env::var("HERMES_HOME")
+/// The Hermes install the hub runs on.
+#[cfg(not(target_os = "macos"))]
+fn hermes_home() -> Option<PathBuf> {
+    std::env::var("HERMES_HOME")
         .map(PathBuf::from)
         .or_else(|_| std::env::var("LOCALAPPDATA").map(|d| PathBuf::from(d).join("hermes")))
         .or_else(|_| std::env::var("HOME").map(|d| PathBuf::from(d).join(".hermes")))
-        .ok()?;
+        .ok()
+}
+
+/// On a Mac: the launchd agent's install or an explicit HERMES_HOME, never a guessed ~/.hermes (mac_hub.rs).
+#[cfg(target_os = "macos")]
+fn hermes_home() -> Option<PathBuf> {
+    mac_hub::hermes_home()
+}
+
+/// Hermes ships its own Python environment; the hub runs on it to reuse Hermes' client library.
+fn hermes_python(home: &std::path::Path) -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         home.join("hermes-agent").join("venv").join("Scripts").join("python.exe")
     } else {
@@ -118,8 +131,17 @@ fn start_hub(app: &tauri::AppHandle) -> Result<(), String> {
             return Ok(());
         }
     }
+    // A Mac asks the hub's launchd agent the same way (mac_hub.rs); it knows the right Hermes install.
+    #[cfg(target_os = "macos")]
+    if mac_hub::start_with_launchd()? {
+        return Ok(());
+    }
     let dir = hub_dir(app).ok_or("hub files not found")?;
-    let python = hermes_python().ok_or("Hermes Python environment not found")?;
+    #[cfg(target_os = "macos")]
+    let home = hermes_home().ok_or(mac_hub::NOT_INSTALLED)?;
+    #[cfg(not(target_os = "macos"))]
+    let home = hermes_home().ok_or("Hermes Python environment not found")?;
+    let python = hermes_python(&home).ok_or("Hermes Python environment not found")?;
     let mut cmd = std::process::Command::new(python);
     cmd.args(["-m", "groove_hub"])
         .current_dir(dir)
@@ -127,6 +149,9 @@ fn start_hub(app: &tauri::AppHandle) -> Result<(), String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    // The hub and this app must agree on the install (the hub reads HERMES_HOME, see config.py).
+    #[cfg(target_os = "macos")]
+    cmd.env("HERMES_HOME", &home);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -156,9 +181,7 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
         return Err("Pair this device with the Ghost Bot hub on your PC.".into());
     }
     #[cfg(desktop)]
-    {
-        let _ = start_hub(&app);
-    }
+    let started = start_hub(&app);
     let _ = &app;
     for _ in 0..160 {
         if hub_up() {
@@ -168,6 +191,13 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+    // A Mac says why (service not installed, launchd refused); elsewhere the message is unchanged.
+    #[cfg(target_os = "macos")]
+    if let Err(why) = started {
+        return Err(why);
+    }
+    #[cfg(all(desktop, not(target_os = "macos")))]
+    let _ = started;
     Err("The Ghost Bot hub did not start. Is Hermes installed on this computer?".into())
 }
 
