@@ -247,3 +247,9 @@ html.quick-ask-window #root {
   color: rgba(255, 255, 255, 0.5);
   padding: 0 4px;
 }
+
+/* Windows: its own Acrylic glass behind the page (quick_ask_windows.rs) and Windows 11's 8px corners. A slightly
+   darker page keeps the bar readable where Acrylic is off (battery saver, transparency effects off). */
+html.quick-ask-windows .quick-ask,
+html.quick-ask-windows .quick-ask-drop { border-radius: 8px; }
+html.quick-ask-windows .quick-ask { background: rgba(20, 20, 22, 0.45); }

@@ -4,6 +4,9 @@
 //!
 //! The page reads each file through `read_dropped_file`, which serves only files handed over this way: the page
 //! can't use it to read anything else on the Mac.
+//!
+//! On Windows only the Ask box uses this: the files dropped or pasted into it (quick_ask.rs).
+#![cfg_attr(windows, allow(dead_code))]
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

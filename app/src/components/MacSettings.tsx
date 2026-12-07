@@ -1,9 +1,9 @@
 /**
- * Settings > This Mac, in the Mac app only: the Ask-from-anywhere shortcut (quick_ask.rs), opening Ghost Bot at
+ * Settings > This Mac (and This PC in the Windows app, which has only the Ask box part): the Ask-from-anywhere shortcut (quick_ask.rs), opening Ghost Bot at
  * login, and whether the hub's own service is set up (mac_login.rs).
  */
 import { useEffect, useState } from 'react'
-import { isMacDesktop, isTauri } from '../lib/hub'
+import { isMacDesktop, isTauri, isWindowsDesktop } from '../lib/hub'
 import { shortcutLabel } from '../lib/quickAsk'
 import { useGroove } from '../lib/store'
 
@@ -17,6 +17,7 @@ const call = async <T,>(command: string, args?: Record<string, unknown>): Promis
 }
 
 export function MacSettings() {
+  const windows = isWindowsDesktop()
   const [ask, setAsk] = useState<QuickAskSettings | null>(null)
   const [draft, setDraft] = useState('')
   const [startup, setStartup] = useState<MacStartup | null>(null)
@@ -26,8 +27,8 @@ export function MacSettings() {
 
   useEffect(() => {
     void call<QuickAskSettings>('quick_ask_settings').then((s) => { setAsk(s); setDraft(s.shortcut) }).catch(() => undefined)
-    void call<MacStartup>('mac_startup').then(setStartup).catch(() => undefined)
-  }, [])
+    if (!windows) void call<MacStartup>('mac_startup').then(setStartup).catch(() => undefined)
+  }, [windows])
 
   const saveAsk = async (next: QuickAskSettings) => {
     setBusy(true)
@@ -37,7 +38,7 @@ export function MacSettings() {
       setDraft(saved.shortcut)
       const who = bots.find((bot) => bot.profile === saved.defaultBot)?.name
       setNote(!saved.enabled ? 'Ask from anywhere is off.'
-        : `Press ${shortcutLabel(saved.shortcut)} in any app to ask ${who ?? 'a bot'}.`)
+        : `Press ${shortcutLabel(saved.shortcut, windows)} in any app to ask ${who ?? 'a bot'}.`)
     } catch (e) {
       setNote(String(e))
     } finally {
@@ -68,9 +69,11 @@ export function MacSettings() {
         <div>
           <div className="tile-title">Ask from anywhere</div>
           <div className="tile-desc">
-            A shortcut that works in every app opens a small box: pick a bot, type, press Return. The answer comes as a
-            notification. Selected text can also go there with right-click › Services › Ask Ghost Bot, and files with
-            Services › Send to Ghost Bot or by dropping them on the Dock icon.
+            {windows
+              ? 'A shortcut that works in every app opens a small box: pick a bot, type, press Enter. The answer comes as a notification.'
+              : <>A shortcut that works in every app opens a small box: pick a bot, type, press Return. The answer comes as a
+                notification. Selected text can also go there with right-click › Services › Ask Ghost Bot, and files with
+                Services › Send to Ghost Bot or by dropping them on the Dock icon.</>}
           </div>
         </div>
         <button className="switch" role="switch" aria-checked={ask?.enabled ?? false} aria-label="Ask from anywhere"
@@ -84,7 +87,7 @@ export function MacSettings() {
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void saveAsk({ ...ask, shortcut: draft }) }} />{' '}
             <button className="pill-btn" disabled={busy || draft === ask.shortcut} onClick={() => void saveAsk({ ...ask, shortcut: draft })}>Save</button>
-            {' '}{shortcutLabel(ask.shortcut)} · for example Option+Space or Cmd+Shift+G
+            {' '}{shortcutLabel(ask.shortcut, windows)} · for example {windows ? 'Alt+Space or Ctrl+Shift+G' : 'Option+Space or Cmd+Shift+G'}
           </span>
         </div>
       )}
@@ -104,22 +107,26 @@ export function MacSettings() {
           </span>
         </div>
       )}
-      <div className="local-models-head">
-        <div>
-          <div className="tile-title">Open at login</div>
-          <div className="tile-desc">Ghost Bot opens without a window when you log in, so the Ask shortcut, the menu-bar icon and notifications are ready.</div>
-        </div>
-        <button className="switch" role="switch" aria-checked={startup?.openAtLogin ?? false} aria-label="Open at login"
-          disabled={busy || !startup} onClick={() => void toggleLogin()} />
-      </div>
-      <div className="form-row">
-        <span className="label">Hub service</span>
-        <span className="tile-desc">{hubLine}</span>
-      </div>
+      {!windows && (
+        <>
+          <div className="local-models-head">
+            <div>
+              <div className="tile-title">Open at login</div>
+              <div className="tile-desc">Ghost Bot opens without a window when you log in, so the Ask shortcut, the menu-bar icon and notifications are ready.</div>
+            </div>
+            <button className="switch" role="switch" aria-checked={startup?.openAtLogin ?? false} aria-label="Open at login"
+              disabled={busy || !startup} onClick={() => void toggleLogin()} />
+          </div>
+          <div className="form-row">
+            <span className="label">Hub service</span>
+            <span className="tile-desc">{hubLine}</span>
+          </div>
+        </>
+      )}
       {note && <div className="tile-desc" role="status">{note}</div>}
     </div>
   )
 }
 
-/** Only the Mac app has these. */
-export const hasMacSettings = () => isTauri() && isMacDesktop()
+/** The Mac app has all of these; the Windows app has the Ask box ones. */
+export const hasMacSettings = () => isTauri() && (isMacDesktop() || isWindowsDesktop())

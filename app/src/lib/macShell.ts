@@ -7,7 +7,7 @@
  * choices back as `groove-menu` events. The menu owns ⌘, ⌘N ⌘K ⌘I and ⌘1-9 on a Mac, so the page's own key handler
  * leaves those keys alone there (see menuOwnsKey).
  */
-import { hub, isMacDesktop, isTauri } from './hub'
+import { hub, isMacDesktop, isTauri, isWindowsDesktop } from './hub'
 import { avatarSvg } from '../components/Avatar'
 import type { Attachment } from '../types'
 import { fileTarget } from './quickAsk'
@@ -16,6 +16,8 @@ import { useGroove } from './store'
 const UPDATE_DELAY_MS = 300
 
 export const hasMacMenu = () => isTauri() && isMacDesktop()
+/** The Windows app has no menu bar to keep, only the Ask box (quick_ask.rs): its bots and the messages it sends. */
+const hasWindowsBox = () => isTauri() && isWindowsDesktop()
 
 /** True for a shortcut the Mac menu bar already handles (the page must not run it a second time). */
 export function menuOwnsKey(e: KeyboardEvent): boolean {
@@ -110,9 +112,10 @@ function snapshot(): { bots: ShellBot[]; unread: number } {
   return { bots, unread: bots.filter((b) => b.unread).length }
 }
 
-/** Start keeping the Mac shell in step with the page. Returns a stop function. */
+/** Start keeping the Mac shell (or, on Windows, the Ask box) in step with the page. Returns a stop function. */
 export function startMacShell(): () => void {
-  if (!hasMacMenu()) return () => {}
+  const mac = hasMacMenu()
+  if (!mac && !hasWindowsBox()) return () => {}
   let last = ''
   let timer = 0
   let disposed = false
@@ -135,11 +138,12 @@ export function startMacShell(): () => void {
 
   const offStore = useGroove.subscribe(schedule)
   schedule()
-  void import('@tauri-apps/api/event')
+  if (mac) void import('@tauri-apps/api/event')
     .then(({ listen }) => listen<string>('groove-menu', (e) => runMenuAction(e.payload)))
     .then((unlisten) => (disposed ? unlisten() : (offMenu = unlisten)))
     .catch(() => {})
-  // Replies typed into a Mac notification: sent like a message typed in that bot's chat.
+  // Replies typed into a Mac notification, and Ask box questions without files: sent like a message typed in that
+  // bot's chat.
   void import('@tauri-apps/api/event')
     .then(({ listen }) => listen<NotificationReply>('groove-reply', (e) => sendReply(e.payload)))
     .then((unlisten) => {
@@ -152,7 +156,7 @@ export function startMacShell(): () => void {
     .catch(() => {})
 
   // Files from the Dock icon or Finder's Services menu; ones that launched the app waited in the shell.
-  void import('@tauri-apps/api/event')
+  if (mac) void import('@tauri-apps/api/event')
     .then(({ listen }) => listen<HandedFile[]>('groove-files', (e) => void receiveFiles(e.payload)))
     .then((unlisten) => {
       if (disposed) return unlisten()

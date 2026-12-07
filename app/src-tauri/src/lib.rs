@@ -4,7 +4,8 @@
 //! that attaches to Hermes), so the shell only: tells the UI where the hub is and its token,
 //! starts the hub when it is not running, and hosts the window.
 
-#[cfg(target_os = "macos")]
+// Files handed over from outside the window: the Dock on a Mac, and the Ask box's files on both.
+#[cfg(any(target_os = "macos", windows))]
 mod mac_files;
 #[cfg(target_os = "macos")]
 mod mac_hub;
@@ -14,7 +15,7 @@ mod mac_login;
 mod mac_services;
 #[cfg(target_os = "macos")]
 mod mac_shell;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod quick_ask;
 
 use std::net::{SocketAddr, TcpStream};
@@ -255,13 +256,13 @@ pub(crate) struct NotificationReply {
 }
 
 /// True once the page listens for the shell's events (it has asked for its launch target).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) fn page_listens() -> bool {
     PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Hand a message to the page to send (a notification reply, or the Ask box): now, or once the page listens.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) fn deliver_reply(app: &tauri::AppHandle, reply: NotificationReply) {
     if page_listens() {
         let _ = app.emit("groove-reply", reply);
@@ -377,7 +378,10 @@ pub fn run() {
     builder
         .setup(|_app| {
             #[cfg(all(desktop, windows))]
-            std::thread::spawn(register_protocol);
+            {
+                std::thread::spawn(register_protocol);
+                quick_ask::install(_app.handle())?;
+            }
             #[cfg(target_os = "macos")]
             {
                 mac_shell::install(_app.handle())?;
@@ -398,23 +402,23 @@ pub fn run() {
             launch_target,
             pending_replies,
             update_mac_shell,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_bots,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_send,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_hide,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_fit,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_paste,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_settings,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             quick_ask::set_quick_ask_settings,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             mac_files::pending_files,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             mac_files::read_dropped_file,
             #[cfg(target_os = "macos")]
             mac_login::mac_startup,
@@ -451,10 +455,25 @@ pub fn run() {
                 tauri::RunEvent::Reopen { .. } => show_main(_app),
                 _ => {}
             }
+            #[cfg(windows)]
+            match _event {
+                // As on a Mac: a click elsewhere puts the Ask box away, unless it starts dragging files to it.
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::lost_focus(_app);
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::DragDrop(drag), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::dragged(_app, &drag);
+                }
+                _ => {}
+            }
         });
 }
 
-/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); nothing to do elsewhere.
+/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); on Windows only the Ask box's bot list.
 #[tauri::command]
 fn update_mac_shell(
     app: tauri::AppHandle,
@@ -470,7 +489,18 @@ fn update_mac_shell(
             .map_err(|e| e.to_string())?;
         return mac_shell::update_mac_shell(app, bots, unread);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let _ = (app, unread);
+        let bots = bots
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<quick_ask::BotName>, _>>()
+            .map_err(|e| e.to_string())?;
+        quick_ask::set_bots(bots);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (app, bots, unread);
         Ok(())
