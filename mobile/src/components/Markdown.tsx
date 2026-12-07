@@ -3,12 +3,13 @@
  * write: paragraphs, bold, italic, inline code, code blocks, headings, lists, quotes, tables and links.
  */
 import { memo, useMemo, type ReactNode } from 'react'
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Linking, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
 import { router } from 'expo-router'
 import { handleTarget, linkBotNames, linkHandles, type Network } from '@shared/lib/mentions'
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { openLink, SiteIcon } from './Links'
 import { Avatar } from './Avatar'
+import type { Bot } from '@shared/types'
 import { useGroove } from '../lib/store'
 import { darken, font, useColors, themedStyles } from '../theme'
 
@@ -97,7 +98,7 @@ function parse(src: string): Block[] {
 }
 
 /** A bot tag: the name in the bot's color; tap opens its chat. */
-function BotTag({ profile, label }: { profile: string; label: string }) {
+function BotTag({ profile, label, size }: { profile: string; label: string; size?: number }) {
   const colors = useColors()
   const s = useStyles()
   const bot = useGroove((st) => st.bots.find((b) => b.profile === profile))
@@ -109,9 +110,9 @@ function BotTag({ profile, label }: { profile: string; label: string }) {
       {/* The bot's icon, then its name in its color, inside the sentence, as in Grok. Icon and name are one
           unbreakable piece, so they never land on different lines, with the icon centred on the name (2026-11-21). */}
       {bot ? (
-        <View style={s.tagChip}>
-          <Avatar bot={bot} size={15} />
-          <Text style={[s.p, s.bold, { color }]}>{bot.name}</Text>
+        <View style={[s.tagChip, size ? { transform: [{ translateY: Math.round(size * 0.22) }] } : null]}>
+          <Avatar bot={bot} size={size ? size - 1 : 15} />
+          <Text style={[s.p, s.bold, { color }, size ? { fontSize: size, lineHeight: size + 4 } : null]}>{bot.name}</Text>
         </View>
       ) : label.replace(/^@/, '')}
     </Text>
@@ -205,6 +206,46 @@ function inline(s: ReturnType<typeof useStyles>, text: string, keyBase: string, 
   return out
 }
 
+/** @handles and plain bot names become `[label](bot:profile)` links, drawn as tags (icon + name in the bot's colour). */
+function tagBots(text: string, bots: Bot[]): string {
+  const handles = new Map(bots.flatMap((b) => [[b.profile.toLowerCase(), b.profile], [b.name.toLowerCase(), b.profile]] as [string, string][]))
+  const tagged = text.replace(/(^|[\s(])@([A-Za-zÀ-ÿ][\wÀ-ÿ.-]{0,31})/g, (m, pre, name) => {
+    const at = String(name).replace(/[.'’-]+$/, '')
+    const profile = handles.get(at.toLowerCase()) ?? (at.toLowerCase() === 'hermes' ? 'default' : undefined)
+    return profile ? `${pre}[@${at}](bot:${profile})${String(name).slice(at.length)}` : m
+  })
+  return linkBotNames(tagged, bots)
+}
+
+/**
+ * One plain line (or a few) with bot tags, for places that aren't a chat bubble (the Canvas): @ghost and "Ghost"
+ * show as Ghost's icon and name in its colour, like in chats. Other markdown marks are dropped.
+ */
+export function TaggedText({ text, style, numberOfLines, size = 15, selectable, before }: {
+  text: string; style?: StyleProp<TextStyle>; numberOfLines?: number; size?: number; selectable?: boolean; before?: ReactNode
+}) {
+  const bots = useGroove((st) => st.bots)
+  const parts = useMemo(() => {
+    const plain = text.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\((?!bot:)[^)\s]+\)/g, '$1')
+    const linked = tagBots(plain, bots)
+    const out: (string | { profile: string; label: string })[] = []
+    let last = 0
+    for (const m of linked.matchAll(/\[([^\]]+)\]\(bot:([^)\s]+)\)/g)) {
+      if (m.index! > last) out.push(linked.slice(last, m.index))
+      out.push({ label: m[1]!, profile: m[2]! })
+      last = m.index! + m[0].length
+    }
+    if (last < linked.length) out.push(linked.slice(last))
+    return out
+  }, [text, bots])
+  return (
+    <Text style={style} numberOfLines={numberOfLines} selectable={selectable}>
+      {before}
+      {parts.map((p, i) => typeof p === 'string' ? p : <BotTag key={i} profile={p.profile} label={p.label} size={size} />)}
+    </Text>
+  )
+}
+
 export const Markdown = memo(function Markdown({ text, color: foreground, linkColor: link, selectable = true }: { text: string; color?: string; linkColor?: string; selectable?: boolean }) {
   const colors = useColors()
   const s = useStyles()
@@ -212,13 +253,7 @@ export const Markdown = memo(function Markdown({ text, color: foreground, linkCo
   const linkColor = link ?? colors.link
   const bots = useGroove((st) => st.bots)
   const blocks = useMemo(() => {
-    // @handles and plain bot names become tags, as on the PC
-    const handles = new Map(bots.flatMap((b) => [[b.profile.toLowerCase(), b.profile], [b.name.toLowerCase(), b.profile]] as [string, string][]))
-    const tagged = text.replace(/(^|[\s(])@([A-Za-zÀ-ÿ][\wÀ-ÿ.-]{0,31})/g, (m, pre, name) => {
-      const profile = handles.get(String(name).toLowerCase()) ?? (String(name).toLowerCase() === 'hermes' ? 'default' : undefined)
-      return profile ? `${pre}[@${name}](bot:${profile})` : m
-    })
-    return parse(linkHandles(linkBotNames(tagged, bots)))
+    return parse(linkHandles(tagBots(text, bots)))
   }, [text, bots])
   return (
     <View style={s.root}>

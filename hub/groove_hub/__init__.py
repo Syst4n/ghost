@@ -1,3 +1,3 @@
 """Ghost Hub: the local server between the Ghost Bot apps and Hermes."""
 
-HUB_VERSION = "0.2.7"
+HUB_VERSION = "0.2.8"

@@ -67,6 +67,22 @@ test('a hand-off with its answer is one finished task with the teammate under th
   assert.ok(TASK_COLORS.includes(task.color))
 })
 
+test('a teammate that finished but whose answer never reached the lead does not keep the task waiting', () => {
+  const T = NOW + 50000
+  const chats = (at) => buildTasks(bots, {
+    maestro: chat('maestro', [user('Lights to gaming mode', T - 300), ...send('sage', 'Set the lights to gaming mode.', T - 299, 'l1'), assistant('Sage is on the lights.', T - 298)]),
+    sage: chat('sage', [user('Message from Maestro (@maestro): Set the lights to gaming mode.', T - 297, 'internal_notification'), assistant('Lights are on gaming mode.', T - 290)]),
+  }, at)
+  let [task] = chats(T - 250)
+  assert.equal(task.state, 'waiting')
+  assert.equal(task.links[0].flow, 'up')
+  ;[task] = chats(T)
+  assert.equal(task.state, 'done')
+  assert.equal(task.links[0].state, 'answered')
+  assert.equal(task.links[0].reply, 'Lights are on gaming mode.')
+  assert.equal(task.nodes[0].now, 'Done')
+})
+
 test('a plain question with no work is not a task', () => {
   const chats = { echo: chat('echo', [user('What is tomorrow like?', NOW - 100), assistant('A free day.', NOW - 90)]) }
   assert.deepEqual(buildTasks(bots, chats, NOW), [])
