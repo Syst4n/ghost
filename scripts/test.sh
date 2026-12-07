@@ -24,8 +24,21 @@ run() {  # run <label> <command...>: quiet when it passes, the output's tail whe
 }
 
 echo "Hub ($PYTHON)"
+# A file with test_ functions runs under pytest (run directly, its functions would only be defined, never called);
+# a file with its own main() runs as a script.
+HAS_PYTEST=0
+"$PYTHON" -c "import pytest" 2>/dev/null && HAS_PYTEST=1
 for test in "$ROOT"/hub/tests/test_*.py; do
-  run "hub/tests/$(basename "$test")" env PYTHONPATH="$ROOT/hub" "$PYTHON" "$test"
+  label="hub/tests/$(basename "$test")"
+  if grep -qE "^(async )?def test_" "$test"; then
+    if [ "$HAS_PYTEST" = 1 ]; then
+      run "$label" env PYTHONPATH="$ROOT/hub" "$PYTHON" -m pytest -q -p no:cacheprovider "$test"
+    else
+      echo "  FAIL  $label"; echo "        needs pytest: $PYTHON -m pip install pytest"; FAILED+=("$label")
+    fi
+  else
+    run "$label" env PYTHONPATH="$ROOT/hub" "$PYTHON" "$test"
+  fi
 done
 
 echo "App"

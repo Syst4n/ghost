@@ -16,9 +16,17 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub const WINDOW: &str = "quick";
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
-const WIDTH: f64 = 640.0;
-const HEIGHT: f64 = 196.0;
+const WIDTH: f64 = 680.0;
+/// A slim bar, like Spotlight's: one row, growing with the question, the files and the bot list (quick_ask_fit).
+const HEIGHT: f64 = 64.0;
+const MIN_HEIGHT: f64 = 56.0;
+const MAX_HEIGHT: f64 = 480.0;
+/// How far down the screen the bar's top edge sits, as a share of the screen's height.
+const TOP_SHARE: f64 = 0.22;
+/// A pasted picture larger than this is refused.
+const MAX_PASTE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_TEXT: usize = 20_000;
+const MAX_PROFILE: usize = 200;
 /// macOS can report the box as unfocused while it is still coming forward: a focus loss this soon is ignored.
 const OPENING_GRACE: Duration = Duration::from_millis(600);
 
@@ -29,11 +37,14 @@ static OPENED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 pub struct QuickAskSettings {
     pub shortcut: String,
     pub enabled: bool,
+    /// The bot the box always offers first ("" = the bot asked last). Settings saved before it existed have none.
+    #[serde(default)]
+    pub default_bot: String,
 }
 
 impl Default for QuickAskSettings {
     fn default() -> Self {
-        Self { shortcut: DEFAULT_SHORTCUT.into(), enabled: true }
+        Self { shortcut: DEFAULT_SHORTCUT.into(), enabled: true, default_bot: String::new() }
     }
 }
 
@@ -189,7 +200,14 @@ fn make_panel(window: &tauri::WebviewWindow) {
         let _: () = msg_send![ns_window, setFloatingPanel: true];
         let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
     }
+    // The same dark Liquid Glass as the main window's sidebar, rounded like the box (styles/quickAsk.css).
+    crate::mac_shell::apply_glass(window, BOX_CORNER_RADIUS, BOX_GLASS_TINT);
 }
+
+/// The box's corner radius; styles/quickAsk.css rounds the page to match.
+const BOX_CORNER_RADIUS: f64 = 18.0;
+/// Clearer than the main window's glass, like Spotlight's: the blurred desktop shows through.
+const BOX_GLASS_TINT: f64 = 0.18;
 
 /// Bring the box in front of everything on this Space and give it the keyboard.
 fn bring_forward(window: &tauri::WebviewWindow) {
@@ -210,13 +228,54 @@ pub fn open(app: &AppHandle, text: &str) {
     if let Ok(mut at) = OPENED_AT.lock() {
         *at = Some(Instant::now());
     }
-    let _ = window.center();
+    place(app, &window);
     let _ = window.show();
     bring_forward(&window);
     if let Ok(mut waiting) = WAITING_TEXT.lock() {
         *waiting = text.chars().take(MAX_TEXT).collect();
     }
     let _ = window.emit_to(WINDOW, "quick-ask-open", ());
+}
+
+/// Put the bar near the top of the screen the pointer is on, centred across it, at its slim height.
+fn place(app: &AppHandle, window: &tauri::WebviewWindow) {
+    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT));
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|at| app.monitor_from_point(at.x, at.y).ok().flatten())
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        let _ = window.center();
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let origin = monitor.position().to_logical::<f64>(scale);
+    let size = monitor.size().to_logical::<f64>(scale);
+    let (x, y) = bar_origin((origin.x, origin.y), (size.width, size.height));
+    let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+}
+
+/// Where the bar's top-left corner goes on a screen at `origin` of `size` (logical points).
+pub fn bar_origin(origin: (f64, f64), size: (f64, f64)) -> (f64, f64) {
+    (origin.0 + ((size.0 - WIDTH) / 2.0).max(0.0), origin.1 + size.1 * TOP_SHARE)
+}
+
+/// The height the page asked for, kept between a slim bar and a tall box.
+pub fn fit_height(wanted: f64) -> f64 {
+    if wanted.is_finite() { wanted.clamp(MIN_HEIGHT, MAX_HEIGHT) } else { HEIGHT }
+}
+
+/// The page grew or shrank (a longer question, files, the bot list): resize the window to it, top edge fixed.
+#[tauri::command]
+pub fn quick_ask_fit(app: AppHandle, height: f64) {
+    let Some(window) = app.get_webview_window(WINDOW) else { return };
+    let top = window.outer_position().ok();
+    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, fit_height(height)));
+    // macOS keeps a window's bottom edge when it changes size; put the top back where it was.
+    if let Some(top) = top {
+        let _ = window.set_position(top);
+    }
 }
 
 /// The shortcut: open the box, or put it away when it is already in front.
@@ -252,22 +311,45 @@ pub struct QuickAskBots {
     text: String,
 }
 
-/// The bots the box can ask (as the main window last listed them), the one asked last, and text sent to it.
+/// The bot the box offers: the default bot from Settings while it still exists, else the one asked last.
+pub fn offered_bot(default_bot: &str, last: Option<String>, bots: &[crate::mac_shell::BotName]) -> Option<String> {
+    if !default_bot.is_empty() && bots.iter().any(|bot| bot.profile == default_bot) {
+        return Some(default_bot.to_string());
+    }
+    last
+}
+
+/// The bots the box can ask (as the main window last listed them), the one to offer, and text sent to it.
 #[tauri::command]
-pub fn quick_ask_bots() -> QuickAskBots {
+pub fn quick_ask_bots(app: AppHandle) -> QuickAskBots {
+    let bots = crate::mac_shell::bot_names();
+    let last = offered_bot(&load_settings(&app).default_bot, LAST_BOT.lock().ok().and_then(|last| last.clone()), &bots);
     QuickAskBots {
-        bots: crate::mac_shell::bot_names(),
-        last: LAST_BOT.lock().ok().and_then(|last| last.clone()),
+        bots,
+        last,
         text: WAITING_TEXT.lock().map(|mut waiting| std::mem::take(&mut *waiting)).unwrap_or_default(),
     }
 }
 
-/// Send the question through the main window; `open_chat` also brings that bot's chat forward.
+/// A question from the box for the main window to send: its words and the files dropped or pasted with it.
+#[derive(Serialize, Clone)]
+struct BoxMessage {
+    profile: String,
+    text: String,
+    files: Vec<crate::mac_files::HandedFile>,
+}
+
+/// Send the question (and its files) through the main window; `open_chat` also brings that bot's chat forward.
 #[tauri::command]
-pub fn quick_ask_send(app: AppHandle, profile: String, text: String, open_chat: bool) -> Result<(), String> {
+pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<String>, open_chat: bool) -> Result<(), String> {
     let text = text.trim().chars().take(MAX_TEXT).collect::<String>();
-    if text.is_empty() {
-        return Err("Type a question first.".into());
+    let paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+    let files = crate::mac_files::usable(&paths);
+    if text.is_empty() && files.is_empty() {
+        return Err("Type a question or add a file first.".into());
+    }
+    if files.len() < paths.len() {
+        return Err("A file you added is gone or is a folder. Remove it and try again.".into());
     }
     if !crate::mac_shell::bot_names().iter().any(|bot| bot.profile == profile) {
         return Err("That bot isn't in Ghost Bot any more.".into());
@@ -276,12 +358,44 @@ pub fn quick_ask_send(app: AppHandle, profile: String, text: String, open_chat: 
         *last = Some(profile.clone());
     }
     hide(&app);
-    crate::deliver_reply(&app, crate::NotificationReply { profile: profile.clone(), text });
+    if files.is_empty() {
+        crate::deliver_reply(&app, crate::NotificationReply { profile: profile.clone(), text });
+    } else {
+        let files = crate::mac_files::note_new(files);
+        let _ = app.emit("groove-box-message", BoxMessage { profile: profile.clone(), text, files });
+    }
     if open_chat {
         crate::show_main(&app);
         let _ = app.emit("groove-open", profile);
     }
     Ok(())
+}
+
+/// A picture pasted into the box (⌘V a screenshot): saved to the app's cache so it can be sent like a dropped file.
+/// The request body is the picture's bytes; the `x-name` header its file name.
+#[tauri::command]
+pub fn quick_ask_paste(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no picture".into()) };
+    if bytes.is_empty() || bytes.len() > MAX_PASTE_BYTES {
+        return Err("That picture is empty or larger than 50 MB.".into());
+    }
+    let wanted = request.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("pasted.png");
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("pasted");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let path = dir.join(format!("{stamp}-{}", safe_file_name(wanted)));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// A file name with nothing that could leave the folder or confuse Finder.
+pub fn safe_file_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '-' })
+        .collect();
+    let clean = clean.trim_matches(|c| c == '.' || c == ' ').chars().take(80).collect::<String>();
+    if clean.is_empty() { "pasted.png".into() } else { clean }
 }
 
 #[tauri::command]
@@ -294,10 +408,12 @@ pub fn quick_ask_settings(app: AppHandle) -> QuickAskSettings {
     load_settings(&app)
 }
 
-/// From Settings: a new shortcut and whether it is on. Kept only if macOS lets Ghost Bot have it.
+/// From Settings: a new shortcut, whether it is on, and the default bot. The shortcut is kept only if macOS lets
+/// Ghost Bot have it.
 #[tauri::command]
-pub fn set_quick_ask_settings(app: AppHandle, shortcut: String, enabled: bool) -> Result<QuickAskSettings, String> {
-    let next = QuickAskSettings { shortcut: normalize_shortcut(&shortcut)?, enabled };
+pub fn set_quick_ask_settings(app: AppHandle, shortcut: String, enabled: bool, default_bot: String) -> Result<QuickAskSettings, String> {
+    let default_bot = default_bot.trim().chars().take(MAX_PROFILE).collect();
+    let next = QuickAskSettings { shortcut: normalize_shortcut(&shortcut)?, enabled, default_bot };
     let before = load_settings(&app);
     if let Err(why) = register(&app, &next) {
         let _ = register(&app, &before);
@@ -332,7 +448,40 @@ mod tests {
         assert_eq!(parse_settings(Some("not json")), QuickAskSettings::default());
         assert_eq!(parse_settings(Some(r#"{"shortcut":"Bogus+++","enabled":true}"#)), QuickAskSettings::default());
         let saved = parse_settings(Some(r#"{"shortcut":"Super+Shift+G","enabled":false}"#));
-        assert_eq!(saved, QuickAskSettings { shortcut: "Super+Shift+G".into(), enabled: false });
+        assert_eq!(saved, QuickAskSettings { shortcut: "Super+Shift+G".into(), enabled: false, default_bot: String::new() });
+        let with_bot = parse_settings(Some(r#"{"shortcut":"Alt+Space","enabled":true,"defaultBot":"pace"}"#));
+        assert_eq!(with_bot.default_bot, "pace");
+    }
+
+    fn bot(profile: &str) -> crate::mac_shell::BotName {
+        crate::mac_shell::BotName { profile: profile.into(), name: profile.into(), picture: String::new() }
+    }
+
+    #[test]
+    fn the_default_bot_wins_while_it_exists() {
+        let bots = [bot("ghost"), bot("pace")];
+        assert_eq!(offered_bot("pace", Some("ghost".into()), &bots), Some("pace".into()));
+        assert_eq!(offered_bot("gone", Some("ghost".into()), &bots), Some("ghost".into()));
+        assert_eq!(offered_bot("", Some("ghost".into()), &bots), Some("ghost".into()));
+        assert_eq!(offered_bot("", None, &bots), None);
+    }
+
+    #[test]
+    fn the_bar_sits_high_and_centred_and_fits_its_content() {
+        assert_eq!(bar_origin((0.0, 0.0), (1680.0, 1000.0)), (500.0, 220.0));
+        assert_eq!(bar_origin((-1440.0, 0.0), (1440.0, 900.0)), (-1440.0 + 380.0, 198.0));
+        assert_eq!(fit_height(10.0), MIN_HEIGHT);
+        assert_eq!(fit_height(9999.0), MAX_HEIGHT);
+        assert_eq!(fit_height(120.0), 120.0);
+        assert_eq!(fit_height(f64::NAN), HEIGHT);
+    }
+
+    #[test]
+    fn pasted_file_names_stay_in_their_folder() {
+        assert_eq!(safe_file_name("Screenshot 2026-12-07.png"), "Screenshot 2026-12-07.png");
+        assert_eq!(safe_file_name("../../etc/passwd"), "-..-etc-passwd");
+        assert_eq!(safe_file_name("..."), "pasted.png");
+        assert_eq!(safe_file_name(""), "pasted.png");
     }
 
     #[test]
