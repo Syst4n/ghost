@@ -23,7 +23,19 @@ extern "system" {
 #[link(name = "user32")]
 extern "system" {
     fn GetAsyncKeyState(key: i32) -> i16;
+    fn GetForegroundWindow() -> *mut c_void;
+    fn GetWindowThreadProcessId(hwnd: *mut c_void, process: *mut u32) -> u32;
 }
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit: i32, process: u32) -> *mut c_void;
+    fn QueryFullProcessImageNameW(process: *mut c_void, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
+/// PROCESS_QUERY_LIMITED_INFORMATION: enough to read a program's file name.
+const QUERY_LIMITED: u32 = 0x1000;
 
 /// Acrylic glass, kept dark whatever the Windows colour mode is.
 pub fn prepare<'a, R: tauri::Runtime, M: tauri::Manager<R>>(builder: WebviewWindowBuilder<'a, R, M>) -> WebviewWindowBuilder<'a, R, M> {
@@ -124,9 +136,13 @@ pub fn capture(path: &std::path::Path) -> Result<crate::quick_ask_extras::Captur
         .spawn()
         .map_err(|e| format!("Couldn't start the snipping tool: {e}"))?;
     let started = std::time::Instant::now();
+    let mut overlay = crate::quick_ask_extras::SnipOverlay::default();
     while started.elapsed() < SNIP_WAIT {
         std::thread::sleep(SNIP_POLL);
         if clipboard_count() == before {
+            if overlay.closed(crate::quick_ask_extras::is_snip_program(&foreground_program())) {
+                return Ok(Capture::Cancelled);
+            }
             continue;
         }
         // The snip arrived; the PNG copy can follow the first change by a moment.
@@ -140,6 +156,30 @@ pub fn capture(path: &std::path::Path) -> Result<crate::quick_ask_extras::Captur
         };
     }
     Ok(Capture::GaveUp)
+}
+
+/// The file of the program whose window is in front, or "" when Windows won't say.
+fn foreground_program() -> String {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return String::new();
+        }
+        let mut process = 0u32;
+        GetWindowThreadProcessId(window, &mut process);
+        let handle = OpenProcess(QUERY_LIMITED, 0, process);
+        if handle.is_null() {
+            return String::new();
+        }
+        let mut name = [0u16; 1024];
+        let mut size = name.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut size);
+        CloseHandle(handle);
+        if ok == 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(&name[..size as usize])
+    }
 }
 
 /// The clipboard's change counter: it goes up with every copy.

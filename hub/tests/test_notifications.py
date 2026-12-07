@@ -106,7 +106,40 @@ async def mac() -> None:
         assert 'with title "Say \\"hi\\""' in script and '"back\\\\slash"' in script
 
 
+async def ask_box() -> None:
+    """An answer the Ask box is showing gets no Mac notification and no push; another bot's answer still does, and so
+    does this one once the box is put away (the app clears `box`)."""
+    from groove_hub import mac_notify
+    notifier = notify.Notifier.__new__(notify.Notifier)
+    notifier.hub = SimpleNamespace(send=AsyncMock())
+    notifier.store = SimpleNamespace(data={"desktop": True, "muted": {}, "subs": []})
+    notifier.presence, notifier.log = {}, []
+    notifier.ntfy = AsyncMock(return_value=[])
+    notifier.push_all = AsyncMock(return_value=[])
+    desktop = object()
+    notifier.set_presence(desktop, {"device": "desktop", "visible": False, "focused": False, "box": "annatar"})
+    with (
+        patch.object(notify, "DESKTOP", "mac"),
+        patch.object(mac_notify, "show", return_value=(0, "shown")) as shown,
+        patch.object(notify, "icon_for", return_value=None),
+        patch.object(notify, "_write_log"),
+    ):
+        await notifier.deliver("annatar", "Annatar", [{"text": "The answer", "kind": "reply"}])
+        shown.assert_not_called()
+        notifier.push_all.assert_not_called()
+        assert "quiet (answer shown in the Ask box)" in notifier.log[-1]["sent"]
+
+        await notifier.deliver("gandalf", "Gandalf", [{"text": "Other news", "kind": "reply"}])
+        shown.assert_called_once()
+
+        shown.reset_mock()
+        notifier.set_presence(desktop, {"device": "desktop", "visible": False, "focused": False, "box": ""})
+        await notifier.deliver("annatar", "Annatar", [{"text": "Later", "kind": "reply"}])
+        shown.assert_called_once()
+
+
 if __name__ == "__main__":
     asyncio.run(main())
     asyncio.run(mac())
+    asyncio.run(ask_box())
     print("Notification routing passed.")
