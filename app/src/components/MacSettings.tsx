@@ -1,13 +1,13 @@
 /**
- * Settings > This Mac, in the Mac app only: the Ask-from-anywhere shortcut (quick_ask.rs), opening Ghost Bot at
- * login, and whether the hub's own service is set up (mac_login.rs).
+ * Settings > This Mac, in the Mac app only: the Quick Ask box and its shortcut (quick_ask.rs), starting Ghost Bot
+ * at login, and whether the hub runs in the background on its own (mac_login.rs).
  */
 import { useEffect, useState } from 'react'
 import { isMacDesktop, isTauri } from '../lib/hub'
-import { shortcutLabel } from '../lib/quickAsk'
+import { shortcutFromKeys, shortcutLabel } from '../lib/quickAsk'
 import { useGroove } from '../lib/store'
 
-/** defaultBot "" means the box offers the bot asked last. */
+/** defaultBot "" means the box opens on the bot asked last. */
 interface QuickAskSettings { shortcut: string; enabled: boolean; defaultBot: string }
 interface MacStartup { openAtLogin: boolean; hubServiceInstalled: boolean; hubServiceRunning: boolean }
 
@@ -18,32 +18,44 @@ const call = async <T,>(command: string, args?: Record<string, unknown>): Promis
 
 export function MacSettings() {
   const [ask, setAsk] = useState<QuickAskSettings | null>(null)
-  const [draft, setDraft] = useState('')
   const [startup, setStartup] = useState<MacStartup | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [listening, setListening] = useState(false)
   const bots = useGroove((s) => s.bots).filter((bot) => !bot.hidden)
 
   useEffect(() => {
-    void call<QuickAskSettings>('quick_ask_settings').then((s) => { setAsk(s); setDraft(s.shortcut) }).catch(() => undefined)
+    void call<QuickAskSettings>('quick_ask_settings').then(setAsk).catch(() => undefined)
     void call<MacStartup>('mac_startup').then(setStartup).catch(() => undefined)
   }, [])
 
   const saveAsk = async (next: QuickAskSettings) => {
     setBusy(true)
     try {
-      const saved = await call<QuickAskSettings>('set_quick_ask_settings', { ...next })
-      setAsk(saved)
-      setDraft(saved.shortcut)
-      const who = bots.find((bot) => bot.profile === saved.defaultBot)?.name
-      setNote(!saved.enabled ? 'Ask from anywhere is off.'
-        : `Press ${shortcutLabel(saved.shortcut)} in any app to ask ${who ?? 'a bot'}.`)
+      setAsk(await call<QuickAskSettings>('set_quick_ask_settings', { ...next }))
+      setNote('')
     } catch (e) {
       setNote(String(e))
     } finally {
       setBusy(false)
     }
   }
+
+  // "Change shortcut": the next key combination pressed becomes the shortcut. Esc keeps the old one.
+  useEffect(() => {
+    if (!listening || !ask) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') { setListening(false); return }
+      const shortcut = shortcutFromKeys(e)
+      if (!shortcut) return
+      setListening(false)
+      void saveAsk({ ...ask, shortcut })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [listening, ask])
 
   const toggleLogin = async () => {
     if (!startup) return
@@ -57,66 +69,71 @@ export function MacSettings() {
     }
   }
 
-  const hubLine = !startup ? '…'
-    : startup.hubServiceRunning ? 'Set up. The hub starts at login by itself, even when this app is closed.'
-    : startup.hubServiceInstalled ? 'Installed but not running. Restarting Ghost Bot starts it again.'
-    : 'Not set up. In the Ghost Bot folder run scripts/mac/install-hub-agent.sh, so the hub runs at login.'
+  const hubLine = !startup ? 'Checking…'
+    : startup.hubServiceRunning ? 'On. Your bots keep working when this app is closed, and the hub starts by itself when you log in.'
+    : startup.hubServiceInstalled ? 'Set up but stopped right now. Quitting and reopening Ghost Bot starts it again.'
+    : 'Not set up, so your bots only work while this app is open. To fix it, run scripts/mac/install-hub-agent.sh from the Ghost Bot folder.'
+  const keys = ask ? shortcutLabel(ask.shortcut) : ''
 
   return (
     <div className="local-models">
       <div className="local-models-head">
         <div>
-          <div className="tile-title">Ask from anywhere</div>
+          <div className="tile-title">Quick Ask box</div>
           <div className="tile-desc">
-            A shortcut that works in every app opens a small box: pick a bot, type, press Return. The answer comes as a
-            notification. Selected text can also go there with right-click › Services › Ask Ghost Bot, and files with
-            Services › Send to Ghost Bot or by dropping them on the Dock icon.
+            {ask?.enabled
+              ? <>Press <b>{keys}</b> in any app to open a small box, ask a bot by typing or speaking, and keep working. The answer arrives as a notification.</>
+              : 'Off. Turn it on to ask a bot from any app with a keyboard shortcut, without switching to Ghost Bot.'}
           </div>
         </div>
-        <button className="switch" role="switch" aria-checked={ask?.enabled ?? false} aria-label="Ask from anywhere"
+        <button className="switch" role="switch" aria-checked={ask?.enabled ?? false} aria-label="Quick Ask box"
           disabled={busy || !ask} onClick={() => ask && void saveAsk({ ...ask, enabled: !ask.enabled })} />
       </div>
       {ask?.enabled && (
-        <div className="form-row">
-          <span className="label">Shortcut</span>
-          <span className="tile-desc">
-            <input className="field" value={draft} aria-label="Ask shortcut" disabled={busy} spellCheck={false}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') void saveAsk({ ...ask, shortcut: draft }) }} />{' '}
-            <button className="pill-btn" disabled={busy || draft === ask.shortcut} onClick={() => void saveAsk({ ...ask, shortcut: draft })}>Save</button>
-            {' '}{shortcutLabel(ask.shortcut)} · for example Option+Space or Cmd+Shift+G
-          </span>
-        </div>
-      )}
-      {ask?.enabled && (
-        <div className="form-row">
-          <span className="label">Default bot</span>
-          <span className="tile-desc">
-            <select className="field" value={ask.defaultBot} aria-label="Default bot for the Ask box" disabled={busy}
-              onChange={(e) => void saveAsk({ ...ask, defaultBot: e.target.value })}>
-              <option value="">The bot you asked last</option>
-              {bots.map((bot) => <option key={bot.profile} value={bot.profile}>{bot.name}</option>)}
-              {ask.defaultBot && !bots.some((bot) => bot.profile === ask.defaultBot) && (
-                <option value={ask.defaultBot}>{ask.defaultBot} (gone, the box uses the last bot)</option>
-              )}
-            </select>{' '}
-            The box opens on this bot each time. You can still pick another in the box.
-          </span>
-        </div>
+        <>
+          <div className="form-row">
+            <span className="label">Shortcut</span>
+            <span className="tile-desc">
+              <span className="kbd">{listening ? 'Press the new keys…' : keys}</span>{' '}
+              <button className="pill-btn" disabled={busy} onClick={() => setListening((on) => !on)}>
+                {listening ? 'Cancel' : 'Change'}
+              </button>
+              {listening && <> Hold Option, Command, Control or Shift and press a key. Esc keeps {keys}.</>}
+            </span>
+          </div>
+          <div className="form-row">
+            <span className="label">Opens on</span>
+            <span className="tile-desc">
+              <select className="field" value={ask.defaultBot} aria-label="Bot the Quick Ask box opens on" disabled={busy}
+                onChange={(e) => void saveAsk({ ...ask, defaultBot: e.target.value })}>
+                <option value="">The last bot you asked</option>
+                {bots.map((bot) => <option key={bot.profile} value={bot.profile}>{bot.name}</option>)}
+                {ask.defaultBot && !bots.some((bot) => bot.profile === ask.defaultBot) && (
+                  <option value={ask.defaultBot}>A bot that no longer exists (uses the last one)</option>
+                )}
+              </select>{' '}
+              The bot already picked when the box opens. You can switch to another in the box.
+            </span>
+          </div>
+          <div className="tile-desc">
+            Two more ways in: select text in any app and right-click › Services › Ask Ghost Bot, or drop files on the
+            Ghost Bot icon in the Dock to add them to a chat.
+          </div>
+        </>
       )}
       <div className="local-models-head">
         <div>
-          <div className="tile-title">Open at login</div>
-          <div className="tile-desc">Ghost Bot opens without a window when you log in, so the Ask shortcut, the menu-bar icon and notifications are ready.</div>
+          <div className="tile-title">Start when you log in</div>
+          <div className="tile-desc">Ghost Bot starts quietly in the menu bar when you log in, so the shortcut and notifications work without opening it first.</div>
         </div>
-        <button className="switch" role="switch" aria-checked={startup?.openAtLogin ?? false} aria-label="Open at login"
+        <button className="switch" role="switch" aria-checked={startup?.openAtLogin ?? false} aria-label="Start when you log in"
           disabled={busy || !startup} onClick={() => void toggleLogin()} />
       </div>
       <div className="form-row">
-        <span className="label">Hub service</span>
+        <span className="label">Background hub</span>
         <span className="tile-desc">{hubLine}</span>
       </div>
-      {note && <div className="tile-desc" role="status">{note}</div>}
+      {note && <div className="tile-desc" role="alert">{note}</div>}
     </div>
   )
 }

@@ -188,3 +188,62 @@ html.quick-ask-window #root {
   color: rgba(255, 255, 255, 0.7);
   text-align: center;
 }
+
+/* Mic, and the stop button while recording: a quiet round icon button. */
+.quick-ask-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f5;
+  cursor: pointer;
+}
+
+.quick-ask-icon:hover { background: rgba(255, 255, 255, 0.16); }
+.quick-ask-icon:disabled { opacity: 0.5; cursor: default; }
+
+/* Recording: takes the field's place in the row. */
+.quick-ask-voice {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.quick-ask-voice-label {
+  flex: none;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.quick-ask-meter {
+  flex: 1;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+}
+
+.quick-ask-meter i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.75);
+  transform-origin: center;
+  transition: transform 0.12s ease-out;
+}
+
+.quick-ask-tip {
+  font-size: var(--fs-xs);
+  color: rgba(255, 255, 255, 0.5);
+  padding: 0 4px;
+}

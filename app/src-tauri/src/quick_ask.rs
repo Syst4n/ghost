@@ -1,14 +1,14 @@
-//! Ask from anywhere (Mac): a keyboard shortcut that works in every app opens a small floating box over whatever
+//! The Quick Ask box (Mac): a keyboard shortcut that works in every app opens a small floating box over whatever
 //! is in front. Pick a bot, type, press Return: the message goes to the main window, which sends it like a reply
 //! typed into a notification (lib.rs `deliver_reply`), and the bot's answer comes back as a notification.
 //!
 //! The box is a second window (label `quick`) that loads the same page; the page draws only the box there
-//! (QuickAsk.tsx). It hides when it loses focus, like Spotlight. The shortcut is kept in the app's config folder
+//! (QuickAsk.tsx). It stays up when you click another app, so you can drag files to it from Finder; Esc, the
+//! shortcut or sending puts it away. The shortcut is kept in the app's config folder
 //! (`quick-ask.json`) and can be changed or turned off in Settings > This Mac.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -22,15 +22,11 @@ const HEIGHT: f64 = 64.0;
 const MIN_HEIGHT: f64 = 56.0;
 const MAX_HEIGHT: f64 = 480.0;
 /// How far down the screen the bar's top edge sits, as a share of the screen's height.
-const TOP_SHARE: f64 = 0.22;
+const TOP_SHARE: f64 = 0.36;
 /// A pasted picture larger than this is refused.
 const MAX_PASTE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_TEXT: usize = 20_000;
 const MAX_PROFILE: usize = 200;
-/// macOS can report the box as unfocused while it is still coming forward: a focus loss this soon is ignored.
-const OPENING_GRACE: Duration = Duration::from_millis(600);
-
-static OPENED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -127,7 +123,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             .build(),
     )?;
     if let Err(why) = register(app, &load_settings(app)) {
-        eprintln!("Ask from anywhere: {why}");
+        eprintln!("Quick Ask box: {why}");
     }
     Ok(())
 }
@@ -146,6 +142,9 @@ fn window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
+        // A click on the box while another app is in front works at once (removing a file, the mic, send),
+        // instead of only bringing the box forward.
+        .accept_first_mouse(true)
         .visible(false)
         .center()
         .build()
@@ -225,9 +224,6 @@ fn bring_forward(window: &tauri::WebviewWindow) {
 /// Show the box (with text another app sent, if any) over whatever is in front.
 pub fn open(app: &AppHandle, text: &str) {
     let Ok(window) = window(app) else { return };
-    if let Ok(mut at) = OPENED_AT.lock() {
-        *at = Some(Instant::now());
-    }
     place(app, &window);
     let _ = window.show();
     bring_forward(&window);
@@ -282,24 +278,18 @@ pub fn quick_ask_fit(app: AppHandle, height: f64) {
 fn toggle(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW) {
         if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
-            let _ = window.hide();
+            hide(app);
             return;
         }
     }
     open(app, "");
 }
 
-/// The box lost focus (you clicked elsewhere): put it away, unless it is still opening.
-pub fn lost_focus(app: &AppHandle) {
-    let opening = OPENED_AT.lock().ok().and_then(|at| *at).is_some_and(|at| at.elapsed() < OPENING_GRACE);
-    if !opening {
-        hide(app);
-    }
-}
-
+/// Put the box away. Its page stops a recording then, so the microphone is never on unseen.
 pub fn hide(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW) {
         let _ = window.hide();
+        let _ = window.emit_to(WINDOW, "quick-ask-hidden", ());
     }
 }
 
@@ -468,8 +458,8 @@ mod tests {
 
     #[test]
     fn the_bar_sits_high_and_centred_and_fits_its_content() {
-        assert_eq!(bar_origin((0.0, 0.0), (1680.0, 1000.0)), (500.0, 220.0));
-        assert_eq!(bar_origin((-1440.0, 0.0), (1440.0, 900.0)), (-1440.0 + 380.0, 198.0));
+        assert_eq!(bar_origin((0.0, 0.0), (1680.0, 1000.0)), (500.0, 360.0));
+        assert_eq!(bar_origin((-1440.0, 0.0), (1440.0, 900.0)), (-1440.0 + 380.0, 324.0));
         assert_eq!(fit_height(10.0), MIN_HEIGHT);
         assert_eq!(fit_height(9999.0), MAX_HEIGHT);
         assert_eq!(fit_height(120.0), 120.0);

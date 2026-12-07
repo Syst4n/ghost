@@ -40,3 +40,21 @@ export function fileName(path: string): string {
   const base = path.split('/').pop() ?? path
   return base.replace(/^\d{13}-/, '')
 }
+
+/** Spoken words added to what is already typed in the box, with one space between. */
+export function joinSpoken(typed: string, said: string): string {
+  const words = said.trim()
+  const before = typed.trimEnd()
+  return before ? `${before} ${words}` : words
+}
+
+/**
+ * A key press in Settings' "press the new shortcut" field, as a shortcut ("Alt+Space", "Super+Shift+G"), or ""
+ * while only modifiers are held. The shell checks it again (quick_ask.rs normalize_shortcut).
+ */
+export function shortcutFromKeys(keys: { code: string; altKey: boolean; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): string {
+  if (/^(Alt|Meta|Control|Shift|OS)(Left|Right)?$/.test(keys.code) || !keys.code) return ''
+  const key = keys.code.replace(/^Key/, '').replace(/^Digit/, '')
+  const parts = [keys.ctrlKey && 'Control', keys.altKey && 'Alt', keys.shiftKey && 'Shift', keys.metaKey && 'Super'].filter(Boolean)
+  return [...parts, key].join('+')
+}
