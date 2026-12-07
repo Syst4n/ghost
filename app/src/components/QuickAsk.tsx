@@ -1,32 +1,34 @@
 /**
- * Ask from anywhere (Mac): the small floating box the Ask shortcut opens over any app (app/src-tauri/src/quick_ask.rs).
- * It goes away when you click elsewhere, unless that click drags files to it. It has no hub connection of its own: Send (or Return) hands the question to the main window, which sends it like
- * a reply typed into a notification; the bot's answer arrives as a notification. ⌘Return (Ctrl+Enter on Windows) also
- * opens that bot's chat. The same box runs on a Mac and on Windows; only the window differs (quick_ask_*.rs).
+ * Ask from anywhere (Mac and Windows): the small floating box the Ask shortcut opens over any app
+ * (app/src-tauri/src/quick_ask.rs). It goes away when you click elsewhere, unless that click drags files to it.
  *
- * Files and screenshots dropped on the box, or pictures pasted with ⌘V, go with the question. The bot list is the
- * box's own (macOS shows no pop-up menus in this kind of window), with each bot's picture.
+ * It has no hub connection of its own: Send (or Return) hands the question to the main window, which sends it like
+ * a reply typed into a notification. The answer arrives as a notification, or, with Settings › Show answers in the
+ * box, streams into the box (lib/boxAnswer.ts). ⌘Return (Ctrl+Enter on Windows) also opens that bot's chat.
  *
- * The mic records a question instead: the hub's Whisper turns it into text in the field (stop) or sends it at once
- * (the arrow). Esc throws a recording away, and so does putting the box away.
+ * - Files dropped on the box, pictures pasted with ⌘V, and parts of the screen picked with the camera button
+ *   (quick_ask_extras.rs) go with the question. Something copied in the last minute is offered as a chip.
+ * - The mic records a question instead; holding the shortcut does too, and letting go sends it.
+ * - "@name" at the start, or ⌘1-9 (Ctrl+1-9), picks the bot.
  *
- * It is a slim bar, like Spotlight: one row, and the window grows with the question, the files and the bot list
- * (quick_ask_fit keeps its bottom edge where it is, so it grows upward).
+ * It is a slim bar that grows upward (quick_ask_fit keeps its bottom edge where it is).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { ArrowUp, ChevronDown, FileText, Mic, Square, X } from 'lucide-react'
+import { ArrowUp, Camera, ChevronDown, Mic } from 'lucide-react'
 import { isWindowsDesktop, transcribeAudio } from '../lib/hub'
-import { addFiles, fileName, joinSpoken, pickBot, type QuickBot } from '../lib/quickAsk'
+import {
+  addFiles, botByNumber, joinSpoken, leadingMention, matchBots, mentionQuery, pickBot, withCopied, type QuickBot,
+} from '../lib/quickAsk'
+import type { BoxAnswer } from '../lib/boxAnswer'
 import { useVoiceRecording } from '../lib/voiceRecording'
+import { AnswerPanel, BotList, BotPicture, CopiedChip, FileChips, VoiceStrip, type Copied } from './QuickAskParts'
 
-interface QuickBots { bots: QuickBot[]; last: string | null; text: string }
+interface QuickBots { bots: QuickBot[]; last: string | null; text: string; answerInBox?: boolean }
 
 /** The question field grows to this many pixels, then scrolls. */
 const MAX_FIELD_HEIGHT = 220
-/** Bars in the recording level meter. */
-const METER_BARS = 18
 
 /** The second key that also opens the chat: ⌘ on a Mac, Ctrl on Windows. */
 const WINDOWS = isWindowsDesktop()
@@ -34,11 +36,14 @@ const withChatKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (WINDOWS ? e.
 const CHAT_KEYS = WINDOWS ? 'Ctrl+Enter' : '⌘Return'
 const SEND_KEY = WINDOWS ? 'Enter' : 'Return'
 
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-
-function BotPicture({ bot, size }: { bot: QuickBot | undefined; size: number }) {
-  if (!bot?.picture) return <span className="quick-ask-picture blank" style={{ width: size, height: size }} />
-  return <img className="quick-ask-picture" src={bot.picture} width={size} height={size} alt="" draggable={false} />
+/** Run `handler` for a shell event while the box is up. */
+function useShellEvent<T>(name: string, handler: (payload: T) => void) {
+  const latest = useRef(handler)
+  latest.current = handler
+  useEffect(() => {
+    const off = listen<T>(name, (e) => latest.current(e.payload))
+    return () => { void off.then((unlisten) => unlisten()) }
+  }, [name])
 }
 
 export function QuickAsk() {
@@ -50,13 +55,19 @@ export function QuickAsk() {
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
   const [dropping, setDropping] = useState(false)
+  const [copied, setCopied] = useState<Copied | null>(null)
+  const [answerInBox, setAnswerInBox] = useState(false)
+  const [answer, setAnswer] = useState<BoxAnswer | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const fitNow = useRef(() => {})
+  const usedCopy = useRef<number | null>(null)
+  const sendAfterStart = useRef(false)
   const typed = useRef(text)
   typed.current = text
+  const focusField = () => window.setTimeout(() => field.current?.focus(), 0)
 
-  // Speech becomes text in the field; the arrow sends it straight away.
+  // Speech becomes text in the field; the arrow (or letting go of a held shortcut) sends it straight away.
   const voice = useVoiceRecording(profile, async (audio, sendNow) => {
     const { text: said } = await transcribeAudio(audio)
     if (!said.trim()) {
@@ -67,17 +78,33 @@ export function QuickAsk() {
     setText(next)
     setError('')
     if (sendNow) await send(false, next)
-    else window.setTimeout(() => field.current?.focus(), 0)
+    else focusField()
   }, (message) => setError(message.replace(/^Error: /, '')))
   const listening = voice.status === 'recording' || voice.status === 'transcribing'
   const stopVoice = useRef(voice.finish)
   stopVoice.current = voice.finish
 
   // Putting the box away (Esc, the shortcut) throws a recording away: the mic never stays on unseen.
+  useShellEvent('quick-ask-hidden', () => void stopVoice.current('cancel'))
+
+  // Hold to talk: the shell says when the shortcut has been held, and when it is let go.
+  useShellEvent<string>('quick-ask-hold', (phase) => {
+    if (phase === 'start') {
+      sendAfterStart.current = false
+      void voice.start()
+    } else if (voice.status === 'recording') {
+      void voice.finish('send')
+    } else {
+      sendAfterStart.current = true
+    }
+  })
   useEffect(() => {
-    const off = listen('quick-ask-hidden', () => void stopVoice.current('cancel'))
-    return () => { void off.then((unlisten) => unlisten()) }
-  }, [])
+    if (voice.status === 'recording' && sendAfterStart.current) {
+      sendAfterStart.current = false
+      void voice.finish('send')
+    }
+    if (voice.status === 'idle') sendAfterStart.current = false
+  }, [voice.status])
 
   // While recording the field is gone, so the keys are read from the whole window.
   useEffect(() => {
@@ -110,36 +137,39 @@ export function QuickAsk() {
     el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD_HEIGHT)}px`
   }, [text])
 
-  // Each opening: the bots, and text another app sent (Services > Ask Ghost Bot), which the shell keeps until now.
+  // Each opening: the bots, text another app sent (Services › Ask Ghost Bot), and anything copied just now.
   const refresh = useCallback(async () => {
     setError('')
     setPicking(false)
+    setAnswer(null)
     void stopVoice.current('cancel')
-    const got = await invoke<QuickBots>('quick_ask_bots').catch(() => ({ bots: [], last: null, text: '' }))
+    const got = await invoke<QuickBots>('quick_ask_bots').catch(() => ({ bots: [], last: null, text: '', answerInBox: false }))
     setText(got.text)
     setFiles([])
     setBots(got.bots)
+    setAnswerInBox(Boolean(got.answerInBox))
     // Each opening offers the default bot from Settings, else the one asked last.
     setProfile(pickBot(got.bots, '', got.last))
+    const recent = await invoke<Copied | null>('quick_ask_copied').catch(() => null)
+    setCopied(recent && recent.id !== usedCopy.current ? recent : null)
     // The shell opens the window at its slim height; fit it to the bar again in case the bar differs.
     window.setTimeout(() => { field.current?.focus(); fitNow.current() }, 0)
   }, [])
 
-  useEffect(() => {
-    void refresh()
-    const off = listen('quick-ask-open', () => void refresh())
-    return () => { void off.then((unlisten) => unlisten()) }
-  }, [refresh])
+  useEffect(() => { void refresh() }, [refresh])
+  useShellEvent('quick-ask-open', () => void refresh())
 
   // Files dropped on the box arrive from the shell with their paths (the window's native drop).
-  useEffect(() => {
-    const offs = [
-      listen<{ paths: string[] }>('tauri://drag-drop', (e) => { setDropping(false); setFiles((now) => addFiles(now, e.payload.paths)) }),
-      listen('tauri://drag-enter', () => setDropping(true)),
-      listen('tauri://drag-leave', () => setDropping(false)),
-    ]
-    return () => { offs.forEach((off) => void off.then((unlisten) => unlisten())) }
-  }, [])
+  useShellEvent<{ paths: string[] }>('tauri://drag-drop', (drop) => { setDropping(false); setFiles((now) => addFiles(now, drop.paths)) })
+  useShellEvent('tauri://drag-enter', () => setDropping(true))
+  useShellEvent('tauri://drag-leave', () => setDropping(false))
+
+  // The camera button's picture, and anything that went wrong with it.
+  useShellEvent<string>('quick-ask-captured', (path) => { setFiles((now) => addFiles(now, [path])); focusField() })
+  useShellEvent<string>('quick-ask-error', (why) => setError(why))
+
+  // The answer, streaming in from the main window.
+  useShellEvent<BoxAnswer>('quick-ask-answer', (next) => setAnswer((now) => (now && now.profile === next.profile ? next : now)))
 
   // ⌘V of a picture (a screenshot copied with ⌘⌃⇧4): saved by the shell, then sent like a dropped file.
   const onPaste = async (e: React.ClipboardEvent) => {
@@ -158,32 +188,66 @@ export function QuickAsk() {
   }
 
   const send = async (openChat: boolean, words = text) => {
-    if (busy || (!words.trim() && !files.length) || !profile) return
+    // "@name question": that bot gets it.
+    const mention = leadingMention(words, bots)
+    const to = mention?.profile ?? profile
+    const question = mention?.rest ?? words
+    if (busy || (!question.trim() && !files.length) || !to) return
     setBusy(true)
     try {
-      await invoke('quick_ask_send', { profile, text: words, files, openChat })
+      await invoke('quick_ask_send', { profile: to, text: question, files, openChat })
+      setProfile(to)
       setText('')
       setFiles([])
       setError('')
+      setCopied(null)
+      if (answerInBox && !openChat) setAnswer({ profile: to, text: '', done: false, needsChat: false })
     } catch (e) {
       setError(String(e))
     } finally {
       setBusy(false)
+      focusField()
     }
   }
 
   const choose = (next: string) => {
     setProfile(next)
     setPicking(false)
-    window.setTimeout(() => field.current?.focus(), 0)
+    if (mentionQuery(text) !== null) setText('')
+    focusField()
   }
+
+  const addCopied = () => {
+    if (!copied) return
+    if (copied.text) setText((now) => withCopied(now, copied.text ?? ''))
+    if (copied.picture) setFiles((now) => addFiles(now, [copied.picture ?? '']))
+    usedCopy.current = copied.id
+    setCopied(null)
+    focusField()
+  }
+  const dismissCopied = () => {
+    usedCopy.current = copied?.id ?? null
+    setCopied(null)
+    focusField()
+  }
+
+  const mentioned = mentionQuery(text)
+  const mentionList = mentioned === null ? [] : matchBots(bots, mentioned)
 
   const onKey = (e: React.KeyboardEvent) => {
     if (listening) return
-    if (e.key === 'Escape') {
+    const number = withChatKey(e) ? botByNumber(bots, e.key) : null
+    if (number) {
+      e.preventDefault()
+      choose(number)
+    } else if (e.key === 'Escape') {
       e.preventDefault()
       if (picking) setPicking(false)
+      else if (mentioned !== null) setText('')
       else void invoke('quick_ask_hide')
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && mentionList.length && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      choose(mentionList[0].profile)
     } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !picking) {
       e.preventDefault()
       void send(withChatKey(e))
@@ -198,41 +262,41 @@ export function QuickAsk() {
       </div>
     )
   }
-  const canSend = !busy && (Boolean(text.trim()) || files.length > 0)
+  const canSend = !busy && (Boolean(text.trim()) || files.length > 0) && mentioned === null
+  const answerBot = answer ? bots.find((b) => b.profile === answer.profile) : undefined
   return (
     <div className={`quick-ask${dropping ? ' dropping' : ''}`} ref={box} onKeyDown={onKey}>
+      {answer && (
+        <AnswerPanel answer={answer} bot={answerBot}
+          onOpenChat={() => void invoke('quick_ask_open_chat', { profile: answer.profile })} />
+      )}
       <div className="quick-ask-row" data-tauri-drag-region>
         <button className="quick-ask-bot" onClick={() => setPicking((open) => !open)} aria-haspopup="listbox"
-          aria-expanded={picking} aria-label={`Bot to ask: ${bot?.name ?? 'none'}`} title="Pick the bot to ask">
+          aria-expanded={picking} aria-label={`Bot to ask: ${bot?.name ?? 'none'}`}
+          title={`Pick the bot to ask (or type @name, or ${WINDOWS ? 'Ctrl' : '⌘'}1-9)`}>
           <BotPicture bot={bot} size={26} />
           <span>{bot?.name ?? 'Pick a bot'}</span>
           <ChevronDown size={14} />
         </button>
         {listening ? (
-          <div className="quick-ask-voice" role="status">
-            <span className="quick-ask-voice-label">
-              {voice.status === 'recording' ? `Listening… ${clock(voice.seconds)}` : 'Writing it down…'}
-            </span>
-            <span className="quick-ask-meter" aria-hidden="true">
-              {Array.from({ length: METER_BARS }, (_, i) => (
-                <i key={i} style={{ transform: `scaleY(${0.2 + voice.level * (0.4 + ((i * 7) % 11) / 14)})` }} />
-              ))}
-            </span>
-            <button className="quick-ask-icon" onClick={() => void voice.finish('stop')} disabled={voice.status !== 'recording'}
-              aria-label="Stop and edit the text" title={`Stop and put the words in the box to edit (${CHAT_KEYS})`}>
-              {voice.status === 'transcribing' ? <span className="spinner sm" /> : <Square size={12} fill="currentColor" />}
-            </button>
-          </div>
+          <VoiceStrip status={voice.status} seconds={voice.seconds} level={voice.level} stopKeys={CHAT_KEYS}
+            onStop={() => void voice.finish('stop')} />
         ) : (
           <textarea ref={field} className="quick-ask-field" value={text} rows={1} autoFocus disabled={busy}
             placeholder={bot ? `Ask ${bot.name}…` : 'Ask…'} aria-label="Your question"
             onChange={(e) => setText(e.target.value)} onPaste={(e) => void onPaste(e)} onFocus={() => setPicking(false)} />
         )}
         {!listening && (
-          <button className="quick-ask-icon" onClick={() => void voice.start()} disabled={busy || voice.status === 'starting'}
-            aria-label="Speak your question" title="Speak your question">
-            {voice.status === 'starting' ? <span className="spinner sm" /> : <Mic size={17} />}
-          </button>
+          <>
+            <button className="quick-ask-icon" onClick={() => void invoke('quick_ask_capture').catch((e) => setError(String(e)))}
+              disabled={busy} aria-label="Add part of the screen" title="Add part of the screen">
+              <Camera size={17} />
+            </button>
+            <button className="quick-ask-icon" onClick={() => void voice.start()} disabled={busy || voice.status === 'starting'}
+              aria-label="Speak your question" title="Speak your question (or hold the shortcut)">
+              {voice.status === 'starting' ? <span className="spinner sm" /> : <Mic size={17} />}
+            </button>
+          </>
         )}
         <button className="quick-ask-send"
           onClick={() => void (listening ? voice.finish('send') : send(false))}
@@ -241,30 +305,12 @@ export function QuickAsk() {
           <ArrowUp size={16} />
         </button>
       </div>
-      {picking && (
-        <div className="quick-ask-list" role="listbox" aria-label="Bots">
-          {bots.map((b) => (
-            <button key={b.profile} role="option" aria-selected={b.profile === profile}
-              className={`quick-ask-option${b.profile === profile ? ' chosen' : ''}`} onClick={() => choose(b.profile)}>
-              <BotPicture bot={b} size={26} />
-              <span>{b.name}</span>
-            </button>
-          ))}
-        </div>
+      {mentioned !== null && mentionList.length > 0 && (
+        <BotList bots={mentionList} chosen={profile} hint="Tab" onChoose={choose} />
       )}
-      {files.length > 0 && (
-        <div className="quick-ask-files">
-          {files.map((path) => (
-            <span key={path} className="quick-ask-file">
-              <FileText size={13} />
-              <span>{fileName(path)}</span>
-              <button onClick={() => setFiles((now) => now.filter((p) => p !== path))} aria-label={`Remove ${fileName(path)}`}>
-                <X size={12} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
+      {picking && mentioned === null && <BotList bots={bots} chosen={profile} onChoose={choose} />}
+      {copied && !listening && <CopiedChip copied={copied} onUse={addCopied} onDismiss={dismissCopied} />}
+      {files.length > 0 && <FileChips files={files} onRemove={(path) => setFiles((now) => now.filter((p) => p !== path))} />}
       {error && <div className="quick-ask-error" role="alert">{error}</div>}
       {voice.status === 'recording' && <div className="quick-ask-tip">{SEND_KEY} sends · {CHAT_KEYS} puts the words in the box · Esc throws it away</div>}
       {dropping && <div className="quick-ask-drop"><span>Drop to send to {bot?.name ?? 'the bot'}</span></div>}

@@ -20,10 +20,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[cfg(target_os = "macos")]
 #[path = "quick_ask_mac.rs"]
-mod platform;
+pub(crate) mod platform;
 #[cfg(windows)]
 #[path = "quick_ask_windows.rs"]
-mod platform;
+pub(crate) mod platform;
 
 pub const WINDOW: &str = "quick";
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
@@ -48,11 +48,14 @@ pub struct QuickAskSettings {
     /// The bot the box always offers first ("" = the bot asked last). Settings saved before it existed have none.
     #[serde(default)]
     pub default_bot: String,
+    /// Show the bot's answer in the box (it stays open) instead of only as a notification.
+    #[serde(default)]
+    pub answer_in_box: bool,
 }
 
 impl Default for QuickAskSettings {
     fn default() -> Self {
-        Self { shortcut: DEFAULT_SHORTCUT.into(), enabled: true, default_bot: String::new() }
+        Self { shortcut: DEFAULT_SHORTCUT.into(), enabled: true, default_bot: String::new(), answer_in_box: false }
     }
 }
 
@@ -149,13 +152,13 @@ fn register(app: &AppHandle, settings: &QuickAskSettings) -> Result<(), String> 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.plugin(
         tauri_plugin_global_shortcut::Builder::new()
-            .with_handler(|app, _shortcut, event| {
-                if event.state() == ShortcutState::Pressed {
-                    toggle(app);
-                }
+            .with_handler(|app, _shortcut, event| match event.state() {
+                ShortcutState::Pressed => pressed(app),
+                ShortcutState::Released => released(app),
             })
             .build(),
     )?;
+    crate::quick_ask_extras::watch_clipboard();
     if let Err(why) = register(app, &load_settings(app)) {
         eprintln!("Quick Ask box: {why}");
     }
@@ -238,8 +241,20 @@ pub fn quick_ask_fit(app: AppHandle, height: f64) {
     let _ = window.set_position(tauri::PhysicalPosition::new(top.x, new_top));
 }
 
-/// The shortcut: open the box, or put it away when it is already in front.
-fn toggle(app: &AppHandle) {
+/// The shortcut is down now (key repeat sends more presses: only the first counts).
+static HELD: AtomicBool = AtomicBool::new(false);
+/// The shortcut has been held long enough to record: letting go sends what was said.
+static HOLDING: AtomicBool = AtomicBool::new(false);
+/// Counts presses, so a hold timer for an earlier press does nothing.
+static PRESSES: AtomicU64 = AtomicU64::new(0);
+/// Holding the shortcut this long starts recording (hold to talk); a shorter press just opens the box.
+const HOLD_DELAY: Duration = Duration::from_millis(450);
+
+/// The shortcut went down: open the box, or put it away when it is already in front. Held, it records.
+fn pressed(app: &AppHandle) {
+    if HELD.swap(true, Ordering::SeqCst) {
+        return;
+    }
     if let Some(window) = app.get_webview_window(WINDOW) {
         if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
             hide(app);
@@ -247,6 +262,34 @@ fn toggle(app: &AppHandle) {
         }
     }
     open(app, "");
+    let this = PRESSES.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(HOLD_DELAY);
+        if HELD.load(Ordering::SeqCst) && PRESSES.load(Ordering::SeqCst) == this {
+            HOLDING.store(true, Ordering::SeqCst);
+            let _ = app.emit_to(WINDOW, "quick-ask-hold", "start");
+        }
+    });
+}
+
+/// The shortcut came up: after a hold, send what was said.
+fn released(app: &AppHandle) {
+    HELD.store(false, Ordering::SeqCst);
+    if HOLDING.swap(false, Ordering::SeqCst) {
+        let _ = app.emit_to(WINDOW, "quick-ask-hold", "end");
+    }
+}
+
+/// Show the box again as it was (after a screen capture), without starting over.
+pub fn reveal(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(WINDOW) else { return };
+    FOCUS_LOSSES.fetch_add(1, Ordering::SeqCst);
+    // Callers may be on a worker thread (a capture); a Mac only lets its windows be ordered from the main thread.
+    let _ = app.run_on_main_thread(move || {
+        let _ = window.show();
+        platform::bring_forward(&window);
+    });
 }
 
 /// Files were dragged over the box since it last lost focus: the click elsewhere was the start of that drag.
@@ -310,6 +353,8 @@ pub struct QuickAskBots {
     bots: Vec<BotName>,
     last: Option<String>,
     text: String,
+    /// Settings' "Show answers in the box": the box stays open after sending and shows the answer.
+    answer_in_box: bool,
 }
 
 /// The bot the box offers: the default bot from Settings while it still exists, else the one asked last.
@@ -324,10 +369,12 @@ pub fn offered_bot(default_bot: &str, last: Option<String>, bots: &[BotName]) ->
 #[tauri::command]
 pub fn quick_ask_bots(app: AppHandle) -> QuickAskBots {
     let bots = bot_names();
-    let last = offered_bot(&load_settings(&app).default_bot, LAST_BOT.lock().ok().and_then(|last| last.clone()), &bots);
+    let settings = load_settings(&app);
+    let last = offered_bot(&settings.default_bot, LAST_BOT.lock().ok().and_then(|last| last.clone()), &bots);
     QuickAskBots {
         bots,
         last,
+        answer_in_box: settings.answer_in_box,
         text: WAITING_TEXT.lock().map(|mut waiting| std::mem::take(&mut *waiting)).unwrap_or_default(),
     }
 }
@@ -338,6 +385,8 @@ struct BoxMessage {
     profile: String,
     text: String,
     files: Vec<crate::mac_files::HandedFile>,
+    /// The box stays open and wants the answer (QuickAsk.tsx `quick-ask-answer`).
+    answer: bool,
 }
 
 /// Send the question (and its files) through the main window; `open_chat` also brings that bot's chat forward.
@@ -358,12 +407,15 @@ pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<
     if let Ok(mut last) = LAST_BOT.lock() {
         *last = Some(profile.clone());
     }
-    hide(&app);
-    if files.is_empty() {
+    let answer = load_settings(&app).answer_in_box && !open_chat && crate::page_listens();
+    if !answer {
+        hide(&app);
+    }
+    if files.is_empty() && !answer {
         crate::deliver_reply(&app, crate::NotificationReply { profile: profile.clone(), text });
     } else {
         let files = crate::mac_files::note_new(files);
-        let _ = app.emit("groove-box-message", BoxMessage { profile: profile.clone(), text, files });
+        let _ = app.emit("groove-box-message", BoxMessage { profile: profile.clone(), text, files, answer });
     }
     if open_chat {
         crate::show_main(&app);
@@ -381,12 +433,30 @@ pub fn quick_ask_paste(app: AppHandle, request: tauri::ipc::Request<'_>) -> Resu
         return Err("That picture is empty or larger than 50 MB.".into());
     }
     let wanted = request.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("pasted.png");
+    save_picture(&app, bytes, wanted)
+}
+
+/// A new path in the app's cache for a picture the box made (pasted, captured, copied): `<millis>-<name>`.
+pub fn picture_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("pasted");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let path = dir.join(format!("{stamp}-{}", safe_file_name(wanted)));
+    Ok(dir.join(format!("{stamp}-{}", safe_file_name(name))))
+}
+
+/// Save a picture's bytes for the box to send; returns its path.
+pub fn save_picture(app: &AppHandle, bytes: &[u8], name: &str) -> Result<String, String> {
+    let path = picture_path(app, name)?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// "Open in chat" under an answer shown in the box: put the box away and show that bot's chat.
+#[tauri::command]
+pub fn quick_ask_open_chat(app: AppHandle, profile: String) {
+    hide(&app);
+    crate::show_main(&app);
+    let _ = app.emit("groove-open", profile);
 }
 
 /// A file name with nothing that could leave the folder or confuse Finder.
@@ -412,9 +482,16 @@ pub fn quick_ask_settings(app: AppHandle) -> QuickAskSettings {
 /// From Settings: a new shortcut, whether it is on, and the default bot. The shortcut is kept only if macOS lets
 /// Ghost Bot have it.
 #[tauri::command]
-pub fn set_quick_ask_settings(app: AppHandle, shortcut: String, enabled: bool, default_bot: String) -> Result<QuickAskSettings, String> {
+pub fn set_quick_ask_settings(
+    app: AppHandle,
+    shortcut: String,
+    enabled: bool,
+    default_bot: String,
+    answer_in_box: Option<bool>,
+) -> Result<QuickAskSettings, String> {
     let default_bot = default_bot.trim().chars().take(MAX_PROFILE).collect();
-    let next = QuickAskSettings { shortcut: normalize_shortcut(&shortcut)?, enabled, default_bot };
+    let answer_in_box = answer_in_box.unwrap_or(load_settings(&app).answer_in_box);
+    let next = QuickAskSettings { shortcut: normalize_shortcut(&shortcut)?, enabled, default_bot, answer_in_box };
     let before = load_settings(&app);
     if let Err(why) = register(&app, &next) {
         let _ = register(&app, &before);
@@ -451,7 +528,8 @@ mod tests {
         assert_eq!(parse_settings(Some("not json")), QuickAskSettings::default());
         assert_eq!(parse_settings(Some(r#"{"shortcut":"Bogus+++","enabled":true}"#)), QuickAskSettings::default());
         let saved = parse_settings(Some(r#"{"shortcut":"Super+Shift+G","enabled":false}"#));
-        assert_eq!(saved, QuickAskSettings { shortcut: "Super+Shift+G".into(), enabled: false, default_bot: String::new() });
+        assert_eq!(saved, QuickAskSettings { shortcut: "Super+Shift+G".into(), enabled: false, ..Default::default() });
+        assert!(!saved.answer_in_box);
         let with_bot = parse_settings(Some(r#"{"shortcut":"Alt+Space","enabled":true,"defaultBot":"pace"}"#));
         assert_eq!(with_bot.default_bot, "pace");
     }

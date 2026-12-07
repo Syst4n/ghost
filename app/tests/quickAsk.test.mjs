@@ -1,4 +1,4 @@
-import { addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
+import { answerSoFar, botByNumber, leadingMention, matchBots, mentionQuery, withCopied, addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -47,4 +47,47 @@ test('file names drop the folder and the paste time stamp', () => {
 test('spoken words join what is already typed', () => {
   assert.equal(joinSpoken('', '  hello there '), 'hello there')
   assert.equal(joinSpoken('Summarise this  ', 'in two lines'), 'Summarise this in two lines')
+})
+
+const team = [{ profile: 'ghost', name: 'Assistant' }, { profile: 'charles', name: 'Charles Oliveira' }, { profile: 'connor', name: 'Connor McGregor' }]
+
+test('typing @ and a name lists the bots it fits', () => {
+  assert.equal(mentionQuery('@co'), 'co')
+  assert.equal(mentionQuery('@'), '')
+  assert.equal(mentionQuery('@co hi'), null)
+  assert.equal(mentionQuery('hi @co'), null)
+  assert.deepEqual(matchBots(team, 'c').map((b) => b.profile), ['charles', 'connor'])
+  assert.deepEqual(matchBots(team, 'mcg').map((b) => b.profile), ['connor'])
+  assert.deepEqual(matchBots(team, 'oliv').map((b) => b.profile), ['charles'])
+})
+
+test('@name before a question picks that bot', () => {
+  assert.deepEqual(leadingMention('@connor what time is it', team), { profile: 'connor', rest: 'what time is it' })
+  assert.deepEqual(leadingMention('@char hi', team), { profile: 'charles', rest: 'hi' })
+  assert.equal(leadingMention('@c hi', team), null)
+  assert.equal(leadingMention('no mention', team), null)
+})
+
+test('the number keys pick bots in list order', () => {
+  assert.equal(botByNumber(team, '2'), 'charles')
+  assert.equal(botByNumber(team, '9'), null)
+  assert.equal(botByNumber(team, 'a'), null)
+})
+
+test('copied text goes after the question', () => {
+  assert.equal(withCopied('Explain this:  ', 'some code'), 'Explain this:\n\nsome code')
+  assert.equal(withCopied('', 'some code'), 'some code')
+})
+
+test('the box shows only the new answer of its own turn', () => {
+  const items = [
+    { id: 'old', kind: 'assistant', text: 'earlier answer', ts: 10 },
+    { id: 'u1', kind: 'user', text: 'question', ts: 100 },
+    { id: 'a0', kind: 'assistant', text: 'working on it', ts: 101, interim: true },
+    { id: 'a1', kind: 'assistant', text: 'Here you go', ts: 102 },
+    { id: 'a2', kind: 'assistant', text: 'And more' },
+  ]
+  assert.deepEqual(answerSoFar(items, new Set(['old']), 99), { text: 'Here you go\n\nAnd more', needsChat: false })
+  assert.equal(answerSoFar([...items, { id: 'p', kind: 'approval', ts: 103 }], new Set(), 99).needsChat, true)
+  assert.equal(answerSoFar(items, new Set(), 1000).text, 'And more')
 })

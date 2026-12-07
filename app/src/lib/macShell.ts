@@ -10,6 +10,7 @@
 import { hub, isMacDesktop, isTauri, isWindowsDesktop } from './hub'
 import { avatarSvg } from '../components/Avatar'
 import type { Attachment } from '../types'
+import { watchBoxAnswer } from './boxAnswer'
 import { fileTarget } from './quickAsk'
 import { useGroove } from './store'
 
@@ -78,7 +79,7 @@ async function receiveFiles(handed: HandedFile[]) {
 }
 
 /** A question from the Ask box with files dropped or pasted into it: upload them, then send it all at once. */
-interface BoxMessage { profile: string; text: string; files: HandedFile[] }
+interface BoxMessage { profile: string; text: string; files: HandedFile[]; answer?: boolean }
 
 async function sendBoxMessage(message: BoxMessage) {
   const s = useGroove.getState()
@@ -91,6 +92,7 @@ async function sendBoxMessage(message: BoxMessage) {
     }
   }
   if (!message.text && !attachments.length) return
+  if (message.answer) watchBoxAnswer(message.profile)
   await s.send(message.profile, message.text, { attachments })
     .catch((e: Error) => s.say(`Your message to ${message.profile} was not sent: ${e.message}`))
 }

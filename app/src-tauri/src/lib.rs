@@ -17,6 +17,8 @@ mod mac_services;
 mod mac_shell;
 #[cfg(any(target_os = "macos", windows))]
 mod quick_ask;
+#[cfg(any(target_os = "macos", windows))]
+mod quick_ask_extras;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -412,6 +414,12 @@ pub fn run() {
             quick_ask::quick_ask_fit,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_paste,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_open_chat,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask_extras::quick_ask_capture,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask_extras::quick_ask_copied,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_settings,
             #[cfg(any(target_os = "macos", windows))]
