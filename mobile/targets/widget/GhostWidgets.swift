@@ -1,4 +1,4 @@
-// Ghost Bot widgets. The app refreshes them whenever the bot list changes (src/lib/extensions.ts).
+// Ghost Bot widgets and controls. The app refreshes them whenever the bot list changes (src/lib/extensions.ts).
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -6,16 +6,18 @@ import WidgetKit
 @main
 struct GhostWidgets: WidgetBundle {
   var body: some Widget {
-    BotWidget()
+    AskWidget()
     BotsWidget()
+    AskControl()
+    SpeakControl()
   }
 }
 
-// MARK: - One bot (home screen small, lock screen)
+// MARK: - Ask a bot: buttons to type, talk, take a photo or pick one (home screen); tap to ask (lock screen)
 
 struct SelectBotIntent: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Choose Bot"
-  static var description = IntentDescription("The bot this widget opens.")
+  static var description = IntentDescription("The bot this widget asks.")
 
   @Parameter(title: "Bot")
   var bot: BotEntity?
@@ -43,24 +45,25 @@ struct BotProvider: AppIntentTimelineProvider {
   }
 }
 
-struct BotWidget: Widget {
+/// Kind "GhostBot.bot" is kept from the first version so widgets already on the home screen stay.
+struct AskWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "GhostBot.bot", intent: SelectBotIntent.self, provider: BotProvider()) { entry in
-      BotWidgetView(entry: entry)
+      AskWidgetView(entry: entry)
     }
-    .configurationDisplayName("Bot")
-    .description("Open a chat with one bot.")
-    .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
+    .configurationDisplayName("Ask a Bot")
+    .description("Type, talk, or send a photo to a bot in one tap.")
+    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
   }
 }
 
-struct BotWidgetView: View {
+struct AskWidgetView: View {
   @Environment(\.widgetFamily) private var family
   let entry: BotEntry
 
   var body: some View {
     content
-      .widgetURL(entry.bot.map { GhostBots.chatURL($0.profile) } ?? URL(string: "\(GhostGroup.scheme)://"))
+      .widgetURL(GhostLinks.compose(entry.bot?.profile, mode: ComposeMode.type.rawValue))
       .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
   }
 
@@ -77,21 +80,56 @@ struct BotWidgetView: View {
           GhostAvatar(bot: bot, side: 30).widgetAccentable()
           VStack(alignment: .leading, spacing: 1) {
             Text(bot.name).font(.headline).lineLimit(1)
-            Text(bot.role.isEmpty ? "Open chat" : bot.role).font(.caption).lineLimit(1)
+            Text("Tap to ask").font(.caption).lineLimit(1)
           }
           Spacer(minLength: 0)
         }
-      default:
-        VStack(alignment: .leading, spacing: 6) {
-          GhostAvatar(bot: bot, side: 58)
-          Spacer(minLength: 0)
-          Text(bot.name).font(.headline).lineLimit(1)
-          Text(bot.role.isEmpty ? "Tap to chat" : bot.role)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
+      case .systemMedium:
+        HStack(spacing: 14) {
+          VStack(alignment: .leading, spacing: 6) {
+            GhostAvatar(bot: bot, side: 52)
+            Spacer(minLength: 0)
+            Text(bot.name).font(.headline).lineLimit(1)
+            if !bot.role.isEmpty {
+              Text(bot.role).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+              ActionButton(bot: bot, mode: .type, labeled: true)
+              ActionButton(bot: bot, mode: .voice, labeled: true)
+            }
+            GridRow {
+              ActionButton(bot: bot, mode: .camera, labeled: true)
+              ActionButton(bot: bot, mode: .photo, labeled: true)
+            }
+          }
+          .frame(width: 168)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      default:
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 8) {
+            GhostAvatar(bot: bot, side: 32)
+            Text(bot.name).font(.headline).lineLimit(1)
+          }
+          Spacer(minLength: 0)
+          Button(intent: ComposeIntent(profile: bot.profile, mode: .type)) {
+            HStack {
+              Text("Ask…").font(.subheadline).foregroundStyle(.secondary)
+              Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+          }
+          .buttonStyle(.plain)
+          HStack(spacing: 6) {
+            ActionButton(bot: bot, mode: .voice, labeled: false)
+            ActionButton(bot: bot, mode: .camera, labeled: false)
+            ActionButton(bot: bot, mode: .photo, labeled: false)
+          }
+        }
       }
     } else {
       EmptyBots()
@@ -99,7 +137,35 @@ struct BotWidgetView: View {
   }
 }
 
-// MARK: - Several bots (home screen medium, large)
+/// One round button that opens the bot's chat ready for that action.
+struct ActionButton: View {
+  let bot: GhostBotInfo
+  let mode: ComposeMode
+  let labeled: Bool
+
+  var body: some View {
+    Button(intent: ComposeIntent(profile: bot.profile, mode: mode)) {
+      Group {
+        if labeled {
+          Label(mode.title, systemImage: mode.symbol)
+            .font(.caption.weight(.semibold))
+            .labelStyle(.titleAndIcon)
+            .frame(maxWidth: .infinity, minHeight: 40)
+        } else {
+          Image(systemName: mode.symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 34)
+        }
+      }
+      .foregroundStyle(Color(hex: bot.color).opacity(0.95))
+      .background(Color(hex: bot.color).opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(mode.title) \(bot.name)")
+  }
+}
+
+// MARK: - Several bots (home screen medium, large): a tap opens the chat ready to type
 
 struct BotsEntry: TimelineEntry {
   let date: Date
@@ -124,7 +190,7 @@ struct BotsWidget: Widget {
       BotsWidgetView(entry: entry)
     }
     .configurationDisplayName("Bots")
-    .description("Your bots. Tap one to open its chat.")
+    .description("Your bots. Tap one to ask it something.")
     .supportedFamilies([.systemMedium, .systemLarge])
   }
 }
@@ -142,12 +208,13 @@ struct BotsWidgetView: View {
       } else {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: family == .systemLarge ? 18 : 8) {
           ForEach(shown, id: \.profile) { bot in
-            Link(destination: GhostBots.chatURL(bot.profile)) {
+            Button(intent: ComposeIntent(profile: bot.profile, mode: .type)) {
               VStack(spacing: 6) {
                 GhostAvatar(bot: bot, side: 50)
                 Text(bot.name).font(.caption).lineLimit(1)
               }
             }
+            .buttonStyle(.plain)
           }
         }
         .frame(maxHeight: .infinity)
@@ -166,5 +233,31 @@ struct EmptyBots: View {
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
     }
+  }
+}
+
+// MARK: - Control Center, lock screen controls and the Action button
+
+struct AskControl: ControlWidget {
+  var body: some ControlWidgetConfiguration {
+    AppIntentControlConfiguration(kind: "GhostBot.control.ask", intent: ControlBotConfiguration.self) { config in
+      ControlWidgetButton(action: ComposeIntent(profile: config.bot?.id, mode: .type)) {
+        Label(config.bot.map { "Ask \($0.name)" } ?? "Ask Ghost Bot", systemImage: "bubble.left.and.text.bubble.right.fill")
+      }
+    }
+    .displayName("Ask Ghost Bot")
+    .description("Opens a bot's chat with the keyboard up.")
+  }
+}
+
+struct SpeakControl: ControlWidget {
+  var body: some ControlWidgetConfiguration {
+    AppIntentControlConfiguration(kind: "GhostBot.control.speak", intent: ControlBotConfiguration.self) { config in
+      ControlWidgetButton(action: ComposeIntent(profile: config.bot?.id, mode: .voice)) {
+        Label(config.bot.map { "Talk to \($0.name)" } ?? "Talk to Ghost Bot", systemImage: "mic.fill")
+      }
+    }
+    .displayName("Talk to Ghost Bot")
+    .description("Opens a bot's chat and starts listening.")
   }
 }

@@ -69,6 +69,49 @@ enum GhostBots {
   }
 }
 
+// MARK: - Opening the app at a groovebot:// link
+
+/// Widget buttons, controls and Siri run their action inside the app (openAppWhenRun). The link is opened right away
+/// and also left in the App Group, because a link handed over while the app is still starting can arrive before the
+/// app listens for links; the app runs it once either way (src/lib/extensions.ts).
+enum GhostLinks {
+  static func link(_ host: String, _ query: [String: String]) -> URL {
+    var parts = URLComponents()
+    parts.scheme = GhostGroup.scheme
+    parts.host = host
+    parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+      + [URLQueryItem(name: "id", value: UUID().uuidString.lowercased())]
+    return parts.url ?? URL(string: "\(GhostGroup.scheme)://")!
+  }
+
+  static func compose(_ profile: String?, mode: String) -> URL {
+    var query = ["mode": mode]
+    if let profile, !profile.isEmpty { query["profile"] = profile }
+    return link("compose", query)
+  }
+
+  @MainActor
+  static func open(_ url: URL) {
+    let pending: [String: Any] = ["url": url.absoluteString, "at": Date().timeIntervalSince1970]
+    if let data = try? JSONSerialization.data(withJSONObject: pending), let text = String(data: data, encoding: .utf8) {
+      GhostGroup.defaults?.set(text, forKey: "pendingLink")
+    }
+    // Only from inside the app: UIApplication.shared isn't allowed in extension code, so it's looked up by name.
+    guard !Bundle.main.bundlePath.hasSuffix(".appex"),
+          let app = UIApplication.value(forKey: "sharedApplication") as? UIApplication else { return }
+    openURL(url, with: app)
+  }
+
+  /// UIApplication.open(_:options:completionHandler:), called by selector so this file also builds into extensions.
+  static func openURL(_ url: URL, with app: UIApplication) {
+    let selector = NSSelectorFromString("openURL:options:completionHandler:")
+    guard app.responds(to: selector) else { return }
+    typealias Open = @convention(c) (NSObject, Selector, URL, [UIApplication.OpenExternalURLOptionsKey: Any], ((Bool) -> Void)?) -> Void
+    let open = unsafeBitCast(app.method(for: selector), to: Open.self)
+    open(app, selector, url, [:], nil)
+  }
+}
+
 // MARK: - Bots for Siri, Shortcuts and the widget's "Choose bot"
 
 struct BotEntity: AppEntity {
