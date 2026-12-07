@@ -74,6 +74,9 @@ export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS
 export const isMacDesktop = () =>
   typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints < 2
 
+/** A Windows computer (the desktop app or a browser on one). */
+export const isWindowsDesktop = () => typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent)
+
 const PLATFORM_KEY = 'groove.hubPlatform'
 
 /** The computer the hub runs on ('darwin', 'win32', ...), from its hello; the last one seen until then. */

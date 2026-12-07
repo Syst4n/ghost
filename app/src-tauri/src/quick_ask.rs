@@ -1,11 +1,13 @@
-//! The Quick Ask box (Mac): a keyboard shortcut that works in every app opens a small floating box over whatever
-//! is in front. Pick a bot, type, press Return: the message goes to the main window, which sends it like a reply
-//! typed into a notification (lib.rs `deliver_reply`), and the bot's answer comes back as a notification.
+//! Ask from anywhere (Mac and Windows): a keyboard shortcut that works in every app opens a small floating box
+//! over whatever is in front. Pick a bot, type or speak, press Return: the message goes to the main window, which
+//! sends it like a reply typed into a notification (lib.rs `deliver_reply`), and the answer comes back as a
+//! notification.
 //!
 //! The box is a second window (label `quick`) that loads the same page; the page draws only the box there
 //! (QuickAsk.tsx). It goes away when you click elsewhere, like Spotlight, except when that click starts dragging
-//! files to it from Finder. The shortcut is kept in the app's config folder
-//! (`quick-ask.json`) and can be changed or turned off in Settings > This Mac.
+//! files to it (from Finder or File Explorer). The shortcut is kept in the app's config folder (`quick-ask.json`)
+//! and can be changed or turned off in Settings > This Mac / This PC. The window itself differs by platform:
+//! quick_ask_mac.rs and quick_ask_windows.rs.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,6 +17,13 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+#[cfg(target_os = "macos")]
+#[path = "quick_ask_mac.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "quick_ask_windows.rs"]
+mod platform;
 
 pub const WINDOW: &str = "quick";
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
@@ -51,6 +60,28 @@ impl Default for QuickAskSettings {
 /// for the first time is still loading its page when the text arrives.
 static WAITING_TEXT: Mutex<String> = Mutex::new(String::new());
 
+/// A bot as the box lists it, with its picture (an image address: its photo, or its mascot as an SVG data URL).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct BotName {
+    pub profile: String,
+    pub name: String,
+    #[serde(default)]
+    pub picture: String,
+}
+
+/// The bots the page last told the shell about (update_mac_shell), in roster order.
+static BOTS: Mutex<Vec<BotName>> = Mutex::new(Vec::new());
+
+pub fn set_bots(bots: Vec<BotName>) {
+    if let Ok(mut known) = BOTS.lock() {
+        *known = bots;
+    }
+}
+
+pub fn bot_names() -> Vec<BotName> {
+    BOTS.lock().map(|bots| bots.clone()).unwrap_or_default()
+}
+
 /// The bot the last question went to: the box offers it first next time.
 static LAST_BOT: Mutex<Option<String>> = Mutex::new(None);
 
@@ -86,8 +117,8 @@ pub fn normalize_shortcut(text: &str) -> Result<String, String> {
         .map(|part| part.trim())
         .filter(|part| !part.is_empty())
         .map(|part| match part.to_ascii_lowercase().as_str() {
-            "option" | "opt" | "⌥" => "Alt".to_string(),
-            "command" | "cmd" | "⌘" => "Super".to_string(),
+            "option" | "opt" | "⌥" | "alt" => "Alt".to_string(),
+            "command" | "cmd" | "⌘" | "win" | "windows" | "super" => "Super".to_string(),
             "control" | "ctrl" | "⌃" => "Control".to_string(),
             "shift" | "⇧" => "Shift".to_string(),
             _ => part.to_string(),
@@ -135,7 +166,7 @@ fn window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     if let Some(window) = app.get_webview_window(WINDOW) {
         return Ok(window);
     }
-    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
         .title("Ask Ghost Bot")
         .inner_size(WIDTH, HEIGHT)
         .resizable(false)
@@ -149,79 +180,8 @@ fn window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         // instead of only bringing the box forward.
         .accept_first_mouse(true)
         .visible(false)
-        .center()
-        .build()
-        .inspect(make_panel)
-}
-
-// NSWindowCollectionBehavior: on every Space, over full-screen apps, and out of ⌘` window cycling.
-const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
-const IGNORES_CYCLE: usize = 1 << 6;
-const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
-/// NSWindowStyleMaskNonactivatingPanel: the box takes the keyboard without making Ghost Bot the active app.
-const NONACTIVATING_PANEL: usize = 1 << 7;
-/// NSStatusWindowLevel: above full-screen apps, like a menu-bar popover.
-const STATUS_WINDOW_LEVEL: isize = 25;
-
-/// An NSPanel subclass that may take the keyboard. Made once, at run time (objc2 has no AppKit types here).
-fn panel_class() -> Option<&'static objc2::runtime::AnyClass> {
-    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-    use objc2::sel;
-    use std::sync::OnceLock;
-
-    extern "C-unwind" fn yes(_this: *mut AnyObject, _cmd: Sel) -> Bool {
-        Bool::YES
-    }
-    static CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
-    *CLASS.get_or_init(|| {
-        let superclass = AnyClass::get(c"NSPanel")?;
-        let mut builder = ClassBuilder::new(c"GhostBotAskPanel", superclass)?;
-        unsafe {
-            builder.add_method(sel!(canBecomeKeyWindow), yes as extern "C-unwind" fn(_, _) -> _);
-            builder.add_method(sel!(canBecomeMainWindow), yes as extern "C-unwind" fn(_, _) -> _);
-        }
-        Some(builder.register())
-    })
-}
-
-/// Turn the box's window into a non-activating panel, as Spotlight's is: it opens on the Space you are on, even
-/// over a full-screen app, and takes the keyboard without switching you to Ghost Bot's own Space. A plain window
-/// can't: macOS showed it on the main window's Space instead.
-fn make_panel(window: &tauri::WebviewWindow) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
-    let (Ok(ns_window), Some(panel)) = (window.ns_window(), panel_class()) else { return };
-    unsafe {
-        let ns_window = ns_window.cast::<AnyObject>();
-        objc2::ffi::object_setClass(ns_window, panel);
-        let mask: usize = msg_send![ns_window, styleMask];
-        let _: () = msg_send![ns_window, setStyleMask: mask | NONACTIVATING_PANEL];
-        let behavior = CAN_JOIN_ALL_SPACES | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY;
-        let _: () = msg_send![ns_window, setCollectionBehavior: behavior];
-        let _: () = msg_send![ns_window, setLevel: STATUS_WINDOW_LEVEL];
-        let _: () = msg_send![ns_window, setFloatingPanel: true];
-        let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
-    }
-    // The same dark Liquid Glass as the main window's sidebar, rounded like the box (styles/quickAsk.css).
-    crate::mac_shell::apply_glass(window, BOX_CORNER_RADIUS, BOX_GLASS_TINT);
-}
-
-/// The box's corner radius; styles/quickAsk.css rounds the page to match.
-const BOX_CORNER_RADIUS: f64 = 18.0;
-/// Clearer than the main window's glass, like Spotlight's: the blurred desktop shows through.
-const BOX_GLASS_TINT: f64 = 0.18;
-
-/// Bring the box in front of everything on this Space and give it the keyboard.
-fn bring_forward(window: &tauri::WebviewWindow) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
-    let Ok(ns_window) = window.ns_window() else { return };
-    unsafe {
-        let ns_window = ns_window.cast::<AnyObject>();
-        let none: *mut AnyObject = std::ptr::null_mut();
-        let _: () = msg_send![ns_window, makeKeyAndOrderFront: none];
-        let _: () = msg_send![ns_window, orderFrontRegardless];
-    }
+        .center();
+    platform::prepare(builder).build().inspect(platform::style)
 }
 
 /// Show the box (with text another app sent, if any) over whatever is in front.
@@ -229,7 +189,7 @@ pub fn open(app: &AppHandle, text: &str) {
     let Ok(window) = window(app) else { return };
     place(app, &window);
     let _ = window.show();
-    bring_forward(&window);
+    platform::bring_forward(&window);
     if let Ok(mut waiting) = WAITING_TEXT.lock() {
         *waiting = text.chars().take(MAX_TEXT).collect();
     }
@@ -307,7 +267,7 @@ pub fn lost_focus(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let started = std::time::Instant::now();
-        while mouse_down() && started.elapsed() < MOUSE_WAIT_LIMIT {
+        while platform::mouse_down() && started.elapsed() < MOUSE_WAIT_LIMIT {
             std::thread::sleep(MOUSE_POLL);
         }
         // The drop's own events arrive just after the button comes up.
@@ -322,15 +282,6 @@ pub fn lost_focus(app: &AppHandle) {
     });
 }
 
-/// Whether a mouse button is held anywhere on the Mac right now.
-fn mouse_down() -> bool {
-    use objc2::msg_send;
-    use objc2::runtime::AnyClass;
-    let Some(event) = AnyClass::get(c"NSEvent") else { return false };
-    let buttons: usize = unsafe { msg_send![event, pressedMouseButtons] };
-    buttons != 0
-}
-
 /// Files dragged over or dropped on the box: keep it up, and after a drop give it the keyboard back.
 pub fn dragged(app: &AppHandle, drag: &tauri::DragDropEvent) {
     match drag {
@@ -338,7 +289,7 @@ pub fn dragged(app: &AppHandle, drag: &tauri::DragDropEvent) {
         tauri::DragDropEvent::Drop { .. } => {
             DRAGGED_IN.store(true, Ordering::SeqCst);
             if let Some(window) = app.get_webview_window(WINDOW) {
-                bring_forward(&window);
+                platform::bring_forward(&window);
             }
         }
         _ => {}
@@ -356,13 +307,13 @@ pub fn hide(app: &AppHandle) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickAskBots {
-    bots: Vec<crate::mac_shell::BotName>,
+    bots: Vec<BotName>,
     last: Option<String>,
     text: String,
 }
 
 /// The bot the box offers: the default bot from Settings while it still exists, else the one asked last.
-pub fn offered_bot(default_bot: &str, last: Option<String>, bots: &[crate::mac_shell::BotName]) -> Option<String> {
+pub fn offered_bot(default_bot: &str, last: Option<String>, bots: &[BotName]) -> Option<String> {
     if !default_bot.is_empty() && bots.iter().any(|bot| bot.profile == default_bot) {
         return Some(default_bot.to_string());
     }
@@ -372,7 +323,7 @@ pub fn offered_bot(default_bot: &str, last: Option<String>, bots: &[crate::mac_s
 /// The bots the box can ask (as the main window last listed them), the one to offer, and text sent to it.
 #[tauri::command]
 pub fn quick_ask_bots(app: AppHandle) -> QuickAskBots {
-    let bots = crate::mac_shell::bot_names();
+    let bots = bot_names();
     let last = offered_bot(&load_settings(&app).default_bot, LAST_BOT.lock().ok().and_then(|last| last.clone()), &bots);
     QuickAskBots {
         bots,
@@ -401,7 +352,7 @@ pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<
     if files.len() < paths.len() {
         return Err("A file you added is gone or is a folder. Remove it and try again.".into());
     }
-    if !crate::mac_shell::bot_names().iter().any(|bot| bot.profile == profile) {
+    if !bot_names().iter().any(|bot| bot.profile == profile) {
         return Err("That bot isn't in Ghost Bot any more.".into());
     }
     if let Ok(mut last) = LAST_BOT.lock() {
@@ -482,6 +433,8 @@ mod tests {
         assert_eq!(normalize_shortcut("Option+Space").unwrap(), "Alt+Space");
         assert_eq!(normalize_shortcut("cmd + shift + g").unwrap(), "Super+Shift+g");
         assert_eq!(normalize_shortcut("⌃+⌥+K").unwrap(), "Control+Alt+K");
+        assert_eq!(normalize_shortcut("Ctrl+Alt+Space").unwrap(), "Control+Alt+Space");
+        assert_eq!(normalize_shortcut("Win+Shift+A").unwrap(), "Super+Shift+A");
     }
 
     #[test]
@@ -503,8 +456,8 @@ mod tests {
         assert_eq!(with_bot.default_bot, "pace");
     }
 
-    fn bot(profile: &str) -> crate::mac_shell::BotName {
-        crate::mac_shell::BotName { profile: profile.into(), name: profile.into(), picture: String::new() }
+    fn bot(profile: &str) -> BotName {
+        BotName { profile: profile.into(), name: profile.into(), picture: String::new() }
     }
 
     #[test]

@@ -1,7 +1,8 @@
 /**
  * Ask from anywhere (Mac): the small floating box the Ask shortcut opens over any app (app/src-tauri/src/quick_ask.rs).
  * It goes away when you click elsewhere, unless that click drags files to it. It has no hub connection of its own: Send (or Return) hands the question to the main window, which sends it like
- * a reply typed into a notification; the bot's answer arrives as a notification. ⌘Return also opens that bot's chat.
+ * a reply typed into a notification; the bot's answer arrives as a notification. ⌘Return (Ctrl+Enter on Windows) also
+ * opens that bot's chat. The same box runs on a Mac and on Windows; only the window differs (quick_ask_*.rs).
  *
  * Files and screenshots dropped on the box, or pictures pasted with ⌘V, go with the question. The bot list is the
  * box's own (macOS shows no pop-up menus in this kind of window), with each bot's picture.
@@ -16,7 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ArrowUp, ChevronDown, FileText, Mic, Square, X } from 'lucide-react'
-import { transcribeAudio } from '../lib/hub'
+import { isWindowsDesktop, transcribeAudio } from '../lib/hub'
 import { addFiles, fileName, joinSpoken, pickBot, type QuickBot } from '../lib/quickAsk'
 import { useVoiceRecording } from '../lib/voiceRecording'
 
@@ -26,6 +27,12 @@ interface QuickBots { bots: QuickBot[]; last: string | null; text: string }
 const MAX_FIELD_HEIGHT = 220
 /** Bars in the recording level meter. */
 const METER_BARS = 18
+
+/** The second key that also opens the chat: ⌘ on a Mac, Ctrl on Windows. */
+const WINDOWS = isWindowsDesktop()
+const withChatKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (WINDOWS ? e.ctrlKey : e.metaKey)
+const CHAT_KEYS = WINDOWS ? 'Ctrl+Enter' : '⌘Return'
+const SEND_KEY = WINDOWS ? 'Enter' : 'Return'
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
@@ -77,7 +84,7 @@ export function QuickAsk() {
     if (voice.status !== 'recording') return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); void stopVoice.current('cancel') }
-      else if (e.key === 'Enter') { e.preventDefault(); void stopVoice.current(e.metaKey ? 'stop' : 'send') }
+      else if (e.key === 'Enter') { e.preventDefault(); void stopVoice.current(withChatKey(e) ? 'stop' : 'send') }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -179,7 +186,7 @@ export function QuickAsk() {
       else void invoke('quick_ask_hide')
     } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !picking) {
       e.preventDefault()
-      void send(e.metaKey)
+      void send(withChatKey(e))
     }
   }
 
@@ -212,7 +219,7 @@ export function QuickAsk() {
               ))}
             </span>
             <button className="quick-ask-icon" onClick={() => void voice.finish('stop')} disabled={voice.status !== 'recording'}
-              aria-label="Stop and edit the text" title="Stop and put the words in the box to edit (⌘Return)">
+              aria-label="Stop and edit the text" title={`Stop and put the words in the box to edit (${CHAT_KEYS})`}>
               {voice.status === 'transcribing' ? <span className="spinner sm" /> : <Square size={12} fill="currentColor" />}
             </button>
           </div>
@@ -230,7 +237,7 @@ export function QuickAsk() {
         <button className="quick-ask-send"
           onClick={() => void (listening ? voice.finish('send') : send(false))}
           disabled={listening ? voice.status !== 'recording' : !canSend} aria-label="Send"
-          title={listening ? 'Send what you said (Return)' : 'Send (Return) · ⌘Return also opens the chat'}>
+          title={listening ? `Send what you said (${SEND_KEY})` : `Send (${SEND_KEY}) · ${CHAT_KEYS} also opens the chat`}>
           <ArrowUp size={16} />
         </button>
       </div>
@@ -259,7 +266,7 @@ export function QuickAsk() {
         </div>
       )}
       {error && <div className="quick-ask-error" role="alert">{error}</div>}
-      {voice.status === 'recording' && <div className="quick-ask-tip">Return sends · ⌘Return puts the words in the box · Esc throws it away</div>}
+      {voice.status === 'recording' && <div className="quick-ask-tip">{SEND_KEY} sends · {CHAT_KEYS} puts the words in the box · Esc throws it away</div>}
       {dropping && <div className="quick-ask-drop"><span>Drop to send to {bot?.name ?? 'the bot'}</span></div>}
     </div>
   )

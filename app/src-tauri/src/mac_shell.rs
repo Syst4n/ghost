@@ -37,22 +37,6 @@ pub struct BotEntry {
 /// The bot names the menu bar was last built with: it is rebuilt only when they change.
 static MENU_BOTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
-/// The bots for the Ask box, with their pictures (kept apart so a new picture doesn't rebuild the menu bar).
-static ASK_BOTS: Mutex<Vec<BotName>> = Mutex::new(Vec::new());
-
-/// A bot as the Ask-from-anywhere box lists it (quick_ask.rs).
-#[derive(serde::Serialize, Clone)]
-pub struct BotName {
-    pub profile: String,
-    pub name: String,
-    pub picture: String,
-}
-
-/// The bots the page last told the shell about, in roster order.
-pub fn bot_names() -> Vec<BotName> {
-    ASK_BOTS.lock().map(|bots| bots.clone()).unwrap_or_default()
-}
-
 fn item(app: &AppHandle, action: &str, text: &str, shortcut: Option<&str>) -> tauri::Result<tauri::menu::MenuItem<Wry>> {
     let mut builder = MenuItemBuilder::with_id(format!("{MENU_PREFIX}{action}"), text);
     if let Some(keys) = shortcut {
@@ -180,12 +164,12 @@ pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
 /// From the page: its bots (in roster order) and how many have unread messages.
 pub fn update_mac_shell(app: AppHandle, bots: Vec<BotEntry>, unread: u32) -> Result<(), String> {
     let names: Vec<(String, String)> = bots.iter().map(|b| (b.profile.clone(), b.name.clone())).collect();
-    if let Ok(mut ask) = ASK_BOTS.lock() {
-        *ask = bots
-            .iter()
-            .map(|b| BotName { profile: b.profile.clone(), name: b.name.clone(), picture: b.picture.clone() })
-            .collect();
-    }
+    // The Ask box keeps its own list, with pictures, so a new picture doesn't rebuild the menu bar.
+    crate::quick_ask::set_bots(
+        bots.iter()
+            .map(|b| crate::quick_ask::BotName { profile: b.profile.clone(), name: b.name.clone(), picture: b.picture.clone() })
+            .collect(),
+    );
     let rebuild = MENU_BOTS.lock().map(|mut last| {
         let changed = *last != names;
         if changed {

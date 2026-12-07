@@ -19,9 +19,12 @@ export function fileTarget(active: string, bots: { profile: string; hidden?: boo
   return bots.find((b) => !b.hidden)?.profile ?? ''
 }
 
-/** What the Ask-from-anywhere setting says about the current shortcut, in Mac words. */
-export function shortcutLabel(shortcut: string): string {
-  const words: Record<string, string> = { Alt: '⌥ Option', Super: '⌘ Command', Control: '⌃ Control', Shift: '⇧ Shift' }
+const MAC_KEYS: Record<string, string> = { Alt: '⌥ Option', Super: '⌘ Command', Control: '⌃ Control', Shift: '⇧ Shift' }
+const WINDOWS_KEYS: Record<string, string> = { Alt: 'Alt', Super: 'Win', Control: 'Ctrl', Shift: 'Shift' }
+
+/** What the Ask-from-anywhere setting says about the current shortcut, in Mac or Windows words. */
+export function shortcutLabel(shortcut: string, windows = false): string {
+  const words = windows ? WINDOWS_KEYS : MAC_KEYS
   return shortcut.split('+').map((part) => words[part] ?? (part.length === 1 ? part.toUpperCase() : part)).join(' + ')
 }
 

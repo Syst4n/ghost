@@ -27,6 +27,12 @@ test('shortcuts read in Mac words', () => {
   assert.equal(shortcutLabel('Super+Shift+g'), '⌘ Command + ⇧ Shift + G')
 })
 
+test('shortcuts read in Windows words on Windows', () => {
+  assert.equal(shortcutLabel('Alt+Space', true), 'Alt + Space')
+  assert.equal(shortcutLabel('Control+Shift+g', true), 'Ctrl + Shift + G')
+  assert.equal(shortcutLabel('Super+k', true), 'Win + K')
+})
+
 test('files dropped on the Ask box are listed once and capped', () => {
   assert.deepEqual(addFiles(['/a.png'], ['/a.png', '/b.pdf', '']), ['/a.png', '/b.pdf'])
   const many = Array.from({ length: 20 }, (_, i) => `/f${i}.txt`)
