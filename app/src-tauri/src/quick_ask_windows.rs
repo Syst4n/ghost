@@ -203,3 +203,15 @@ pub fn clipboard_text() -> Option<String> {
 pub fn clipboard_png() -> Option<Vec<u8>> {
     clipboard_bytes(named_format("PNG"))
 }
+
+/// Selected text in the app in front: a Mac-only extra so far (Windows would need UI Automation).
+pub fn selected_text() -> Option<String> {
+    None
+}
+
+/// Nothing to allow on Windows (selected text isn't read there yet).
+pub fn selection_allowed() -> bool {
+    true
+}
+
+pub fn ask_selection_access() {}

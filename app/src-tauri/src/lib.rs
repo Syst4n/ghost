@@ -19,6 +19,8 @@ mod mac_shell;
 mod quick_ask;
 #[cfg(any(target_os = "macos", windows))]
 mod quick_ask_extras;
+#[cfg(target_os = "macos")]
+mod selection_mac;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -406,6 +408,7 @@ pub fn run() {
             update_mac_shell,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_bots,
+            quick_ask::quick_ask_allow_selection,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_send,
             #[cfg(any(target_os = "macos", windows))]

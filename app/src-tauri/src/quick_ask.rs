@@ -62,6 +62,9 @@ impl Default for QuickAskSettings {
 /// Text sent from another app (Services > Ask Ghost Bot) for the box, until its page asks for it: a box opened
 /// for the first time is still loading its page when the text arrives.
 static WAITING_TEXT: Mutex<String> = Mutex::new(String::new());
+/// Text selected in the app in front when the shortcut opened the box (platform::selected_text), until the box
+/// takes it.
+static SELECTED: Mutex<Option<String>> = Mutex::new(None);
 
 /// A bot as the box lists it, with its picture (an image address: its photo, or its mascot as an SVG data URL).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -261,6 +264,11 @@ fn pressed(app: &AppHandle) {
             return;
         }
     }
+    // Read before the box opens, while the app you were in still has its selection in front.
+    let selected = platform::selected_text();
+    if let Ok(mut slot) = SELECTED.lock() {
+        *slot = selected;
+    }
     open(app, "");
     let this = PRESSES.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
@@ -357,6 +365,10 @@ pub struct QuickAskBots {
     text: String,
     /// Settings' "Show answers in the box": the box stays open after sending and shows the answer.
     answer_in_box: bool,
+    /// Text selected in the app in front when the shortcut was pressed: it goes with the question.
+    selected: Option<String>,
+    /// Ghost Bot may read selected text (Mac: Accessibility); the box offers to ask for it when not.
+    selection_access: bool,
 }
 
 /// The bot the box offers: the default bot from Settings while it still exists, else the one asked last.
@@ -378,7 +390,15 @@ pub fn quick_ask_bots(app: AppHandle) -> QuickAskBots {
         last,
         answer_in_box: settings.answer_in_box,
         text: WAITING_TEXT.lock().map(|mut waiting| std::mem::take(&mut *waiting)).unwrap_or_default(),
+        selected: SELECTED.lock().ok().and_then(|mut slot| slot.take()),
+        selection_access: platform::selection_allowed(),
     }
+}
+
+/// The box's "Allow" for selected text: macOS asks to let Ghost Bot use Accessibility.
+#[tauri::command]
+pub fn quick_ask_allow_selection() {
+    platform::ask_selection_access();
 }
 
 /// A question from the box for the main window to send: its words and the files dropped or pasted with it.

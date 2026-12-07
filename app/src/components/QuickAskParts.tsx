@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Clipboard, Copy, FileText, MessageSquare, Square, X } from 'lucide-react'
+import { Clipboard, Copy, FileText, MessageSquare, Square, TextQuote, X } from 'lucide-react'
 import { fileName, type QuickBot } from '../lib/quickAsk'
 import type { BoxAnswer } from '../lib/boxAnswer'
 
@@ -67,6 +67,31 @@ export function CopiedChip({ copied, onUse, onDismiss }: { copied: Copied; onUse
         <span>Add {label}</span>
       </button>
       <button className="quick-ask-copied-x" onClick={onDismiss} aria-label="Don't add what you copied"><X size={12} /></button>
+    </div>
+  )
+}
+
+/** The text that was selected when the shortcut opened the box: it goes with the question; × leaves it out. */
+export function SelectedChip({ text, onRemove }: { text: string; onRemove: () => void }) {
+  const flat = text.replace(/\s+/g, ' ')
+  return (
+    <div className="quick-ask-copied quick-ask-selected" title={text.slice(0, 600)}>
+      <span className="quick-ask-selected-text">
+        <TextQuote size={13} />
+        <span>“{flat.slice(0, COPIED_PREVIEW)}{flat.length > COPIED_PREVIEW ? '…' : ''}”</span>
+      </span>
+      <button className="quick-ask-copied-x" onClick={onRemove} aria-label="Leave the selected text out"><X size={12} /></button>
+    </div>
+  )
+}
+
+/** Selected text can't be read yet: one line to ask macOS for Accessibility, or hide this for good. */
+export function SelectionHint({ onAllow, onHide }: { onAllow: () => void; onHide: () => void }) {
+  return (
+    <div className="quick-ask-hint">
+      <span>Ask about text you select: allow Ghost Bot in Accessibility.</span>
+      <button onClick={onAllow}>Allow</button>
+      <button className="quick-ask-copied-x" onClick={onHide} aria-label="Hide this"><X size={12} /></button>
     </div>
   )
 }
