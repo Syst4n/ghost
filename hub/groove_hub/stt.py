@@ -13,8 +13,22 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import logging
 import time
 from pathlib import Path
+
+from . import stt_mlx
+
+log = logging.getLogger("groove.stt")
+# Apple-silicon Mac: MLX Whisper on the GPU (stt_mlx.py); faster-whisper stays as the fallback if it fails.
+MLX = stt_mlx.wanted()
+_mlx_broken = False
+
+
+def _broken() -> None:
+    """MLX could not load: faster-whisper until the hub restarts."""
+    global MLX, _mlx_broken
+    MLX, _mlx_broken = False, True
 
 # Owner, 2026-11-23: "voice transcribing is too slow". 14 s of speech took 2.5 s on the CPU; on the RTX 4060 Ti it takes
 # 0.3 s (small) or 0.5 s (large-v3-turbo, much better Arabic). The chat models moved to the cloud, so the GPU is free.
@@ -63,6 +77,9 @@ def available() -> dict:
         engine = True
     except Exception:  # noqa: BLE001
         engine = False
+    if MLX:
+        return {"engine": True, "ffmpeg": bool(shutil.which("ffmpeg")), "model": stt_mlx.WRITE_REPO.split("/")[-1],
+                "device": "mlx", "loaded": stt_mlx.ready()}
     return {"engine": engine, "ffmpeg": bool(shutil.which("ffmpeg")), "model": MODEL_NAME, "device": DEVICE,
             "loaded": _model is not None}
 
@@ -96,6 +113,16 @@ def _load():
 def preload() -> None:
     """Load the model in the background at hub start, so the first recording doesn't wait for it."""
     def run() -> None:
+        global MLX
+        # Installed just now (addons.py, after a Hermes update dropped it): use it from here on.
+        MLX = MLX or (not _mlx_broken and stt_mlx.wanted())
+        if MLX:
+            try:
+                stt_mlx.load()
+                return
+            except Exception as exc:  # noqa: BLE001 - faster-whisper still works
+                log.warning("MLX speech to text failed to load, using faster-whisper: %s", exc)
+                _broken()
         try:
             with _lock:
                 _load()
@@ -133,6 +160,12 @@ def transcribe(data: bytes, language: str | None = None) -> dict:
         src, wav = Path(tmp) / "in.bin", Path(tmp) / "in.wav"
         src.write_bytes(data)
         _to_wav(src, wav)
+        if MLX:
+            try:
+                result = stt_mlx.transcribe(wav, language)
+                return {**result, "took": round(time.monotonic() - started, 2)}
+            except Exception as exc:  # noqa: BLE001 - this recording goes to faster-whisper instead
+                log.warning("MLX speech to text failed, using faster-whisper for this one: %s", exc)
         with _lock:
             try:
                 text, info = _run(_load(), wav, language)
