@@ -34,6 +34,21 @@ pub struct BotEntry {
 /// The bot names the menu bar was last built with: it is rebuilt only when they change.
 static MENU_BOTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
+/// A bot as the Ask-from-anywhere box lists it (quick_ask.rs).
+#[derive(serde::Serialize, Clone)]
+pub struct BotName {
+    pub profile: String,
+    pub name: String,
+}
+
+/// The bots the page last told the shell about, in roster order.
+pub fn bot_names() -> Vec<BotName> {
+    MENU_BOTS
+        .lock()
+        .map(|bots| bots.iter().map(|(profile, name)| BotName { profile: profile.clone(), name: name.clone() }).collect())
+        .unwrap_or_default()
+}
+
 fn item(app: &AppHandle, action: &str, text: &str, shortcut: Option<&str>) -> tauri::Result<tauri::menu::MenuItem<Wry>> {
     let mut builder = MenuItemBuilder::with_id(format!("{MENU_PREFIX}{action}"), text);
     if let Some(keys) = shortcut {
@@ -71,6 +86,7 @@ fn menu_bar(app: &AppHandle, bots: &[BotEntry]) -> tauri::Result<Menu<Wry>> {
         .build()?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&item(app, "new-bot", "New Bot…", Some("CmdOrCtrl+N"))?)
+        .item(&item(app, "quick-ask", "Ask Ghost Bot…", None)?)
         .item(&item(app, "search", "Search…", Some("CmdOrCtrl+K"))?)
         .separator()
         .close_window()
@@ -112,6 +128,7 @@ fn tray_menu(app: &AppHandle, bots: &[BotEntry]) -> tauri::Result<Menu<Wry>> {
         menu = menu.item(&item(app, &format!("bot:{}", bot.profile), &format!("{mark}{}{state}", bot.name), None)?);
     }
     menu.separator()
+        .item(&item(app, "quick-ask", "Ask Ghost Bot…", None)?)
         .item(&item(app, "open", "Open Ghost Bot", None)?)
         .item(&PredefinedMenuItem::quit(app, Some("Quit Ghost Bot"))?)
         .build()
@@ -145,6 +162,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 /// A menu or menu-bar icon item was chosen: bring the window forward and tell the page what to do.
 pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     let Some(action) = event.id().as_ref().strip_prefix(MENU_PREFIX) else { return };
+    // The floating Ask box opens over the app in front; the main window stays where it is.
+    if action == "quick-ask" {
+        crate::quick_ask::open(app, "");
+        return;
+    }
     crate::show_main(app);
     if action != "open" {
         let _ = app.emit("groove-menu", action.to_string());

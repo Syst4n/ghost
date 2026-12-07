@@ -15,5 +15,57 @@
       </array>
     </dict>
   </array>
+  <!-- Files dropped on the Dock icon or opened with Ghost Bot go to the open bot's message box (mac_files.rs).
+       Alternate: Ghost Bot is offered under Open With but never becomes the default app for any file. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Any file</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.data</string>
+        <string>public.content</string>
+      </array>
+    </dict>
+  </array>
+  <!-- Services menu (mac_services.rs): selected text opens the Ask box; Finder files go to the open bot. -->
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key>
+        <string>Ask Ghost Bot</string>
+      </dict>
+      <key>NSMessage</key>
+      <string>askGhostBot</string>
+      <key>NSPortName</key>
+      <string>Ghost Bot</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>public.utf8-plain-text</string>
+      </array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key>
+        <string>Send to Ghost Bot</string>
+      </dict>
+      <key>NSMessage</key>
+      <string>sendFilesToGhostBot</string>
+      <key>NSPortName</key>
+      <string>Ghost Bot</string>
+      <key>NSSendFileTypes</key>
+      <array>
+        <string>public.item</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

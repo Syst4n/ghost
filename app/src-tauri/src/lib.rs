@@ -5,9 +5,17 @@
 //! starts the hub when it is not running, and hosts the window.
 
 #[cfg(target_os = "macos")]
+mod mac_files;
+#[cfg(target_os = "macos")]
 mod mac_hub;
 #[cfg(target_os = "macos")]
+mod mac_login;
+#[cfg(target_os = "macos")]
+mod mac_services;
+#[cfg(target_os = "macos")]
 mod mac_shell;
+#[cfg(target_os = "macos")]
+mod quick_ask;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -241,9 +249,25 @@ pub(crate) fn show_main(app: &tauri::AppHandle) {
 
 /// A reply typed into a Mac notification: `groovebot://reply/<profile>?text=...`.
 #[derive(Serialize, Clone)]
-struct NotificationReply {
-    profile: String,
-    text: String,
+pub(crate) struct NotificationReply {
+    pub(crate) profile: String,
+    pub(crate) text: String,
+}
+
+/// True once the page listens for the shell's events (it has asked for its launch target).
+#[cfg(target_os = "macos")]
+pub(crate) fn page_listens() -> bool {
+    PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Hand a message to the page to send (a notification reply, or the Ask box): now, or once the page listens.
+#[cfg(target_os = "macos")]
+pub(crate) fn deliver_reply(app: &tauri::AppHandle, reply: NotificationReply) {
+    if page_listens() {
+        let _ = app.emit("groove-reply", reply);
+    } else if let Ok(mut list) = PENDING_REPLIES.lock() {
+        list.push(reply);
+    }
 }
 
 /// Replies that arrived before the page could listen (the app was launched by the reply).
@@ -269,15 +293,17 @@ fn pending_replies() -> Vec<NotificationReply> {
 /// macOS hands `groovebot://` links (a notification click) to the running app as an Apple event.
 #[cfg(target_os = "macos")]
 fn open_links(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    // Files dropped on the Dock icon or opened with Ghost Bot go to the open bot's message box.
+    let files = mac_files::file_paths(urls);
+    if !files.is_empty() {
+        mac_files::hand_over(app, &files);
+        return;
+    }
     // A reply is sent from the background, like replying in Messages: the window stays where it is.
     let replies: Vec<NotificationReply> = urls.iter().filter_map(reply_from_url).collect();
     if !replies.is_empty() {
         for reply in replies {
-            if PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst) {
-                let _ = app.emit("groove-reply", reply);
-            } else if let Ok(mut list) = PENDING_REPLIES.lock() {
-                list.push(reply);
-            }
+            deliver_reply(app, reply);
         }
         return;
     }
@@ -359,6 +385,10 @@ pub fn run() {
                     mac_shell::apply_glass(&window);
                 }
                 _app.on_menu_event(mac_shell::on_menu_event);
+                quick_ask::install(_app.handle())?;
+                mac_login::install(_app.handle())?;
+                mac_login::hide_if_login_start(_app.handle());
+                mac_services::install(_app.handle());
             }
             Ok(())
         })
@@ -367,7 +397,25 @@ pub fn run() {
             desktop_updates_supported,
             launch_target,
             pending_replies,
-            update_mac_shell
+            update_mac_shell,
+            #[cfg(target_os = "macos")]
+            quick_ask::quick_ask_bots,
+            #[cfg(target_os = "macos")]
+            quick_ask::quick_ask_send,
+            #[cfg(target_os = "macos")]
+            quick_ask::quick_ask_hide,
+            #[cfg(target_os = "macos")]
+            quick_ask::quick_ask_settings,
+            #[cfg(target_os = "macos")]
+            quick_ask::set_quick_ask_settings,
+            #[cfg(target_os = "macos")]
+            mac_files::pending_files,
+            #[cfg(target_os = "macos")]
+            mac_files::read_dropped_file,
+            #[cfg(target_os = "macos")]
+            mac_login::mac_startup,
+            #[cfg(target_os = "macos")]
+            mac_login::set_open_at_login
         ])
         .build(tauri::generate_context!())
         .expect("error while running Ghost Bot")
@@ -384,6 +432,12 @@ pub fn run() {
                     if let Some(window) = _app.get_webview_window("main") {
                         let _ = window.hide();
                     }
+                }
+                // The Ask box goes away when you click elsewhere, like Spotlight.
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::lost_focus(_app);
                 }
                 tauri::RunEvent::Reopen { .. } => show_main(_app),
                 _ => {}

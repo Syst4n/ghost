@@ -64,6 +64,16 @@ fn user_id() -> Option<String> {
     (out.status.success() && !id.is_empty()).then_some(id)
 }
 
+/// Whether the hub's launchd agent is installed, and whether launchd has it loaded.
+pub fn service_state() -> (bool, bool) {
+    let installed = agent_plist().is_file();
+    let loaded = installed
+        && user_id().is_some_and(|uid| {
+            quiet(Command::new("/bin/launchctl").args(["print", &format!("gui/{uid}/{AGENT_LABEL}")]))
+        });
+    (installed, loaded)
+}
+
 /// Ask launchd to run the hub. `kickstart` without `-k` leaves a running (busy) hub alone; an agent that
 /// was unloaded (`launchctl bootout`) is loaded again, and its RunAtLoad starts the hub.
 /// Ok(false): there is no agent to ask.

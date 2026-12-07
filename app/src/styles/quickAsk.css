@@ -1,0 +1,75 @@
+/* The Mac's floating Ask box (components/QuickAsk.tsx, app/src-tauri/src/quick_ask.rs). The window itself is
+   transparent and borderless; the box is the rounded card inside it. */
+html.quick-ask-window,
+html.quick-ask-window body,
+html.quick-ask-window #root {
+  background: transparent !important;
+  height: 100%;
+  overflow: hidden;
+}
+
+.quick-ask {
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--popover-border);
+  background: color-mix(in srgb, var(--popover) 94%, transparent);
+  backdrop-filter: blur(24px) saturate(1.4);
+  color: var(--text);
+  font-family: var(--font);
+}
+
+.quick-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quick-ask-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.quick-ask-bot {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
+.quick-ask-field {
+  flex: 1;
+  resize: none;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 0;
+}
+
+.quick-ask-field::placeholder { color: var(--text-4); }
+
+.quick-ask-foot {
+  font-size: var(--fs-xs);
+  color: var(--text-4);
+}
+
+.quick-ask-error { color: var(--danger); }
+
+.quick-ask-empty {
+  margin: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-align: center;
+}

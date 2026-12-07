@@ -8,6 +8,7 @@
  * leaves those keys alone there (see menuOwnsKey).
  */
 import { isMacDesktop, isTauri } from './hub'
+import { fileTarget } from './quickAsk'
 import { useGroove } from './store'
 
 const UPDATE_DELAY_MS = 300
@@ -40,6 +41,32 @@ function sendReply(reply: NotificationReply) {
   void s.send(reply.profile, reply.text).catch((e: Error) => s.say(`Your reply to ${reply.profile} was not sent: ${e.message}`))
 }
 
+/** A file dropped on the Dock icon or sent from Finder (app/src-tauri/src/mac_files.rs). */
+interface HandedFile { path: string; name: string; size: number }
+
+/** Read the files from the shell and put them in the open bot's message box, as a drop on the window does. */
+async function receiveFiles(handed: HandedFile[]) {
+  if (!handed.length) return
+  const s = useGroove.getState()
+  const profile = fileTarget(s.active, s.bots)
+  if (!profile) { s.say('Add a bot first, then send it files.'); return }
+  const { invoke } = await import('@tauri-apps/api/core')
+  const files: File[] = []
+  for (const file of handed) {
+    try {
+      const bytes = await invoke<ArrayBuffer>('read_dropped_file', { path: file.path })
+      files.push(new File([bytes], file.name))
+    } catch (e) {
+      s.say(`${file.name} was not added: ${String(e)}`)
+    }
+  }
+  if (!files.length) return
+  if (s.active !== profile) await s.openBot(profile)
+  // The chat's message box listens for this once it is on screen.
+  window.requestAnimationFrame(() =>
+    window.dispatchEvent(new CustomEvent('groove:drop-files', { detail: { profile, files } })))
+}
+
 interface ShellBot { profile: string; name: string; working: boolean; unread: boolean }
 
 function snapshot(): { bots: ShellBot[]; unread: number } {
@@ -59,6 +86,7 @@ export function startMacShell(): () => void {
   let disposed = false
   let offMenu: (() => void) | undefined
   let offReply: (() => void) | undefined
+  let offFiles: (() => void) | undefined
 
   const push = () => {
     timer = 0
@@ -90,11 +118,23 @@ export function startMacShell(): () => void {
     })
     .catch(() => {})
 
+  // Files from the Dock icon or Finder's Services menu; ones that launched the app waited in the shell.
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) => listen<HandedFile[]>('groove-files', (e) => void receiveFiles(e.payload)))
+    .then((unlisten) => {
+      if (disposed) return unlisten()
+      offFiles = unlisten
+      return import('@tauri-apps/api/core').then(({ invoke }) => invoke<HandedFile[]>('pending_files'))
+        .then((waiting) => receiveFiles(waiting ?? []))
+    })
+    .catch(() => {})
+
   return () => {
     disposed = true
     offStore()
     offMenu?.()
     offReply?.()
+    offFiles?.()
     if (timer) window.clearTimeout(timer)
   }
 }

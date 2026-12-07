@@ -8,6 +8,7 @@ import './styles/app.css'
 import './styles/mobile.css'
 import './styles/desktop.css'
 import './styles/polish.css'
+import './styles/quickAsk.css'
 import { App } from './App'
 import { isMacDesktop, isTauri } from './lib/hub'
 import { routeExternalLinks } from './lib/open'
@@ -19,4 +20,14 @@ if (isTauri() && isMacDesktop()) document.documentElement.classList.add('mac')
 routeExternalLinks()
 installLabelledCopy()
 
-createRoot(document.getElementById('root')!).render(<App />)
+// The Mac's floating Ask box (quick_ask.rs) is a second window on the same page: it draws only the box.
+const isQuickAskWindow = () =>
+  isTauri() && (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } })
+    .__TAURI_INTERNALS__?.metadata?.currentWindow?.label === 'quick'
+
+if (isQuickAskWindow()) {
+  document.documentElement.classList.add('quick-ask-window')
+  void import('./components/QuickAsk').then(({ QuickAsk }) => createRoot(document.getElementById('root')!).render(<QuickAsk />))
+} else {
+  createRoot(document.getElementById('root')!).render(<App />)
+}

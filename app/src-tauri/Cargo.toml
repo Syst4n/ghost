@@ -23,6 +23,9 @@ tauri-plugin-opener = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# Ask from anywhere (quick_ask.rs) and Open at login (mac_login.rs): Mac only.
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
 # The menu-bar icon (mac_shell.rs): Mac only, so a Windows build never gets it.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 
