@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import sys
+
+import pytest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -67,6 +69,7 @@ def test_a_locked_keychain_never_gets_a_new_key():
     assert key.hex() in calls[1][1] and " -U " not in calls[1][1]  # on stdin only, and never overwriting
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Mac paths; Windows normalizes them its own way")
 def test_running_chrome_copies_on_a_mac():
     ps = "\n".join([
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/me/Library/Application "

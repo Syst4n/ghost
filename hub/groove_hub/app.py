@@ -2284,7 +2284,8 @@ async def chat_send(request: Request) -> Response:
             )
     # Paying with a saved card: bots kept stopping at the vault's no_origin answer and telling Owner to re-save the
     # card, because their cached prompt predates the pay notes (4 Dec 2026). This note rides on the turn itself.
-    if re.search(r"\b(?:pay|paid|payment|card|vault|checkout|check out|buy|order|salik|purchase)\b", text, re.I):
+    # Skip when the message is a lyrics card request ("send lyrics card" matched "card" here).
+    if songs.query_from_message(text) is None and re.search(r"\b(?:pay|paid|payment|card|vault|checkout|check out|buy|order|salik|purchase)\b", text, re.I):
         botctl = _botctl_cmd()
         final += ("\n\n[Groove payments: to pay with Owner's saved card, open the checkout page and run "
                   f"{botctl} pay --site <checkout page address> \"<what you are paying for, total with currency>\". "
@@ -5241,7 +5242,8 @@ async def lifespan(_app):
             with contextlib.suppress(Exception):
                 stt.preload()
 
-    asyncio.create_task(addons_back(), name="addons")
+    if addons.ENABLED:  # Mac only: on Windows nothing is installed into Hermes' Python
+        asyncio.create_task(addons_back(), name="addons")
 
     async def notes_later() -> None:
         await asyncio.sleep(20)  # let the Hermes links connect first

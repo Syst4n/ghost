@@ -830,7 +830,9 @@ svg.look-body {
 
 
 /* the files block shrink-wrapped the page card to 300px; a page card takes the reply's width */
-.msg-files:has(.page-card) { width: min(700px, 100%); max-width: 100%; }
+.msg-col:has(.page-card) { flex: 1 1 auto; min-width: 0; }
+.msg-files:has(.page-card) { width: min(var(--bubble-max, 560px), 100%); max-width: 100%; }
+.msg-files:has(.page-card) > div { width: 100%; }
 
 
 .tool-line.note { color: var(--text-2); font-size: var(--fs-sm); padding-left: 22px; line-height: 1.45; }

@@ -242,46 +242,137 @@ def pin_shared_browser(profile: str) -> str | None:
     return changed[0] if changed else None
 
 
-# A bot's chat is one long "Bot Chat" session. Hermes only compacts it at 75% of the model's window, so on a 400K
-# model every step re-sent ~270K tokens of old browsing (Ghost, Dec 2026: 1.8M tokens to check Amazon). Capping the
-# trigger keeps each call small; Hermes summarizes older turns and keeps the recent ones word for word.
-# 64K (4 Dec 2026) was too tight: a bot's floor after a summary is ~40-57K (system prompt ~14K, tool schemas, the
-# kept recent turns), so Ghost re-summarized every 2-5 browser steps and each summary took 60-100 s: a t-shirt search
-# took 10 minutes and small questions sat on "Thinking". 128K leaves ~70K of room, so a summary happens rarely and
-# frees a lot when it does. OLD_CAPS are values the hub itself wrote; a value Owner set by hand is kept.
-CONTEXT_CAP_TOKENS = 128000
-OLD_CAPS = (64000,)
+# A bot's chat is one long "Bot Chat" session. Hermes only compacts it at 50-75% of the model's window, so on a
+# 400K-1M model every step can re-send hundreds of thousands of tokens of old browsing and tool dumps.
+# 64K (4 Dec 2026) was too tight (re-summarized every few steps). 128K (5 Dec) still let cheap/small models
+# (glm-5.3-flash, local 9B qwen) summarize their own chats (hallucinations, 20-100 s stalls) and slow deep models
+# (gpt-6.2-sol) burn 3-4 minutes summarizing, while giant old tool payloads sat unpruned.
+# Now:
+#   1. Deterministic tool-output pruning kicks in at 64K (zero LLM calls, zero hallucinations), trimming old >4 KB
+#      tool dumps before an LLM summary is ever needed.
+#   2. LLM compaction threshold sits at 160K (OLD_CAPS are values the hub itself wrote; hand-set values are kept).
+#   3. When ChatGPT Codex is authenticated, auxiliary.compression routes to a dedicated accurate model (gpt-6-luna)
+#      instead of letting small cheap/local models summarize themselves. Explicit user choices are kept.
+CONTEXT_CAP_TOKENS = 160000
+OLD_CAPS = (64000, 128000)
+PROACTIVE_PRUNE_TOKENS = 64000
+PROACTIVE_PRUNE_MIN_CHARS = 4000
+CODEX_SUMMARY_PROVIDER = "openai-codex"
+CODEX_SUMMARY_MODEL = "gpt-6-luna"
+
+
+def _codex_authenticated(profile: str) -> bool:
+    """True when ChatGPT Codex OAuth is present on this profile or the shared Hermes home (never reads secrets)."""
+    candidates = [profile_home(profile) / "auth.json", profile_home("default") / "auth.json"]
+    seen: set[Path] = set()
+    for path in candidates:
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        providers = data.get("providers") if isinstance(data, dict) else None
+        if isinstance(providers, dict) and providers.get(CODEX_SUMMARY_PROVIDER):
+            return True
+    return (Path.home() / ".codex" / "auth.json").is_file()
+
+
+def _needs_summary_model(cfg: dict) -> bool:
+    """True when auxiliary.compression has no explicit model, points at this bot's own local custom model,
+    or has leftover local base_url/api_key fields on a Codex route."""
+    block = ((cfg.get("auxiliary") or {}).get("compression") or {})
+    if not isinstance(block, dict):
+        return True
+    prov = str(block.get("provider") or "").strip().lower()
+    mod = str(block.get("model") or "").strip()
+    if not prov or prov == "auto" or not mod:
+        return True
+    if prov == CODEX_SUMMARY_PROVIDER and (block.get("base_url") or block.get("api_key")):
+        return True
+    main = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    main_prov = str(main.get("provider") or "").strip().lower()
+    main_mod = str(main.get("default") or "").strip()
+    return prov == "custom" and main_prov == "custom" and mod == main_mod
+
+
+def _summary_route(cfg: dict, use_codex: bool) -> dict:
+    main = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    base = str(main.get("base_url") or "")
+    if main.get("provider") == "custom" and main.get("default"):
+        try:
+            local = urlsplit(base).hostname in ("localhost", "127.0.0.1", "::1")
+        except ValueError:
+            local = False
+        if local:
+            aux = cfg.get("auxiliary") or {}
+            block = aux.get("compression") if isinstance(aux, dict) else None
+            block = block if isinstance(block, dict) else {}
+            managed_codex = (block.get("provider"), block.get("model")) == (CODEX_SUMMARY_PROVIDER, CODEX_SUMMARY_MODEL)
+            if not block.get("provider") or block.get("provider") == "auto" or managed_codex:
+                return {"provider": "custom", "model": main["default"], "base_url": base,
+                        "api_key": main.get("api_key") or "no-key-required", "fallback_chain": []}
+            return {}
+    if use_codex and _needs_summary_model(cfg):
+        return {"provider": CODEX_SUMMARY_PROVIDER, "model": CODEX_SUMMARY_MODEL}
+    return {}
 
 
 def cap_context(profile: str) -> bool:
-    """Set compression.threshold_tokens on a profile that has none, or still has a cap the hub wrote before, and
-    make the summary call fast (no reasoning). True if changed."""
+    """Tune context compression: prune stale tool outputs first, cap LLM summaries at CONTEXT_CAP_TOKENS, and
+    route summaries through a dedicated accurate model instead of small cheap/local bot models. True if changed."""
+    use_codex = _codex_authenticated(profile)
     changed: list[bool] = []
 
     def change(cfg: dict) -> None:
         section = cfg.get("compression")
         section = dict(section) if isinstance(section, dict) else {}
+        comp_changed = False
         if not section.get("threshold_tokens") or section.get("threshold_tokens") in OLD_CAPS:
             section["threshold_tokens"] = CONTEXT_CAP_TOKENS
+            comp_changed = True
+        if not section.get("proactive_prune_tokens"):
+            section["proactive_prune_tokens"] = PROACTIVE_PRUNE_TOKENS
+            comp_changed = True
+        if not section.get("proactive_prune_min_result_chars"):
+            section["proactive_prune_min_result_chars"] = PROACTIVE_PRUNE_MIN_CHARS
+            comp_changed = True
+        if comp_changed:
             cfg["compression"] = section
             changed.append(True)
-        # The summary is plain note-taking: with reasoning on, glm-5.3-flash spent 60-100 s on a 16K-token summary
-        # while the chat showed "Thinking". Only an unset effort is changed; one Owner picked is kept.
+
         aux = cfg.get("auxiliary")
         aux = dict(aux) if isinstance(aux, dict) else {}
         block = aux.get("compression")
         block = dict(block) if isinstance(block, dict) else {}
+        aux_changed = False
         if not str(block.get("reasoning_effort") or "").strip():
             block["reasoning_effort"] = "none"
+            aux_changed = True
+        if route := _summary_route(cfg, use_codex):
+            block.pop("base_url", None)
+            block.pop("api_key", None)
+            block.update(route)
+            aux_changed = True
+        if aux_changed:
             aux["compression"] = block
             cfg["auxiliary"] = aux
             changed.append(True)
 
     def needed() -> bool:
         raw = _raw_config()
-        cap = (raw.get("compression") or {}).get("threshold_tokens")
+        comp = raw.get("compression") or {}
+        cap = comp.get("threshold_tokens")
+        prune = comp.get("proactive_prune_tokens")
+        min_chars = comp.get("proactive_prune_min_result_chars")
         effort = (((raw.get("auxiliary") or {}).get("compression") or {}).get("reasoning_effort") or "")
-        return not cap or cap in OLD_CAPS or not str(effort).strip()
+        return (
+            not cap or cap in OLD_CAPS
+            or not prune or not min_chars
+            or not str(effort).strip()
+            or bool(_summary_route(raw, use_codex))
+        )
     if _in_home(profile, needed):
         _edit_config(profile, change)
     return bool(changed)

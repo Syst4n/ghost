@@ -44,8 +44,18 @@ export const isPageFile = (name: string) => isPageApp(name) || isPageDoc(name) |
 /** The address that draws a React page: the same file address, through /api/page/view. */
 export const pageViewUrl = (fileUrl: string) => fileUrl.replace('/api/file?', '/api/page/view?')
 /** A React page's title, read from its source (`title="November budget"`), for the card before it is opened. */
-export const pageAppTitle = (source: string) =>
-  /\btitle\s*[=:]\s*\{?\s*["'`]([^"'`\n]{1,120})["'`]/.exec(source)?.[1]?.trim() ?? /<h1[^>]*>\s*([^<{]{1,120})</.exec(source)?.[1]?.trim()
+export const pageAppTitle = (source: string) => {
+  const direct = /\btitle\s*[=:]\s*\{?\s*["'`]([^"'`\n]{1,120})["'`]/.exec(source)?.[1]?.trim()
+  if (direct) return direct
+  // Older generated lyrics pages used `<Page title={SONG.song}>` with a JSON `SONG` object above it.
+  if (/<Lyrics\b/.test(source)) {
+    const song = /"song"\s*:\s*"([^"\n]{1,120})"/.exec(source)?.[1]?.trim()
+    const artist = /"artist"\s*:\s*"([^"\n]{1,120})"/.exec(source)?.[1]?.trim()
+    if (artist && song) return `${artist} - ${song}`
+    if (song) return song
+  }
+  return /<h1[^>]*>\s*([^<{]{1,120})</.exec(source)?.[1]?.trim()
+}
 
 const ALIAS: Record<string, PageBlock['type']> = {
   h1: 'heading', h2: 'heading', h3: 'heading', header: 'heading', section: 'heading', title: 'heading',

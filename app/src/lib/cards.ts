@@ -138,7 +138,7 @@ export function musicLinks(card: { title: string; artist?: string; spotify?: str
 /**
  * The map around a place, as OpenStreetMap tiles laid out so the place sits in the middle of a `width` x `height`
  * box (Owner, 2026-11-21: map cards show the location on a map, not a photo of the place). Each tile is 256 px.
- * Esri's satellite imagery with its place-name label layer (free, no key; Owner, 2026-12-06: cards show satellite view): OpenStreetMap's own tile servers refuse apps and CARTO now needs a key.
+ * Esri's satellite imagery with its place-name label layer (free, no key; satellite view since 2026-12-06, from the Mac tester's fixes): OpenStreetMap's own tile servers refuse apps and CARTO now needs a key.
  */
 export function mapMosaic(lat: number, lng: number, width: number, height: number, zoom = 16): { url: string; left: number; top: number }[] {
   const n = 2 ** zoom
