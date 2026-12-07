@@ -45,6 +45,9 @@ echo "App"
 for test in "$ROOT"/app/tests/*.test.mjs; do run "app/tests/$(basename "$test")" node "$test"; done
 run "app type check" bash -c "cd '$ROOT/app' && npx tsc --noEmit"
 
+echo "iPhone app"
+for test in "$ROOT"/mobile/tests/*.test.mjs; do run "mobile/tests/$(basename "$test")" node "$test"; done
+
 if [ "${1:-}" = "--rust" ]; then
   echo "Desktop shell"
   run "cargo check" bash -c "cd '$ROOT/app/src-tauri' && cargo check --quiet"

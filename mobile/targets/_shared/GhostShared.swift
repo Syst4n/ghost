@@ -1,0 +1,287 @@
+// Shared by the app, the widget and the Share Sheet (targets/_shared is linked into every target).
+// The app writes the bot list into the App Group (src/lib/extensions.ts); the extensions only read it, so none of
+// them needs the PC's address or pairing code.
+import AppIntents
+import Foundation
+import SwiftUI
+import UIKit
+
+enum GhostGroup {
+  /// "group.<app bundle id>". An extension's bundle id is the app's plus one more part (".widget", ".share").
+  static var id: String {
+    let bundleId = Bundle.main.bundleIdentifier ?? ""
+    let appId = Bundle.main.bundlePath.hasSuffix(".appex")
+      ? bundleId.split(separator: ".").dropLast().joined(separator: ".")
+      : bundleId
+    return "group.\(appId)"
+  }
+
+  static var defaults: UserDefaults? { UserDefaults(suiteName: id) }
+
+  static var container: URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+  }
+
+  /// The app's link scheme (groovebot://).
+  static let scheme = "groovebot"
+}
+
+/// One bot as the app last saw it.
+struct GhostBotInfo: Codable, Hashable {
+  let profile: String
+  let name: String
+  let role: String
+  let color: String
+  /// The mascot outline (SVG path data in a 100×100 box) and its tilt; unused when the bot has a photo.
+  let path: String
+  let tilt: Double
+  let photo: Bool
+}
+
+enum GhostBots {
+  static let key = "bots"
+  static let maxCount = 40
+
+  static func all() -> [GhostBotInfo] {
+    guard let text = GhostGroup.defaults?.string(forKey: key), let data = text.data(using: .utf8) else { return [] }
+    let bots = (try? JSONDecoder().decode([GhostBotInfo].self, from: data)) ?? []
+    return Array(bots.prefix(maxCount))
+  }
+
+  static func find(_ profile: String) -> GhostBotInfo? {
+    all().first { $0.profile == profile }
+  }
+
+  /// The bot's photo, shrunk for a widget (widgets have little memory).
+  static func photo(_ profile: String, side: CGFloat = 160) -> UIImage? {
+    guard let dir = GhostGroup.container?.appendingPathComponent("avatars", isDirectory: true) else { return nil }
+    let file = dir.appendingPathComponent("\(profile).img")
+    guard let image = UIImage(contentsOfFile: file.path) else { return nil }
+    return image.preparingThumbnail(of: CGSize(width: side, height: side)) ?? image
+  }
+
+  static func chatURL(_ profile: String) -> URL {
+    var parts = URLComponents()
+    parts.scheme = GhostGroup.scheme
+    parts.host = "chat"
+    parts.path = "/\(profile)"
+    return parts.url ?? URL(string: "\(GhostGroup.scheme)://")!
+  }
+}
+
+// MARK: - Bots for Siri, Shortcuts and the widget's "Choose bot"
+
+struct BotEntity: AppEntity {
+  static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Bot")
+  static var defaultQuery = BotQuery()
+
+  let id: String
+  let name: String
+  let role: String
+
+  init(_ bot: GhostBotInfo) {
+    id = bot.profile
+    name = bot.name
+    role = bot.role
+  }
+
+  var displayRepresentation: DisplayRepresentation {
+    role.isEmpty ? DisplayRepresentation(title: "\(name)") : DisplayRepresentation(title: "\(name)", subtitle: "\(role)")
+  }
+}
+
+struct BotQuery: EntityStringQuery {
+  func entities(for identifiers: [String]) async throws -> [BotEntity] {
+    let bots = GhostBots.all()
+    return identifiers.compactMap { id in bots.first { $0.profile == id }.map(BotEntity.init) }
+  }
+
+  func entities(matching string: String) async throws -> [BotEntity] {
+    let needle = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return GhostBots.all()
+      .filter { needle.isEmpty || $0.name.lowercased().contains(needle) || $0.profile.lowercased().contains(needle) }
+      .map(BotEntity.init)
+  }
+
+  func suggestedEntities() async throws -> [BotEntity] {
+    GhostBots.all().map(BotEntity.init)
+  }
+}
+
+// MARK: - The Ghost Bot mascot, drawn from the same outline as the app (app/src/lib/avatarShapes.ts)
+
+extension Color {
+  init(hex: String) {
+    let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    let value = UInt64(digits, radix: 16) ?? 0x905AFB
+    self.init(
+      red: Double((value >> 16) & 0xFF) / 255,
+      green: Double((value >> 8) & 0xFF) / 255,
+      blue: Double(value & 0xFF) / 255
+    )
+  }
+}
+
+/// SVG path data (M L H V C S Q T Z, absolute and relative) in a 100×100 box, scaled to fit the rect.
+struct SVGShape: Shape {
+  let data: String
+
+  func path(in rect: CGRect) -> Path {
+    let scale = min(rect.width, rect.height) / 100
+    let base = SVGPathParser.parse(data)
+    return base.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
+  }
+}
+
+enum SVGPathParser {
+  static func parse(_ data: String) -> Path {
+    var path = Path()
+    var tokens = tokenize(data)[...]
+    var command: Character = "M"
+    var current = CGPoint.zero
+    var start = CGPoint.zero
+    var lastControl: CGPoint?
+
+    func number() -> CGFloat? {
+      guard case .number(let value)? = tokens.first else { return nil }
+      tokens.removeFirst()
+      return CGFloat(value)
+    }
+    func point(_ relative: Bool) -> CGPoint? {
+      guard let x = number(), let y = number() else { return nil }
+      return relative ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+    }
+
+    while let token = tokens.first {
+      if case .command(let c) = token {
+        command = c
+        tokens.removeFirst()
+        if c == "Z" || c == "z" {
+          path.closeSubpath()
+          current = start
+          lastControl = nil
+          continue
+        }
+      }
+      let relative = command.isLowercase
+      var control: CGPoint?
+      switch command.uppercased().first! {
+      case "M":
+        guard let p = point(relative) else { return path }
+        path.move(to: p)
+        current = p
+        start = p
+        command = relative ? "l" : "L"  // more pairs after a move are lines
+      case "L":
+        guard let p = point(relative) else { return path }
+        path.addLine(to: p)
+        current = p
+      case "H":
+        guard let x = number() else { return path }
+        current = CGPoint(x: relative ? current.x + x : x, y: current.y)
+        path.addLine(to: current)
+      case "V":
+        guard let y = number() else { return path }
+        current = CGPoint(x: current.x, y: relative ? current.y + y : y)
+        path.addLine(to: current)
+      case "C":
+        guard let c1 = point(relative), let c2 = point(relative), let p = point(relative) else { return path }
+        path.addCurve(to: p, control1: c1, control2: c2)
+        control = c2
+        current = p
+      case "S":
+        let c1 = reflect(lastControl, around: current)
+        guard let c2 = point(relative), let p = point(relative) else { return path }
+        path.addCurve(to: p, control1: c1, control2: c2)
+        control = c2
+        current = p
+      case "Q":
+        guard let c = point(relative), let p = point(relative) else { return path }
+        path.addQuadCurve(to: p, control: c)
+        control = c
+        current = p
+      case "T":
+        let c = reflect(lastControl, around: current)
+        guard let p = point(relative) else { return path }
+        path.addQuadCurve(to: p, control: c)
+        control = c
+        current = p
+      default:
+        return path  // arcs and anything else: the mascots don't use them
+      }
+      lastControl = control
+    }
+    return path
+  }
+
+  private static func reflect(_ control: CGPoint?, around point: CGPoint) -> CGPoint {
+    guard let control else { return point }
+    return CGPoint(x: 2 * point.x - control.x, y: 2 * point.y - control.y)
+  }
+
+  private enum Token { case command(Character), number(Double) }
+
+  private static func tokenize(_ data: String) -> [Token] {
+    var out: [Token] = []
+    var buffer = ""
+    func flush() {
+      if let value = Double(buffer) { out.append(.number(value)) }
+      buffer = ""
+    }
+    for ch in data {
+      if ch.isLetter && ch != "e" && ch != "E" {
+        flush()
+        out.append(.command(ch))
+      } else if ch == "-" && !buffer.isEmpty && !buffer.hasSuffix("e") && !buffer.hasSuffix("E") {
+        flush()
+        buffer = "-"
+      } else if ch == "." && buffer.contains(".") {
+        flush()
+        buffer = "."
+      } else if ch == "," || ch.isWhitespace {
+        flush()
+      } else {
+        buffer.append(ch)
+      }
+    }
+    flush()
+    return out
+  }
+}
+
+/// A bot's picture: its photo when it has one, otherwise the mascot with two eyes.
+struct GhostAvatar: View {
+  let bot: GhostBotInfo
+  var side: CGFloat = 44
+
+  var body: some View {
+    if bot.photo, let image = GhostBots.photo(bot.profile, side: side * 3) {
+      Image(uiImage: image)
+        .resizable()
+        .scaledToFill()
+        .frame(width: side, height: side)
+        .clipShape(Circle())
+    } else {
+      mascot
+    }
+  }
+
+  private var mascot: some View {
+    let unit = side / 100
+    return ZStack(alignment: .topLeading) {
+      SVGShape(data: bot.path).fill(Color(hex: bot.color))
+      eye(x: 33, unit: unit)
+      eye(x: 54, unit: unit)
+    }
+    .frame(width: side, height: side)
+    .rotationEffect(.degrees(bot.tilt))
+  }
+
+  private func eye(x: CGFloat, unit: CGFloat) -> some View {
+    RoundedRectangle(cornerRadius: 5 * unit)
+      .fill(Color(hex: "#121212"))
+      .frame(width: 11 * unit, height: 23 * unit)
+      .rotationEffect(.degrees(-9))
+      .offset(x: x * unit, y: 41 * unit)
+  }
+}
