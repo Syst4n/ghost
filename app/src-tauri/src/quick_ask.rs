@@ -3,12 +3,14 @@
 //! typed into a notification (lib.rs `deliver_reply`), and the bot's answer comes back as a notification.
 //!
 //! The box is a second window (label `quick`) that loads the same page; the page draws only the box there
-//! (QuickAsk.tsx). It stays up when you click another app, so you can drag files to it from Finder; Esc, the
-//! shortcut or sending puts it away. The shortcut is kept in the app's config folder
+//! (QuickAsk.tsx). It goes away when you click elsewhere, like Spotlight, except when that click starts dragging
+//! files to it from Finder. The shortcut is kept in the app's config folder
 //! (`quick-ask.json`) and can be changed or turned off in Settings > This Mac.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -17,12 +19,13 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 pub const WINDOW: &str = "quick";
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
 const WIDTH: f64 = 680.0;
-/// A slim bar, like Spotlight's: one row, growing with the question, the files and the bot list (quick_ask_fit).
-const HEIGHT: f64 = 64.0;
+/// A slim bar: one row, growing upward with the question, the files and the bot list (quick_ask_fit).
+const HEIGHT: f64 = 56.0;
 const MIN_HEIGHT: f64 = 56.0;
 const MAX_HEIGHT: f64 = 480.0;
-/// How far down the screen the bar's top edge sits, as a share of the screen's height.
-const TOP_SHARE: f64 = 0.36;
+/// How far down the screen the bar's bottom edge sits, as a share of the screen's height: low on the screen,
+/// like Claude's quick box, a little above it.
+const BOTTOM_SHARE: f64 = 0.76;
 /// A pasted picture larger than this is refused.
 const MAX_PASTE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_TEXT: usize = 20_000;
@@ -233,7 +236,7 @@ pub fn open(app: &AppHandle, text: &str) {
     let _ = window.emit_to(WINDOW, "quick-ask-open", ());
 }
 
-/// Put the bar near the top of the screen the pointer is on, centred across it, at its slim height.
+/// Put the bar low on the screen the pointer is on, centred across it, at its slim height.
 fn place(app: &AppHandle, window: &tauri::WebviewWindow) {
     let _ = window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT));
     let monitor = app
@@ -252,9 +255,9 @@ fn place(app: &AppHandle, window: &tauri::WebviewWindow) {
     let _ = window.set_position(tauri::LogicalPosition::new(x, y));
 }
 
-/// Where the bar's top-left corner goes on a screen at `origin` of `size` (logical points).
+/// Where the slim bar's top-left corner goes on a screen at `origin` of `size` (logical points).
 pub fn bar_origin(origin: (f64, f64), size: (f64, f64)) -> (f64, f64) {
-    (origin.0 + ((size.0 - WIDTH) / 2.0).max(0.0), origin.1 + size.1 * TOP_SHARE)
+    (origin.0 + ((size.0 - WIDTH) / 2.0).max(0.0), origin.1 + size.1 * BOTTOM_SHARE - HEIGHT)
 }
 
 /// The height the page asked for, kept between a slim bar and a tall box.
@@ -262,16 +265,17 @@ pub fn fit_height(wanted: f64) -> f64 {
     if wanted.is_finite() { wanted.clamp(MIN_HEIGHT, MAX_HEIGHT) } else { HEIGHT }
 }
 
-/// The page grew or shrank (a longer question, files, the bot list): resize the window to it, top edge fixed.
+/// The page grew or shrank (a longer question, files, the bot list): resize the window to it, growing upward
+/// from a fixed bottom edge.
 #[tauri::command]
 pub fn quick_ask_fit(app: AppHandle, height: f64) {
     let Some(window) = app.get_webview_window(WINDOW) else { return };
-    let top = window.outer_position().ok();
-    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, fit_height(height)));
-    // macOS keeps a window's bottom edge when it changes size; put the top back where it was.
-    if let Some(top) = top {
-        let _ = window.set_position(top);
-    }
+    let (Ok(top), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else { return };
+    let new_height = fit_height(height);
+    let bottom = top.y + size.height as i32;
+    let _ = window.set_size(tauri::LogicalSize::new(WIDTH, new_height));
+    let new_top = bottom - (new_height * scale).round() as i32;
+    let _ = window.set_position(tauri::PhysicalPosition::new(top.x, new_top));
 }
 
 /// The shortcut: open the box, or put it away when it is already in front.
@@ -283,6 +287,62 @@ fn toggle(app: &AppHandle) {
         }
     }
     open(app, "");
+}
+
+/// Files were dragged over the box since it last lost focus: the click elsewhere was the start of that drag.
+static DRAGGED_IN: AtomicBool = AtomicBool::new(false);
+/// Counts focus losses, so a wait for an older one stops when a newer one starts.
+static FOCUS_LOSSES: AtomicU64 = AtomicU64::new(0);
+/// How often, and for how long at most, a focus loss waits for the mouse button to come up.
+const MOUSE_POLL: Duration = Duration::from_millis(40);
+const MOUSE_WAIT_LIMIT: Duration = Duration::from_secs(60);
+/// After the button comes up: time for a drop on the box to be reported before the box is put away.
+const DROP_SETTLE: Duration = Duration::from_millis(300);
+
+/// The box lost focus. A plain click elsewhere puts it away once the button comes up; a drag that brings files
+/// to the box keeps it (the drop then gives it the keyboard back, so the next click elsewhere closes it).
+pub fn lost_focus(app: &AppHandle) {
+    DRAGGED_IN.store(false, Ordering::SeqCst);
+    let this = FOCUS_LOSSES.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        while mouse_down() && started.elapsed() < MOUSE_WAIT_LIMIT {
+            std::thread::sleep(MOUSE_POLL);
+        }
+        // The drop's own events arrive just after the button comes up.
+        std::thread::sleep(DROP_SETTLE);
+        if FOCUS_LOSSES.load(Ordering::SeqCst) != this || DRAGGED_IN.load(Ordering::SeqCst) {
+            return;
+        }
+        let focused = app.get_webview_window(WINDOW).and_then(|w| w.is_focused().ok()).unwrap_or(false);
+        if !focused {
+            hide(&app);
+        }
+    });
+}
+
+/// Whether a mouse button is held anywhere on the Mac right now.
+fn mouse_down() -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    let Some(event) = AnyClass::get(c"NSEvent") else { return false };
+    let buttons: usize = unsafe { msg_send![event, pressedMouseButtons] };
+    buttons != 0
+}
+
+/// Files dragged over or dropped on the box: keep it up, and after a drop give it the keyboard back.
+pub fn dragged(app: &AppHandle, drag: &tauri::DragDropEvent) {
+    match drag {
+        tauri::DragDropEvent::Enter { .. } | tauri::DragDropEvent::Over { .. } => DRAGGED_IN.store(true, Ordering::SeqCst),
+        tauri::DragDropEvent::Drop { .. } => {
+            DRAGGED_IN.store(true, Ordering::SeqCst);
+            if let Some(window) = app.get_webview_window(WINDOW) {
+                bring_forward(&window);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Put the box away. Its page stops a recording then, so the microphone is never on unseen.
@@ -458,8 +518,8 @@ mod tests {
 
     #[test]
     fn the_bar_sits_high_and_centred_and_fits_its_content() {
-        assert_eq!(bar_origin((0.0, 0.0), (1680.0, 1000.0)), (500.0, 360.0));
-        assert_eq!(bar_origin((-1440.0, 0.0), (1440.0, 900.0)), (-1440.0 + 380.0, 324.0));
+        assert_eq!(bar_origin((0.0, 0.0), (1680.0, 1000.0)), (500.0, 760.0 - HEIGHT));
+        assert_eq!(bar_origin((-1440.0, 0.0), (1440.0, 900.0)), (-1440.0 + 380.0, 684.0 - HEIGHT));
         assert_eq!(fit_height(10.0), MIN_HEIGHT);
         assert_eq!(fit_height(9999.0), MAX_HEIGHT);
         assert_eq!(fit_height(120.0), 120.0);
