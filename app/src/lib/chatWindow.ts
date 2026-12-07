@@ -27,6 +27,16 @@ export function rowsForScreens(shownRows: number, shownHeight: number, screenHei
   return Math.max(10, Math.ceil((screens * screenHeight) / perRow))
 }
 
+/** Stored rows a chat asks the PC for when it opens, and per older page (about 15-25 turns). */
+export const TAIL_ROWS = 160
+export const PAGE_ROWS = 160
+
+/** The rows to ask for when a loaded chat is read again: everything already on screen and a margin for new
+ *  rows, so a refresh never drops older pages the reader brought in. */
+export function tailFor(rawRows?: number): number {
+  return Math.max(TAIL_ROWS, (rawRows ?? 0) + 60)
+}
+
 const REVEAL = 'groove-chat-reveal'
 
 /** Ask the open transcript to show its whole history (search and reply jumps to an older message). */

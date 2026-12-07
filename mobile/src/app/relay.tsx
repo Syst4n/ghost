@@ -70,8 +70,10 @@ export default function Relay() {
         <GlassButton icon="chevron.left" label="Back" onPress={() => router.back()} />
         <View style={s.headCenter} pointerEvents="none" accessible accessibilityLabel={`${name(first)} and ${name(second)}`}>
           <Glass style={s.pill}>
-            {one ? <View style={s.ring}><Avatar bot={one} size={30} /></View> : null}
-            {two ? <View style={[s.ring, s.back]}><Avatar bot={two} size={30} /></View> : null}
+            {/* Side by side, same size, no outline: the faces are different shapes, so overlapping them
+                needed a ring that showed as an outline over one bot (Owner, 7 Dec 2026). */}
+            {one ? <View style={s.face2}><Avatar bot={one} size={28} /></View> : null}
+            {two ? <View style={s.face2}><Avatar bot={two} size={28} /></View> : null}
           </Glass>
         </View>
         <View style={{ width: size.button }} />
@@ -100,9 +102,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fade: { position: 'absolute', top: 0, left: 0, right: 0 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
   headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
-  pill: { flexDirection: 'row', alignItems: 'center', height: size.pill, borderRadius: size.pill / 2, paddingHorizontal: 7 },
-  ring: { borderRadius: 17, borderWidth: 2, borderColor: colors.glass },
-  back: { marginLeft: -12 },
+  pill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: size.pill, borderRadius: size.pill / 2, paddingHorizontal: 12 },
+  face2: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   readOnly: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, borderRadius: 20, paddingHorizontal: 16 },
   readOnlyText: { color: colors.text2, fontSize: 15, fontWeight: '500' },

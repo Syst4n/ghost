@@ -19,6 +19,8 @@ export interface VaultItem {
   exp_year?: string | number
   city?: string
   country?: string
+  /** A login with a saved 2-step key: bots type its codes themselves. Never the key itself. */
+  two_step?: boolean
 }
 
 export interface VaultView {
@@ -42,6 +44,8 @@ export const VAULT_FIELDS: Record<VaultKind, { name: string; label: string; plac
     { name: 'origin', label: 'Website', placeholder: 'amazon.ae', inputMode: 'url', autoComplete: 'off' },
     { name: 'username', label: 'User name or email', autoComplete: 'off' },
     { name: 'password', label: 'Password', secret: true, type: 'password', autoComplete: 'new-password' },
+    // The key under the site's 2-step QR code ("can't scan it?"): bots then type the 6-digit code themselves.
+    { name: 'otp_secret', label: '2-step key (optional)', placeholder: 'Key shown under the QR code', secret: true, optional: true, autoComplete: 'off' },
   ],
   card: [
     { name: 'card_number', label: 'Card number', secret: true, inputMode: 'numeric', autoComplete: 'off', placeholder: '1234 5678 9012 3456' },
@@ -69,7 +73,7 @@ export function vaultBody(kind: VaultKind, values: Record<string, string>, label
 
 /** One line under the item's name: the site and user name, the last 4 digits, or the city. Never a secret. */
 export function vaultDetail(item: VaultItem): string {
-  if (item.kind === 'login') return [item.origin.replace(/^https:\/\//, ''), item.username || item.email].filter(Boolean).join(' · ')
+  if (item.kind === 'login') return [item.origin.replace(/^https:\/\//, ''), item.username || item.email, item.two_step && '2-step codes'].filter(Boolean).join(' · ')
   if (item.kind === 'card') {
     const exp = item.exp_month && item.exp_year ? `${String(item.exp_month).padStart(2, '0')}/${String(item.exp_year).slice(-2)}` : ''
     return [item.brand, item.last4 ? `•••• ${item.last4}` : '', exp && `expires ${exp}`].filter(Boolean).join(' · ')

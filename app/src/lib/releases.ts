@@ -3,13 +3,21 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.2.4'
+export const APP_VERSION = '0.2.5'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.2.5', date: '7 Dec 2026', notes: [
+      'A message you send while a bot is answering always reaches it, and "Added to the answer in progress" goes when the answer ends.',
+      'Long chats open faster: the newest messages load first and older ones come in as you scroll up, with a small loader.',
+      'Scrolling up through older messages no longer jumps.',
+      'One version number on the PC, the iPhone and the hub.',
+    ],
+  },
   {
     version: '0.2.4', date: '30 Nov 2026', notes: [
       'The @ list and the redesigned Vault now on the iPhone too, matching the PC.',

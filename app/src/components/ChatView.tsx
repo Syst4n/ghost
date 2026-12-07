@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerUpLeft, FileText, Forward, MoreHorizontal, Search, SmilePlus, SquarePen, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react'
 import { hub, computerWord } from '../lib/hub'
-import { useGroove } from '../lib/store'
+import { loadOlderHistory, useGroove } from '../lib/store'
 import { DRAFT_SEND, foldRelays, groupSteps, isSilent, messageKey, plain, splitBubbles, splitChoices, splitDraft, type Draft } from '../lib/chat'
 import { baseName, filesInText, shortPaths, withoutFileLines } from '../lib/files'
 import { usePhoneLayout } from '../lib/phoneLayout'
@@ -631,37 +631,63 @@ function Transcript({ bot }: { bot: Bot }) {
   }, [loaded, shown, toBottom])
 
   // A long chat opens with its newest few screens; older ones are added as the reader scrolls up (lib/chatWindow).
-  const [hidden, setHidden] = useState<number | null>(null)
-  const start = Math.min(hidden ?? initialHidden(grouped.length, firstNew), grouped.length)
+  // The first drawn row is kept by its id, not its position: an older page from the PC or a refresh adds rows
+  // at the top, and a position would then point at another row and move the whole view (undefined: not set
+  // yet, null: everything is drawn).
+  const [fromId, setFromId] = useState<string | null | undefined>(undefined)
+  const fromAt = fromId ? grouped.findIndex((it) => it.id === fromId) : -1
+  const start = Math.min(fromId === undefined || (fromId && fromAt < 0) ? initialHidden(grouped.length, firstNew) : fromId === null ? 0 : fromAt, grouped.length)
+  const hidden = fromId === undefined ? null : start
+  const setHidden = useCallback((n: number) => setFromId(n <= 0 ? null : grouped[n]?.id ?? null), [grouped])
   const rendered = start ? grouped.slice(start) : grouped
   const anchor = useRef<{ el: Element; top: number } | null>(null)
-  useLayoutEffect(() => { setHidden(null); anchor.current = null }, [bot.profile])
+  const olderOnPC = chat?.older ?? 0
+  const fetchingOlder = Boolean(chat?.loadingOlder)
+  useLayoutEffect(() => { setFromId(undefined); anchor.current = null }, [bot.profile])
   useLayoutEffect(() => {
     if (hidden === null && loaded && grouped.length) setHidden(start)
-  }, [hidden, loaded, grouped.length, start])
-  useEffect(() => onRevealWholeChat((profile) => { if (profile === bot.profile) setHidden(0) }), [bot.profile])
+  }, [hidden, loaded, grouped.length, start, setHidden])
+  useEffect(() => onRevealWholeChat((profile) => {
+    if (profile !== bot.profile) return
+    setFromId(null)
+    void loadOlderHistory(profile, true)
+  }), [bot.profile])
+  // The first row on screen (no wrapper per row: the transcript's CSS styles rows as direct children).
+  const holdFirstRow = () => {
+    const first = inner.current && [...inner.current.children].find((child) => !child.classList.contains('hello') && !child.classList.contains('older-loader'))
+    if (first) anchor.current = { el: first, top: first.getBoundingClientRect().top }
+  }
   const loadOlder = useCallback(() => {
     const el = scroller.current
     const body = inner.current
-    if (!el || !body || !start || anchor.current || hidden === null || !el.clientHeight) return
+    if (!el || !body || anchor.current || hidden === null || !el.clientHeight) return
+    // Only while the reader is up in the chat: on a phone the chat slides in at the top before it moves to the
+    // newest message, and that drew (and fetched) the whole chat on every open.
+    if (stick.current) return
     if (el.scrollTop > AHEAD_SCREENS * el.clientHeight) return
-    // The first row on screen (no wrapper per row: the transcript's CSS styles rows as direct children).
-    const first = [...body.children].find((child) => !child.classList.contains('hello'))
-    if (first) anchor.current = { el: first, top: first.getBoundingClientRect().top }
+    if (!start) {
+      // Everything loaded is drawn: ask the PC for the page before it.
+      if (!olderOnPC || fetchingOlder) return
+      holdFirstRow()
+      void loadOlderHistory(bot.profile)
+      return
+    }
+    holdFirstRow()
     setHidden(Math.max(0, start - rowsForScreens(rendered.length, body.scrollHeight, el.clientHeight)))
-  }, [start, hidden, rendered.length])
+  }, [start, hidden, rendered.length, setHidden, olderOnPC, fetchingOlder, bot.profile])
   // Older rows went in above: keep the row the reader was looking at where it was, then check again
   // (a short chat fills up to a few screens at once).
   useLayoutEffect(() => {
     const el = scroller.current
     const held = anchor.current
+    if (fetchingOlder && held) return // the page is still on its way
     anchor.current = null
-    if (el && held && !stick.current) {
+    if (el && held && !stick.current && held.el.isConnected) {
       const moved = held.el.getBoundingClientRect().top - held.top
       if (Math.abs(moved) > 0.5) el.scrollTop += moved
     }
     loadOlder()
-  }, [start, loaded, loadOlder])
+  }, [start, loaded, loadOlder, grouped[0]?.id, fetchingOlder])
   // How many rows the transcript had at the last render: a row at or past it is a new message.
   const seenLength = useRef(0)
   useEffect(() => { seenLength.current = grouped.length })
@@ -698,6 +724,8 @@ function Transcript({ bot }: { bot: Bot }) {
     if (stick.current && unseen) setUnseen(0)
     const far = gap > 400
     if (far !== away) setAway(far)
+    // While an older page loads the reader can keep scrolling: hold the row where it is now.
+    if (fetchingOlder && anchor.current) holdFirstRow()
     loadOlder()
   }
 
@@ -742,6 +770,10 @@ function Transcript({ bot }: { bot: Bot }) {
               <div className="hello-name">{bot.name}</div>
               <div className="hello-role">{bot.description || bot.role}</div>
             </div>
+          )}
+          {/* A small loader in a fixed-height slot while older messages come in (no jumping scrollbar). */}
+          {(start > 0 || olderOnPC > 0 || fetchingOlder) && (
+            <div className="older-loader" aria-hidden={!fetchingOlder}>{fetchingOlder && <span className="spinner sm" role="status" aria-label="Loading older messages" />}</div>
           )}
           <LatestPages.Provider value={latestPages}>
           {rendered.map((it, index) => (

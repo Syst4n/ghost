@@ -34,6 +34,12 @@ type Row = Record<string, any>
 const u = (text: string, ago: number): Row => ({ role: 'user', text, timestamp: now() - ago })
 const a = (text: string, ago: number, extra: Row = {}): Row => ({ role: 'assistant', text, timestamp: now() - ago, ...extra })
 
+/** Where the turn holding row `at` starts (the owner's message), as the hub cuts pages. */
+function turnStart(rows: Row[], at: number): number {
+  for (let i = Math.min(at, rows.length - 1); i >= 0; i--) if ((rows[i] as any).role === 'user' && !(rows[i] as any).display_kind) return i
+  return 0
+}
+
 const HISTORY: Record<string, Row[]> = {
   maestro: [
     u('Morning. What is on today?', 9000),
@@ -348,8 +354,19 @@ export class DemoBackend {
     switch (method) {
       case 'session.list':
         return { sessions: [{ id: `demo-${profile}` }] }
-      case 'session.resume':
-        return { session_id: `demo-${profile}`, messages: this.resetProfiles.has(profile) ? [] : HISTORY[profile] ?? [], execution_generation: 1, revision: 1 }
+      case 'session.resume': {
+        // Paged like the hub (history_pages.py): the newest `tail` rows from the start of a turn.
+        const rows = this.resetProfiles.has(profile) ? [] : HISTORY[profile] ?? []
+        const cut = typeof params.tail === 'number' && rows.length > params.tail ? turnStart(rows, rows.length - params.tail) : 0
+        return { session_id: `demo-${profile}`, messages: rows.slice(cut), older: cut, execution_generation: 1, revision: 1 }
+      }
+      case 'hub.history.older': {
+        const rows = HISTORY[profile] ?? []
+        const before = Math.min(Number(params.before) || 0, rows.length)
+        const keep = Number(params.keep) || 80
+        const start = before > keep ? turnStart(rows, before - keep) : 0
+        return { messages: rows.slice(start, before), older: start }
+      }
       case 'session.mutate':
         if (params.operation === 'reset') this.resetProfiles.add(profile)
         return { ok: true }

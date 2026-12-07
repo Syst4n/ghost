@@ -25,6 +25,10 @@ bot's "Edit other bots" ability to Allow.
                                    (after pay is allowed: types the card and billing address into the open page)
     botctl.py login --site <https://sign-in page> "<why you need to sign in>"
                                    (types a saved login, or Owner gets a card to type his; you never see it)
+    botctl.py code --site <https://site> "<where the code was sent>"
+                                   (a page wants a texted or emailed code: Owner types it in a card, it goes into the page)
+    botctl.py fill-address --site <https://site> [--address "<saved address label>"]
+                                   (types Owner's saved address into the address form on the open page)
     botctl.py snapshot             (a picture of your browser into the chat; nothing to control)
     botctl.py snapshot --desktop   (a picture of the whole PC screen)
     botctl.py lyrics ["<artist> - <song>"]   (no song: what is playing on the PC now)
@@ -83,7 +87,11 @@ def main(argv: list[str]) -> int:
         body["url"] = rest[1]
         if len(rest) == 4:
             body["target"] = rest[3]
-    elif command == "login" and len(rest) >= 2 and rest[0] == "--site":
+    elif command == "fill-address" and len(rest) in (2, 4) and rest[0] == "--site" and (len(rest) == 2 or rest[2] == "--address"):
+        body["url"] = rest[1]
+        if len(rest) == 4:
+            body["target"] = rest[3]
+    elif command in ("login", "code") and len(rest) >= 2 and rest[0] == "--site":
         body["url"], body["value"] = rest[1], " ".join(rest[2:])
     elif command == "snapshot":
         if rest and rest[0] == "--desktop":
