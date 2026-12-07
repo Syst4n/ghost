@@ -8,6 +8,7 @@ import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useGroove } from '../lib/store'
 import { firstTime } from '../lib/extensions'
+import { openChatFromLink } from '../lib/openFromLink'
 
 /** How long a question from Siri waits for the PC before it's dropped into the composer instead. */
 const CONNECT_WAIT_MS = 30_000
@@ -35,14 +36,11 @@ export default function Ask() {
     const bot = profile ? String(profile) : ''
     const question = String(text ?? '').trim().slice(0, 4000)
     const fresh = firstTime(id ? String(id) : undefined)
-    if (router.canDismiss()) router.dismissAll()
-    else router.replace('/')
-    if (!bot || !fresh) return
-    setTimeout(() => {
-      useGroove.getState().openChat(bot)
-      router.push({ pathname: '/chat/[profile]', params: { profile: bot } })
-      if (question) sendWhenConnected(bot, question)
-    }, 350)
+    // The same link a second time (see lib/extensions): just step off this empty screen.
+    if (!fresh) return void (router.canGoBack() ? router.back() : router.replace('/'))
+    openChatFromLink(bot, () => {
+      if (bot && question) sendWhenConnected(bot, question)
+    })
   }, [profile, text, id])
   return <View />
 }

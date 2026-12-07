@@ -4,28 +4,6 @@
 import AppIntents
 import UIKit
 
-/// Opens a groovebot:// link in the app. A link handed over while the app is still starting can arrive before the
-/// app listens for links, so it's also left in the App Group; the app picks it up once (src/lib/extensions.ts).
-@MainActor
-enum GhostLinks {
-  static func open(_ url: URL) async {
-    let pending: [String: Any] = ["url": url.absoluteString, "at": Date().timeIntervalSince1970]
-    if let data = try? JSONSerialization.data(withJSONObject: pending), let text = String(data: data, encoding: .utf8) {
-      GhostGroup.defaults?.set(text, forKey: "pendingLink")
-    }
-    _ = await UIApplication.shared.open(url)
-  }
-
-  static func link(_ host: String, _ query: [String: String]) -> URL {
-    var parts = URLComponents()
-    parts.scheme = GhostGroup.scheme
-    parts.host = host
-    parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-      + [URLQueryItem(name: "id", value: UUID().uuidString.lowercased())]
-    return parts.url!
-  }
-}
-
 struct AskBotIntent: AppIntent {
   static var title: LocalizedStringResource = "Ask a Bot"
   static var description = IntentDescription("Sends your question to a bot and opens its chat.")
@@ -44,7 +22,7 @@ struct AskBotIntent: AppIntent {
   @MainActor
   func perform() async throws -> some IntentResult {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-    await GhostLinks.open(GhostLinks.link("ask", ["profile": bot.id, "text": String(text.prefix(4000))]))
+    GhostLinks.open(GhostLinks.link("ask", ["profile": bot.id, "text": String(text.prefix(4000))]))
     return .result()
   }
 }
@@ -63,7 +41,7 @@ struct OpenBotIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    await GhostLinks.open(GhostLinks.link("open-chat", ["profile": bot.id]))
+    GhostLinks.open(GhostLinks.link("open-chat", ["profile": bot.id]))
     return .result()
   }
 }

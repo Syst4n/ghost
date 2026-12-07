@@ -175,13 +175,10 @@ final class ShareViewController: UIViewController {
   /// Share extensions get no openURL API, but the app object is in the responder chain; call its
   /// open(_:options:completionHandler:) by selector (UIApplication.shared isn't allowed in an extension).
   private func openApp(_ url: URL) {
-    let selector = NSSelectorFromString("openURL:options:completionHandler:")
     var responder: UIResponder? = self
     while let current = responder {
-      if let app = current as? UIApplication, app.responds(to: selector) {
-        typealias Open = @convention(c) (NSObject, Selector, URL, [UIApplication.OpenExternalURLOptionsKey: Any], ((Bool) -> Void)?) -> Void
-        let open = unsafeBitCast(app.method(for: selector), to: Open.self)
-        open(app, selector, url, [:], nil)
+      if let app = current as? UIApplication {
+        GhostLinks.openURL(url, with: app)
         return
       }
       responder = current.next

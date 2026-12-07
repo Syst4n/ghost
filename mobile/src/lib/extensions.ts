@@ -21,6 +21,8 @@ const storage = enabled ? new ExtensionStorage(GROUP) : null
 
 /** A link Siri left more than this long ago was already handled or is stale. */
 const PENDING_MAX_AGE_S = 120
+/** A second look for a link that was written a moment after the app came forward. */
+const PENDING_RETRY_MS = 1200
 
 function container(): Directory | null {
   if (!enabled) return null
@@ -149,8 +151,13 @@ export function startExtensions(): void {
   })
   void syncBots(useGroove.getState().bots)
   // After the first screen is up, so the link opens over it rather than being replaced by it.
-  setTimeout(takePendingLink, 800)
+  // Twice: a widget button or control may write its link just after the app comes forward.
+  const takeSoon = (first: number) => {
+    setTimeout(takePendingLink, first)
+    setTimeout(takePendingLink, first + PENDING_RETRY_MS)
+  }
+  takeSoon(800)
   AppState.addEventListener('change', (next) => {
-    if (next === 'active') setTimeout(takePendingLink, 400)
+    if (next === 'active') takeSoon(400)
   })
 }

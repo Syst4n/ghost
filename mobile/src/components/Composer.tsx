@@ -25,6 +25,10 @@ import { shortModel } from '@shared/lib/models'
 import { hub } from '../lib/hub'
 import { requireOptionalNativeModule } from 'expo'
 import type { Recorder as RecorderType } from './Recorder'
+import { onCompose, takeCompose, type ComposeMode } from '../lib/composeRequest'
+
+/** Wait for the chat to slide in before the keyboard, mic or picker opens. */
+const COMPOSE_DELAY_MS = 450
 
 // Tap to record needs the audio module in the app build. An install from before it gets a mic that says so.
 const Recorder: typeof RecorderType | null = Platform.OS !== 'web' && requireOptionalNativeModule('ExpoAudio')
@@ -201,6 +205,24 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   const reply = useGroove((s) => s.replyTo[bot.profile])
   const input = useRef<TextInputInstance>(null)
   useEffect(() => { if (reply) input.current?.focus() }, [reply])
+  // A widget button or Control Center control opened this chat to type, talk, or send a picture.
+  const [micSignal, setMicSignal] = useState(0)
+  useEffect(() => {
+    const run = (profile: string) => {
+      if (profile !== bot.profile) return
+      const mode = takeCompose(profile)
+      // After the chat's slide-in, so the keyboard, mic or picker isn't cut off by the animation.
+      if (mode) setTimeout(() => runCompose(mode), COMPOSE_DELAY_MS)
+    }
+    const runCompose = (mode: ComposeMode) => {
+      if (mode === 'type') input.current?.focus()
+      else if (mode === 'voice') setMicSignal(Date.now())
+      else void attach(mode === 'camera' ? takePhoto : pickPhotos)
+    }
+    run(bot.profile)
+    return onCompose(run)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bot.profile])
   const stop = useGroove((s) => s.stop)
   const status = useGroove((s) => s.chats[bot.profile]?.status ?? 'idle')
   const busy = status === 'sending' || status === 'thinking' || status === 'streaming'
@@ -266,7 +288,7 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
     />
   )
   const mic = (!uploading || recording) && (Recorder
-    ? <Recorder accent={accent.accent} onActive={setRecording}
+    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal}
         onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
