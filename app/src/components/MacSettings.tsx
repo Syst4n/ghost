@@ -8,7 +8,7 @@ import { shortcutLabel } from '../lib/quickAsk'
 import { useGroove } from '../lib/store'
 
 /** defaultBot "" means the box offers the bot asked last. */
-interface QuickAskSettings { shortcut: string; enabled: boolean; defaultBot: string }
+interface QuickAskSettings { shortcut: string; enabled: boolean; defaultBot: string; answerInBox?: boolean }
 interface MacStartup { openAtLogin: boolean; hubServiceInstalled: boolean; hubServiceRunning: boolean }
 
 const call = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -105,6 +105,14 @@ export function MacSettings() {
             </select>{' '}
             The box opens on this bot each time. You can still pick another in the box.
           </span>
+        </div>
+      )}
+      {ask?.enabled && (
+        <div className="form-row">
+          <span className="label">Answers in the box</span>
+          <button className="switch" role="switch" aria-checked={ask.answerInBox ?? false} aria-label="Show answers in the box"
+            disabled={busy} onClick={() => void saveAsk({ ...ask, answerInBox: !ask.answerInBox })} />
+          <span className="tile-desc">Off: the answer comes as a notification.</span>
         </div>
       )}
       {!windows && (

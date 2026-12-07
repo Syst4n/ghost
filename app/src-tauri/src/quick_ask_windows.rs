@@ -56,3 +56,110 @@ pub fn mouse_down() -> bool {
     // The high bit is set while the button is down.
     unsafe { GetAsyncKeyState(LEFT_BUTTON) < 0 || GetAsyncKeyState(RIGHT_BUTTON) < 0 }
 }
+
+/// How long a snip may take before Ghost Bot stops waiting for it (Windows doesn't say when one is cancelled).
+const SNIP_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+const SNIP_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+/// CF_UNICODETEXT: text on the clipboard.
+const UNICODE_TEXT: u32 = 13;
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetClipboardSequenceNumber() -> u32;
+    fn OpenClipboard(owner: *mut c_void) -> i32;
+    fn CloseClipboard() -> i32;
+    fn GetClipboardData(format: u32) -> *mut c_void;
+    fn IsClipboardFormatAvailable(format: u32) -> i32;
+    fn RegisterClipboardFormatW(name: *const u16) -> u32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GlobalLock(memory: *mut c_void) -> *mut c_void;
+    fn GlobalUnlock(memory: *mut c_void) -> i32;
+    fn GlobalSize(memory: *mut c_void) -> usize;
+}
+
+/// The number Windows gives a clipboard format by name ("PNG", ...).
+fn named_format(name: &str) -> u32 {
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { RegisterClipboardFormatW(wide.as_ptr()) }
+}
+
+/// Run `read` with the clipboard open; nothing when another app holds it.
+fn with_clipboard<T>(read: impl FnOnce() -> Option<T>) -> Option<T> {
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let got = read();
+        CloseClipboard();
+        got
+    }
+}
+
+/// The bytes of one clipboard format, if it is there.
+fn clipboard_bytes(format: u32) -> Option<Vec<u8>> {
+    with_clipboard(|| unsafe {
+        let memory = GetClipboardData(format);
+        if memory.is_null() {
+            return None;
+        }
+        let data = GlobalLock(memory) as *const u8;
+        if data.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(data, GlobalSize(memory)).to_vec();
+        GlobalUnlock(memory);
+        Some(bytes)
+    })
+}
+
+/// Pick part of the screen with Windows' snipping overlay; the snip lands on the clipboard and goes to `path`.
+pub fn capture(path: &std::path::Path) -> Result<crate::quick_ask_extras::Capture, String> {
+    use crate::quick_ask_extras::Capture;
+    let before = clipboard_count();
+    std::process::Command::new("explorer.exe")
+        .arg("ms-screenclip:")
+        .spawn()
+        .map_err(|e| format!("Couldn't start the snipping tool: {e}"))?;
+    let started = std::time::Instant::now();
+    while started.elapsed() < SNIP_WAIT {
+        std::thread::sleep(SNIP_POLL);
+        if clipboard_count() == before {
+            continue;
+        }
+        // The snip arrived; the PNG copy can follow the first change by a moment.
+        std::thread::sleep(SNIP_POLL);
+        return match clipboard_png() {
+            Some(png) => {
+                std::fs::write(path, png).map_err(|e| e.to_string())?;
+                Ok(Capture::Saved)
+            }
+            None => Err("The snip is on the clipboard: press Ctrl+V in the box to add it.".into()),
+        };
+    }
+    Ok(Capture::GaveUp)
+}
+
+/// The clipboard's change counter: it goes up with every copy.
+pub fn clipboard_count() -> u64 {
+    u64::from(unsafe { GetClipboardSequenceNumber() })
+}
+
+/// A copy that password managers mark as not to be kept or shown.
+pub fn clipboard_private() -> bool {
+    unsafe { IsClipboardFormatAvailable(named_format("ExcludeClipboardContentFromMonitorProcessing")) != 0 }
+}
+
+/// Copied text, if the clipboard holds text.
+pub fn clipboard_text() -> Option<String> {
+    let bytes = clipboard_bytes(UNICODE_TEXT)?;
+    let wide: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|&c| c != 0).collect();
+    String::from_utf16(&wide).ok()
+}
+
+/// A copied picture as PNG, if the app that copied it offered one (the snipping tool and browsers do).
+pub fn clipboard_png() -> Option<Vec<u8>> {
+    clipboard_bytes(named_format("PNG"))
+}

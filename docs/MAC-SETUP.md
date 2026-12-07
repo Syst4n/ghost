@@ -80,6 +80,13 @@ then uses that sign-in.
   opens the chat). Drop files on it or paste a screenshot with ⌘V to send them along. The answer arrives as a
   notification. A click elsewhere puts it away, except a drag that brings files to it from Finder. Change or turn off the shortcut in Settings › This Mac. The box is also under
   File › Ask Ghost Bot… and in the menu-bar icon's menu.
+  - **Hold to talk:** hold the shortcut, speak, let go: it sends what you said.
+  - **Screen:** the camera button lets you pick part of the screen and adds it (needs Screen Recording for Ghost Bot).
+  - **Copied:** something copied in the last minute shows as a chip; tap it to add it. Nothing is added otherwise,
+    and copies a password manager marks private are never offered.
+  - **Bots:** type `@name` at the start, or press ⌘1–9.
+  - **Answers in the box:** Settings › This Mac › Answers in the box shows the answer in the box as it is written,
+    with Open in chat. Off, it comes as a notification.
 - **From other apps:** select text, then right-click › Services › **Ask Ghost Bot** to open the box with it. Select
   files in Finder, then Services › **Send to Ghost Bot**, or drop them on the Dock icon: they land in the open bot's
   message box, as if dropped on the window. If the Services items don't show, turn them on in System Settings ›

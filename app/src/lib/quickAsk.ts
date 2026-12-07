@@ -50,3 +50,50 @@ export function joinSpoken(typed: string, said: string): string {
   const before = typed.trimEnd()
   return before ? `${before} ${words}` : words
 }
+
+/** While the question starts with "@" and a partial name ("@con"), the part after "@"; otherwise null. */
+export function mentionQuery(text: string): string | null {
+  const match = /^@([^\s@]*)$/.exec(text)
+  return match ? match[1] : null
+}
+
+/** The bots whose name (any word of it) or profile starts with `query`, best first. */
+export function matchBots(bots: QuickBot[], query: string): QuickBot[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return bots
+  const starts = (bot: QuickBot) => bot.name.toLowerCase().startsWith(q) || bot.profile.toLowerCase().startsWith(q)
+  const wordStarts = (bot: QuickBot) => bot.name.toLowerCase().split(/\s+/).some((word) => word.startsWith(q))
+  return [...bots.filter(starts), ...bots.filter((bot) => !starts(bot) && wordStarts(bot))]
+}
+
+/** "@name rest of the question": the bot that name picks (when only one fits, or one fits exactly) and the rest. */
+export function leadingMention(text: string, bots: QuickBot[]): { profile: string; rest: string } | null {
+  const match = /^@(\S+)\s+([\s\S]*)$/.exec(text)
+  if (!match) return null
+  const name = match[1].toLowerCase()
+  const found = matchBots(bots, name)
+  const exact = found.find((bot) => bot.profile.toLowerCase() === name || bot.name.toLowerCase() === name)
+  const pick = exact ?? (found.length === 1 ? found[0] : undefined)
+  return pick ? { profile: pick.profile, rest: match[2] } : null
+}
+
+/** ⌘1-9 (Ctrl+1-9 on Windows): the bot at that place in the list. */
+export function botByNumber(bots: QuickBot[], key: string): string | null {
+  if (!/^[1-9]$/.test(key)) return null
+  return bots[Number(key) - 1]?.profile ?? null
+}
+
+/** Copied text added to a question: after it, on its own lines. */
+export function withCopied(typed: string, copied: string): string {
+  const before = typed.trimEnd()
+  return before ? `${before}\n\n${copied}` : copied
+}
+
+/** What the box shows of a bot's answer so far: the new answer messages of the turn the box started. */
+export interface AnswerItem { id: string; kind: string; text?: string; ts?: number; interim?: boolean }
+
+export function answerSoFar(items: AnswerItem[], before: Set<string>, since: number): { text: string; needsChat: boolean } {
+  const fresh = items.filter((item) => !before.has(item.id) && (item.ts === undefined || item.ts >= since))
+  const text = fresh.filter((item) => item.kind === 'assistant' && !item.interim && item.text).map((item) => item.text).join('\n\n')
+  return { text, needsChat: fresh.some((item) => item.kind === 'approval' || item.kind === 'computer') }
+}
