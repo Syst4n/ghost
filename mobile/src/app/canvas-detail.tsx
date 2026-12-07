@@ -13,6 +13,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import type { Bot } from '@shared/types'
 import { findBot } from '@shared/lib/agents'
 import { duration, isActive, STATE_LABEL, tasksOfBot, type FlowEvent, type FlowNode, type FlowTask } from '@shared/lib/workflow'
+import { TaggedText } from '../components/Markdown'
 import { useGroove } from '../lib/store'
 import { useFlows } from '../lib/flows'
 import { haptic } from '../lib/haptics'
@@ -57,12 +58,12 @@ function EventRow({ event, color, name }: { event: FlowEvent; color: string; nam
       </View>
       <View style={s.eventBody}>
         <View style={s.eventHead}>
-          <Text style={[s.eventTitle, event.state === 'running' && { color: colors.text }]} numberOfLines={open ? undefined : 2}>{head}</Text>
+          <TaggedText style={[s.eventTitle, event.state === 'running' && { color: colors.text }]} numberOfLines={open ? undefined : 2} size={15} text={head} />
           {event.state === 'running' ? <View style={[s.live, { backgroundColor: color }]} /> : event.ts ? <Text style={s.time}>{shortWhen(event.ts)}</Text> : null}
         </View>
         {!!body && (
           <View style={[s.data, (event.kind === 'sent' || event.kind === 'received' || event.kind === 'answer') && { borderColor: color + 'aa', backgroundColor: color + '12' }]}>
-            <Text style={s.dataText} numberOfLines={open ? undefined : 4} selectable={open}>{body}</Text>
+            <TaggedText style={s.dataText} numberOfLines={open ? undefined : 4} selectable={open} size={15} text={body} />
           </View>
         )}
         {open && event.input && <Text style={s.io} selectable><Text style={s.ioLabel}>In  </Text>{event.input}</Text>}

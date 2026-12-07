@@ -87,6 +87,8 @@ export const isActive = (state: FlowState) => ACTIVE.includes(state)
 
 /** How long a finished or quiet task stays on the canvas, and when an unanswered hand-off stops counting. */
 const KEEP_S = 48 * 3600
+/** How long a finished teammate's answer may take to show up in the asking bot's chat. */
+const ANSWER_GRACE_S = 90
 const STALE_S = 45 * 60
 const MAX_DONE = 40
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
@@ -362,10 +364,18 @@ export function buildTasks(bots: Bot[], chats: Record<string, ChatState | undefi
           let linkState: FlowLink['state'] = 'delivered'
           let flow: FlowLink['flow']
           let reply: string | undefined
+          // The teammate's own last answer, once its turn has ended. Its answer normally comes back to the asking
+          // bot within seconds; when that copy never shows up (not delivered, or not loaded), the teammate's own
+          // reply closes the hand-off after a short wait instead of leaving the task waiting on a bot that's done.
+          const lastChild = !childBusy ? b.turns.at(-1) : undefined
+          const childReply = lastChild
+            ? [...readTurn(itemsOf(to), lastChild, nameOf).events].reverse().find((e) => e.kind === 'reply' && e.state === 'done')
+            : undefined
           for (const o of b.outs) {
             const got = answerFor(o)
             if (got?.failed) linkState = 'failed'
             else if (got) { linkState = 'answered'; reply = got.reply }
+            else if (childReply && now - (childReply.ts ?? now) >= ANSWER_GRACE_S) { linkState = 'answered'; reply = childReply.text }
             else if (o.expectsReply && (childBusy || now - o.ts < STALE_S)) {
               linkState = 'active'
               const childDone = b.turns.length > 0 && !childBusy
@@ -477,8 +487,12 @@ export function tasksOfBot(tasks: FlowTask[], profile: string): FlowTask[] {
 }
 
 /** The newest things that happened in a task, across all its bots, for the live feed under its tree. */
-export function latestEvents(task: FlowTask, count = 3): { node: FlowNode; event: FlowEvent }[] {
-  const all = task.nodes.flatMap((node) => node.events.filter((e) => e.kind !== 'asked').map((event, at) => ({ node, event, at })))
+/** What the canvas shows under a running task: the work moving between bots (steps, messages sent and received,
+ *  approvals, problems), not the bots' chat replies, which stay in the detail sheet (Owner, 7 Dec: too noisy). */
+export const ACTIVITY: FlowEvent['kind'][] = ['step', 'sent', 'received', 'approval', 'error']
+
+export function latestEvents(task: FlowTask, count = 3, kinds?: FlowEvent['kind'][]): { node: FlowNode; event: FlowEvent }[] {
+  const all = task.nodes.flatMap((node) => node.events.filter((e) => e.kind !== 'asked' && (!kinds || kinds.includes(e.kind))).map((event, at) => ({ node, event, at })))
   // Same second: a bot that is working now goes first, then the later event of a bot.
   all.sort((a, b) => (b.event.ts ?? 0) - (a.event.ts ?? 0)
     || Number(b.node.state === 'working') - Number(a.node.state === 'working') || b.at - a.at)

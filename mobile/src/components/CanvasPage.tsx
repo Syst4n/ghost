@@ -23,7 +23,8 @@ import { router } from 'expo-router'
 import type { Bot } from '@shared/types'
 import { findBot } from '@shared/lib/agents'
 import { FEED_ROW, HEAD_H, LABEL_H, layoutCanvas, type Placed, type Wire } from '@shared/lib/canvasLayout'
-import { duration, eventLine, isActive, latestEvents, STATE_LABEL, tasksByBot, type FlowNode, type FlowTask } from '@shared/lib/workflow'
+import { ACTIVITY, duration, eventLine, isActive, latestEvents, STATE_LABEL, tasksByBot, type FlowNode, type FlowTask } from '@shared/lib/workflow'
+import { TaggedText } from './Markdown'
 import { useGroove } from '../lib/store'
 import { useFlows } from '../lib/flows'
 import { haptic } from '../lib/haptics'
@@ -242,22 +243,23 @@ function TaskHead({ task, x, y, width }: { task: FlowTask; x: number; y: number;
 /** The newest few things that happened in a task, outlined in its colour. Tap one for that bot's side. */
 function Feed({ task, x, y, width, name, bot }: { task: FlowTask; x: number; y: number; width: number; name: (p: string) => string; bot: (p: string) => Bot }) {
   const s = useStyles()
-  const rows = latestEvents(task, 3)
+  const rows = latestEvents(task, FEED_MAX, ACTIVITY)
   return (
     <>
       {rows.map(({ node, event }, i) => (
         <Pressable key={event.id} onPress={() => openDetail({ bot: node.profile, task: task.id })}
           style={[s.feed, { left: x, top: y + i * FEED_ROW, width, borderColor: task.color + 'aa', backgroundColor: task.color + '14' }]}>
           <Avatar bot={bot(node.profile)} size={22} />
-          <Text style={s.feedText} numberOfLines={1}>
-            <Text style={s.feedWho}>{name(node.profile)} </Text>{eventLine(event, name, 80)}
-          </Text>
+          <TaggedText style={s.feedText} numberOfLines={1} size={14} text={eventLine(event, name, 80)} before={<Text style={s.feedWho}>{name(node.profile)} </Text>} />
           {event.state === 'running' ? <View style={[s.liveDot, { backgroundColor: task.color }]} /> : event.ts ? <Text style={s.feedTime}>{shortWhen(event.ts)}</Text> : null}
         </Pressable>
       ))}
     </>
   )
 }
+
+/** At most this many activity lines under a running task. */
+const FEED_MAX = 2
 
 export function CanvasPage({ active }: { active: boolean }) {
   const s = useStyles()
@@ -279,7 +281,7 @@ export function CanvasPage({ active }: { active: boolean }) {
   const visible = useMemo(() => bots.filter((b) => !b.hidden).map((b) => b.profile), [bots])
   const running = useMemo(() => tasks.filter((t) => isActive(t.state)).sort((a, b) => a.startedAt - b.startedAt), [tasks])
   const finished = useMemo(() => tasks.filter((t) => !isActive(t.state)).sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt)), [tasks])
-  const layout = useMemo(() => (area ? layoutCanvas({ width: area.w, height: area.h - bottomPad, bots: visible, tasks: running, feedRows: (t) => latestEvents(t, 3).length }) : null),
+  const layout = useMemo(() => (area ? layoutCanvas({ width: area.w, height: area.h - bottomPad, bots: visible, tasks: running, feedRows: (t) => latestEvents(t, FEED_MAX, ACTIVITY).length }) : null),
     [area, visible, running, bottomPad])
   const load = useMemo(() => tasksByBot(tasks), [tasks])
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])

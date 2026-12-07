@@ -3,13 +3,20 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.2.7'
+export const APP_VERSION = '0.2.8'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.2.8', date: '7 Dec 2026', notes: [
+      "Canvas: a task no longer stays waiting on a bot that has already finished.",
+      'Canvas is quieter: only the latest work between bots shows under a task; replies are in the task details.',
+      'Bot tags on the Canvas show the bot\'s icon and colour, like in chats.',
+    ],
+  },
   {
     version: '0.2.7', date: '7 Dec 2026', notes: [
       'iPhone Canvas shows your bots working together live: idle bots move aside, the bots on a task grow into a tree with lines in the task colour.',
