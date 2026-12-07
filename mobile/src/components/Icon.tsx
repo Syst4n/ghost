@@ -89,6 +89,7 @@ const FALLBACK: Record<string, keyof typeof Ionicons.glyphMap> = {
   'doc.on.clipboard': 'clipboard-outline',
   'square.on.square': 'copy-outline',
   'checkmark.shield': 'shield-checkmark-outline',
+  'point.3.connected.trianglepath.dotted': 'git-network-outline',
 }
 
 export function Icon({ name, size = 17, color: tint }: { name: SFSymbol; size?: number; color?: string }) {

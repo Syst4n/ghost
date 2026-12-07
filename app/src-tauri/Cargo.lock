@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "ghost-bot"
-version = "0.1.6-beta.1"
+version = "0.2.5"
 dependencies = [
  "objc2",
  "serde",

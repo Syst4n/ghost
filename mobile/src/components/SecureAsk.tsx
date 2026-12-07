@@ -2,7 +2,7 @@
  *  PC, never into the chat or a model. */
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
 import { hub } from '../lib/hub'
 import { router } from 'expo-router'
 import { Image } from 'expo-image'
@@ -247,6 +247,78 @@ function LoginCard({ card }: { card: SignInCard }) {
     </View>
   )
 }
+/** A page in the bot's browser wants a code sent to you (same card as the PC): a 2-step sign-in or a bank check.
+ *  The hub types it into the page on your PC and presses Enter; the bot never sees it. */
+function CodeCard({ card }: { card: SignInCard }) {
+  const colors = useColors()
+  const s = useStyles()
+  const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const ready = !busy && !!code.trim()
+  const finish = (updated: SignInCard, message: string) => {
+    useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+    void useGroove.getState().send(card.profile, message)
+  }
+  const submit = async () => {
+    if (!ready) return
+    haptic('success')
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ error?: string }>('/api/vault/code', { id: card.id, code })
+      if (out.error) throw new Error(out.error)
+      setCode('')
+      const updated = { ...card, done: 'done' as const }
+      finish(updated, CODE_DONE(updated))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const skip = () => {
+    haptic('selection')
+    void hub.rest('/api/vault/code', { id: card.id, skip: true }).catch(() => {})
+    finish({ ...card, done: 'skipped' }, CODE_SKIPPED)
+  }
+  if (card.done) {
+    return (
+      <View style={[s.card, s.done]}>
+        <Text style={s.detail}>{card.done === 'done' ? `Code sent to ${site}. ${name} carries on.` : `Code skipped. ${name} carries on without it.`}</Text>
+      </View>
+    )
+  }
+  return (
+    <View style={s.card}>
+      <View style={s.head}>
+        <View style={s.icon}><Icon name="key" size={15} color={colors.text} /></View>
+        <View style={s.titles}>
+          <Text style={s.title}>Enter the code for {site}</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Type the code you got and it goes straight into {name}'s page on your PC. {name} never sees it.</Text>
+          {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
+        </View>
+      </View>
+      <View style={s.field}>
+        <Text style={s.label}>Code</Text>
+        <TextInput style={s.input} value={code} onChangeText={setCode} textContentType="oneTimeCode" autoComplete="one-time-code"
+          keyboardType="number-pad" maxLength={12} autoCorrect={false} spellCheck={false} keyboardAppearance={colors.scheme}
+          returnKeyType="go" onSubmitEditing={() => void submit()} />
+      </View>
+      <View style={s.actions}>
+        <Pressable disabled={busy} onPress={skip} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>Skip</Text>
+        </Pressable>
+        <Pressable disabled={!ready} onPress={() => void submit()} style={({ pressed }) => [s.btn, s.primary, !ready && s.off, (pressed || busy) && s.pressed]} accessibilityRole="button">
+          <Text style={[s.btnText, s.primaryText]}>{busy ? 'Sending…' : 'Send code'}</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
 /** A bot is at a checkout and asks to use your saved card there (same card as the PC). Allow gives it that card for
  *  this one site; the vault on the PC fills the number, which never reaches the bot or the chat. */
 function PayCard({ card }: { card: SignInCard }) {
@@ -306,6 +378,7 @@ function PayCard({ card }: { card: SignInCard }) {
 export function SignIn({ card }: { card: SignInCard }) {
   if (card.kind === 'pay') return <PayCard card={card} />
   if (card.kind === 'login') return <LoginCard card={card} />
+  if (card.kind === 'code') return <CodeCard card={card} />
   if (card.kind === 'takeover') return <TakeoverCard card={card} />
   if (card.kind === 'save-login') return <SaveLoginCard card={card} />
   return <ConnectorSignIn card={card} />

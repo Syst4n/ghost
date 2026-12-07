@@ -46,12 +46,13 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge
+from . import agent_bridge, history_pages
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
                      load_seed, profile_home)
 from .hermes import HUB, LINKS, account_usage, complete, link, profile_model, run_hermes, save_env_key
 from .hermes import vault_worker as hermes_vault_worker
+from .vault_worker import same_site
 from . import mcp_repair
 from .config import HERMES_AGENT
 
@@ -680,7 +681,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 57
+NOTES_VERSION = 58
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -884,7 +885,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - Each bot has its own browser window and its own chat, so you can't see a page another bot has open.
 - Connectors (Gmail, Drive, Calendar, Notion...) are per bot: use only the ones connected for you. You can't see another bot's connectors; if Owner asks, say so and offer to ask that bot with `message_agent`.
 - If a job needs a connector that isn't signed in (Gmail, Drive, GitHub...), run `{botctl} signin <connector> "<why, in a few words>"`. Owner gets a Sign in card in your chat. Tell him in one line why, then wait for his next message before you use it. Never ask him for the password in chat.
-- If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). Use takeover with --site only for steps the login card can't do (a code, a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
+- If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). If the page then asks for a code sent by text or email, run `{botctl} code --site <https://site> "<where it was sent>"`: Owner types the code in a card and it goes into your page. Use takeover with --site only for steps no card can do (a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
 - If Owner asks for PC control, send a fresh card in that turn with `{botctl} takeover --desktop "Take control of your PC."` A browser does not need to be open. Once the command confirms the card was sent, tell Owner to tap **Take over**. If it fails, report the actual error.
 - When Owner only needs to SEE your browser or the PC, not control it ("show me", "what does it look like now", "send a screenshot"), run `{botctl} snapshot` (or `{botctl} snapshot --desktop` for the whole PC). It saves one picture and prints its path; write that path on its own line in your reply and Ghost Bot shows it in the chat. Use a snapshot for a quick look; keep takeover for when he must click, type or sign in himself.
 - If the connector isn't installed at all, say which one in one line. Owner can add it from Connectors in the app, or hand the job to a teammate who has it.
@@ -916,14 +917,16 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - For websites use the connector or browser tools and reuse the open tab. Use desktop controls for native apps.
 - Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
 - Never ask Owner to close Chrome or any other app, and never close them yourself.
-- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) When a sign-in needs more than the login (a code, a robot check) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or the vault tool, never a card number in the chat.
+- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) A texted or emailed code: `{botctl} code` (above). When a sign-in needs more (a robot check, an app approval) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or `{botctl} pay` (below), never a card number in the chat.
 - Use your own cronjob tool for routines. For reminders asked in this chat, use origin delivery, and confirm only after the tool returns a job ID.
 - A routine run should message Owner only with something he needs: a decision, a failure, or the result he asked for. Skip empty check-ins unless the routine says to always send.
 
 ### Saved logins and cards (the vault)
-- Owner saves logins, cards and contact info in the Ghost Bot vault. To sign in or fill a form, use your browser vault tool: it types the saved value into the page itself, and you never see the password or card number.
-- A login works only on the exact website it was saved for. If one is missing, send the take over card so he signs in on the page himself, and mention he can save it in Settings > Vault for next time. Never ask him to type a password, card number or security code in the chat.
-- Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address>`: it types the card number, expiry, CVV and name into the open page with real key presses, and you never see them. Do not fill cards with the browser vault tool (each try asks Owner again, and some sites reject its CVV). Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank check (SMS code, app approval, 3-D Secure) is Owner's: send a take-over card. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
+- Owner saves logins, cards and contact info in the Ghost Bot vault. You never see a password, card number or code: Ghost Bot types them into your open page for you with real key presses, also inside payment and bank frames. Use the commands below, not the browser vault tool, and never click through a sign-in or card form yourself.
+- Signing in: on the site's sign-in page run `{botctl} login --site <https://site> "<why>"`. A saved login for that site (www. and sign-in subdomains count) is typed in and sent at once, with the 2-step code too when Owner saved an authenticator key; otherwise Owner gets a sign-in card. A texted or emailed code: `{botctl} code --site <https://site> "<where it was sent>"`.
+- Address forms (delivery, sign-up, bookings): `{botctl} fill-address --site <https://site> [--address "<label>"]` types his saved address; fill name and phone yourself from what you know.
+- Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address> [--address "<label>"]`: it types the card number, expiry, CVV, name and billing address into the page, including card boxes inside the payment provider's frame. Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank code (SMS, 3-D Secure): `{botctl} code --site <checkout page address> "<what the bank says>"`; an approval in his bank app: tell him in one line and wait. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
+- If a command says a field was not filled, tell Owner which one in one line and send a take-over card for that page; don't retry more than once.
 - Never open the vault files or run `hermes vault` commands.
 Saved for you:
 {vault_notes_text(profile)}
@@ -2291,6 +2294,8 @@ async def chat_send(request: Request) -> Response:
                   f"{botctl} pay --site <checkout page address> \"<what you are paying for, total with currency>\". "
                   "Under Owner's automatic limit it is allowed at once; above that Owner gets an Allow card. Once allowed, run "
                   f"{botctl} fill-card --site <checkout page address>: it types the card number, expiry, CVV and name. "
+                  "It also finds card boxes inside the payment provider's frame. "
+                  f"A bank code (SMS, 3-D Secure): {botctl} code --site <checkout page address> \"<what the bank says>\". "
                   "Do not use the browser vault tool for cards. Press pay once and check the result before any retry. "
                   "Never tell Owner the card is unusable, and never ask him to edit or re-save it.]")
     if refs:
@@ -3986,7 +3991,9 @@ async def _botctl_fill_card(actor: str, site: str, rows: list[dict], address_hin
         return JSONResponse({"error": out["error"]}, status_code=409)
     action_guard.audit(actor, "vault", "filled", f"card {card['label']} typed on {origin} ({', '.join(out['filled'])})")
     out["next"] = ("Press the pay button ONCE and read the result. If the page shows an error about a field, say which "
-                   "one to Owner instead of retrying more than once.")
+                   "one to Owner instead of retrying more than once. If the bank asks for a code sent to Owner's phone, run "
+                   f"{_botctl_cmd()} code --site {origin} \"<what the bank says>\"; for an approval in his bank app, "
+                   "tell him in one line and wait.")
     return JSONResponse(out)
 
 
@@ -4015,17 +4022,27 @@ async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict]) ->
         listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
     except Exception:  # noqa: BLE001 - the card still works
         listed = []
-    saved = next((i for i in listed if i.get("kind") == "login" and i.get("origin") == origin), None)
+    # The login saved for this site: the exact address first, else the same site ("amazon.ae" saved, the bot on
+    # "www.amazon.ae"); Hermes itself only matches the exact address, so saved logins were never used.
+    logins = [i for i in listed if i.get("kind") == "login"]
+    saved = (next((i for i in logins if i.get("origin") == origin), None)
+             or next((i for i in logins if same_site(str(i.get("origin") or ""), origin)), None))
     if saved is not None:
-        out = await asyncio.to_thread(hermes_vault_worker, actor,
-                                      {"action": "login", "id": saved["id"], "origin": origin, "port": port}, 90)
-        if not out.get("error") and out.get("filled"):
+        try:
+            out = await asyncio.to_thread(hermes_vault_worker, actor,
+                                          {"action": "login", "id": saved["id"], "origin": origin, "port": port}, 90)
+        except Exception as exc:  # noqa: BLE001 - fall back to Owner's card
+            out = {"error": type(exc).__name__}
+        if not out.get("error") and "password" in (out.get("filled") or []):
             action_guard.audit(actor, "vault", "signed in", f"saved login {saved.get('label')} typed on {origin}")
+            code = "code" in out["filled"]
             return JSONResponse({"ok": True, **out, "next": (
-                "The saved login was typed in and sent. Look at the page: if it asks for a code or a confirmation, "
-                "send Owner a take-over card for that step; if the login was wrong, run this again without changing "
-                "anything and he gets a card to type it.")})
-        log.info("saved login on %s for %s did not fill: %s", origin, actor, out.get("error") or out)
+                "The saved login was typed in and sent" + (", with the code from the saved authenticator key" if code else "")
+                + ". Look at the page: if it asks for a code sent by text or email, run "
+                f"{_botctl_cmd()} code --site {origin} \"<where the code was sent>\" and Owner types it in a card. "
+                "For a robot check or an approval in an app, send a take-over card. If the login was wrong, tell Owner "
+                "in one line; don't retry it.")})
+        log.info("saved login on %s for %s did not fill: %s", origin, actor, out.get("error") or out.get("filled"))
     card = {"id": secrets.token_hex(6), "kind": "login", "profile": actor, "slug": "", "url": "", "operation": None,
             "site": origin, "reason": reason.strip()[:200], "at": time.time()}
     SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
@@ -4034,6 +4051,99 @@ async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict]) ->
         f"Owner now sees a sign-in card for {origin} in your chat. He types his login there and it is typed into your "
         "page for him; you never see it. Tell him in one line, then end your turn and wait. When he is done you get "
         "a message: then look at the page and carry on.")})
+
+
+async def _botctl_code(actor: str, site: str, reason: str, rows: list[dict]) -> Response:
+    """A page in the bot's browser wants a code that was texted or emailed to Owner (a 2-step sign-in, a bank's 3-D
+    Secure check). Before, the only way was a take-over. Now Owner gets a small "Enter the code" card in the chat; the
+    hub types the code into the page, or the bank's frame inside it, and presses Enter. The bot never sees it."""
+    if not any(r["name"] == actor for r in rows):
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    try:
+        origin = vault.origin(site)
+    except vault.VaultError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    if not await _login_port(actor):
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
+    card = {"id": secrets.token_hex(6), "kind": "code", "profile": actor, "slug": "", "url": "", "operation": None,
+            "site": origin, "reason": reason.strip()[:200], "at": time.time()}
+    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "note": (
+        f"Owner now sees an \"Enter the code\" card for {origin} in your chat. He types the code there and it goes "
+        "straight into your page; you never see it. Leave the page as it is, tell him in one line where the code was "
+        "sent, then end your turn. When he is done you get a message: then look at the page and carry on.")})
+
+
+@guard
+async def vault_code(request: Request) -> Response:
+    """Owner answered a bot's code card: {id, code} or {id, skip}. The code is typed into the bot's page by
+    vault_worker "code" and never logged, stored or returned."""
+    body = await request.json()
+    card = next((c for c in SIGNINS if c["id"] == str(body.get("id") or "") and c.get("kind") == "code"), None)
+    if card is None or time.time() - card["at"] > LOGIN_CARD_S:
+        return JSONResponse({"error": "That code card has expired. Ask the bot to try again."}, status_code=404)
+    if body.get("skip"):
+        card["done"] = "skipped"
+        await HUB.send({"type": "signin", **card})
+        return JSONResponse({"ok": True, "done": "skipped"})
+    code = re.sub(r"\s+", "", str(body.get("code") or ""))
+    if not re.fullmatch(r"[A-Za-z0-9-]{3,12}", code):
+        return JSONResponse({"error": "Type the code as it was sent."}, status_code=400)
+    port = await _login_port(card["profile"])
+    if not port:
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, card["profile"])}, status_code=409)
+    try:
+        out = await asyncio.to_thread(hermes_vault_worker, card["profile"],
+                                      {"action": "code", "origin": card["site"], "port": port, "code": code}, 60)
+    except Exception as exc:  # noqa: BLE001 - the message never carries the code
+        return JSONResponse({"error": f"Could not type it in: {type(exc).__name__}"}, status_code=502)
+    if out.get("error"):
+        return JSONResponse({"error": out["error"][:200]}, status_code=409)
+    card.update(done="done")
+    action_guard.audit(card["profile"], "vault", "code typed", f"Owner's code typed on {card['site']}")
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "done": "done"})
+
+
+async def _botctl_fill_address(actor: str, site: str, rows: list[dict], address_hint: str = "") -> Response:
+    """Type Owner's saved address (Vault > Contact info) into the address form on the bot's open page: delivery
+    forms, sign-up forms, bookings. Typing only; the bot still presses the button itself."""
+    if not any(r["name"] == actor for r in rows):
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    try:
+        origin = vault.origin(site)
+    except vault.VaultError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    port = await _login_port(actor)
+    if not port:
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
+    try:
+        listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
+    except Exception as exc:  # noqa: BLE001 - tell the bot
+        return JSONResponse({"error": f"Could not read your vault: {exc}"[:300]}, status_code=502)
+    addresses = [i for i in listed if i.get("kind") == "address"]
+    if address_hint:
+        addresses = [i for i in addresses if address_hint.strip().lower() in str(i.get("label") or "").lower()]
+    labels = sorted({str(i.get("label") or "") for i in addresses})
+    if not labels:
+        return JSONResponse({"error": "No address is saved in your vault" + (f" called {address_hint}" if address_hint else "")
+                                      + ". Ask Owner to add one in Ghost Bot: Settings > Vault > New item > Contact info."},
+                            status_code=404)
+    if len(labels) > 1:
+        return JSONResponse({"error": "Several addresses are saved. Ask Owner which one, then run again with "
+                                      "--address \"<label>\": " + ", ".join(labels)}, status_code=409)
+    try:
+        out = await asyncio.to_thread(hermes_vault_worker, actor,
+                                      {"action": "address", "id": addresses[0]["id"], "origin": origin, "port": port}, 90)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"Could not type the address: {type(exc).__name__}"}, status_code=502)
+    if out.get("error"):
+        return JSONResponse({"error": out["error"]}, status_code=409)
+    action_guard.audit(actor, "vault", "filled", f"address {labels[0]} typed on {origin} ({', '.join(out['filled'])})")
+    out["next"] = ("Check the form, fill anything the address doesn't cover (name, phone) yourself, and ask Owner before "
+                   "pressing a button that orders, pays or sends.")
+    return JSONResponse(out)
 
 
 @guard
@@ -4448,6 +4558,10 @@ async def botctl(request: Request) -> Response:
                                  str(body.get("value") or ""), rows)
     if command == "login":
         return await _botctl_login(actor, str(body.get("url") or ""), str(body.get("value") or ""), rows)
+    if command == "code":
+        return await _botctl_code(actor, str(body.get("url") or ""), str(body.get("value") or ""), rows)
+    if command == "fill-address":
+        return await _botctl_fill_address(actor, str(body.get("url") or ""), rows, str(body.get("target") or ""))
     if command == "fill-card":
         return await _botctl_fill_card(actor, str(body.get("url") or ""), rows, str(body.get("target") or ""))
     if command == "signin":
@@ -5189,8 +5303,23 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if msg.get("type") == "presence":  # what this device shows, for notification routing
                 NOTIFIER.set_presence(ws, msg)
                 return
-            result = await link(msg.get("profile")).call(msg["method"], msg.get("params") or {},
+            params = dict(msg.get("params") or {})
+            if msg.get("method") == "hub.history.older":
+                # An older page of a chat the app opened with `tail` (history_pages.py).
+                bot = link(msg.get("profile"))
+
+                async def full_rows(sid: str) -> list:
+                    rows = (await bot.call("session.history", {"session_id": sid}, timeout=60)).get("messages")
+                    return rows if isinstance(rows, list) else []
+
+                result = await history_pages.older(msg.get("profile") or "default", params, full_rows)
+                await ws.send_text(json.dumps({"type": "result", "id": rid, "result": result}, default=str))
+                return
+            keep = params.pop("tail", None) if msg.get("method") == "session.resume" else None
+            result = await link(msg.get("profile")).call(msg["method"], params,
                                                           timeout=float(msg.get("timeout") or 60))
+            if isinstance(keep, int) and keep > 0:
+                result = history_pages.tail(msg.get("profile") or "default", params.get("session_id"), result, keep)
             if msg.get("method") == "approval.respond" and result.get("resolved"):
                 choice = str((msg.get("params") or {}).get("choice") or "")
                 action_guard.audit(msg.get("profile") or "default", "answer",
@@ -5488,6 +5617,7 @@ Route("/api/interim", interim_view),
             Route("/api/signins/done", signins_done, methods=["POST"]),
             Route("/api/vault/allow", vault_allow, methods=["POST"]),
             Route("/api/vault/login", vault_login, methods=["POST"]),
+            Route("/api/vault/code", vault_code, methods=["POST"]),
             Route("/api/vault/autopay", vault_autopay, methods=["POST"]),
             Route("/api/takeover/release", takeover_release, methods=["POST"]),
             WebSocketRoute("/api/takeover", takeover_ws),
