@@ -125,34 +125,103 @@ pub fn ask_selection_access() {
     }
 }
 
+/// Apps whose ⌘C copies something even with nothing selected (code editors copy the whole line): when they say
+/// nothing is selected, they are believed rather than asked to copy.
+const COPIES_WITHOUT_SELECTION: [&str; 5] =
+    ["com.microsoft.VSCode", "com.todesktop.", "com.google.antigravity", "com.jetbrains.", "dev.zed.Zed"];
+/// Text fields report their selection reliably: an empty one there means nothing is selected.
+const TRUSTED_ROLES: [&str; 4] = ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"];
+/// The last tries, one line each (which app, how it went, how many characters; never the text), for when it
+/// doesn't work: ~/Library/Logs/Ghost Bot selection.log.
+const LOG_NAME: &str = "Library/Logs/Ghost Bot selection.log";
+const LOG_KEEP: usize = 40;
+
 /// The text selected in the app in front, if any (and if Ghost Bot may read it).
 pub fn selected_text() -> Option<String> {
+    let started = std::time::Instant::now();
+    let (app, how, text) = read_selection();
+    let size = text.as_ref().map_or(0, |t| t.chars().count());
+    note(&format!("{app} | {how} | {size} characters | {} ms", started.elapsed().as_millis()));
+    text
+}
+
+/// What was selected, the front app's bundle id, and how the reading went (for the log).
+fn read_selection() -> (String, &'static str, Option<String>) {
     if !selection_allowed() {
-        return None;
+        return (String::new(), "Accessibility not allowed for Ghost Bot", None);
     }
     let system = Owned(unsafe { AXUIElementCreateSystemWide() });
     unsafe { AXUIElementSetMessagingTimeout(system.0, AX_TIMEOUT_S) };
-    let app = attribute(system.0, c"AXFocusedApplication")?;
+    let Some(app) = attribute(system.0, c"AXFocusedApplication") else {
+        return (String::new(), "no app in front", None);
+    };
     let mut pid = 0;
     unsafe { AXUIElementGetPid(app.0, &mut pid) };
+    let bundle = bundle_id(pid);
     if pid as u32 == std::process::id() {
-        return None;
+        return (bundle, "Ghost Bot itself is in front", None);
     }
     unsafe { AXUIElementSetMessagingTimeout(app.0, AX_TIMEOUT_S) };
     // Electron apps (Slack, VS Code, Discord...) only describe their text once asked to; others ignore this.
     let manual = cf_string(c"AXManualAccessibility");
     unsafe { AXUIElementSetAttributeValue(app.0, manual.0, kCFBooleanTrue) };
-    let Some(focused) = attribute(app.0, c"AXFocusedUIElement") else { return copied_selection() };
+    let Some(focused) = attribute(app.0, c"AXFocusedUIElement") else {
+        return (bundle, "no focused element: copied", copied_selection());
+    };
     let secure = attribute(focused.0, c"AXSubrole").and_then(|role| rust_string(&role));
     if secure.as_deref() == Some("AXSecureTextField") {
-        return None;
+        return (bundle, "password field: skipped", None);
     }
-    match attribute(focused.0, c"AXSelectedText").and_then(|text| rust_string(&text)) {
-        // The app answered: an empty answer means nothing is selected.
-        Some(text) => usable(&text),
-        // It doesn't say (a Chrome page, Word): ask it to copy.
-        None => copied_selection(),
+    let role = attribute(focused.0, c"AXRole").and_then(|role| rust_string(&role)).unwrap_or_default();
+    match attribute(focused.0, c"AXSelectedText").and_then(|text| rust_string(&text)).and_then(|t| usable(&t)) {
+        Some(text) => (bundle, "read through Accessibility", Some(text)),
+        // A text field's empty answer is true (no copy, so the box opens at once); so is a code editor's (its ⌘C
+        // would copy the whole line).
+        None if TRUSTED_ROLES.contains(&role.as_str()) || copies_without_selection(&bundle) => {
+            (bundle, "nothing selected", None)
+        }
+        // Chrome pages say "nothing" even with a selection, Word says nothing at all: ask the app to copy.
+        None => (bundle, "copied", copied_selection()),
     }
+}
+
+/// Whether ⌘C in this app copies something even with nothing selected.
+pub fn copies_without_selection(bundle: &str) -> bool {
+    COPIES_WITHOUT_SELECTION.iter().any(|known| bundle.starts_with(known))
+}
+
+/// The bundle id of the app with this process id ("" if unknown).
+fn bundle_id(pid: i32) -> String {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    objc2::rc::autoreleasepool(|_| {
+        let Some(class) = AnyClass::get(c"NSRunningApplication") else { return String::new() };
+        let app: *mut AnyObject = unsafe { msg_send![class, runningApplicationWithProcessIdentifier: pid] };
+        if app.is_null() {
+            return String::new();
+        }
+        let id: *mut AnyObject = unsafe { msg_send![app, bundleIdentifier] };
+        if id.is_null() {
+            return String::new();
+        }
+        let text: *const c_char = unsafe { msg_send![id, UTF8String] };
+        if text.is_null() {
+            return String::new();
+        }
+        unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
+    })
+}
+
+/// Add a line to the selection log, keeping the last LOG_KEEP.
+fn note(line: &str) {
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let path = std::path::Path::new(&home).join(LOG_NAME);
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = old.lines().map(str::to_owned).collect();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    lines.push(format!("{now} | {line}"));
+    let keep = lines.len().saturating_sub(LOG_KEEP);
+    let _ = std::fs::write(&path, lines[keep..].join("\n") + "\n");
 }
 
 /// Press ⌘C in the app in front and read what it copied, then put the clipboard back as it was. Nothing when the
@@ -194,6 +263,16 @@ pub fn usable(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_editors_are_believed_when_nothing_is_selected() {
+        assert!(copies_without_selection("com.microsoft.VSCode"));
+        assert!(copies_without_selection("com.todesktop.230313mzl4w4u92"));
+        assert!(copies_without_selection("com.jetbrains.pycharm"));
+        assert!(!copies_without_selection("com.google.Chrome"));
+        assert!(!copies_without_selection("com.microsoft.Word"));
+        assert!(!copies_without_selection(""));
+    }
 
     #[test]
     fn blank_selections_are_nothing_and_long_ones_are_cut() {
