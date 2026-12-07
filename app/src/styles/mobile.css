@@ -822,3 +822,17 @@
 .newbot .shape-pick .avatar circle {
   transition: fill 220ms var(--ease-out);
 }
+
+/* Plan meter between the profile and the round buttons, styled like them (same as the iPhone app's Home). */
+@media (max-width: 720px) {
+  .sidebar-top .usage-meter {
+    margin: 0;
+    height: var(--phone-dock-height);
+    padding: 0 14px 0 12px;
+    border: 1px solid var(--phone-dock-line);
+    background: var(--phone-dock-bg);
+    backdrop-filter: blur(14px);
+    font-size: 13px;
+  }
+  .sidebar-top .usage-meter-bars { width: 40px; gap: 4px; }
+}

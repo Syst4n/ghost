@@ -177,7 +177,7 @@ function rememberDelivery(deliveries: ChatState['deliveries'], call: ToolItem | 
 }
 
 /** Hermes puts the relay result on an Output line. Match its IDs before showing it in chat. */
-function addRelayCompletion(items: Item[], deliveries: ChatState['deliveries'], text: string, ts?: number, liveProcess?: string): boolean {
+function addRelayCompletion(items: Item[], deliveries: ChatState['deliveries'], text: string, ts?: number, liveProcess?: string, live = false): boolean {
   const processId = liveProcess || /^\[IMPORTANT: Background process (\S+)/m.exec(text)?.[1]
   const output = text.split(/^Output:[ \t]*\r?$/m, 2).at(-1)?.trim() ?? ''
   for (const line of output.split(/\r?\n/)) {
@@ -189,25 +189,26 @@ function addRelayCompletion(items: Item[], deliveries: ChatState['deliveries'], 
       : deliveries[`proc:${processId}`]
     if (!delivery) continue
     const reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : ''
-    if (reply && !isSilent(reply)) addRelayAnswer(items, delivery, reply, ts)
+    if (reply && !isSilent(reply)) addRelayAnswer(items, delivery, reply, ts, live)
     else if (parsed.error || ['failed', 'cancelled', 'settled'].includes(parsed.status)) addRelayFailure(items, delivery, ts)
     return true
   }
   const delivery = deliveries[`proc:${processId}`]
   if (!delivery) return false
   const reply = /^Reply from [^\r\n]+:\r?\n([\s\S]*?)(?:\r?\n\][ \t]*(?:\r?\n|$)|$)/.exec(output)?.[1]?.trim()
-  if (reply && !isSilent(reply)) addRelayAnswer(items, delivery, reply, ts)
+  if (reply && !isSilent(reply)) addRelayAnswer(items, delivery, reply, ts, live)
   else if (/^Delivery to .* failed\b|^No reply from /i.test(output) || /\bexit code [1-9]\d*\b/.test(text.split('\n', 1)[0] ?? '')) {
     addRelayFailure(items, delivery, ts)
   }
   return true
 }
 
-function addRelayAnswer(items: Item[], delivery: RelayDelivery, reply: string, ts?: number) {
+function addRelayAnswer(items: Item[], delivery: RelayDelivery, reply: string, ts?: number, live = false) {
   if (items.some((it) => it.kind === 'incoming' && it.deliveryId === delivery.id)) return
   items.push({ id: uid('m'), kind: 'meta', variant: 'message-from', bots: [delivery.target], relay: 'answer', ts })
+  // Live: the asking bot is about to be woken with it and will write its own summary.
   items.push({ id: uid('in'), kind: 'incoming', from: delivery.target, text: reply, relay: 'answer', deliveryId: delivery.id,
-    relayPrivate: delivery.private, ts })
+    relayPrivate: delivery.private, ts, ...(live ? { waiting: true } : {}) })
 }
 
 function addRelayFailure(items: Item[], delivery: RelayDelivery, ts?: number) {
@@ -402,6 +403,16 @@ export function reconcile(current: Item[], fresh: Item[]): Item[] {
   })
   const now = Date.now() / 1000
   for (const it of current) {
+    // A teammate's answer that arrived live stays until the PC's transcript has it (a reload in between, after
+    // the asking bot's first turn, dropped it and it came back a moment later).
+    const liveAnswer = it.kind === 'incoming' && it.waiting && !used.has(it) && (!it.ts || now - it.ts < 600)
+    if (liveAnswer) {
+      const at = merged.findIndex((row) => it.ts !== undefined && row.ts !== undefined && row.ts > it.ts)
+      const line = current[current.indexOf(it) - 1]
+      const rows = line?.kind === 'meta' && line.variant === 'message-from' && !used.has(line) ? [line, it] : [it]
+      merged.splice(at < 0 ? merged.length : at, 0, ...rows)
+      continue
+    }
     if (it.kind !== 'user' || used.has(it) || (!it.pending && !it.steerSent && (!it.ts || now - it.ts >= 600))) continue
     const after = merged.findIndex((row) => (
       (it.ts !== undefined && row.ts !== undefined && row.ts > it.ts) ||
@@ -654,7 +665,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
     case 'agent.terminal.output': {
       if (typeof p.chunk === 'string') {
         const oldLength = next.items.length
-        addRelayCompletion(next.items, next.deliveries, p.chunk, Date.now() / 1000, p.process_id)
+        addRelayCompletion(next.items, next.deliveries, p.chunk, Date.now() / 1000, p.process_id, true)
         if (next.items.length > oldLength) closeSegment()
       }
       break
@@ -1029,18 +1040,20 @@ export function relayTurn(items: Item[], start: number): { end: number; reply?: 
   return { end, reply }
 }
 
-/** Keep the conversation itself in its read-only thread and show its final result in the user's chat. */
-/** Whether the asking bot wrote something of its own after a teammate's answer, before Owner's next message. */
-function summaryFollows(items: Item[], at: number): boolean {
+/** What the asking bot did after a teammate's answer: wrote about it (also while still writing), ended that turn
+ *  without a word (the chat went on to another message), or nothing yet (it may still be on it). */
+function afterAnswer(items: Item[], at: number): 'wrote' | 'ended' | 'open' {
   for (let j = at + 1; j < items.length; j++) {
     const it = items[j]!
-    if (it.kind === 'user') return false
-    if (it.kind === 'assistant' && !it.streaming && it.text.trim() && !isSilent(it.text) && !it.interim) return true
+    if (it.kind === 'user' || it.kind === 'incoming') return 'ended'
+    if (it.kind === 'assistant' && it.text.trim() && !isSilent(it.text)) return 'wrote'
   }
-  return false
+  return 'open'
 }
 
-export function foldRelays(items: Item[]): Item[] {
+/** Keep the conversation itself in its read-only thread and show its final result in the user's chat.
+ *  `busy`: the chat's bot is working right now, so an answer with nothing after it is still being handled. */
+export function foldRelays(items: Item[], busy = false): Item[] {
   const out: Item[] = []
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!
@@ -1054,9 +1067,13 @@ export function foldRelays(items: Item[]): Item[] {
     if (it.relay === 'answer') {
       out.push({ id: `rl-${it.id}`, kind: 'meta', variant: 'message-from', bots: [it.from], relay: 'answer', ts: it.ts })
       // The bot that asked tells Owner the result in its own words ("Ghost found…", Owner 2026-11-21); the
-      // teammate's own reply stays one tap away on the line above. Only when no summary follows (an older bot
-      // that answered [SILENT]) is the teammate's reply shown as it is, so nothing is lost.
-      if (!it.relayPrivate && !summaryFollows(items, i)) out.push({ id: it.id, kind: 'assistant', text: it.text, ts: it.ts })
+      // teammate's own reply stays one tap away on the line above. Only when the asking bot's turn ended with no
+      // summary (an older bot that answered [SILENT]) is the teammate's reply shown as it is, so nothing is lost.
+      // While the asking bot is still on it, nothing shows: the reply used to flash in this chat and vanish when
+      // the summary came (Owner, 7 Dec 2026).
+      const next = afterAnswer(items, i)
+      const open = next === 'open' && (busy || !!it.waiting)
+      if (!it.relayPrivate && next !== 'wrote' && !open) out.push({ id: it.id, kind: 'assistant', text: it.text, ts: it.ts })
       continue
     }
     // The answer to a teammate goes back to the bot that asked, which tells Owner (Owner, 5 Dec 2026: "the response
