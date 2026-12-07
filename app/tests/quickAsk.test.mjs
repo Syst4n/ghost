@@ -1,4 +1,4 @@
-import { fileTarget, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
+import { addFiles, fileName, fileTarget, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -25,4 +25,15 @@ test('files go to the open chat, else the first visible bot', () => {
 test('shortcuts read in Mac words', () => {
   assert.equal(shortcutLabel('Alt+Space'), '⌥ Option + Space')
   assert.equal(shortcutLabel('Super+Shift+g'), '⌘ Command + ⇧ Shift + G')
+})
+
+test('files dropped on the Ask box are listed once and capped', () => {
+  assert.deepEqual(addFiles(['/a.png'], ['/a.png', '/b.pdf', '']), ['/a.png', '/b.pdf'])
+  const many = Array.from({ length: 20 }, (_, i) => `/f${i}.txt`)
+  assert.equal(addFiles([], many).length, MAX_BOX_FILES)
+})
+
+test('file names drop the folder and the paste time stamp', () => {
+  assert.equal(fileName('/Users/me/Desktop/report.pdf'), 'report.pdf')
+  assert.equal(fileName('/cache/pasted/1796644989123-Screenshot.png'), 'Screenshot.png')
 })

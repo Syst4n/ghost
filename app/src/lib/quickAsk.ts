@@ -3,7 +3,7 @@
  * window (lib/macShell.ts). No imports, so the tests can load this file on its own.
  */
 
-export interface QuickBot { profile: string; name: string }
+export interface QuickBot { profile: string; name: string; picture?: string }
 
 /** The bot the Ask box offers: the one already picked, else the one asked last, else the first. */
 export function pickBot(bots: QuickBot[], current: string, last: string | null): string {
@@ -23,4 +23,20 @@ export function fileTarget(active: string, bots: { profile: string; hidden?: boo
 export function shortcutLabel(shortcut: string): string {
   const words: Record<string, string> = { Alt: '⌥ Option', Super: '⌘ Command', Control: '⌃ Control', Shift: '⇧ Shift' }
   return shortcut.split('+').map((part) => words[part] ?? (part.length === 1 ? part.toUpperCase() : part)).join(' + ')
+}
+
+/** Most files one Ask-box message takes (the message box takes 8). */
+export const MAX_BOX_FILES = 8
+
+/** Add dropped or pasted files to the box's list: no repeats, at most MAX_BOX_FILES. */
+export function addFiles(current: string[], more: string[]): string[] {
+  const next = [...current]
+  for (const path of more) if (path && !next.includes(path)) next.push(path)
+  return next.slice(0, MAX_BOX_FILES)
+}
+
+/** The name shown for a file in the box (pasted screenshots carry a time stamp in front, see quick_ask_paste). */
+export function fileName(path: string): string {
+  const base = path.split('/').pop() ?? path
+  return base.replace(/^\d{13}-/, '')
 }

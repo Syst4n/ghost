@@ -382,7 +382,7 @@ pub fn run() {
             {
                 mac_shell::install(_app.handle())?;
                 if let Some(window) = _app.get_webview_window("main") {
-                    mac_shell::apply_glass(&window);
+                    mac_shell::apply_glass(&window, 0.0, mac_shell::MAIN_GLASS_TINT); // the window's own corners round it
                 }
                 _app.on_menu_event(mac_shell::on_menu_event);
                 quick_ask::install(_app.handle())?;
@@ -404,6 +404,10 @@ pub fn run() {
             quick_ask::quick_ask_send,
             #[cfg(target_os = "macos")]
             quick_ask::quick_ask_hide,
+            #[cfg(target_os = "macos")]
+            quick_ask::quick_ask_fit,
+            #[cfg(target_os = "macos")]
+            quick_ask::quick_ask_paste,
             #[cfg(target_os = "macos")]
             quick_ask::quick_ask_settings,
             #[cfg(target_os = "macos")]

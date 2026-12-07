@@ -5,8 +5,10 @@
 import { useEffect, useState } from 'react'
 import { isMacDesktop, isTauri } from '../lib/hub'
 import { shortcutLabel } from '../lib/quickAsk'
+import { useGroove } from '../lib/store'
 
-interface QuickAskSettings { shortcut: string; enabled: boolean }
+/** defaultBot "" means the box offers the bot asked last. */
+interface QuickAskSettings { shortcut: string; enabled: boolean; defaultBot: string }
 interface MacStartup { openAtLogin: boolean; hubServiceInstalled: boolean; hubServiceRunning: boolean }
 
 const call = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -20,6 +22,7 @@ export function MacSettings() {
   const [startup, setStartup] = useState<MacStartup | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const bots = useGroove((s) => s.bots).filter((bot) => !bot.hidden)
 
   useEffect(() => {
     void call<QuickAskSettings>('quick_ask_settings').then((s) => { setAsk(s); setDraft(s.shortcut) }).catch(() => undefined)
@@ -32,7 +35,9 @@ export function MacSettings() {
       const saved = await call<QuickAskSettings>('set_quick_ask_settings', { ...next })
       setAsk(saved)
       setDraft(saved.shortcut)
-      setNote(saved.enabled ? `Press ${shortcutLabel(saved.shortcut)} in any app to ask a bot.` : 'Ask from anywhere is off.')
+      const who = bots.find((bot) => bot.profile === saved.defaultBot)?.name
+      setNote(!saved.enabled ? 'Ask from anywhere is off.'
+        : `Press ${shortcutLabel(saved.shortcut)} in any app to ask ${who ?? 'a bot'}.`)
     } catch (e) {
       setNote(String(e))
     } finally {
@@ -80,6 +85,22 @@ export function MacSettings() {
               onKeyDown={(e) => { if (e.key === 'Enter') void saveAsk({ ...ask, shortcut: draft }) }} />{' '}
             <button className="pill-btn" disabled={busy || draft === ask.shortcut} onClick={() => void saveAsk({ ...ask, shortcut: draft })}>Save</button>
             {' '}{shortcutLabel(ask.shortcut)} · for example Option+Space or Cmd+Shift+G
+          </span>
+        </div>
+      )}
+      {ask?.enabled && (
+        <div className="form-row">
+          <span className="label">Default bot</span>
+          <span className="tile-desc">
+            <select className="field" value={ask.defaultBot} aria-label="Default bot for the Ask box" disabled={busy}
+              onChange={(e) => void saveAsk({ ...ask, defaultBot: e.target.value })}>
+              <option value="">The bot you asked last</option>
+              {bots.map((bot) => <option key={bot.profile} value={bot.profile}>{bot.name}</option>)}
+              {ask.defaultBot && !bots.some((bot) => bot.profile === ask.defaultBot) && (
+                <option value={ask.defaultBot}>{ask.defaultBot} (gone, the box uses the last bot)</option>
+              )}
+            </select>{' '}
+            The box opens on this bot each time. You can still pick another in the box.
           </span>
         </div>
       )}

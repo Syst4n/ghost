@@ -48,7 +48,7 @@ pub fn file_paths(urls: &[tauri::Url]) -> Vec<PathBuf> {
 
 /// Keep the files the page may now read, skipping ones already waiting for it: macOS can deliver the same drop on
 /// the Dock icon twice.
-fn note_new(files: Vec<HandedFile>) -> Vec<HandedFile> {
+pub fn note_new(files: Vec<HandedFile>) -> Vec<HandedFile> {
     let Ok(mut handed) = HANDED.lock() else { return Vec::new() };
     let set = handed.get_or_insert_with(HashSet::new);
     files.into_iter().filter(|f| set.insert(PathBuf::from(&f.path))).collect()
