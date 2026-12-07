@@ -10,7 +10,16 @@ import { useGroove } from './store'
 import { getItem, setItem } from './storage'
 
 const SEEN_KEY = 'ghost.canvasSeenAt'
-const EVERY_MS = 350
+/** Rebuild at most this often while the Canvas is on screen, and much less often while it isn't (only the tab's
+ *  number needs it then), so a streaming reply in a chat costs nothing here. */
+const EVERY_MS = 400
+const HIDDEN_MS = 3000
+let showing = false
+/** The Canvas page tells when it is on screen. */
+export function setCanvasShowing(on: boolean) {
+  showing = on
+  if (on) { if (timer) clearTimeout(timer); timer = null; schedule() }
+}
 
 interface Flows {
   tasks: FlowTask[]
@@ -47,7 +56,7 @@ function rebuild() {
   if (!running && ticker) { clearInterval(ticker); ticker = null }
 }
 function schedule() {
-  if (!timer) timer = setTimeout(rebuild, EVERY_MS)
+  if (!timer) timer = setTimeout(rebuild, showing ? EVERY_MS : HIDDEN_MS)
 }
 
 let started = false

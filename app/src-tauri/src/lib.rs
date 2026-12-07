@@ -4,8 +4,25 @@
 //! that attaches to Hermes), so the shell only: tells the UI where the hub is and its token,
 //! starts the hub when it is not running, and hosts the window.
 
+// Files handed over from outside the window: the Dock on a Mac, and the Ask box's files on both.
+#[cfg(any(target_os = "macos", windows))]
+mod mac_files;
+#[cfg(target_os = "macos")]
+mod mac_hub;
+#[cfg(target_os = "macos")]
+mod mac_login;
+#[cfg(target_os = "macos")]
+mod mac_services;
 #[cfg(target_os = "macos")]
 mod mac_shell;
+#[cfg(any(target_os = "macos", windows))]
+mod quick_ask;
+#[cfg(any(target_os = "macos", windows))]
+mod quick_ask_extras;
+#[cfg(target_os = "macos")]
+mod selection_mac;
+#[cfg(windows)]
+mod selection_windows;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -81,13 +98,24 @@ fn hub_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     dev.join("groove_hub").is_dir().then_some(dev)
 }
 
-/// Hermes ships its own Python environment; the hub runs on it to reuse Hermes' client library.
-fn hermes_python() -> Option<PathBuf> {
-    let home = std::env::var("HERMES_HOME")
+/// The Hermes install the hub runs on.
+#[cfg(not(target_os = "macos"))]
+fn hermes_home() -> Option<PathBuf> {
+    std::env::var("HERMES_HOME")
         .map(PathBuf::from)
         .or_else(|_| std::env::var("LOCALAPPDATA").map(|d| PathBuf::from(d).join("hermes")))
         .or_else(|_| std::env::var("HOME").map(|d| PathBuf::from(d).join(".hermes")))
-        .ok()?;
+        .ok()
+}
+
+/// On a Mac: the launchd agent's install or an explicit HERMES_HOME, never a guessed ~/.hermes (mac_hub.rs).
+#[cfg(target_os = "macos")]
+fn hermes_home() -> Option<PathBuf> {
+    mac_hub::hermes_home()
+}
+
+/// Hermes ships its own Python environment; the hub runs on it to reuse Hermes' client library.
+fn hermes_python(home: &std::path::Path) -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         home.join("hermes-agent").join("venv").join("Scripts").join("python.exe")
     } else {
@@ -118,8 +146,17 @@ fn start_hub(app: &tauri::AppHandle) -> Result<(), String> {
             return Ok(());
         }
     }
+    // A Mac asks the hub's launchd agent the same way (mac_hub.rs); it knows the right Hermes install.
+    #[cfg(target_os = "macos")]
+    if mac_hub::start_with_launchd()? {
+        return Ok(());
+    }
     let dir = hub_dir(app).ok_or("hub files not found")?;
-    let python = hermes_python().ok_or("Hermes Python environment not found")?;
+    #[cfg(target_os = "macos")]
+    let home = hermes_home().ok_or(mac_hub::NOT_INSTALLED)?;
+    #[cfg(not(target_os = "macos"))]
+    let home = hermes_home().ok_or("Hermes Python environment not found")?;
+    let python = hermes_python(&home).ok_or("Hermes Python environment not found")?;
     let mut cmd = std::process::Command::new(python);
     cmd.args(["-m", "groove_hub"])
         .current_dir(dir)
@@ -127,6 +164,9 @@ fn start_hub(app: &tauri::AppHandle) -> Result<(), String> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    // The hub and this app must agree on the install (the hub reads HERMES_HOME, see config.py).
+    #[cfg(target_os = "macos")]
+    cmd.env("HERMES_HOME", &home);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -156,9 +196,7 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
         return Err("Pair this device with the Ghost Bot hub on your PC.".into());
     }
     #[cfg(desktop)]
-    {
-        let _ = start_hub(&app);
-    }
+    let started = start_hub(&app);
     let _ = &app;
     for _ in 0..160 {
         if hub_up() {
@@ -168,6 +206,13 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+    // A Mac says why (service not installed, launchd refused); elsewhere the message is unchanged.
+    #[cfg(target_os = "macos")]
+    if let Err(why) = started {
+        return Err(why);
+    }
+    #[cfg(all(desktop, not(target_os = "macos")))]
+    let _ = started;
     Err("The Ghost Bot hub did not start. Is Hermes installed on this computer?".into())
 }
 
@@ -211,9 +256,25 @@ pub(crate) fn show_main(app: &tauri::AppHandle) {
 
 /// A reply typed into a Mac notification: `groovebot://reply/<profile>?text=...`.
 #[derive(Serialize, Clone)]
-struct NotificationReply {
-    profile: String,
-    text: String,
+pub(crate) struct NotificationReply {
+    pub(crate) profile: String,
+    pub(crate) text: String,
+}
+
+/// True once the page listens for the shell's events (it has asked for its launch target).
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn page_listens() -> bool {
+    PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Hand a message to the page to send (a notification reply, or the Ask box): now, or once the page listens.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn deliver_reply(app: &tauri::AppHandle, reply: NotificationReply) {
+    if page_listens() {
+        let _ = app.emit("groove-reply", reply);
+    } else if let Ok(mut list) = PENDING_REPLIES.lock() {
+        list.push(reply);
+    }
 }
 
 /// Replies that arrived before the page could listen (the app was launched by the reply).
@@ -239,15 +300,17 @@ fn pending_replies() -> Vec<NotificationReply> {
 /// macOS hands `groovebot://` links (a notification click) to the running app as an Apple event.
 #[cfg(target_os = "macos")]
 fn open_links(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    // Files dropped on the Dock icon or opened with Ghost Bot go to the open bot's message box.
+    let files = mac_files::file_paths(urls);
+    if !files.is_empty() {
+        mac_files::hand_over(app, &files);
+        return;
+    }
     // A reply is sent from the background, like replying in Messages: the window stays where it is.
     let replies: Vec<NotificationReply> = urls.iter().filter_map(reply_from_url).collect();
     if !replies.is_empty() {
         for reply in replies {
-            if PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst) {
-                let _ = app.emit("groove-reply", reply);
-            } else if let Ok(mut list) = PENDING_REPLIES.lock() {
-                list.push(reply);
-            }
+            deliver_reply(app, reply);
         }
         return;
     }
@@ -321,14 +384,21 @@ pub fn run() {
     builder
         .setup(|_app| {
             #[cfg(all(desktop, windows))]
-            std::thread::spawn(register_protocol);
+            {
+                std::thread::spawn(register_protocol);
+                quick_ask::install(_app.handle())?;
+            }
             #[cfg(target_os = "macos")]
             {
                 mac_shell::install(_app.handle())?;
                 if let Some(window) = _app.get_webview_window("main") {
-                    mac_shell::apply_glass(&window);
+                    mac_shell::apply_glass(&window, 0.0, mac_shell::MAIN_GLASS_TINT); // the window's own corners round it
                 }
                 _app.on_menu_event(mac_shell::on_menu_event);
+                quick_ask::install(_app.handle())?;
+                mac_login::install(_app.handle())?;
+                mac_login::hide_if_login_start(_app.handle());
+                mac_services::install(_app.handle());
             }
             Ok(())
         })
@@ -337,7 +407,36 @@ pub fn run() {
             desktop_updates_supported,
             launch_target,
             pending_replies,
-            update_mac_shell
+            update_mac_shell,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_bots,
+            quick_ask::quick_ask_allow_selection,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_send,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_hide,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_fit,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_paste,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_open_chat,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask_extras::quick_ask_capture,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask_extras::quick_ask_copied,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::quick_ask_settings,
+            #[cfg(any(target_os = "macos", windows))]
+            quick_ask::set_quick_ask_settings,
+            #[cfg(any(target_os = "macos", windows))]
+            mac_files::pending_files,
+            #[cfg(any(target_os = "macos", windows))]
+            mac_files::read_dropped_file,
+            #[cfg(target_os = "macos")]
+            mac_login::mac_startup,
+            #[cfg(target_os = "macos")]
+            mac_login::set_open_at_login
         ])
         .build(tauri::generate_context!())
         .expect("error while running Ghost Bot")
@@ -355,13 +454,39 @@ pub fn run() {
                         let _ = window.hide();
                     }
                 }
+                // The Ask box goes away when you click elsewhere, unless that click starts dragging files to it.
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::lost_focus(_app);
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::DragDrop(drag), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::dragged(_app, &drag);
+                }
                 tauri::RunEvent::Reopen { .. } => show_main(_app),
+                _ => {}
+            }
+            #[cfg(windows)]
+            match _event {
+                // As on a Mac: a click elsewhere puts the Ask box away, unless it starts dragging files to it.
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::lost_focus(_app);
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::DragDrop(drag), .. }
+                    if label == quick_ask::WINDOW =>
+                {
+                    quick_ask::dragged(_app, &drag);
+                }
                 _ => {}
             }
         });
 }
 
-/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); nothing to do elsewhere.
+/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); on Windows only the Ask box's bot list.
 #[tauri::command]
 fn update_mac_shell(
     app: tauri::AppHandle,
@@ -377,7 +502,18 @@ fn update_mac_shell(
             .map_err(|e| e.to_string())?;
         return mac_shell::update_mac_shell(app, bots, unread);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let _ = (app, unread);
+        let bots = bots
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<quick_ask::BotName>, _>>()
+            .map_err(|e| e.to_string())?;
+        quick_ask::set_bots(bots);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (app, bots, unread);
         Ok(())

@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useGroove } from '../lib/store'
+import { startExtensions } from '../lib/extensions'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { GhostLogo } from '../components/GhostLogo'
 import { AppearanceProvider } from '../lib/AppearanceProvider'
@@ -28,6 +29,8 @@ function Navigation() {
   const startupReady = useGroove((s) => s.startupReady)
   const conn = useGroove((s) => s.conn)
   useEffect(() => init(), [init])
+  // Widget, Share Sheet and Siri: keep their bot list current, open links Siri left while the app was starting.
+  useEffect(() => startExtensions(), [])
   // The reading font ships inside the app bundle, so this takes a moment; allow startup reads up to 3 seconds before showing the app.
   const [fontsReady, fontsFailed] = useFonts({ Figtree_400Regular, Figtree_400Regular_Italic, Figtree_500Medium, Figtree_600SemiBold })
   const [waited, setWaited] = useState(false)
@@ -72,7 +75,9 @@ function Navigation() {
               <Stack.Screen name="memory-page" options={{ title: 'Memory page', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               {/* The bots' own conversation is a page that slides in, like a chat (read-only), not a sheet. */}
               <Stack.Screen name="relay" options={{ title: 'Bot conversation', headerShown: false }} />
-              <Stack.Screen name="canvas-detail" options={{ title: 'Canvas', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="canvas-detail" options={{ title: 'Canvas', headerShown: false, fullScreenGestureEnabled: true, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="ask" options={{ headerShown: false, animation: 'none' }} />
+              <Stack.Screen name="compose" options={{ headerShown: false, animation: 'none' }} />
               <Stack.Screen name="shortcut-done" options={{ headerShown: false, animation: 'none', presentation: 'transparentModal' }} />
               <Stack.Screen name="open-chat" options={{ headerShown: false, animation: 'none' }} />
               <Stack.Screen name="viewer" options={{ title: 'File', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />

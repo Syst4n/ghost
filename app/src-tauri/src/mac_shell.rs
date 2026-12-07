@@ -29,6 +29,9 @@ pub struct BotEntry {
     working: bool,
     #[serde(default)]
     unread: bool,
+    /// The bot's picture as an image address (its photo, or its mascot as an SVG data URL), for the Ask box.
+    #[serde(default)]
+    picture: String,
 }
 
 /// The bot names the menu bar was last built with: it is rebuilt only when they change.
@@ -71,6 +74,7 @@ fn menu_bar(app: &AppHandle, bots: &[BotEntry]) -> tauri::Result<Menu<Wry>> {
         .build()?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&item(app, "new-bot", "New Bot…", Some("CmdOrCtrl+N"))?)
+        .item(&item(app, "quick-ask", "Ask Ghost Bot…", None)?)
         .item(&item(app, "search", "Search…", Some("CmdOrCtrl+K"))?)
         .separator()
         .close_window()
@@ -112,6 +116,7 @@ fn tray_menu(app: &AppHandle, bots: &[BotEntry]) -> tauri::Result<Menu<Wry>> {
         menu = menu.item(&item(app, &format!("bot:{}", bot.profile), &format!("{mark}{}{state}", bot.name), None)?);
     }
     menu.separator()
+        .item(&item(app, "quick-ask", "Ask Ghost Bot…", None)?)
         .item(&item(app, "open", "Open Ghost Bot", None)?)
         .item(&PredefinedMenuItem::quit(app, Some("Quit Ghost Bot"))?)
         .build()
@@ -145,6 +150,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 /// A menu or menu-bar icon item was chosen: bring the window forward and tell the page what to do.
 pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     let Some(action) = event.id().as_ref().strip_prefix(MENU_PREFIX) else { return };
+    // The floating Ask box opens over the app in front; the main window stays where it is.
+    if action == "quick-ask" {
+        crate::quick_ask::open(app, "");
+        return;
+    }
     crate::show_main(app);
     if action != "open" {
         let _ = app.emit("groove-menu", action.to_string());
@@ -154,6 +164,12 @@ pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
 /// From the page: its bots (in roster order) and how many have unread messages.
 pub fn update_mac_shell(app: AppHandle, bots: Vec<BotEntry>, unread: u32) -> Result<(), String> {
     let names: Vec<(String, String)> = bots.iter().map(|b| (b.profile.clone(), b.name.clone())).collect();
+    // The Ask box keeps its own list, with pictures, so a new picture doesn't rebuild the menu bar.
+    crate::quick_ask::set_bots(
+        bots.iter()
+            .map(|b| crate::quick_ask::BotName { profile: b.profile.clone(), name: b.name.clone(), picture: b.picture.clone() })
+            .collect(),
+    );
     let rebuild = MENU_BOTS.lock().map(|mut last| {
         let changed = *last != names;
         if changed {
@@ -199,11 +215,33 @@ const BELOW_EVERYTHING: isize = -1; // NSWindowBelow, relative to no view
 const SIDEBAR_MATERIAL: isize = 7; // NSVisualEffectMaterialSidebar
 const BEHIND_WINDOW: isize = 0; // NSVisualEffectBlendingModeBehindWindow
 const ALWAYS_ACTIVE: isize = 1; // NSVisualEffectStateActive
+/// The glass's dark tint: near-black, and for the main window about half see-through.
+const GLASS_TINT_WHITE: f64 = 0.04;
+pub const MAIN_GLASS_TINT: f64 = 0.55;
+
+/// Make `view` (and the glass it draws) look dark, whatever the Mac's own Light/Dark setting.
+unsafe fn dark_appearance(view: *mut objc2::runtime::AnyObject) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    let (Some(appearance_class), Some(string_class)) = (AnyClass::get(c"NSAppearance"), AnyClass::get(c"NSString")) else {
+        return;
+    };
+    let name: *mut AnyObject = msg_send![string_class, stringWithUTF8String: c"NSAppearanceNameDarkAqua".as_ptr()];
+    let dark: *mut AnyObject = msg_send![appearance_class, appearanceNamed: name];
+    if !dark.is_null() {
+        let _: () = msg_send![view, setAppearance: dark];
+    }
+}
 
 /// Put macOS' glass behind the (transparent) page: Liquid Glass (NSGlassEffectView) on macOS 26 and later, the
 /// classic translucent sidebar material before that. The page leaves its sidebar see-through and keeps the chat
 /// solid (styles/desktop.css, `.tauri.mac`), so the window reads like Finder's or Notes'.
-pub fn apply_glass(window: &tauri::WebviewWindow) {
+///
+/// Always a dark shade: the glass is told to look dark whatever the Mac's own appearance, carries a dark tint, and
+/// stays active when the window is not in front (macOS otherwise lightens or flattens it, so it looked different
+/// from one moment to the next). `corner_radius` rounds it for a window without macOS' own corners (the Ask box);
+/// `tint` is how dark it is (0 clear, 1 black): MAIN_GLASS_TINT for the main window, the Ask box uses less.
+pub fn apply_glass(window: &tauri::WebviewWindow, corner_radius: f64, tint: f64) {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject};
 
@@ -227,12 +265,25 @@ pub fn apply_glass(window: &tauri::WebviewWindow) {
         }
         let _: () = msg_send![view, setAutoresizingMask: AUTORESIZE_WIDTH_AND_HEIGHT];
         if glass_class.is_some() {
-            let _: () = msg_send![view, setCornerRadius: 0.0f64]; // the window's own corners round it
+            let _: () = msg_send![view, setCornerRadius: corner_radius];
+            if let Some(color_class) = AnyClass::get(c"NSColor") {
+                let tint: *mut AnyObject = msg_send![color_class, colorWithWhite: GLASS_TINT_WHITE, alpha: tint];
+                let _: () = msg_send![view, setTintColor: tint];
+            }
         } else {
             let _: () = msg_send![view, setMaterial: SIDEBAR_MATERIAL];
             let _: () = msg_send![view, setBlendingMode: BEHIND_WINDOW];
             let _: () = msg_send![view, setState: ALWAYS_ACTIVE];
+            if corner_radius > 0.0 {
+                let _: () = msg_send![view, setWantsLayer: true];
+                let layer: *mut AnyObject = msg_send![view, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, setCornerRadius: corner_radius];
+                    let _: () = msg_send![layer, setMasksToBounds: true];
+                }
+            }
         }
+        dark_appearance(view);
         let none: *mut AnyObject = std::ptr::null_mut();
         let _: () = msg_send![content, addSubview: view, positioned: BELOW_EVERYTHING, relativeTo: none];
         // The content view keeps it; this function's own reference is dropped.

@@ -27,6 +27,8 @@ import { RelayPill, RelayView } from './RelayView'
 import type { AssistantItem, Bot, IncomingItem, Item, Reaction, ToolItem, UserItem } from '../types'
 import { ask } from '../lib/ask'
 
+/** Files dragged over the chat fire dragover many times a second; this long without one means the drag is over. */
+const DRAG_HINT_IDLE_MS = 700
 const QUICK = ['👍', '❤️', '😂', '🔥', '👀', '✅']
 const PHONE_REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '🔥', '👀', '🙏', '😢', '💯', '✅']
 type MenuEntry = { id: string; label: string; icon: string }
@@ -824,6 +826,15 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
   const panelOpen = useGroove((s) => s.panelOpen)
   const set = useGroove((s) => s.set)
   const [drag, setDrag] = useState(false)
+  // The "Drop files" hint goes away by itself once files stop being dragged over the chat: a drag that ends in
+  // another window (the Mac's Ask box) or outside the app never sends this one its dragleave.
+  const dragTimer = useRef(0)
+  const dragging = useCallback(() => {
+    setDrag(true)
+    window.clearTimeout(dragTimer.current)
+    dragTimer.current = window.setTimeout(() => setDrag(false), DRAG_HINT_IDLE_MS)
+  }, [])
+  useEffect(() => () => window.clearTimeout(dragTimer.current), [])
   const [menu, setMenu] = useState(false)
   const menuBusy = useRef(false)
   usePhoneBackDismiss(menu, () => setMenu(false))
@@ -857,7 +868,7 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
         if (relayOpen || opening || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
-        setDrag(true)
+        dragging()
       }}
       onDragLeave={(e) => {
         if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDrag(false)

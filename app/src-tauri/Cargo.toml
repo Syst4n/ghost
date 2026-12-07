@@ -1,6 +1,6 @@
 [package]
 name = "ghost-bot"
-version = "0.2.8"
+version = "0.2.9"
 description = "Ghost Bot desktop shell"
 edition = "2021"
 rust-version = "1.77"
@@ -23,10 +23,17 @@ tauri-plugin-opener = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# Ask from anywhere (quick_ask.rs) and Open at login (mac_login.rs): Mac only.
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
 # The menu-bar icon (mac_shell.rs): Mac only, so a Windows build never gets it. macos-private-api is repeated here
 # because `tauri build` writes it into every tauri line; without it each build leaves this file changed, and an
 # install with a changed file has to set it aside before every update.
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+
+[target.'cfg(windows)'.dependencies]
+# Ask from anywhere (quick_ask.rs) on Windows too.
+tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-groove-native = { path = "native-ui" }

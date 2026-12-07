@@ -30,8 +30,10 @@ function Bar({ i, level }: { i: number; level: SharedValue<number> }) {
   return <Animated.View style={[s.bar, style]} />
 }
 
-export function Recorder({ onText, onSend, onActive, accent }: {
+export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: {
   onText: (text: string) => void; onSend: (text: string) => void; onActive: (on: boolean) => void; accent: string
+  /** Changing it starts recording, as a tap on the mic would (the widget's Speak button). */
+  startSignal?: number
 }) {
   const colors = useColors()
   const s = useStyles()
@@ -60,6 +62,11 @@ export function Recorder({ onText, onSend, onActive, accent }: {
     haptic('light')
     setPhase('recording')
   }
+  useEffect(() => {
+    if (!startSignal || phase !== 'idle') return
+    void start().catch((e: Error) => Alert.alert('Could not record', e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startSignal])
   const finish = async (how: Finish) => {
     if (phase !== 'recording') return
     await recorder.stop().catch(() => undefined)

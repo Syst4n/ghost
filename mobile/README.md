@@ -72,6 +72,22 @@ plugins or permissions, an Expo SDK bump) raise `version` in `app.json` and `pac
 can't run. The free signing still expires after 7 days, so the weekly rebuild stays.
 
 A free Personal Team build stops opening after 7 days; run `npm run iphone` again to refresh it.
+Install over the old copy, don't delete the app first: reinstalling on top keeps the pairing, the widgets on
+your home screen and the Siri phrases (all of them belong to the bundle id, which stays the same).
+
+## Widget, Share Sheet and Siri
+
+- **Share Sheet:** "Ghost Bot" in the share list takes links, text, photos and files. Pick a bot there and the
+  app opens with them in that bot's composer (`targets/share`, `src/app/share.tsx`).
+- **Widgets:** "Bot" (one bot you choose, home and lock screen) and "Bots" (a grid). A tap opens the chat
+  (`targets/widget`).
+- **Siri and Shortcuts:** "Ask Ghost Bot" (pick a bot, say the question; the chat opens and it's sent) and
+  "Open <bot> in Ghost Bot" (`native/GhostShortcuts.swift`, added by `plugins/with-siri-shortcuts.js`).
+
+The extensions never talk to the PC. The app writes the bot list and photos into an App Group named
+`group.<bundle id>` (`src/lib/extensions.ts`) and does the uploading itself. All of it is generated on every
+`expo prebuild` from `targets/`, `native/` and `plugins/`, so a clean rebuild keeps it. Put your Apple team
+id in `app.local.json` (`ios.appleTeamId`, see the example) so the extensions are signed by the same team.
 With a paid Apple Developer account, `eas.json` is ready for TestFlight (`npx eas build -p ios`).
 
 `npm run iphone:dev` makes a development build instead: it reloads live from the Mac while you
@@ -89,5 +105,5 @@ Checks that run anywhere (no Mac needed): `npm install`, `npm run typecheck`, `n
 ## Not done yet
 
 Voice dictation, reply swipe and reactions, Abilities on the bot profile, lock-screen notifications
-(APNs needs a paid Apple account), home screen widgets, Live Activities. The PC app has most of
+(APNs needs a paid Apple account), Live Activities. The PC app has most of
 these; port them one area at a time.

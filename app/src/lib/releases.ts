@@ -3,13 +3,21 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.2.8'
+export const APP_VERSION = '0.2.9'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.2.9', date: '7 Dec 2026', notes: [
+      'Canvas: bots working on the same thing share one task; a follow-up to the same bot joins its task.',
+      'Canvas shows only bigger projects, not quick asks like lights on or off.',
+      'Canvas loads faster: only recent work, finished tasks a few at a time.',
+      'Every Show all has a Show less, and swiping right goes back in the task and bot pages.',
+    ],
+  },
   {
     version: '0.2.8', date: '7 Dec 2026', notes: [
       "Canvas: a task no longer stays waiting on a bot that has already finished.",

@@ -6,20 +6,22 @@ import { useEffect } from 'react'
 import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useGroove } from '../lib/store'
+import { firstTime } from '../lib/extensions'
 
 export default function OpenChat() {
-  const { profile } = useLocalSearchParams<{ profile?: string }>()
+  const { profile, id } = useLocalSearchParams<{ profile?: string; id?: string }>()
   useEffect(() => {
     const bot = profile ? decodeURIComponent(String(profile)) : ''
     if (router.canDismiss()) router.dismissAll()  // this screen goes too
     else router.replace('/')
-    if (!bot) return
+    // A Siri link can arrive twice (see lib/extensions); open the chat once.
+    if (!bot || !firstTime(id ? String(id) : undefined)) return
     // After the sheets have closed, like a tap on the bot in the list. Not cancelled on unmount: dismissAll
     // removes this screen before the timer fires.
     setTimeout(() => {
       useGroove.getState().openChat(bot)
       router.push({ pathname: '/chat/[profile]', params: { profile: bot } })
     }, 350)
-  }, [profile])
+  }, [profile, id])
   return <View />
 }

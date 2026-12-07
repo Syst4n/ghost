@@ -7,7 +7,7 @@
  * - With `task` only: the task's name in its colour, its progress, and each bot's part in tree order.
  * Updates live while it is open (same data as the Canvas: lib/flows.ts).
  */
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import type { Bot } from '@shared/types'
@@ -19,6 +19,8 @@ import { useFlows } from '../lib/flows'
 import { haptic } from '../lib/haptics'
 import { shortWhen } from '../lib/when'
 import { Sheet, SheetAction } from '../components/SheetHeader'
+import { GlassButton } from '../components/GlassButton'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
 import { useColors, themedStyles } from '../theme'
@@ -26,6 +28,26 @@ import { useColors, themedStyles } from '../theme'
 const ICON: Record<FlowEvent['kind'], Parameters<typeof Icon>[0]['name']> = {
   asked: 'person.crop.circle', received: 'arrow.down', sent: 'arrow.up', answer: 'arrowshape.turn.up.left', step: 'wrench.and.screwdriver',
   note: 'bubble.left', reply: 'checkmark', approval: 'hand.raised', error: 'exclamationmark.triangle',
+}
+
+/** Events shown per bot before "Show N earlier". */
+const EVENTS_FIRST = 8
+
+/** Another bot's side or a whole task, on its own page, so swiping right comes back here. */
+function openPart(params: { bot?: string; task?: string }) {
+  haptic('selection')
+  router.push({ pathname: '/canvas-detail', params })
+}
+
+/** A full page (swipe right from anywhere to go back), with the sheet's look and a back button. */
+function Page({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
+  const insets = useSafeAreaInsets()
+  const colors = useColors()
+  return (
+    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.sheet }}>
+      <Sheet title={title} right={right} left={<GlassButton icon="chevron.left" label="Back" onPress={() => router.back()} />}>{children}</Sheet>
+    </View>
+  )
 }
 
 function title(event: FlowEvent, name: (p: string) => string): string {
@@ -68,7 +90,7 @@ function EventRow({ event, color, name }: { event: FlowEvent; color: string; nam
         )}
         {open && event.input && <Text style={s.io} selectable><Text style={s.ioLabel}>In  </Text>{event.input}</Text>}
         {open && event.output && <Text style={s.io} selectable><Text style={s.ioLabel}>Out  </Text>{event.output}</Text>}
-        {more && !open && <Text style={s.more}>{step ? 'Show data' : 'Show all'}</Text>}
+        {more && <Text style={s.more}>{open ? (step ? 'Hide data' : 'Show less') : (step ? 'Show data' : 'Show all')}</Text>}
       </View>
     </Pressable>
   )
@@ -76,13 +98,15 @@ function EventRow({ event, color, name }: { event: FlowEvent; color: string; nam
 
 function NodeCard({ task, node, bot, name, showBot }: { task: FlowTask; node: FlowNode; bot: (p: string) => Bot; name: (p: string) => string; showBot: boolean }) {
   const s = useStyles()
+  const colors = useColors()
   const [all, setAll] = useState(false)
   const parent = node.parent ? task.nodes.find((n) => n.key === node.parent) : undefined
   const role = !parent ? (task.origin === 'you' ? 'Lead · keeps you posted' : `Lead · asked by ${name(task.origin)}`) : `Asked by ${name(parent.profile)}`
-  const events = all ? node.events : node.events.slice(-8)
+  const events = all ? node.events : node.events.slice(-EVENTS_FIRST)
   return (
     <View style={[s.card, { marginLeft: showBot ? Math.min(node.depth, 3) * 14 : 0 }]}>
-      <View style={s.cardHead}>
+      <Pressable style={s.cardHead} disabled={!showBot} onPress={() => openPart({ bot: node.profile, task: task.id })}
+        accessibilityRole={showBot ? 'button' : undefined} accessibilityHint={showBot ? 'Shows this bot\'s side of the work' : undefined}>
         {showBot && <Avatar bot={bot(node.profile)} size={28} />}
         <View style={{ flex: 1 }}>
           {showBot && <Text style={s.cardName}>{name(node.profile)}</Text>}
@@ -90,12 +114,16 @@ function NodeCard({ task, node, bot, name, showBot }: { task: FlowTask; node: Fl
             {[role, STATE_LABEL[node.state], node.steps ? `${node.steps} step${node.steps === 1 ? '' : 's'}` : '', duration(node.startedAt, node.endedAt)].filter(Boolean).join(' · ')}
           </Text>
         </View>
-      </View>
+        {showBot && <Icon name="chevron.right" size={13} color={colors.text4} />}
+      </Pressable>
       {isActive(node.state) && !!node.now && <Text style={[s.now, { color: task.color }]}>{node.now}</Text>}
       {node.events.length > events.length && (
-        <Pressable onPress={() => setAll(true)}><Text style={s.more}>Show {node.events.length - events.length} earlier</Text></Pressable>
+        <Pressable onPress={() => { haptic('selection'); setAll(true) }}><Text style={s.more}>Show {node.events.length - events.length} earlier</Text></Pressable>
       )}
       {events.map((e) => <EventRow key={e.id} event={e} color={task.color} name={name} />)}
+      {all && node.events.length > EVENTS_FIRST && (
+        <Pressable onPress={() => { haptic('selection'); setAll(false) }}><Text style={s.more}>Show less</Text></Pressable>
+      )}
       {!node.events.length && <Text style={s.cardMeta}>Got the message; nothing to show yet.</Text>}
     </View>
   )
@@ -134,9 +162,8 @@ export default function CanvasDetail() {
     const running = mine.filter((t) => isActive(t.state))
     const ordered = taskId ? [...mine.filter((t) => t.id === taskId), ...mine.filter((t) => t.id !== taskId)] : mine
     return (
-      <Sheet title={me.name} right={<SheetAction label="Chat" onPress={() => {
+      <Page title={me.name} right={<SheetAction label="Chat" onPress={() => {
         haptic('selection')
-        router.back()
         useGroove.getState().openChat(profile)
         router.push({ pathname: '/chat/[profile]', params: { profile } })
       }} />}>
@@ -148,22 +175,22 @@ export default function CanvasDetail() {
         </View>
         {ordered.map((t) => (
           <View key={t.id} style={s.section}>
-            <TaskHeader task={t} onPress={() => router.setParams({ task: t.id, bot: '' })} />
+            <TaskHeader task={t} onPress={() => openPart({ task: t.id })} />
             {t.nodes.filter((n) => n.profile === profile).map((n) => <NodeCard key={n.key} task={t} node={n} bot={bot} name={name} showBot={false} />)}
           </View>
         ))}
-      </Sheet>
+      </Page>
     )
   }
   if (!task) {
     return (
-      <Sheet title="Task">
+      <Page title="Task">
         <Text style={s.cardMeta}>This task is no longer on the Canvas.</Text>
-      </Sheet>
+      </Page>
     )
   }
   return (
-    <Sheet title="Task">
+    <Page title="Task">
       <TaskHeader task={task} />
       {task.asked && (
         <View style={[s.data, { borderColor: task.color + 'aa', backgroundColor: task.color + '12' }]}>
@@ -172,7 +199,7 @@ export default function CanvasDetail() {
         </View>
       )}
       {task.nodes.map((n) => <NodeCard key={n.key} task={task} node={n} bot={bot} name={name} showBot />)}
-    </Sheet>
+    </Page>
   )
 }
 

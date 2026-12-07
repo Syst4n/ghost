@@ -17,6 +17,7 @@ import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
 import { AppUpdateSettings } from './AppUpdates'
 import { AgentBridgeSettings } from './AgentBridge'
+import { MacSettings, hasMacSettings } from './MacSettings'
 import type { Bot } from '../types'
 import { BETA, RELEASES } from '../lib/releases'
 import { keySavedText, keyStatusText, type ProviderKeyInfo, type ProviderKeySaved } from '../lib/providerKey'
@@ -689,6 +690,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
           <Stat label="Ollama" value={health?.servers.ollama.up ? `${health.servers.ollama.models?.length ?? 0} models` : 'Not running'} ok={!!health?.servers.ollama.up} />
           {health?.servers.llamacpp && <Stat label="llama.cpp" value={health.servers.llamacpp.up ? `${health.servers.llamacpp.models?.join(', ')}` : 'Not running on :8080'} ok={health.servers.llamacpp.up} />}
         </div>
+        {hasMacSettings() && <MacSettings />}
         <LocalModels />
         <RunawayGuard />
       </section>
