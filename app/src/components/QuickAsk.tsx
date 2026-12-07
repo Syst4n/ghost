@@ -8,6 +8,8 @@
  *
  * - Files dropped on the box, pictures pasted with ⌘V, and parts of the screen picked with the camera button
  *   (quick_ask_extras.rs) go with the question. Something copied in the last minute is offered as a chip.
+ * - Text selected in the app in front when the shortcut is pressed goes with the question, quoted (Mac,
+ *   selection_mac.rs; needs Accessibility, which the box offers to ask for).
  * - The mic records a question instead; holding the shortcut does too, and letting go sends it.
  * - "@name" at the start, or ⌘1-9 (Ctrl+1-9), picks the bot.
  *
@@ -19,13 +21,21 @@ import { listen } from '@tauri-apps/api/event'
 import { ArrowUp, Camera, ChevronDown, Mic } from 'lucide-react'
 import { isWindowsDesktop, transcribeAudio } from '../lib/hub'
 import {
-  addFiles, botByNumber, joinSpoken, leadingMention, matchBots, mentionQuery, pickBot, withCopied, type QuickBot,
+  addFiles, botByNumber, joinSpoken, leadingMention, matchBots, mentionQuery, pickBot, withCopied, withSelection, type QuickBot,
 } from '../lib/quickAsk'
 import type { BoxAnswer } from '../lib/boxAnswer'
 import { useVoiceRecording } from '../lib/voiceRecording'
-import { AnswerPanel, BotList, BotPicture, CopiedChip, FileChips, VoiceStrip, type Copied } from './QuickAskParts'
+import {
+  AnswerPanel, BotList, BotPicture, CopiedChip, FileChips, SelectedChip, SelectionHint, VoiceStrip, type Copied,
+} from './QuickAskParts'
 
-interface QuickBots { bots: QuickBot[]; last: string | null; text: string; answerInBox?: boolean }
+interface QuickBots {
+  bots: QuickBot[]; last: string | null; text: string; answerInBox?: boolean
+  selected?: string | null; selectionAccess?: boolean
+}
+
+/** The Accessibility line was closed with ×: it stays away. */
+const HINT_HIDDEN_KEY = 'quickAsk.selectionHintHidden'
 
 /** The question field grows to this many pixels, then scrolls. */
 const MAX_FIELD_HEIGHT = 220
@@ -58,6 +68,9 @@ export function QuickAsk() {
   const [copied, setCopied] = useState<Copied | null>(null)
   const [answerInBox, setAnswerInBox] = useState(false)
   const [answer, setAnswer] = useState<BoxAnswer | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [selectionAccess, setSelectionAccess] = useState(true)
+  const [hintHidden, setHintHidden] = useState(() => localStorage.getItem(HINT_HIDDEN_KEY) === '1')
   const field = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const fitNow = useRef(() => {})
@@ -143,9 +156,11 @@ export function QuickAsk() {
     setPicking(false)
     setAnswer(null)
     void stopVoice.current('cancel')
-    const got = await invoke<QuickBots>('quick_ask_bots').catch(() => ({ bots: [], last: null, text: '', answerInBox: false }))
+    const got = await invoke<QuickBots>('quick_ask_bots').catch((): QuickBots => ({ bots: [], last: null, text: '', answerInBox: false }))
     setText(got.text)
     setFiles([])
+    setSelected(got.selected?.trim() ? got.selected : null)
+    setSelectionAccess(got.selectionAccess !== false)
     setBots(got.bots)
     setAnswerInBox(Boolean(got.answerInBox))
     // Each opening offers the default bot from Settings, else the one asked last.
@@ -191,7 +206,7 @@ export function QuickAsk() {
     // "@name question": that bot gets it.
     const mention = leadingMention(words, bots)
     const to = mention?.profile ?? profile
-    const question = mention?.rest ?? words
+    const question = withSelection(mention?.rest ?? words, selected)
     if (busy || (!question.trim() && !files.length) || !to) return
     setBusy(true)
     try {
@@ -199,6 +214,7 @@ export function QuickAsk() {
       setProfile(to)
       setText('')
       setFiles([])
+      setSelected(null)
       setError('')
       setCopied(null)
       if (answerInBox && !openChat) setAnswer({ profile: to, text: '', done: false, needsChat: false })
@@ -262,7 +278,9 @@ export function QuickAsk() {
       </div>
     )
   }
-  const canSend = !busy && (Boolean(text.trim()) || files.length > 0) && mentioned === null
+  const canSend = !busy && (Boolean(text.trim()) || files.length > 0 || Boolean(selected)) && mentioned === null
+  const showCopied = copied && !(selected && copied.text?.trim() === selected.trim())
+  const hideHint = () => { localStorage.setItem(HINT_HIDDEN_KEY, '1'); setHintHidden(true) }
   const answerBot = answer ? bots.find((b) => b.profile === answer.profile) : undefined
   return (
     <div className={`quick-ask${dropping ? ' dropping' : ''}`} ref={box} onKeyDown={onKey}>
@@ -309,7 +327,11 @@ export function QuickAsk() {
         <BotList bots={mentionList} chosen={profile} hint="Tab" onChoose={choose} />
       )}
       {picking && mentioned === null && <BotList bots={bots} chosen={profile} onChoose={choose} />}
-      {copied && !listening && <CopiedChip copied={copied} onUse={addCopied} onDismiss={dismissCopied} />}
+      {selected && <SelectedChip text={selected} onRemove={() => { setSelected(null); focusField() }} />}
+      {showCopied && copied && !listening && <CopiedChip copied={copied} onUse={addCopied} onDismiss={dismissCopied} />}
+      {!selectionAccess && !hintHidden && !listening && (
+        <SelectionHint onAllow={() => void invoke('quick_ask_allow_selection')} onHide={hideHint} />
+      )}
       {files.length > 0 && <FileChips files={files} onRemove={(path) => setFiles((now) => now.filter((p) => p !== path))} />}
       {error && <div className="quick-ask-error" role="alert">{error}</div>}
       {voice.status === 'recording' && <div className="quick-ask-tip">{SEND_KEY} sends · {CHAT_KEYS} puts the words in the box · Esc throws it away</div>}

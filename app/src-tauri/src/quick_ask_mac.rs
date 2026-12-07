@@ -161,3 +161,6 @@ pub fn clipboard_text() -> Option<String> {
 pub fn clipboard_png() -> Option<Vec<u8>> {
     pasteboard_data(c"public.png")
 }
+
+// Selected text in the app in front (selection_mac.rs).
+pub use crate::selection_mac::{ask_selection_access, selected_text, selection_allowed};

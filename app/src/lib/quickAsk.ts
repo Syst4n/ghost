@@ -89,6 +89,14 @@ export function withCopied(typed: string, copied: string): string {
   return before ? `${before}\n\n${copied}` : copied
 }
 
+/** The question with the text selected when the box opened, quoted under it (the selection alone if nothing typed). */
+export function withSelection(question: string, selected: string | null): string {
+  if (!selected?.trim()) return question
+  const quote = selected.trim().split('\n').map((line) => `> ${line}`).join('\n')
+  const asked = question.trim()
+  return asked ? `${asked}\n\n${quote}` : quote
+}
+
 /** What the box shows of a bot's answer so far: the new answer messages of the turn the box started. */
 export interface AnswerItem { id: string; kind: string; text?: string; ts?: number; interim?: boolean }
 

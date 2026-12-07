@@ -296,6 +296,20 @@ html.quick-ask-windows .quick-ask { background: rgba(20, 20, 22, 0.45); }
 .quick-ask-copied-x { flex: none; padding: 4px 6px !important; }
 .quick-ask-copied button:hover { background: rgba(255, 255, 255, 0.1); }
 
+/* The text selected when the box opened: it goes with the question (solid, unlike the offered copy). */
+.quick-ask-selected { border-style: solid; background: rgba(255, 255, 255, 0.06); }
+.quick-ask-selected-text { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px; font-size: var(--fs-xs); }
+.quick-ask-selected-text > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* One line asking for Accessibility, so selected text can be read. */
+.quick-ask-hint { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.65); }
+.quick-ask-hint > span { flex: 1; min-width: 0; }
+.quick-ask-hint button {
+  padding: 3px 8px; border: none; border-radius: 7px; background: rgba(255, 255, 255, 0.12); color: inherit;
+  font: inherit; cursor: pointer;
+}
+.quick-ask-hint button:hover { background: rgba(255, 255, 255, 0.2); }
+
 /* The answer, above the bar (the bar grows upward). */
 .quick-ask-answer {
   display: flex;

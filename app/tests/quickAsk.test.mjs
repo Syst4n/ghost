@@ -1,4 +1,4 @@
-import { answerSoFar, botByNumber, leadingMention, matchBots, mentionQuery, withCopied, addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
+import { answerSoFar, botByNumber, leadingMention, matchBots, mentionQuery, withCopied, withSelection, addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -91,3 +91,11 @@ test('the box shows only the new answer of its own turn', () => {
   assert.equal(answerSoFar([...items, { id: 'p', kind: 'approval', ts: 103 }], new Set(), 99).needsChat, true)
   assert.equal(answerSoFar(items, new Set(), 1000).text, 'And more')
 })
+
+test('selected text goes under the question as a quote', () => {
+  assert.equal(withSelection('What does this mean?', 'line one\nline two'), 'What does this mean?\n\n> line one\n> line two')
+  assert.equal(withSelection('  ', '  just this  '), '> just this')
+  assert.equal(withSelection('No selection', null), 'No selection')
+  assert.equal(withSelection('Blank', '  \n '), 'Blank')
+})
+
