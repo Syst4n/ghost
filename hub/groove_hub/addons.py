@@ -4,6 +4,7 @@ The hub runs on Hermes' own Python environment. A few packages it relies on are 
 into that environment by hand; a Hermes update can rebuild the environment and drop them (Mac, Dec 2026): YAML
 config edits and voice messages then broke without a clear error. At start-up the hub checks for each one and
 installs only what is missing, with pip, into the Python it is running on. Versions are the ones known to work.
+Mac only (Owner, 7 Dec 2026): on Windows the hub never installs anything into Hermes' Python by itself.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ ADDONS: dict[str, str] = {
     "av": "av==18.1.0",                 # audio decoding for faster-whisper
 }
 PIP_TIMEOUT_S = 900
+ENABLED = sys.platform == "darwin"  # never on Windows: Hermes' environment there is left exactly as it is
 STATUS: dict = {"checked": None, "missing": [], "installed": [], "error": ""}
 
 
@@ -37,6 +39,9 @@ def _flags() -> int:
 
 def ensure() -> dict:
     """Install whatever is missing (once per call). Returns STATUS: what was missing, installed, or the error."""
+    if not ENABLED:
+        STATUS.update(checked=time.time(), missing=[], installed=[], error="")
+        return STATUS
     gone = missing()
     STATUS.update(checked=time.time(), missing=gone, installed=[], error="")
     if not gone:

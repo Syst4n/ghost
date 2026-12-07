@@ -246,12 +246,19 @@ const SONG = {data};
 
 export default function App() {{
   return (
-    <Page title={{SONG.song}}>
+    <Page title={title}>
       <Lyrics {{...SONG}} />
     </Page>
   );
 }}
 """
+
+
+def page_title(artist: str, song: str) -> str:
+    artist, song = artist.strip(), song.strip()
+    if artist and song:
+        return f"{artist} - {song}"
+    return song or artist or "Lyrics"
 
 
 def build_page(workspace: Path, query: str = "", cache_dir: Path | None = None) -> dict:
@@ -275,13 +282,12 @@ def build_page(workspace: Path, query: str = "", cache_dir: Path | None = None) 
     cache = Path(cache_dir or workspace / ".cache")
     data = {"song": song.get("title") or card["title"], "artist": song.get("artist") or "", "album": song.get("album") or "",
             "year": song.get("year") or "", "cover": song.get("artwork") or "", "color": theme_color(song.get("artwork") or "", cache) or "",
-            "apple": song.get("apple") or "",
-            "spotify": "https://open.spotify.com/search/" + urllib.parse.quote(f"{song.get('title', '')} {song.get('artist', '')}".strip()),
             "verses": verses(words)}
     pages = Path(workspace) / "pages"
     pages.mkdir(parents=True, exist_ok=True)
     path = pages / f"{_slug(data['artist'])}-{_slug(data['song'])}.page.tsx"
-    path.write_text(PAGE.format(data=json.dumps({k: v for k, v in data.items() if v}, ensure_ascii=False, indent=2)), encoding="utf-8")
+    title = json.dumps(page_title(data["artist"], data["song"]), ensure_ascii=False)
+    path.write_text(PAGE.format(data=json.dumps({k: v for k, v in data.items() if v}, ensure_ascii=False, indent=2), title=title), encoding="utf-8")
     return {"path": str(path), "song": data["song"], "artist": data["artist"], "album": data["album"], "source": source}
 
 
@@ -290,7 +296,7 @@ ASKS = re.compile(r"\blyrics?\b|كلمات", re.I)
 SONGWRITING = re.compile(r"\b(write|compose|make up|generate|create|improve|rewrite|translate my)\b[^.?!]{0,40}\blyrics?\b", re.I)
 FILLER = re.compile(r"\b(give|get|show|send|find|fetch|bring|pull|grab|make|build|open|me|us|please|pls|can|could|would|you|"
                     r"the|a|an|of|for|to|this|that|current|currently|what|whats|what's|i'm|im|i|am|is|are|listening|playing|"
-                    r"on|now|right|song|track|music|page|lyric|lyrics|words|hey|hi|it|its|my)\b|كلمات|اغنية|أغنية|هاي|هذه|هذي", re.I)
+                    r"on|now|right|song|track|music|page|card|cards|lyric|lyrics|words|hey|hi|it|its|my|again|here|one)\b|كلمات|اغنية|أغنية|هاي|هذه|هذي", re.I)
 
 
 def query_from_message(text: str) -> str | None:
@@ -302,8 +308,18 @@ def query_from_message(text: str) -> str | None:
     m = re.search(r"[\"“”'‘’]([^\"“”'‘’]{2,80})[\"“”'‘’]", text)  # a quoted title wins
     if m:
         return m.group(1).strip()
+    # If the user wrote "lyrics [card|page] for/of <song>", keep the song's own leading words ("The Card Cheat").
+    after = re.search(r"(?:\blyrics?\b(?:\s+(?:cards?|page))?|كلمات)\s+(?:for|of)\s+(.+)$", text, re.I)
+    if after:
+        tail = re.sub(r"[?!.,:;]+", " ", after.group(1)).split()
+        if tail and not all(FILLER.fullmatch(w) for w in tail):
+            while tail and FILLER.fullmatch(tail[-1]):
+                tail.pop()
+            rest = " ".join(tail).strip(" -")
+            return rest if len(rest) >= 3 else ""
     # drop the request words only from the ends, so a title keeps its own "the", "of" or "my"
-    words = re.sub(r"\blyrics?\b|كلمات|اغنية|أغنية", " ", re.sub(r"[?!.,:;]+", " ", text), flags=re.I).split()
+    cleaned = re.sub(r"\blyrics?\s+(?:cards?|page)\b|\blyrics?\b|كلمات|اغنية|أغنية", " ", re.sub(r"[?!.,:;]+", " ", text), flags=re.I)
+    words = cleaned.split()
     while words and FILLER.fullmatch(words[0]):
         words.pop(0)
     while words and FILLER.fullmatch(words[-1]):

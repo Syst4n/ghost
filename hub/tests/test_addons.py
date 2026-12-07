@@ -7,6 +7,20 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from groove_hub import addons  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def on_a_mac():
+    with patch.object(addons, "ENABLED", True):
+        yield
+
+
+def test_windows_never_installs_anything():
+    with patch.object(addons, "ENABLED", False), patch.object(addons, "missing", return_value=["yaml"]), \
+            patch.object(addons.subprocess, "run") as run:
+        assert addons.ensure()["missing"] == []
+    run.assert_not_called()
 
 
 def test_nothing_missing_runs_no_pip():

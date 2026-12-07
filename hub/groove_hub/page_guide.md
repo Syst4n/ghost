@@ -86,8 +86,8 @@ Songs
 - `<Lyrics song artist? album? year? cover?="https://...jpg" language?="Arabic" translationLanguage?="English" verses={[{ label: "Verse 1", chorus?: false, lines: ["a line", { text: "a line", translation?: "its meaning", note?: "what it refers to" }] }]} about? />`
   a song's lyrics with its header, verse labels and chorus mark. With translations the reader can switch between
   both, side by side, original only or translation only. Use it for every lyrics page, inside
-  `<Page title="<song name>">`, and nothing else on the page is needed. Write the words exactly as the song has them.
-  `color="#rrggbb"` (the cover's main color) themes the whole page; `apple` and `spotify` add listen links.
+  `<Page title="<Artist> - <Song Name>">`, and nothing else on the page is needed. Write the words exactly as the song has them.
+  `color="#rrggbb"` (the cover's main color) themes the whole page; leave out `apple` and `spotify` buttons unless asked.
   Ghost Bot builds a lyrics page by itself: run `botctl lyrics "<artist> - <song>"` (or `botctl lyrics` for what is
   playing on the PC) and send the path it prints. Only write a Lyrics page by hand when that fails.
 

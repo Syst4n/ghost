@@ -11,9 +11,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from groove_hub import mac_helper, mac_notify  # noqa: E402
+
+needs_unix_sockets = pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="the helper talks over a Unix socket (Mac)")
 
 JPEG = b"\xff\xd8fake-jpeg\xff\xd9"
 
@@ -58,6 +62,7 @@ def test_status_line_is_parsed():
     assert mac_helper._parse_status("OK screen=1") is None
 
 
+@needs_unix_sockets
 def test_helper_round_trip():
     seen: list[str] = []
     one, two, three, four = with_fake({"perms": "OK screen=1 access=1", "mouse": "OK", "type": "OK", "key": "OK"}, seen)
@@ -75,6 +80,7 @@ def test_helper_round_trip():
     assert seen[4] == "key 8 1048576"
 
 
+@needs_unix_sockets
 def test_a_helper_with_the_wrong_token_is_not_used():
     seen: list[str] = []
     one, two, three, four = with_fake({"perms": "OK screen=1 access=1"}, seen, token_override="someone-else")
@@ -85,6 +91,7 @@ def test_a_helper_with_the_wrong_token_is_not_used():
     assert seen == []
 
 
+@needs_unix_sockets
 def test_an_older_helper_falls_back():
     seen: list[str] = []
     one, two, three, four = with_fake({}, seen)  # answers everything with "ERR unknown request"
