@@ -1,0 +1,20 @@
+diff --git a/node_modules/expo-audio/ios/AudioModule.swift b/node_modules/expo-audio/ios/AudioModule.swift
+index 6d26c72..791472a 100644
+--- a/node_modules/expo-audio/ios/AudioModule.swift
++++ b/node_modules/expo-audio/ios/AudioModule.swift
+@@ -895,11 +895,10 @@ public class AudioModule: Module {
+         if !mode.shouldRouteThroughEarpiece {
+           categoryOptions.insert(.defaultToSpeaker)
+         }
+-#if compiler(>=6.2) // Xcode 26
+-        categoryOptions.insert(.allowBluetoothHFP)
+-#else
+-        categoryOptions.insert(.allowBluetooth)
+-#endif
++        // Ghost Bot: keep other apps' music on a Bluetooth speaker or headphones (A2DP) while dictating, and
++        // record with the iPhone's own mic. The hands-free (HFP) option moved the music to the iPhone, or turned
++        // a speaker with a mic into a low-quality call, for as long as the recording lasted.
++        categoryOptions.insert(.allowBluetoothA2DP)
+       }
+ #endif
+ 
