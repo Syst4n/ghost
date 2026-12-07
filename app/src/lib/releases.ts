@@ -3,13 +3,35 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.2.5'
+export const APP_VERSION = '0.2.8'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.2.8', date: '7 Dec 2026', notes: [
+      "Canvas: a task no longer stays waiting on a bot that has already finished.",
+      'Canvas is quieter: only the latest work between bots shows under a task; replies are in the task details.',
+      'Bot tags on the Canvas show the bot\'s icon and colour, like in chats.',
+    ],
+  },
+  {
+    version: '0.2.7', date: '7 Dec 2026', notes: [
+      'iPhone Canvas shows your bots working together live: idle bots move aside, the bots on a task grow into a tree with lines in the task colour.',
+      'Each task has a name, a colour and progress on top; rings show how many tasks a bot is in, and working bots glow.',
+      'Tap a bot or a task to see what was sent, received and done; finished tasks are listed below.',
+      'A new task puts a number on the Canvas button until you open it.',
+    ],
+  },
+  {
+    version: '0.2.6', date: '7 Dec 2026', notes: [
+      "When one bot asks another, the teammate's answer no longer flashes in the main bot's chat before the main bot replies.",
+      'A new plan meter shows your ChatGPT Session and Weekly use at the top of Home and the sidebar; tap it for Usage and costs.',
+      'The Memory keeper switch is gone: bots save what you ask them to remember in the same reply.',
+    ],
+  },
   {
     version: '0.2.5', date: '7 Dec 2026', notes: [
       'A message you send while a bot is answering always reaches it, and "Added to the answer in progress" goes when the answer ends.',

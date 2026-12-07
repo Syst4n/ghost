@@ -568,6 +568,7 @@ function Transcript({ bot }: { bot: Bot }) {
   const items = chat?.items ?? []
   const signins = useSignIns(bot.profile)
   const deleted = useGroove((s) => s.deleted[bot.profile])
+  const working = !!chat && chat.status !== 'idle' && chat.status !== 'opening'
   const grouped = useMemo(() => {
     const embeddedImages = new Set<string>()
     const visible = items.slice().reverse().filter((item) => {
@@ -581,8 +582,8 @@ function Transcript({ bot }: { bot: Bot }) {
       }
       return !item.image || !embeddedImages.has(item.image)
     })
-    return placeSignIns(groupItems(foldRelays(visible.reverse())), signins, bot.profile)
-  }, [items, deleted, signins, bot.profile])
+    return placeSignIns(groupItems(foldRelays(visible.reverse(), working)), signins, bot.profile)
+  }, [items, deleted, signins, bot.profile, working])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()

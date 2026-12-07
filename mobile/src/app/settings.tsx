@@ -55,7 +55,6 @@ export default function Settings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const update = useUpdates()
-  const [keeper, setKeeper] = useState<{ enabled: boolean } | null>(null)
   const [stealth, setStealth] = useState<{ on: boolean } | null>(null)
   const allBots = useGroove((s) => s.bots)
   const hiddenBots = allBots.filter((b) => b.hidden)
@@ -68,7 +67,6 @@ export default function Settings() {
     let gone = false
     hub.rest<Health>('/api/health').then((h) => { if (!gone) setHealth(h) }).catch(() => {})
     loadMode(profile).then((m) => { if (!gone && m) setMode(m) }).catch(() => {})
-    hub.rest<{ enabled: boolean }>('/api/memory').then((k) => { if (!gone) setKeeper(k) }).catch(() => {})
     hub.rest<{ on: boolean }>('/api/browser-stealth').then((v) => { if (!gone) setStealth(v) }).catch(() => {})
     return () => { gone = true }
   }, [live, profile])
@@ -166,14 +164,6 @@ export default function Settings() {
       <Label>Memory</Label>
       <Card>
         <Row title="Memory" subtitle="The details your bots saved for later." onPress={() => router.push('/memory')} />
-        {keeper ? (
-          <Row title="Memory keeper" chevron={false}
-            subtitle="Start a message with “Save to shared memory:” and a lasting detail to share with every bot. Only a cloud model saves it; small models never write."
-            right={<Switch value={keeper.enabled} onValueChange={(on) => {
-              setKeeper({ ...keeper, enabled: on })
-              hub.rest('/api/memory', { enabled: on }).then(() => haptic('selection'), () => setKeeper({ ...keeper }))
-            }} />} />
-        ) : null}
       </Card>
 
       {hiddenBots.length > 0 && (

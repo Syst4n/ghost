@@ -59,10 +59,22 @@ const HISTORY: Record<string, Row[]> = {
   ],
   echo: [u('What is tomorrow like?', 20000), a('Tomorrow is a 05:00 to 11:00 shift, then free. Gym is booked for 17:30.', 19990)],
   riff: [a('Here is how this setup works, in short: tell me the job, I write the prompt, you approve it.', 50000)],
-  scout: [a('Mission complete. The Levoit order is placed and arrives Thursday.', 30000)],
+  scout: [
+    { role: 'user', display_kind: 'internal_notification', text: 'Message from Maestro (@maestro): Send the purifier link and price.', timestamp: now() - 7994 },
+    a('', 7993, { tool_calls: [{ id: 's1', function: { name: 'web_search', arguments: '{"query":"Levoit Core 400S price UAE"}' } }] }),
+    { role: 'tool', tool_call_id: 's1', content: 'Levoit Core 400S - 749 AED - in stock (3 shops)', timestamp: now() - 7992 },
+    a('Levoit Core 400S, 749 AED, in stock. https://example.com/levoit-core-400s', 7991),
+    a('Mission complete. The Levoit order is placed and arrives Thursday.', 30000),
+  ],
   relay: [a('Draft SMS is ready on your phone. Say send when you want it out.', 60000)],
   lumen: [a('Both lights confirmed warm white at 40%.', 26000), a('Sunset is at 17:41 today. How should the desk lights change?\n\n```choices\nWarm white at 40%\nCandle light at 20%\nLeave them as they are\n```', 25000)],
-  atlas: [a('Yes. Silver tier members get lounge access on that fare.', 70000)],
+  atlas: [
+    a('Yes. Silver tier members get lounge access on that fare.', 70000),
+    { role: 'user', display_kind: 'internal_notification', text: 'Message from Maestro (@maestro): Send the shift summary file.', timestamp: now() - 6994 },
+    a('', 6993, { tool_calls: [{ id: 'f1', function: { name: 'read_file', arguments: '{"path":"C:\\\\Users\\\\you\\\\Documents\\\\Groove\\\\Shift summary.pdf"}' } }] }),
+    { role: 'tool', tool_call_id: 'f1', content: 'Shift summary.pdf (2 pages)', timestamp: now() - 6992 },
+    a('Saved it: C:\\Users\\you\\Documents\\Groove\\Shift summary.pdf', 6991),
+  ],
 }
 
 const ROUTINES: Record<string, Routine[]> = {
@@ -199,7 +211,16 @@ export class DemoBackend {
           ],
         }
       case '/api/usage': {
-        if (q.get('summary') === 'subscription') return { available: false }
+        // A made-up plan so previews show the plan meter (Session and Weekly windows).
+        const now = Date.now() / 1000
+        const subscription = {
+          available: true, provider: 'openai-codex', plan: 'Plus', title: 'ChatGPT Plus', fetchedAt: now,
+          windows: [
+            { label: 'Session', usedPercent: 38, resetAt: now + 2.4 * 3600, detail: null, scope: 'session' },
+            { label: 'Weekly', usedPercent: 81, resetAt: now + 3.2 * 86400, detail: null, scope: 'weekly' },
+          ],
+        }
+        if (q.get('summary') === 'subscription') return subscription
         const days = Number(q.get('days') ?? 30)
         const daily = Array.from({ length: days }, (_, i) => {
           const d = new Date(Date.now() - (days - 1 - i) * 86400000)
@@ -221,6 +242,7 @@ export class DemoBackend {
             { profile: 'sage', name: 'Sage', cost: cost * 0.1, tokens: 4e5, sessions: days },
           ],
           openrouter: { valid: true, usage: 3.42, limit: 10, remaining: 6.58 },
+          subscription,
         }
       }
       case '/api/interim':
@@ -343,7 +365,8 @@ export class DemoBackend {
       case '/api/user':
         return { ok: true, user: body }
       case '/api/chat/send':
-        void this.reply(body)
+        if (/\b(build|plan|design|create)\b/i.test(String(body.text ?? '')) && !/@/.test(String(body.text ?? ''))) void this.workflow(body)
+        else void this.reply(body)
         return { ok: true, inputId: `demo${this.turn}`, sessionId: body.sessionId, tier: body.tier === 'deep' ? 'deep' : 'fast', reason: 'demo', sentText: body.text }
       default:
         return {}
@@ -431,6 +454,125 @@ export class DemoBackend {
     this.running[profile] = false
     HISTORY[profile].push(a(answer, 0))
     this.event(profile, 'message.complete', stopped ? { status: 'interrupted' } : { status: 'complete' })
+  }
+
+  /** A live team workflow for the Canvas preview: the lead hands parts to two teammates, one of them hands a
+   *  part on, steps run, answers come back, the lead sums up. Same events and stored rows as the real hub. */
+  private async workflow(body: { profile: string; text: string }) {
+    const lead = body.profile
+    const name = (p: string) => this.bots.find((b) => b.profile === p)?.name ?? p
+    const others = this.bots.map((b) => b.profile).filter((p) => p !== lead && p !== 'lumen')
+    const pool = [...others]
+    const take = (want: string) => {
+      const i = pool.indexOf(want)
+      return (i >= 0 ? pool.splice(i, 1)[0] : pool.shift()) ?? want
+    }
+    const [first, second, third] = [take('riff'), take('atlas'), take('sage')]
+    const n = ++this.turn
+    const rows = (p: string) => (HISTORY[p] ??= [])
+    const tool = (p: string, id: string, toolName: string, args: Record<string, any>, result: string, ms: number) => async () => {
+      rows(p).push(a('', 0, { tool_calls: [{ id, function: { name: toolName, arguments: JSON.stringify(args) } }] }))
+      this.event(p, 'tool.start', { tool_name: toolName, tool_call_id: id, args })
+      await wait(ms)
+      rows(p).push({ role: 'tool', tool_call_id: id, content: result, timestamp: now() })
+      this.event(p, 'tool.complete', { tool_call_id: id, result })
+    }
+    const hand = async (from: string, to: string, message: string) => {
+      const id = `wf${n}-${from}-${to}`
+      const queued = JSON.stringify({ status: 'queued', to: `@${to}`, delivery_id: id, process_id: `proc_${id}` })
+      await tool(from, id, 'message_agent', { target: to, message, expects_reply: true }, queued, 300)()
+      return id
+    }
+    const answer = (from: string, to: string, id: string, reply: string) => {
+      rows(to).push({ role: 'user', display_kind: 'process_complete', timestamp: now(),
+        text: `[IMPORTANT: Background process proc_${id} completed normally (exit code 0).\nOutput:\n${JSON.stringify({ reply, status: 'settled', delivery_id: id })}\n]` })
+      void from
+    }
+    const turn = async (p: string, from: string, message: string, work: () => Promise<string>) => {
+      rows(p).push({ role: 'user', display_kind: 'internal_notification', text: `Message from ${name(from)} (@${from}): ${message}`, timestamp: now() })
+      this.running[p] = true
+      this.event(p, 'message.start')
+      await wait(500)
+      const reply = await work()
+      rows(p).push(a(reply, 0))
+      await this.stream(p, reply)
+      this.running[p] = false
+      this.event(p, 'message.complete', { status: 'complete' })
+      return reply
+    }
+    const todos = (done: number) => this.event(lead, 'todo.updated', { todos: [
+      { content: 'Split the work', status: done > 0 ? 'completed' : 'in_progress' },
+      { content: `${name(first)}: the words`, status: done > 1 ? 'completed' : 'pending' },
+      { content: `${name(second)}: the research`, status: done > 2 ? 'completed' : 'pending' },
+      { content: 'Put it together', status: done > 3 ? 'completed' : 'pending' },
+    ] })
+
+    rows(lead).push(u(body.text, 0))
+    this.running[lead] = true
+    await wait(200)
+    this.event(lead, 'message.start')
+    todos(0)
+    await wait(700)
+    const plan = `On it. ${name(first)} takes the words, ${name(second)} the research, and I'll put it together.`
+    rows(lead).push(a(plan, 0))
+    this.event(lead, 'message.interim', { text: plan })
+    await wait(600)
+    const toFirst = await hand(lead, first, `Write the words for: ${body.text}. Keep it short.`)
+    const toSecond = await hand(lead, second, `Research what we need for: ${body.text}. Three options with prices.`)
+    todos(1)
+    await this.stream(lead, `${name(first)} and ${name(second)} are on it. I'll tell you when it's ready.`)
+    rows(lead).push(a(`${name(first)} and ${name(second)} are on it. I'll tell you when it's ready.`, 0))
+    this.running[lead] = false
+    this.event(lead, 'message.complete', { status: 'complete' })
+
+    const firstDone = (async () => {
+      await wait(900)
+      const reply = await turn(first, lead, `Write the words for: ${body.text}. Keep it short.`, async () => {
+        await tool(first, `wf${n}-s1`, 'web_search', { query: `${body.text} examples` }, '5 results', 2600)()
+        await hand(first, third, 'Check the rhymes in this draft: "Turn it up, let it run".')
+        return `Draft done. I asked ${name(third)} to check the rhymes.`
+      })
+      void reply
+      const toThird = `wf${n}-${first}-${third}`
+      await wait(600)
+      await turn(third, first, 'Check the rhymes in this draft: "Turn it up, let it run".', async () => {
+        await tool(third, `wf${n}-r1`, 'read_file', { path: 'rhymes.md' }, 'rhymes.md (40 lines)', 2400)()
+        await tool(third, `wf${n}-r2`, 'memory_search', { query: 'style notes' }, '2 notes', 1800)()
+        return 'Rhymes check out. One fix: "run" to "fun".'
+      })
+      answer(third, first, toThird, 'Rhymes check out. One fix: "run" to "fun".')
+      this.running[first] = true
+      this.event(first, 'message.start')
+      await wait(500)
+      const final = 'Final words: "Turn it up, let it be fun." Ready for the app.'
+      rows(first).push(a(final, 0))
+      await this.stream(first, final)
+      this.running[first] = false
+      this.event(first, 'message.complete', { status: 'complete' })
+      answer(first, lead, toFirst, final)
+    })()
+    const secondDone = (async () => {
+      await wait(1400)
+      await turn(second, lead, `Research what we need for: ${body.text}. Three options with prices.`, async () => {
+        await tool(second, `wf${n}-b1`, 'browser_navigate', { url: 'https://www.example.com/music-apis' }, 'Opened', 2800)()
+        await tool(second, `wf${n}-b2`, 'browser_snapshot', {}, 'Page text (3 plans)', 2200)()
+        await tool(second, `wf${n}-b3`, 'web_extract', { urls: ['https://docs.example.com/pricing'] }, 'Free, 9 USD, 29 USD plans', 2600)()
+        return 'Three options: Free (limited), 9 USD a month, 29 USD a month. The 9 USD plan fits.'
+      })
+      answer(second, lead, toSecond, 'Three options: Free (limited), 9 USD a month, 29 USD a month. The 9 USD plan fits.')
+    })()
+    await Promise.all([firstDone, secondDone])
+    await wait(800)
+    this.running[lead] = true
+    this.event(lead, 'message.start')
+    todos(3)
+    await wait(900)
+    const summary = `It's ready. ${name(first)} wrote the words ("Turn it up, let it be fun.") and ${name(second)} found the 9 USD a month plan as the best fit.`
+    rows(lead).push(a(summary, 0))
+    await this.stream(lead, summary)
+    todos(4)
+    this.running[lead] = false
+    this.event(lead, 'message.complete', { status: 'complete' })
   }
 
   private async afterChoice(profile: string, choice: string) {

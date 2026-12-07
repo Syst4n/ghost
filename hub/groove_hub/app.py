@@ -2531,6 +2531,9 @@ async def tidy_memory() -> list[str]:
 
 
 async def keeper_loop() -> None:
+    """Daily tidy of the knowledge pages. The keeper no longer re-reads chats on a timer (Owner, 7 Dec 2026: its
+    Settings switch went): bots save what Owner asks them to remember in the same turn (notes), so the 8-minute-later
+    pass for "Save to shared memory:" lines only repeated their work. `/api/memory {run: true}` still runs one pass."""
     await asyncio.sleep(120)
     while True:
         with contextlib.suppress(Exception):
@@ -2538,8 +2541,6 @@ async def keeper_loop() -> None:
             if _keeper().get("tidied") != today:
                 await tidy_memory()
                 _keeper_save(tidied=today)
-        with contextlib.suppress(Exception):
-            await keeper_round()
         await asyncio.sleep(300)
 
 

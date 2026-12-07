@@ -37,14 +37,27 @@ export const usagePath = (days: number) => `/api/usage?days=${days}&tz=${new Dat
 export const subscriptionPath = '/api/usage?summary=subscription'
 export const USAGE_REFRESH_MS = 60_000
 
-export function usageIndicator(subscription?: Subscription) {
-  const windows = subscription?.available ? (subscription.windows ?? []).flatMap((window) => {
+export type UsageTone = 'ok' | 'high' | 'full'
+export interface MeterWindow { label: string; percent: number; reset: string; tone: UsageTone }
+export interface UsageMeter { windows: MeterWindow[]; percent: number; tone: UsageTone; plan: string; label: string }
+
+const tone = (percent: number): UsageTone => (percent >= 90 ? 'full' : percent >= 75 ? 'high' : 'ok')
+
+/** The plan meter at the top of Home (iPhone) and the sidebar (PC): one slim bar per allowance window (ChatGPT's
+ *  "Session" and "Weekly") and the fullest one's percent. Null when the plan's numbers aren't known, so the app
+ *  shows nothing instead of an empty ring (Owner, 7 Dec 2026: redesign it and move it somewhere suitable). */
+export function usageMeter(subscription?: Subscription): UsageMeter | null {
+  const windows = subscription?.available ? (subscription.windows ?? []).flatMap((window): MeterWindow[] => {
     if (typeof window.usedPercent !== 'number' || !Number.isFinite(window.usedPercent)) return []
-    return [{ ...window, percent: Math.max(0, Math.min(100, Math.round(window.usedPercent))) }]
-  }) : []
+    const percent = Math.max(0, Math.min(100, Math.round(window.usedPercent)))
+    return [{ label: window.label, percent, reset: resetLabel(window.resetAt), tone: tone(percent) }]
+  }).slice(0, 3) : []
+  if (!subscription || !windows.length) return null
+  const percent = Math.max(...windows.map((w) => w.percent))
+  const plan = subscriptionTitle(subscription)
   return {
-    percent: windows.length ? Math.max(...windows.map((w) => w.percent)) : null,
-    label: windows.length ? `ChatGPT usage · ${windows.map((w) => `${w.label}: ${w.percent}% used`).join(' · ')}` : 'ChatGPT usage unavailable',
+    windows, percent, tone: tone(percent), plan,
+    label: `${plan}: ${windows.map((w) => `${w.label} ${w.percent}% used${w.reset ? `, ${w.reset}` : ''}`).join('; ')}`,
   }
 }
 

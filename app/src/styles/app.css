@@ -401,8 +401,7 @@
   justify-content: space-between;
   padding-bottom: var(--safe-bottom);
 }
-.sidebar-foot .usage-shortcut { flex: none; color: var(--text-2); }
-.sidebar-foot .usage-shortcut + .me { margin-inline-end: auto; }
+.sidebar-foot .me { margin-inline-end: auto; }
 .me {
   display: flex;
   align-items: center;
@@ -4599,3 +4598,81 @@ button.tile {
 .ghost-logo.animated .ghost-body { animation: ghost-float 2.4s var(--ease-in-out, ease-in-out) infinite; }
 @keyframes ghost-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
 @media (prefers-reduced-motion: reduce) { .ghost-logo.animated .ghost-body { animation: none; } }
+
+/* Plan meter (Session / Weekly allowance of the ChatGPT plan) at the top of the sidebar. Replaces the ring that sat
+   beside the profile name (Owner, 7 Dec 2026). */
+.usage-meter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  margin-inline-end: auto;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition: background var(--t-fast);
+}
+.usage-meter:hover, .usage-meter:focus-visible { background: var(--surface-hover); }
+.usage-meter-bars { display: flex; flex-direction: column; gap: 3px; width: 34px; }
+.usage-meter-bar, .usage-meter-track {
+  display: block;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--text-2) 22%, transparent);
+  overflow: hidden;
+}
+.usage-meter-bar i, .usage-meter-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text);
+  transition: width var(--t-slow) var(--ease-in-out, ease);
+}
+.usage-meter-num { min-width: 3ch; font-weight: 600; color: var(--text); }
+:is(.usage-meter-bar, .usage-meter-row).tone-high i { background: var(--warn); }
+:is(.usage-meter-bar, .usage-meter-row).tone-full i { background: var(--danger); }
+.usage-meter.tone-high .usage-meter-num { color: var(--warn); }
+.usage-meter.tone-full .usage-meter-num { color: var(--danger); }
+/* Hover card with each window, its percent and when it resets. */
+.usage-meter-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+  width: 240px;
+  padding: 12px 14px;
+  border: 1px solid var(--popover-border);
+  border-radius: var(--r-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  text-align: start;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity var(--t-fast), transform var(--t-fast), visibility 0s linear var(--t-fast);
+  pointer-events: none;
+}
+.usage-meter-pop b { font-size: 13px; color: var(--text); font-weight: 600; }
+.usage-meter:hover .usage-meter-pop, .usage-meter:focus-visible .usage-meter-pop {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--t-fast), transform var(--t-fast);
+}
+.usage-meter-row {
+  display: grid;
+  grid-template-columns: 58px 1fr 3.5ch;
+  align-items: center;
+  column-gap: 8px;
+  color: var(--text-2);
+}
+.usage-meter-track { height: 5px; }
+.usage-meter-pct { text-align: end; color: var(--text); }
+.usage-meter-row small { grid-column: 2 / -1; color: var(--text-4); font-size: 11px; }
+@media (hover: none) { .usage-meter-pop { display: none; } }
