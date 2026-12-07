@@ -8,7 +8,7 @@ import { AppState, Platform } from 'react-native'
 import Constants from 'expo-constants'
 import { router } from 'expo-router'
 import { Directory, File, Paths } from 'expo-file-system'
-import { ExtensionStorage } from '@bacons/apple-targets'
+import { requireOptionalNativeModule } from 'expo'
 import { PATHS, TILT } from '@shared/lib/avatarShapes'
 import type { Bot } from '@shared/types'
 import { isInboxId, pendingRoute, sharedBots } from './sharedBots'
@@ -16,8 +16,14 @@ import { hub } from './hub'
 import { useGroove } from './store'
 
 const GROUP: string = Constants.expoConfig?.extra?.appGroup ?? ''
-const enabled = Platform.OS === 'ios' && !!GROUP
-const storage = enabled ? new ExtensionStorage(GROUP) : null
+// Only in an app build that has the widget's native module. An iPhone app installed before it gets this code as a
+// cloud update (same runtime version) and must keep working: there the extensions just stay off (Owner, 7 Dec 2026).
+type Storage = { set(key: string, value: string): void; get(key: string): string | null | undefined; remove(key: string): void }
+type StorageClass = { new (group: string): Storage; reloadWidget(name?: string): void }
+const ExtensionStorage: StorageClass | null = Platform.OS === 'ios' && requireOptionalNativeModule('ExtensionStorage')
+  ? (require('@bacons/apple-targets') as { ExtensionStorage: StorageClass }).ExtensionStorage : null
+const enabled = !!ExtensionStorage && !!GROUP
+const storage = enabled && ExtensionStorage ? new ExtensionStorage(GROUP) : null
 
 /** A link Siri left more than this long ago was already handled or is stale. */
 const PENDING_MAX_AGE_S = 120
@@ -80,7 +86,7 @@ export async function syncBots(bots: Bot[]): Promise<void> {
     }
   }
   storage.set('bots', text)
-  ExtensionStorage.reloadWidget()
+  ExtensionStorage?.reloadWidget()
 }
 
 // ---------------------------------------------------------------- Share Sheet inbox

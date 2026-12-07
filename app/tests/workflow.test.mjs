@@ -16,6 +16,8 @@ registerHooks({
 const { applyEvent, itemsFromHistory } = await import('../src/lib/chat.ts')
 const { buildTasks, taskTitle, tasksByBot, latestEvents, TASK_COLORS } = await import('../src/lib/workflow.ts')
 const { layoutCanvas, scatter } = await import('../src/lib/canvasLayout.ts')
+// The mechanics tests look at every task; the Canvas itself shows only projects (tested below).
+const buildAll = (b, c, n) => buildTasks(b, c, n, { projectsOnly: false })
 
 const user = (content, timestamp, display_kind) => ({ role: 'user', content, timestamp, display_kind })
 const assistant = (content, timestamp, extra = {}) => ({ role: 'assistant', content, timestamp, ...extra })
@@ -49,7 +51,7 @@ test('a hand-off with its answer is one finished task with the teammate under th
       assistant('Hook: "Turn it up".', NOW - 505),
     ]),
   }
-  const tasks = buildTasks(bots, chats, NOW)
+  const tasks = buildAll(bots, chats, NOW)
   assert.equal(tasks.length, 1)
   const [task] = tasks
   assert.equal(task.lead, 'maestro')
@@ -69,7 +71,7 @@ test('a hand-off with its answer is one finished task with the teammate under th
 
 test('a teammate that finished but whose answer never reached the lead does not keep the task waiting', () => {
   const T = NOW + 50000
-  const chats = (at) => buildTasks(bots, {
+  const chats = (at) => buildAll(bots, {
     maestro: chat('maestro', [user('Lights to gaming mode', T - 300), ...send('sage', 'Set the lights to gaming mode.', T - 299, 'l1'), assistant('Sage is on the lights.', T - 298)]),
     sage: chat('sage', [user('Message from Maestro (@maestro): Set the lights to gaming mode.', T - 297, 'internal_notification'), assistant('Lights are on gaming mode.', T - 290)]),
   }, at)
@@ -85,7 +87,7 @@ test('a teammate that finished but whose answer never reached the lead does not 
 
 test('a plain question with no work is not a task', () => {
   const chats = { echo: chat('echo', [user('What is tomorrow like?', NOW - 100), assistant('A free day.', NOW - 90)]) }
-  assert.deepEqual(buildTasks(bots, chats, NOW), [])
+  assert.deepEqual(buildAll(bots, chats, NOW), [])
 })
 
 test('live: the teammate works before its transcript shows the request, and data flows down', () => {
@@ -98,7 +100,7 @@ test('live: the teammate works before its transcript shows the request, and data
   atlas = applyEvent(atlas, { type: 'message.start', payload: {} })
   atlas = applyEvent(atlas, { type: 'tool.start', payload: { tool_name: 'browser_navigate', tool_call_id: 'b1', args: { url: 'https://venues.example.com/list' } } })
   const now = Date.now() / 1000 + 1
-  const tasks = buildTasks(bots, { maestro: lead, atlas }, now)
+  const tasks = buildAll(bots, { maestro: lead, atlas }, now)
   assert.equal(tasks.length, 1)
   const [task] = tasks
   assert.equal(task.state, 'working')
@@ -122,9 +124,9 @@ test('a branch under a branch: the teammate hands part on', () => {
     ]),
     sage: chat('sage', [user('Message from Riff (@riff): Check the grammar', NOW - 296, 'internal_notification'), assistant('Fine.', NOW - 250)]),
   }
-  const [task] = buildTasks(bots, chats, NOW)
+  const [task] = buildAll(bots, chats, NOW)
   assert.deepEqual(task.nodes.map((n) => [n.key, n.depth]), [['maestro', 0], ['maestro>riff', 1], ['maestro>riff>sage', 2]])
-  assert.equal(buildTasks(bots, chats, NOW).length, 1, 'teammate turns never show as tasks of their own')
+  assert.equal(buildAll(bots, chats, NOW).length, 1, 'teammate turns never show as tasks of their own')
 })
 
 test('running tasks never share a colour', () => {
@@ -132,7 +134,7 @@ test('running tasks never share a colour', () => {
   for (const [i, p] of ['maestro', 'riff', 'atlas', 'sage', 'echo'].entries()) {
     chats[p] = chat(p, [user(`Task number ${i}`, NOW - 50 + i), call(`t${i}`, 'web_search', { query: 'x' }, NOW - 40 + i)], { status: 'thinking' })
   }
-  const tasks = buildTasks(bots, chats, NOW)
+  const tasks = buildAll(bots, chats, NOW)
   assert.equal(tasks.length, 5)
   assert.equal(new Set(tasks.map((t) => t.color)).size, 5)
 })
@@ -141,11 +143,11 @@ test('the first running task is purple, the next yellow, and a task keeps its co
   const T = NOW + 100000
   const a = chat('riff', [user('First job here', T - 50), call('a1', 'web_search', { query: 'x' }, T - 49)], { status: 'thinking' })
   const b = chat('sage', [user('Second job here', T - 40), call('b1', 'web_search', { query: 'y' }, T - 39)], { status: 'thinking' })
-  let tasks = buildTasks(bots, { riff: a, sage: b }, T)
+  let tasks = buildAll(bots, { riff: a, sage: b }, T)
   const color = (title) => tasks.find((t) => t.asked === title).color
   assert.equal(color('First job here'), TASK_COLORS[0])
   assert.equal(color('Second job here'), TASK_COLORS[1])
-  tasks = buildTasks(bots, { riff: { ...a, status: 'idle' }, sage: b }, T)
+  tasks = buildAll(bots, { riff: { ...a, status: 'idle' }, sage: b }, T)
   assert.equal(color('Second job here'), TASK_COLORS[1])
 })
 
@@ -156,12 +158,48 @@ test('a teammate that started before its chat shows the request does not wake it
   let lead = chat('maestro', [...old, user('Build a music app', T - 5), ...send('atlas', 'Research music APIs.', T - 4, 'new')])
   const atlasRows = [{ role: 'user', display_kind: 'internal_notification', text: 'Message from Maestro (@maestro): Send the summary.', timestamp: T - 6998 }, assistant('Sent it.', T - 6995)]
   const atlas = chat('atlas', atlasRows, { status: 'thinking', foreignTurn: true })
-  const tasks = buildTasks(bots, { maestro: lead, atlas }, T)
+  const tasks = buildAll(bots, { maestro: lead, atlas }, T)
   const oldTask = tasks.find((t) => t.asked.startsWith('Send me the summary'))
   const newTask = tasks.find((t) => t.asked === 'Build a music app')
   assert.equal(oldTask.state, 'done')
   assert.equal(newTask.state, 'working')
   assert.deepEqual(newTask.nodes.map((n) => [n.profile, n.state]), [['maestro', 'waiting'], ['atlas', 'working']])
+})
+
+test('only projects reach the Canvas: a one-to-one hand-off (lights on) is left out, three bots are a project', () => {
+  const T = NOW + 90000
+  const lights = {
+    maestro: chat('maestro', [user('Lights off', T - 60), ...send('sage', 'Turn the lights off.', T - 59, 'x1'), completion('x1', { reply: 'Off.', status: 'settled' }, T - 50), assistant('Lights are off.', T - 49)]),
+    sage: chat('sage', [user('Message from Maestro (@maestro): Turn the lights off.', T - 58, 'internal_notification'), call('l1', 'lights_set', { on: false }, T - 56), result('l1', 'ok', T - 55), assistant('Off.', T - 54)]),
+  }
+  assert.equal(buildTasks(bots, lights, T).length, 0)
+  assert.equal(buildAll(bots, lights, T).length, 1)
+  const team = {
+    maestro: chat('maestro', [user('Plan the launch party', T - 60), ...send('sage', 'Lights plan.', T - 59, 'p1'), ...send('atlas', 'Find venues.', T - 59, 'p2'), assistant('On it.', T - 58)]),
+    sage: chat('sage', [user('Message from Maestro (@maestro): Lights plan.', T - 57, 'internal_notification'), assistant('Done.', T - 50)]),
+    atlas: chat('atlas', [user('Message from Maestro (@maestro): Find venues.', T - 57, 'internal_notification'), assistant('Three venues.', T - 40)]),
+  }
+  assert.equal(buildTasks(bots, team, T).length, 1)
+})
+
+test('one shared task: a follow-up to the same lead joins its task, and a teammate turn whose asker is not loaded is no task', () => {
+  const T = NOW + 95000
+  const round = (n, at) => [user(n === 1 ? 'Review the reimbursements' : 'Again', at), ...send('sage', `Check part ${n}.`, at + 1, `r${n}a`), ...send('atlas', `Check prices ${n}.`, at + 1, `r${n}b`),
+    completion(`r${n}a`, { reply: 'ok', status: 'settled' }, at + 20), completion(`r${n}b`, { reply: 'ok', status: 'settled' }, at + 21), assistant(`Round ${n} done.`, at + 22)]
+  const turnOf = (who, n, at) => [user(`Message from Maestro (@maestro): ${who} ${n}.`, at + 2, 'internal_notification'), assistant('ok', at + 10)]
+  const chats = {
+    maestro: chat('maestro', [...round(1, T - 400), ...round(2, T - 340), ...round(3, T - 100)]),
+    sage: chat('sage', [user('Message from Riff (@riff): Old ask from a chat that is not loaded.', T - 900, 'internal_notification'), call('z', 'web_search', { query: 'x' }, T - 899), assistant('Sent.', T - 890),
+      ...turnOf('Check part', 1, T - 400), ...turnOf('Check part', 2, T - 340), ...turnOf('Check part', 3, T - 100)]),
+    atlas: chat('atlas', [...turnOf('Check prices', 1, T - 400), ...turnOf('Check prices', 2, T - 340), ...turnOf('Check prices', 3, T - 100)]),
+  }
+  const tasks = buildAll(bots, chats, T)
+  // Rounds 1 and 2 are one task (round 2 came 38 s after round 1 ended); round 3 came 200 s later: its own task.
+  assert.deepEqual(tasks.map((t) => t.title).sort(), ['Again', 'Review the reimbursements'])
+  const first = tasks.find((t) => t.title === 'Review the reimbursements')
+  assert.deepEqual(first.nodes.map((n) => n.key), ['maestro', 'maestro>sage', 'maestro>atlas'])
+  assert.equal(first.nodes[1].events.filter((e) => e.kind === 'reply').length, 2)
+  assert.equal(first.state, 'done')
 })
 
 test('task names', () => {
@@ -175,7 +213,7 @@ test('layout: idle bots dock top-left small, working bots big in a tree; any num
   let lead = chat('maestro', [user('Plan the launch party', NOW - 20), ...send('atlas', 'Find venues', NOW - 19, 'v')], { status: 'thinking' })
   const many = Array.from({ length: 40 }, (_, i) => ({ profile: `b${i}`, name: `B${i}` }))
   const all = [...bots, ...many]
-  const tasks = buildTasks(all, { maestro: lead }, NOW)
+  const tasks = buildAll(all, { maestro: lead }, NOW)
   const width = 390
   const lay = layoutCanvas({ width, height: 700, bots: all.map((b) => b.profile), tasks })
   const node = (p) => lay.nodes.find((n) => n.profile === p && n.home)
