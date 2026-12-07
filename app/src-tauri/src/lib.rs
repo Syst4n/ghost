@@ -21,6 +21,8 @@ mod quick_ask;
 mod quick_ask_extras;
 #[cfg(target_os = "macos")]
 mod selection_mac;
+#[cfg(windows)]
+mod selection_windows;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;

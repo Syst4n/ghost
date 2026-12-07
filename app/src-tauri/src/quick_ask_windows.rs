@@ -159,7 +159,7 @@ pub fn capture(path: &std::path::Path) -> Result<crate::quick_ask_extras::Captur
 }
 
 /// The file of the program whose window is in front, or "" when Windows won't say.
-fn foreground_program() -> String {
+pub fn foreground_program() -> String {
     unsafe {
         let window = GetForegroundWindow();
         if window.is_null() {
@@ -204,14 +204,25 @@ pub fn clipboard_png() -> Option<Vec<u8>> {
     clipboard_bytes(named_format("PNG"))
 }
 
-/// Selected text in the app in front: a Mac-only extra so far (Windows would need UI Automation).
-pub fn selected_text() -> Option<String> {
-    None
-}
+// Selected text in the app in front (selection_windows.rs).
+pub use crate::selection_windows::selected_text;
 
-/// Nothing to allow on Windows (selected text isn't read there yet).
+/// Nothing to allow on Windows: selected text is copied, which needs no permission.
 pub fn selection_allowed() -> bool {
     true
 }
 
 pub fn ask_selection_access() {}
+
+/// The process id of the window in front.
+pub fn foreground_pid() -> Option<u32> {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return None;
+        }
+        let mut process = 0u32;
+        GetWindowThreadProcessId(window, &mut process);
+        (process != 0).then_some(process)
+    }
+}
