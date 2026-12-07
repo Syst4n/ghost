@@ -23,6 +23,7 @@ extern "C" {
     fn AXIsProcessTrusted() -> bool;
     fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
     fn AXUIElementCreateSystemWide() -> CFTypeRef;
+    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
     fn AXUIElementCopyAttributeValue(element: CFTypeRef, attribute: CFTypeRef, value: *mut CFTypeRef) -> i32;
     fn AXUIElementSetAttributeValue(element: CFTypeRef, attribute: CFTypeRef, value: CFTypeRef) -> i32;
     fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
@@ -150,13 +151,22 @@ fn read_selection() -> (String, &'static str, Option<String>) {
     if !selection_allowed() {
         return (String::new(), "Accessibility not allowed for Ghost Bot", None);
     }
-    let system = Owned(unsafe { AXUIElementCreateSystemWide() });
-    unsafe { AXUIElementSetMessagingTimeout(system.0, AX_TIMEOUT_S) };
-    let Some(app) = attribute(system.0, c"AXFocusedApplication") else {
-        return (String::new(), "no app in front", None);
+    // The app in front, from AppKit: Chromium apps (Chrome, Claude, Slack...) often don't answer the system-wide
+    // "focused application" question, so it is only the fallback.
+    let pid = match front_pid() {
+        Some(pid) => pid,
+        None => {
+            let system = Owned(unsafe { AXUIElementCreateSystemWide() });
+            unsafe { AXUIElementSetMessagingTimeout(system.0, AX_TIMEOUT_S) };
+            let Some(app) = attribute(system.0, c"AXFocusedApplication") else {
+                return (String::new(), "no app in front", None);
+            };
+            let mut pid = 0;
+            unsafe { AXUIElementGetPid(app.0, &mut pid) };
+            pid
+        }
     };
-    let mut pid = 0;
-    unsafe { AXUIElementGetPid(app.0, &mut pid) };
+    let app = Owned(unsafe { AXUIElementCreateApplication(pid) });
     let bundle = bundle_id(pid);
     if pid as u32 == std::process::id() {
         return (bundle, "Ghost Bot itself is in front", None);
@@ -188,6 +198,25 @@ fn read_selection() -> (String, &'static str, Option<String>) {
 /// Whether ⌘C in this app copies something even with nothing selected.
 pub fn copies_without_selection(bundle: &str) -> bool {
     COPIES_WITHOUT_SELECTION.iter().any(|known| bundle.starts_with(known))
+}
+
+/// The process id of the app in front (the one with the menu bar), if AppKit knows it.
+fn front_pid() -> Option<i32> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    objc2::rc::autoreleasepool(|_| {
+        let class = AnyClass::get(c"NSWorkspace")?;
+        let workspace: *mut AnyObject = unsafe { msg_send![class, sharedWorkspace] };
+        if workspace.is_null() {
+            return None;
+        }
+        let app: *mut AnyObject = unsafe { msg_send![workspace, frontmostApplication] };
+        if app.is_null() {
+            return None;
+        }
+        let pid: i32 = unsafe { msg_send![app, processIdentifier] };
+        (pid > 0).then_some(pid)
+    })
 }
 
 /// The bundle id of the app with this process id ("" if unknown).
