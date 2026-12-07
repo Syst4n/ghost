@@ -154,6 +154,29 @@ pub fn is_snip_program(path: &str) -> bool {
     matches!(name.as_str(), "screenclippinghost.exe" | "snippingtool.exe" | "screensketch.exe")
 }
 
+/// Programs where Ctrl+C must not be sent to read a selection: in a terminal, Ctrl+C with nothing selected stops
+/// the program running there; a code editor copies the whole line. `program`: the path of the program in front.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn copy_is_risky(program: &str) -> bool {
+    const RISKY: [&str; 22] = [
+        "windowsterminal.exe", "wt.exe", "cmd.exe", "conhost.exe", "openconsole.exe", "powershell.exe",
+        "powershell_ise.exe", "pwsh.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe", "putty.exe",
+        "code.exe", "code - insiders.exe", "cursor.exe", "antigravity.exe", "windsurf.exe", "devenv.exe",
+        "sublime_text.exe", "zed.exe", "idea64.exe", "pycharm64.exe",
+    ];
+    let name = program.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    // Unknown program (Windows wouldn't say): don't risk it. JetBrains IDEs all end in 64.exe.
+    name.is_empty() || RISKY.contains(&name.as_str()) || (program.to_ascii_lowercase().contains("jetbrains") && name.ends_with("64.exe"))
+}
+
+/// Selected text as the box takes it: blank is nothing, and a very long selection is cut.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn usable_selection(text: &str) -> Option<String> {
+    const MAX_SELECTED: usize = 20_000;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(MAX_SELECTED).collect())
+}
+
 /// The camera button: put the box away, let you pick part of the screen, then bring the box back with the
 /// picture (`quick-ask-captured`, its path). Returns at once; the capture runs on its own.
 #[tauri::command]
@@ -204,6 +227,19 @@ mod tests {
         assert!(is_snip_program(r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool\SnippingTool.exe"));
         assert!(!is_snip_program(r"C:\Windows\explorer.exe"));
         assert!(!is_snip_program(""));
+    }
+
+    #[test]
+    fn ctrl_c_is_never_sent_to_terminals_or_code_editors() {
+        assert!(copy_is_risky(r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal\WindowsTerminal.exe"));
+        assert!(copy_is_risky(r"C:\Windows\System32\cmd.exe"));
+        assert!(copy_is_risky(r"C:\Program Files\PowerShell\7\pwsh.exe"));
+        assert!(copy_is_risky(r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe"));
+        assert!(copy_is_risky(r"C:\Program Files\JetBrains\WebStorm 2026.3\bin\webstorm64.exe"));
+        assert!(copy_is_risky(""));
+        assert!(!copy_is_risky(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert!(!copy_is_risky(r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"));
+        assert!(!copy_is_risky(r"C:\Users\me\AppData\Local\AnthropicClaude\claude.exe"));
     }
 
     #[test]
