@@ -1,6 +1,9 @@
 //! The text selected in the app in front, read through macOS Accessibility when the Ask shortcut opens the box
 //! (quick_ask.rs), so "select, press ⌥Space, ask" works without right-click › Services.
 //!
+//! Apps that don't tell Accessibility what is selected (web pages in Chrome, Microsoft Word...) get a ⌘C instead:
+//! the clipboard is saved first and put back right after, item for item, so what you had copied stays.
+//!
 //! Needs Ghost Bot (the app itself, ai.groove.bot) allowed in System Settings › Privacy & Security › Accessibility;
 //! without it nothing is read and the box offers to ask for it. Only the selection is read, only at that moment,
 //! never from a password field, and it goes nowhere unless you send the question.
@@ -25,6 +28,13 @@ extern "C" {
     fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
     fn AXUIElementGetPid(element: CFTypeRef, pid: *mut i32) -> i32;
     static kAXTrustedCheckOptionPrompt: CFTypeRef;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventCreateKeyboardEvent(source: CFTypeRef, key: u16, down: bool) -> CFTypeRef;
+    fn CGEventSetFlags(event: CFTypeRef, flags: u64);
+    fn CGEventPost(tap: u32, event: CFTypeRef);
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -53,6 +63,13 @@ const UTF8: u32 = 0x0800_0100;
 const AX_TIMEOUT_S: f32 = 0.15;
 /// The most selected text taken (a whole selected document is cut here).
 pub const MAX_SELECTED: usize = 20_000;
+/// The C key, ⌘, and the tap a keystroke is posted to (as if typed).
+const KEY_C: u16 = 8;
+const FLAG_COMMAND: u64 = 0x0010_0000;
+const HID_TAP: u32 = 0;
+/// How long a ⌘C may take to reach the clipboard, and how often to look.
+const COPY_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+const COPY_POLL: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// A CoreFoundation object released when dropped.
 struct Owned(CFTypeRef);
@@ -125,13 +142,47 @@ pub fn selected_text() -> Option<String> {
     // Electron apps (Slack, VS Code, Discord...) only describe their text once asked to; others ignore this.
     let manual = cf_string(c"AXManualAccessibility");
     unsafe { AXUIElementSetAttributeValue(app.0, manual.0, kCFBooleanTrue) };
-    let focused = attribute(app.0, c"AXFocusedUIElement")?;
+    let Some(focused) = attribute(app.0, c"AXFocusedUIElement") else { return copied_selection() };
     let secure = attribute(focused.0, c"AXSubrole").and_then(|role| rust_string(&role));
     if secure.as_deref() == Some("AXSecureTextField") {
         return None;
     }
-    let text = attribute(focused.0, c"AXSelectedText").and_then(|text| rust_string(&text))?;
-    usable(&text)
+    match attribute(focused.0, c"AXSelectedText").and_then(|text| rust_string(&text)) {
+        // The app answered: an empty answer means nothing is selected.
+        Some(text) => usable(&text),
+        // It doesn't say (a Chrome page, Word): ask it to copy.
+        None => copied_selection(),
+    }
+}
+
+/// Press ⌘C in the app in front and read what it copied, then put the clipboard back as it was. Nothing when the
+/// app copies nothing (no selection) within COPY_WAIT.
+fn copied_selection() -> Option<String> {
+    use crate::quick_ask::platform::{clipboard_count, clipboard_restore, clipboard_snapshot, clipboard_text};
+    let before = clipboard_count();
+    let saved = clipboard_snapshot();
+    unsafe {
+        for down in [true, false] {
+            let key = Owned(CGEventCreateKeyboardEvent(std::ptr::null(), KEY_C, down));
+            if key.0.is_null() {
+                return None;
+            }
+            // Only ⌘: the Ask shortcut's own keys (⌥, Space) may still be held.
+            CGEventSetFlags(key.0, FLAG_COMMAND);
+            CGEventPost(HID_TAP, key.0);
+        }
+    }
+    let started = std::time::Instant::now();
+    while clipboard_count() == before && started.elapsed() < COPY_WAIT {
+        std::thread::sleep(COPY_POLL);
+    }
+    if clipboard_count() == before {
+        return None;
+    }
+    let text = clipboard_text();
+    clipboard_restore(&saved);
+    crate::quick_ask_extras::own_clipboard_changes(clipboard_count());
+    text.as_deref().and_then(usable)
 }
 
 /// Selected text as the box takes it: blank is nothing, and a very long selection is cut.

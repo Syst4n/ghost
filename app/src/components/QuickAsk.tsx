@@ -130,6 +130,24 @@ export function QuickAsk() {
     return () => window.removeEventListener('keydown', onKey)
   }, [voice.status])
 
+  // After sending, the field is disabled until the send is done; give it the keyboard back once it isn't (a focus
+  // asked for while it was still disabled was lost, and Esc then did nothing).
+  useEffect(() => { if (!busy) field.current?.focus() }, [busy])
+
+  // Esc closes the box even when nothing in it has the keyboard (after an answer came in, say). While recording,
+  // Esc only throws the recording away (the listener below).
+  const recordingNow = useRef(false)
+  recordingNow.current = listening
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || recordingNow.current || box.current?.contains(e.target as Node)) return
+      e.preventDefault()
+      void invoke('quick_ask_hide')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // The window follows the box's height.
   useEffect(() => {
     const el = box.current
