@@ -243,7 +243,8 @@ export function itemsFromHistory(messages: any[]): Item[] {
       const marker = (l?: string) => !!l && /^\s*[[<].*[\]>]\s*$/.test(l)
       if (lines.length > 2 && marker(lines[0]) && marker(lines[lines.length - 1])) lines.splice(lines.length - 1, 1), lines.splice(0, 1)
       const said = lines.join('\n').trim()
-      if (said) items.push({ id: uid('u'), kind: 'user', text: said, steered: true, ts })
+      // No label from history: "Added to the answer in progress" only shows while that answer runs.
+      if (said) items.push({ id: uid('u'), kind: 'user', text: said, ts, fromSteer: true } as UserItem)
       continue
     }
     if (row.role === 'user' && row.display_kind) {
@@ -305,7 +306,33 @@ export function itemsFromHistory(messages: any[]): Item[] {
         row.name === 'message_agent' ? text : row.content, false)
     }
   }
-  return stabilize(items)
+  return stabilize(withoutRepeatedSteers(items))
+}
+
+/** A message added to a running answer can also come back as its own turn (Hermes hands an unread steer
+ *  over as the next message). Show it once: keep the later copy, the one the bot answered. */
+function withoutRepeatedSteers(items: Item[]): Item[] {
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim()
+  const drop = new Set<Item>()
+  items.forEach((it, i) => {
+    if (it.kind !== 'user' || !(it as any).fromSteer) return
+    const text = norm(it.text)
+    if (text && items.slice(i + 1).some((later) => later.kind === 'user' && !(later as any).fromSteer && norm(later.text) === text)) drop.add(it)
+  })
+  for (const it of items) if (it.kind === 'user') delete (it as any).fromSteer
+  return drop.size ? items.filter((it) => !drop.has(it)) : items
+}
+
+/** An older page of the transcript placed above what is loaded. The loaded part opened with its own time line;
+ *  it goes when the page's last message is close in time, as it would in one whole transcript. */
+export function prependPage(page: Item[], current: Item[]): Item[] {
+  if (!page.length) return current
+  const lastTs = [...page].reverse().find((i) => i.ts !== undefined)?.ts
+  const head = current[0]
+  const rest = head?.kind === 'meta' && head.variant === 'time' && lastTs !== undefined && head.ts !== undefined && head.ts - lastTs <= TIME_GAP_S
+    ? current.slice(1) : current
+  const ids = new Set(rest.map((i) => i.id))
+  return [...page.map((i) => (ids.has(i.id) ? { ...i, id: `${i.id}-o` } : i)) as Item[], ...rest]
 }
 
 /** Put back the bot's step messages ("Got them, I'm making the PDF now...") that Hermes leaves out of the
@@ -375,7 +402,7 @@ export function reconcile(current: Item[], fresh: Item[]): Item[] {
   })
   const now = Date.now() / 1000
   for (const it of current) {
-    if (it.kind !== 'user' || used.has(it) || (!it.pending && (!it.ts || now - it.ts >= 600))) continue
+    if (it.kind !== 'user' || used.has(it) || (!it.pending && !it.steerSent && (!it.ts || now - it.ts >= 600))) continue
     const after = merged.findIndex((row) => (
       (it.ts !== undefined && row.ts !== undefined && row.ts > it.ts) ||
       (row.kind === 'assistant' && row.streaming)
@@ -695,6 +722,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         next.items.push({ id: uid('e'), kind: 'error', text: humanError(p.error ?? p.error_surface?.message ?? p.warning ?? 'The turn failed') })
       }
       closeSegment()
+      // The answer ended: "Added to the answer in progress" goes.
+      next.items = next.items.map((i) => (i.kind === 'user' && i.steered ? { ...i, steered: false } : i))
       next.items = next.items.map((i) => (i.kind === 'computer' && i.status === 'working' ? { ...i, status: 'done' } : i))
       next.items = next.items.map((i) => (i.kind === 'tool' && i.status === 'running' ? { ...i, status: 'done' } : i))
       // Stamp the real model (Hermes usage event) and thinking level (the hub) onto this turn's answer bubbles,
@@ -944,14 +973,38 @@ export async function steerTurn(
 ): Promise<'redirected' | 'queued' | null> {
   if (!chat.sessionId || typeof chat.generation !== 'number') return null
   try {
-    // While it is writing, redirect: Hermes stops the reply in progress and continues with the new message.
-    // While a tool runs, steer: the message reaches the model with the tool's result.
-    const res = await call(chat.status === 'streaming' ? 'session.redirect' : 'session.steer',
+    // Always redirect. While the model is thinking or writing, Hermes cancels that one request and goes on
+    // with the message as a real user message in the same turn. While a tool runs, Hermes turns it into a
+    // steer that reaches the model with the tool's result. Otherwise it answers "rejected" and the caller
+    // sends it as the next message. (session.steer while the model was thinking only buffered the text:
+    // with no tool call after it, the answer ended without reading it and the message was lost.)
+    const res = await call('session.redirect',
       { session_id: chat.sessionId, text, execution_generation: chat.generation }, 15)
     return res?.status === 'redirected' || res?.status === 'queued' ? res.status : null
   } catch {
     return null
   }
+}
+
+/** Messages this device added to an answer that has ended, which the PC's transcript still doesn't have
+ *  (reconcile swaps a matched item for the transcript's copy, which carries no steerSent). */
+export function lostSteers(chat?: ChatState): UserItem[] {
+  if (!chat || chat.status !== 'idle') return []
+  return chat.items.filter((i): i is UserItem => i.kind === 'user' && !!i.steerSent && !inTranscript(chat, i))
+}
+
+/** Hermes joins two corrections sent during one answer into one message, so a sent message also counts
+ *  as delivered when a stored message of the owner's contains it. */
+function inTranscript(chat: ChatState, item: UserItem): boolean {
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim()
+  const text = norm(item.text)
+  return !!text && chat.items.some((i) => i !== item && i.kind === 'user' && !i.steerSent && norm(i.text).includes(text))
+}
+
+/** Drop this device's copies of added messages that the transcript already shows (inside a joined one). */
+export function withoutDeliveredSteers(chat: ChatState): ChatState {
+  const extra = chat.items.filter((i) => i.kind === 'user' && i.steerSent && inTranscript(chat, i))
+  return extra.length ? { ...chat, items: chat.items.filter((i) => !extra.includes(i)) } : chat
 }
 
 /** After a redirect, the cut reply stays as it is and the new answer starts in its own bubble

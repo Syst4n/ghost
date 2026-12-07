@@ -3,7 +3,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Clock, FileText, Plug, Search, Settings, Sparkles, X } from 'lucide-react'
 import { describeWhen } from '../lib/routines'
-import { useGroove } from '../lib/store'
+import { loadOlderHistory, useGroove } from '../lib/store'
 import { plain, previewOf } from '../lib/chat'
 import { Avatar } from './Avatar'
 import { hub } from '../lib/hub'
@@ -100,6 +100,13 @@ export function SearchPalette() {
       setFilesLoading(false)
     }
   }, [open, phone, shouldLoadFiles, visible, searchProfile])
+
+  // Chats load in pages: a message search brings in the rest of each open chat once, so older messages match too.
+  const searching = term.length >= 2
+  useEffect(() => {
+    if (!open || !searching) return
+    for (const b of visible) if (!searchProfile || b.profile === searchProfile) void loadOlderHistory(b.profile, true)
+  }, [open, searching, visible, searchProfile])
 
   const groups = useMemo(() => {
     const botHits: Hit[] = visible

@@ -6,7 +6,8 @@ import { ChatReads, latestReply } from '@shared/lib/chatReads'
  */
 import { create } from 'zustand'
 import { AppState } from 'react-native'
-import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
+import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from '@shared/lib/historyPages'
+import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
 import { createLibraryLoader } from '@shared/lib/library'
 import { warmProfiles } from '@shared/lib/startup'
 import type { Attachment, Bot, ChatState, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef } from '@shared/types'
@@ -227,7 +228,7 @@ export const useGroove = create<State>()((set, get) => ({
       if (!steered) return queue()
       patch(profile, (c) => {
         const base = steered === 'redirected' ? endLiveBubble(c) : c
-        return { ...base, items: base.items.map((i) => (i.id === item.id ? { ...i, pending: false, steered: true } : i)) as Item[] }
+        return { ...base, items: base.items.map((i) => (i.id === item.id ? { ...i, pending: false, steered: true, steerSent: true } : i)) as Item[] }
       })
     })
   },
@@ -375,7 +376,8 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
     const listed = await hub.call(profile, 'session.list', { title: 'Bot Chat', include_hidden: true }, 30)
     let stored: string | undefined = listed?.sessions?.[0]?.id
     if (!stored) stored = (await hub.call(profile, 'session.create', { title: 'Bot Chat', hidden: true, follow_profile_config: true }, 60))?.stored_session_id
-    const snap = await hub.call(profile, 'session.resume', { session_id: stored }, 60)
+    // Only the newest turns come from the PC; older pages load as the reader scrolls up (lib/historyPages).
+    const snap = await resumeTail((m, p, t) => hub.call(profile, m, p, t), stored!, existing?.loaded ? existing.rawRows : undefined)
     const history = itemsFromHistory(snap?.messages ?? [])
     const first = history.find((item) => item.ts !== undefined)?.ts
     const steps = first === undefined ? [] : await hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${first - 5}`)
@@ -393,7 +395,7 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
     patch(profile, (c) => {
       const merged = reconcile(c.items, items)
       return restorePrompts({
-        ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true,
+        ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true, ...pagingOf(snap),
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
         thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
@@ -405,6 +407,40 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
   } catch (e) {
     patch(profile, (c) => ({ ...c, status: 'idle', banner: { kind: 'offline', text: explain(e, profile) } }))
   }
+}
+
+/** The page of the chat before what is loaded, put on top. `all` loads everything left (Find in Chat). */
+export async function loadOlderHistory(profile: string, all = false): Promise<void> {
+  const chat = useGroove.getState().chats[profile]
+  if (!chat?.loaded || !chat.older || chat.loadingOlder) return
+  patch(profile, (c) => ({ ...c, loadingOlder: true }))
+  try {
+    const steps = (since: number) => hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${since}`).then((d) => d.interim ?? [])
+    const got = await withOlderPage((m, p, t) => hub.call(profile, m, p, t), steps, chat, all ? 1_000_000 : undefined)
+    patch(profile, (c) => (got ? applyOlderPage(c, got) : { ...c, loadingOlder: false }))
+  } catch {
+    patch(profile, (c) => ({ ...c, loadingOlder: false }))
+  }
+}
+
+/** A message added to an answer must reach the bot. A few seconds after the answer ends (time for Hermes to
+ *  start a turn of its own with it), reload the transcript; anything still missing is sent as a normal message. */
+const steerChecks = new Map<string, ReturnType<typeof setTimeout>>()
+function checkSteers(profile: string) {
+  clearTimeout(steerChecks.get(profile))
+  if (!lostSteers(useGroove.getState().chats[profile]).length) return
+  steerChecks.set(profile, setTimeout(async () => {
+    steerChecks.delete(profile)
+    if (!lostSteers(useGroove.getState().chats[profile]).length) return
+    await loadChat(profile, true)
+    patch(profile, (c) => withoutDeliveredSteers(c))
+    const lost = lostSteers(useGroove.getState().chats[profile])
+    if (!lost.length) return
+    const ids = new Set(lost.map((i) => i.id))
+    patch(profile, (c) => ({ ...c, items: c.items.map((i) => (ids.has(i.id) && i.kind === 'user' ? { ...i, steerSent: false, steered: false, pending: true } : i)) as Item[] }))
+    queued.set(profile, [...(queued.get(profile) ?? []), ...lost.map((item) => ({ text: item.text, item }))])
+    scheduleSend(profile)
+  }, 4000))
 }
 
 function scheduleSend(profile: string) {
@@ -575,6 +611,7 @@ function handleMessage(msg: HubMessage) {
   useGroove.setState({ chats: { ...useGroove.getState().chats, [profile]: after } })
   if (ev.type === 'message.complete') {
     scheduleSend(profile)
+    checkSteers(profile)
     const text = previewOf(after)
     if (text) useGroove.setState({ bots: useGroove.getState().bots.map((b) => (b.profile === profile ? { ...b, preview: text.slice(0, 120), lastActive: Date.now() / 1000 } : b)) })
     patch(profile, (c) => ({ ...c, foreignTurn: false }))
