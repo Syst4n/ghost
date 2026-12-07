@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs every Ghost Bot check in one go: the hub's tests, the app's tests and its type check.
-# Usage: scripts/test.sh [--rust]   (--rust also runs `cargo check` on the desktop shell)
+# Usage: scripts/test.sh [--rust]   (--rust also runs `cargo check` and `cargo test` on the desktop shell)
 # Exits non-zero if anything failed, and lists what failed at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,6 +35,7 @@ run "app type check" bash -c "cd '$ROOT/app' && npx tsc --noEmit"
 if [ "${1:-}" = "--rust" ]; then
   echo "Desktop shell"
   run "cargo check" bash -c "cd '$ROOT/app/src-tauri' && cargo check --quiet"
+  run "cargo test" bash -c "cd '$ROOT/app/src-tauri' && cargo test --quiet --lib"
 fi
 
 if [ ${#FAILED[@]} -gt 0 ]; then echo; echo "${#FAILED[@]} failed: ${FAILED[*]}"; exit 1; fi

@@ -391,9 +391,25 @@ def takeover_until(profile: str) -> float:
     return until if until > time.time() else 0.0
 
 
-def _hermes_home(profile: str) -> Path:
+def _hermes_root() -> Path:
+    """The Hermes install the hub runs on (config.HERMES_HOME; this file can't import it, see the top).
+
+    Hermes runs this hook inside a bot, where HERMES_HOME is that bot's folder (<root>/profiles/<bot>):
+    step up to the install, as Hermes itself does. Without HERMES_HOME, Hermes' default for the OS.
+    """
+    explicit = os.environ.get("GROOVE_HERMES_ROOT", "").strip()
+    if explicit:
+        return Path(explicit)
+    home = os.environ.get("HERMES_HOME", "").strip()
+    if home:
+        path = Path(home).expanduser()
+        return path.parent.parent if path.parent.name == "profiles" else path
     local = os.environ.get("LOCALAPPDATA")
-    root = Path(os.environ.get("GROOVE_HERMES_ROOT") or (Path(local) / "hermes" if local else Path.home() / ".hermes"))
+    return Path(local) / "hermes" if local else Path.home() / ".hermes"
+
+
+def _hermes_home(profile: str) -> Path:
+    root = _hermes_root()
     return root if profile in ("", "default") else root / "profiles" / profile
 
 
