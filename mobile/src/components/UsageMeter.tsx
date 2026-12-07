@@ -1,0 +1,66 @@
+/** The ChatGPT plan meter at the top of Home: a glass capsule with one slim bar per allowance window (Session,
+ *  Weekly) and the fullest one's percent. Opens Usage and costs. Hidden when the plan's numbers aren't known.
+ *  Same logic as the PC's sidebar meter (@shared/lib/usage usageMeter). */
+import { useEffect, useState } from 'react'
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { subscriptionPath, usageMeter, USAGE_REFRESH_MS, type Subscription, type UsageTone } from '@shared/lib/usage'
+import { hub } from '../lib/hub'
+import { useGroove } from '../lib/store'
+import { haptic } from '../lib/haptics'
+import { size, useColors, themedStyles } from '../theme'
+import { Glass } from './Glass'
+
+export function UsageMeter() {
+  const conn = useGroove((s) => s.conn)
+  const colors = useColors()
+  const s = useStyles()
+  const [subscription, setSubscription] = useState<Subscription>()
+  const live = conn === 'open' || conn === 'demo'
+  useEffect(() => {
+    if (!live) return
+    let active = true
+    let loading = false
+    const refresh = async () => {
+      if (loading || AppState.currentState !== 'active') return
+      loading = true
+      const value = await hub.rest<Subscription>(subscriptionPath).catch(() => undefined)
+      if (active) setSubscription(value)
+      loading = false
+    }
+    void refresh()
+    const timer = setInterval(refresh, USAGE_REFRESH_MS)
+    const app = AppState.addEventListener('change', (state) => { if (state === 'active') void refresh() })
+    return () => { active = false; clearInterval(timer); app.remove() }
+  }, [live])
+  const meter = usageMeter(live ? subscription : undefined)
+  if (!meter) return null
+  const fill = (tone: UsageTone) => (tone === 'full' ? colors.danger : tone === 'high' ? colors.warn : colors.text)
+  return (
+    <Pressable onPress={() => { haptic('selection'); router.push('/usage') }} accessibilityRole="button"
+      accessibilityLabel={`Usage and costs. ${meter.label}`} hitSlop={4}
+      style={({ pressed }) => pressed && { transform: [{ scale: 0.96 }] }}>
+      <Glass interactive style={s.capsule}>
+        <View style={s.bars}>
+          {meter.windows.map((w) => (
+            <View key={w.label} style={[s.track, { backgroundColor: colors.text2 + '38' }]}>
+              <View style={[s.fill, { width: `${Math.max(w.percent, 4)}%`, backgroundColor: fill(w.tone) }]} />
+            </View>
+          ))}
+        </View>
+        <Text style={[s.num, { color: meter.tone === 'ok' ? colors.text : fill(meter.tone) }]}>{meter.percent}%</Text>
+      </Glass>
+    </Pressable>
+  )
+}
+
+const useStyles = themedStyles(() => StyleSheet.create({
+  capsule: {
+    height: size.button, borderRadius: size.button / 2, paddingLeft: 14, paddingRight: 16,
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+  },
+  bars: { width: 42, gap: 4 },
+  track: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  fill: { height: 4, borderRadius: 2 },
+  num: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+}))
