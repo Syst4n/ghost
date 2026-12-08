@@ -3,13 +3,18 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.6'
+export const APP_VERSION = '0.3.7'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.7', date: '8 Dec 2026', notes: [
+      'Windows: Alt+Space picks up the selected text every time, not every other time.',
+    ],
+  },
   {
     version: '0.3.6', date: '8 Dec 2026', notes: [
       'Ghost Bot updates in three steps: Download, Install and rebuild, Send to iPhone.',
