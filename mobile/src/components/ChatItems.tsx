@@ -17,7 +17,7 @@ import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { DocIcon } from './DocIcon'
-import { PageCard, RichCards } from './RichCards'
+import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
 import { cardSnippet, splitCards, type RichCard } from '@shared/lib/cards'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '@shared/lib/uploadTypes'
@@ -336,11 +336,20 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
         )
       })}
       {/* Cards answer like messages: swipe one to reply to just that card (Owner, 2026-11-21 and 2026-12-04). */}
-      {!mine && !streaming && cards.map((c, i) => (
-        <SwipeToReply key={`card-${i}`} inline mine={false} onReply={() => { haptic('selection'); reply(cardSnippet([c])) }}>
-          <RichCards cards={[c]} />
-        </SwipeToReply>
-      ))}
+      {!mine && !streaming && cards.map((c, i) => {
+        // A reply's products sit together in one sideways row (ChatGPT style), where the first product was;
+        // long-press a product to reply to it, since a sideways swipe scrolls the row.
+        if (c.kind === 'product') {
+          if (cards.findIndex((x) => x.kind === 'product') !== i) return null
+          const products = cards.filter((x): x is Extract<RichCard, { kind: 'product' }> => x.kind === 'product')
+          return <ProductCarousel key={`card-${i}`} cards={products} onReply={(p) => reply(cardSnippet([p]))} />
+        }
+        return (
+          <SwipeToReply key={`card-${i}`} inline mine={false} onReply={() => { haptic('selection'); reply(cardSnippet([c])) }}>
+            <RichCards cards={[c]} />
+          </SwipeToReply>
+        )
+      })}
       {!mine && !streaming && draft && (
         <SwipeToReply inline mine={false} onReply={() => { haptic('selection'); reply(`✏️ Draft${draft.to ? ` to ${draft.to}` : ''}: ${draft.text.slice(0, 80)}`) }}>
           <DraftCard profile={profile} itemId={item.id} draft={draft} />

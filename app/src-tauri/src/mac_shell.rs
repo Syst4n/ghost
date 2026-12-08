@@ -166,8 +166,14 @@ pub fn update_mac_shell(app: AppHandle, bots: Vec<BotEntry>, unread: u32) -> Res
     let names: Vec<(String, String)> = bots.iter().map(|b| (b.profile.clone(), b.name.clone())).collect();
     // The Ask box keeps its own list, with pictures, so a new picture doesn't rebuild the menu bar.
     crate::quick_ask::set_bots(
+        &app,
         bots.iter()
-            .map(|b| crate::quick_ask::BotName { profile: b.profile.clone(), name: b.name.clone(), picture: b.picture.clone() })
+            .map(|b| crate::quick_ask::BotName {
+                profile: b.profile.clone(),
+                name: b.name.clone(),
+                picture: b.picture.clone(),
+                working: b.working,
+            })
             .collect(),
     );
     let rebuild = MENU_BOTS.lock().map(|mut last| {

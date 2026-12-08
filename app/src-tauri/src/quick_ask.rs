@@ -75,14 +75,31 @@ pub struct BotName {
     pub name: String,
     #[serde(default)]
     pub picture: String,
+    /// A turn is running: the box shows a busy dot on the picture.
+    #[serde(default)]
+    pub working: bool,
 }
 
 /// The bots the page last told the shell about (update_mac_shell), in roster order.
 static BOTS: Mutex<Vec<BotName>> = Mutex::new(Vec::new());
 
-pub fn set_bots(bots: Vec<BotName>) {
-    if let Ok(mut known) = BOTS.lock() {
-        *known = bots;
+/// Keep the page's latest list; true when it differs from the one before.
+fn replace_bots(bots: Vec<BotName>) -> bool {
+    BOTS.lock()
+        .map(|mut known| {
+            let changed = *known != bots;
+            if changed {
+                *known = bots;
+            }
+            changed
+        })
+        .unwrap_or(false)
+}
+
+/// The page's bots; an open box hears of a change at once (`quick-ask-bots`), so its busy dots stay current.
+pub fn set_bots(app: &AppHandle, bots: Vec<BotName>) {
+    if replace_bots(bots) {
+        let _ = app.emit_to(WINDOW, "quick-ask-bots", bot_names());
     }
 }
 
@@ -559,7 +576,16 @@ mod tests {
     }
 
     fn bot(profile: &str) -> BotName {
-        BotName { profile: profile.into(), name: profile.into(), picture: String::new() }
+        BotName { profile: profile.into(), name: profile.into(), picture: String::new(), working: false }
+    }
+
+    #[test]
+    fn the_box_hears_only_of_real_changes() {
+        assert!(replace_bots(vec![bot("ghost"), bot("pace")]));
+        assert!(!replace_bots(vec![bot("ghost"), bot("pace")]));
+        let busy = BotName { working: true, ..bot("pace") };
+        assert!(replace_bots(vec![bot("ghost"), busy.clone()]));
+        assert_eq!(bot_names()[1], busy);
     }
 
     #[test]
