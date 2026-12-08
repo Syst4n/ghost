@@ -1,4 +1,4 @@
-import { answerSoFar, botByNumber, leadingMention, matchBots, mentionQuery, withCopied, withSelection, addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
+import { answerSoFar, botByNumber, isWorking, leadingMention, matchBots, mentionQuery, withCopied, withSelection, addFiles, fileName, fileTarget, joinSpoken, MAX_BOX_FILES, pickBot, shortcutLabel } from '../src/lib/quickAsk.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -99,3 +99,8 @@ test('selected text goes under the question as a quote', () => {
   assert.equal(withSelection('Blank', '  \n '), 'Blank')
 })
 
+
+test('a bot counts as working only while a turn runs', () => {
+  for (const status of ['sending', 'thinking', 'streaming', 'stopping']) assert.equal(isWorking(status), true)
+  for (const status of ['idle', 'opening', undefined]) assert.equal(isWorking(status), false)
+})

@@ -12,6 +12,7 @@
  *   selection_mac.rs; needs Accessibility, which the box offers to ask for).
  * - The mic records a question instead; holding the shortcut does too, and letting go sends it.
  * - "@name" at the start, or ⌘1-9 (Ctrl+1-9), picks the bot.
+ * - A bot that is working (a turn running, whoever started it) has a busy dot and a turning ring on its picture.
  *
  * It is a slim bar that grows upward (quick_ask_fit keeps its bottom edge where it is).
  */
@@ -200,6 +201,9 @@ export function QuickAsk() {
   // The camera button's picture, and anything that went wrong with it.
   useShellEvent<string>('quick-ask-captured', (path) => { setFiles((now) => addFiles(now, [path])); focusField() })
   useShellEvent<string>('quick-ask-error', (why) => setError(why))
+
+  // A bot starts or finishes a turn while the box is up: its busy dot follows.
+  useShellEvent<QuickBot[]>('quick-ask-bots', (next) => { if (next.length) setBots(next) })
 
   // The answer, streaming in from the main window.
   useShellEvent<BoxAnswer>('quick-ask-answer', (next) => setAnswer((now) => (now && now.profile === next.profile ? next : now)))

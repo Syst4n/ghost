@@ -3,7 +3,11 @@
  * window (lib/macShell.ts). No imports, so the tests can load this file on its own.
  */
 
-export interface QuickBot { profile: string; name: string; picture?: string }
+export interface QuickBot { profile: string; name: string; picture?: string; working?: boolean }
+
+/** A chat's turn is running (the box's busy dot, the menu bar's "working"); opening a chat is not work. */
+const WORKING = new Set(['sending', 'thinking', 'streaming', 'stopping'])
+export const isWorking = (status: string | undefined): boolean => Boolean(status && WORKING.has(status))
 
 /** The bot the Ask box offers: the one already picked, else the one asked last, else the first. */
 export function pickBot(bots: QuickBot[], current: string, last: string | null): string {
