@@ -3,13 +3,19 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.4'
+export const APP_VERSION = '0.3.5'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.5', date: '8 Dec 2026', notes: [
+      'iPhone: the loading logo stays until Home is ready, so the main bot\'s picture and chat are there when it opens.',
+      'iPhone: starts faster (the Libraries load after the chats) and bots\' pictures show at once.',
+    ],
+  },
   {
     version: '0.3.4', date: '8 Dec 2026', notes: [
       'Product cards sit side by side in a row you can swipe, like ChatGPT\'s (PC, Mac, web and iPhone).',
