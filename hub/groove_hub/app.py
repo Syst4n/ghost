@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, history_pages
+from . import agent_bridge, approvals, history_pages
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
                      load_seed, profile_home)
@@ -4922,6 +4922,42 @@ async def _notify_roster() -> list[dict]:
 NOTIFIER = notify.Notifier(HUB, link, _notify_roster)
 
 
+async def _approval_alert(profile: str, entry: dict) -> None:
+    team = await _notify_roster()
+    name = next((r["name"] for r in team if r.get("profile") == profile), profile)
+    await NOTIFIER.alert_approval(profile, name, entry)
+
+
+APPROVALS = approvals.Approvals(HUB, link, _approval_alert, action_guard.audit)
+
+
+@guard
+async def approvals_view(request: Request) -> Response:
+    """The bots' actions waiting for Owner's OK, oldest first (approvals.py)."""
+    return JSONResponse({"approvals": APPROVALS.listing()})
+
+
+@guard
+async def approval_answer_view(request: Request) -> Response:
+    """Owner's answer to one waiting action: {id, choice: once | deny}."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Send {id, choice}."}, status_code=400)
+    try:
+        result = await APPROVALS.answer(str(body.get("id") or ""), str(body.get("choice") or ""))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except LookupError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=410)
+    except Exception as exc:  # noqa: BLE001 - the bot's connection is down: say so, the card stays
+        log.warning("approval answer not delivered: %s", exc)
+        return JSONResponse({"error": "The bot could not be reached. Try again in a moment."}, status_code=503)
+    return JSONResponse({"ok": True, **result})
+
+
 @guard
 async def notify_view(request: Request) -> Response:
     data = NOTIFIER.store.data
@@ -5298,6 +5334,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await ws.send_text('{"type":"pong"}')
                 return
             if msg.get("type") == "reply":  # answer to a server -> client request
+                if APPROVALS.owns_reply(msg.get("profile") or "default", msg.get("frame") or {}):
+                    return  # an older app declining an approval the hub holds: the card stays up
                 await link(msg.get("profile")).reply(msg["frame"])
                 # Other phones and windows close the same card. Only the id goes out, never the answer.
                 frame_id = (msg.get("frame") or {}).get("id")
@@ -5358,6 +5396,8 @@ async def lifespan(_app):
     HUB.watchers.append(lambda profile, event: event.get("type") == "message.complete" and NOTIFIER.nudge(profile))
     NOTIFIER.start()
 
+    HUB.request_watchers.append(APPROVALS.on_request)
+    HUB.watchers.append(APPROVALS.on_event)
     HUB.watchers.append(_watch_replies)
     HUB.watchers.append(_watch_local)
     HUB.watchers.append(_watch_pages)
@@ -5588,6 +5628,8 @@ Route("/api/interim", interim_view),
             Route("/api/owner-facts", owner_facts_view, methods=["GET", "POST"]),
             Route("/api/owner-profile", owner_profile_view, methods=["GET", "POST"]),
             Route("/api/approval-rules", approval_rules_view, methods=["GET", "POST"]),
+            Route("/api/approvals", approvals_view, methods=["GET"]),
+            Route("/api/approvals/answer", approval_answer_view, methods=["POST"]),
             Route("/api/vault", vault_view, methods=["GET", "POST"]),
             Route("/api/vault/item", vault_item, methods=["POST"]),
             Route("/api/vault/item/delete", vault_item, methods=["POST"]),

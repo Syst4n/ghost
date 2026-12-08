@@ -173,12 +173,25 @@ def register_windows_app(icon: Path | None) -> None:
                    capture_output=True, creationflags=flags)
 
 
-def windows_toast(profile: str, title: str, body: str, image: Path | None) -> tuple[int, str]:
+APPROVE_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def approve_link(approval_id: str, choice: str) -> str:
+    """A notification button's answer to a waiting approval (lib.rs `approval_from_url` reads it)."""
+    return f"groovebot://approve/{approval_id}?choice={choice}"
+
+
+def windows_toast(profile: str, title: str, body: str, image: Path | None, approve: str = "") -> tuple[int, str]:
     launch = f"groovebot://open/{profile}"
     picture = (f'<image placement="appLogoOverride" hint-crop="circle" src="{_xml(image.as_uri())}"/>'
                if image and image.is_file() else "")
+    # A bot waiting for Owner's OK: Approve and Deny buttons on the toast itself.
+    buttons = ("<actions>"
+               f'<action content="Approve" arguments="{_xml(approve_link(approve, "once"))}" activationType="protocol"/>'
+               f'<action content="Deny" arguments="{_xml(approve_link(approve, "deny"))}" activationType="protocol"/>'
+               "</actions>") if approve and APPROVE_ID.match(approve) else ""
     xml = (f'<toast launch="{_xml(launch)}" activationType="protocol"><visual><binding template="ToastGeneric">'
-           f"<text>{_xml(title)}</text><text>{_xml(body)}</text>{picture}</binding></visual>"
+           f"<text>{_xml(title)}</text><text>{_xml(body)}</text>{picture}</binding></visual>{buttons}"
            '<audio src="ms-winsoundevent:Notification.IM"/></toast>')
     script = (
         "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null\n"
@@ -186,7 +199,7 @@ def windows_toast(profile: str, title: str, body: str, image: Path | None) -> tu
         "$doc = New-Object Windows.Data.Xml.Dom.XmlDocument\n"
         f"$doc.LoadXml(@'\n{xml}\n'@)\n"
         "$toast = New-Object Windows.UI.Notifications.ToastNotification $doc\n"
-        f"$toast.Tag = '{re.sub(r'[^A-Za-z0-9_-]', '', profile)[:60]}'\n"
+        f"$toast.Tag = '{re.sub(r'[^A-Za-z0-9_-]', '', approve or profile)[:60]}'\n"
         "$toast.Group = 'groove'\n"
         f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{AUMID}').Show($toast)\n"
     )
@@ -215,14 +228,15 @@ def icon_for(profile: str) -> Path | None:
 DESKTOP = "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else ""
 
 
-async def desktop_notify(profile: str, title: str, body: str) -> tuple[int, str]:
-    """Show the bot's message as this computer's own notification, with the bot's picture."""
+async def desktop_notify(profile: str, title: str, body: str, approve: str = "") -> tuple[int, str]:
+    """Show the bot's message as this computer's own notification, with the bot's picture. `approve` is a waiting
+    approval's id: the notification then carries Approve and Deny buttons."""
     image = await asyncio.to_thread(icon_for, profile)
     if DESKTOP == "windows":
-        return await asyncio.to_thread(windows_toast, profile, title, body, image)
+        return await asyncio.to_thread(windows_toast, profile, title, body, image, approve)
     if DESKTOP == "mac":
         from . import mac_notify
-        return await asyncio.to_thread(mac_notify.show, profile, title, body, image)
+        return await asyncio.to_thread(mac_notify.show, profile, title, body, image, approve=approve)
     return 1, "no desktop notifications on this system"
 
 
@@ -510,6 +524,27 @@ class Notifier:
         _write_log(self.log)
         log.info("notify %s: %s -> %s | active=%r presence=%s", profile, body[:60], ", ".join(record["sent"]) or "none",
                  self._active_device(), json.dumps(record["presence"], ensure_ascii=False))
+
+    async def alert_approval(self, profile: str, name: str, entry: dict) -> None:
+        """A bot waits for Owner's OK (approvals.py). Every app already shows the card; like a message, the other
+        alerts go out only while no device is in use. Muting a bot does not hide this: the bot is stuck until he answers."""
+        title = f"{name} needs your OK"
+        body = clean(f"Wants to {entry['action']}", 180)
+        record = {"ts": time.time(), "profile": profile, "title": title, "body": body, "kind": "approval", "sent": []}
+        active = self._active_device()
+        if active:
+            record["sent"].append(f"quiet ({active} in use, card shown there)")
+        else:
+            if DESKTOP and self.store.data.get("desktop", True):
+                code, out = await desktop_notify(profile, title, body, approve=entry["id"])
+                record["sent"].append(DESKTOP if code == 0 else f"{DESKTOP} failed: {out[:120]}")
+            record["sent"] += await self.push_all({"title": title, "body": body, "profile": profile,
+                                                    "url": f"/?bot={profile}", "tag": f"groove-ok-{entry['id'][:12]}"})
+            record["sent"] += await self.ntfy({"title": title, "body": body, "profile": profile})
+        record["presence"] = self.presence_summary()
+        self.log = (self.log + [record])[-40:]
+        _write_log(self.log)
+        log.info("approval %s: %s -> %s", profile, body[:60], ", ".join(record["sent"]) or "none")
 
     async def push_all(self, message: dict, skip: set[str] | None = None) -> list[str]:
         sent = []
