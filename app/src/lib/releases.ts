@@ -3,13 +3,23 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.2'
+export const APP_VERSION = '0.3.3'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.3', date: '8 Dec 2026', notes: [
+      'iPhone sheets: the top of the page (the day buttons, the Vault card) is no longer under the header\'s shade.',
+      'Usage and costs opens at once and switches between 7, 30 and 90 days without waiting.',
+      'Scrolling up fast in a chat keeps you where you are while older messages come in.',
+      'Recording: swipe left cancels (it used to change page), and the mic turns into the Send button.',
+      'Swipe right on Home, or pull down on Bots, to open Search.',
+      'Light mode: the dock and the message box sit on white glass instead of grey.',
+    ],
+  },
   {
     version: '0.3.2', date: '8 Dec 2026', notes: [
       'iPhone: the dock and the message box share one dark glass background that reaches down to the bottom of the screen.',

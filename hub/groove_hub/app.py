@@ -1471,10 +1471,54 @@ async def _week_spend() -> dict | None:
     return spend
 
 
+# Usage and costs took seconds to open and to switch between 7, 30 and 90 days (Owner, 8 Dec 2026): every open read
+# every bot's records and asked OpenRouter about the key again. Like Connectors & Plugins, the last answer for each
+# range is kept: it shows at once and is refreshed in the background when it is older than USAGE_FRESH_S; the other
+# ranges are read right after the first one, so switching is instant too.
+USAGE_RANGES = (7, 30, 90)
+USAGE_FRESH_S = 30
+_USAGE: dict[tuple[int, int], tuple[float, dict]] = {}
+_USAGE_BUSY: dict[tuple[int, int], asyncio.Task] = {}
+
+
+async def _usage_payload(days: int, tz: int) -> dict:
+    team = await _team()
+    if not any(t["profile"] == "default" for t in team):
+        team.insert(0, {"profile": "default", "name": "Main bot"})
+    out = await asyncio.to_thread(usage.summary, team, days, tz)
+
+    def credit() -> dict | None:
+        key = _saved_key("openrouter")
+        return _key_check("openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
+    out["openrouter"] = await asyncio.to_thread(cached, "openrouter-credit", 120, credit)
+    out["subscription"] = await _subscription_usage()
+    return out
+
+
+async def _usage_fresh(days: int, tz: int) -> dict:
+    key = (days, tz)
+    task = _USAGE_BUSY.get(key)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(_usage_payload(days, tz))
+        _USAGE_BUSY[key] = task
+    data = await asyncio.shield(task)
+    _USAGE[key] = (time.time(), data)
+    return data
+
+
+def _usage_later(days: int, tz: int) -> None:
+    async def run() -> None:
+        with contextlib.suppress(Exception):
+            await _usage_fresh(days, tz)
+    task = asyncio.get_running_loop().create_task(run())
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 @guard
 async def usage_view(request: Request) -> Response:
     """GET ?days=30&tz=<minutes, as JS getTimezoneOffset>: models used, tokens and cost per model, bot and day (from
-    each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings â†’ Usage."""
+    each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings > Usage."""
     try:
         if request.query_params.get("summary") == "subscription":
             # The top meter (8 Dec 2026, Owner): the plan's windows plus what the API models cost this week.
@@ -1483,13 +1527,17 @@ async def usage_view(request: Request) -> Response:
         tz = min(max(int(request.query_params.get("tz") or 0), -900), 900)
     except ValueError:
         return JSONResponse({"error": "days and tz are numbers"}, status_code=400)
-    team = await _team()
-    if not any(t["profile"] == "default" for t in team):
-        team.insert(0, {"profile": "default", "name": "Main bot"})
-    out = await asyncio.to_thread(usage.summary, team, days, tz)
-    key = await asyncio.to_thread(_saved_key, "openrouter")
-    out["openrouter"] = await asyncio.to_thread(_key_check, "openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
-    out["subscription"] = await _subscription_usage()
+    kept = _USAGE.get((days, tz))
+    if kept and request.query_params.get("fresh") != "1":
+        if time.time() - kept[0] > USAGE_FRESH_S:
+            _usage_later(days, tz)
+        out = kept[1]
+    else:
+        out = await _usage_fresh(days, tz)
+    for other in USAGE_RANGES:
+        busy = _USAGE_BUSY.get((other, tz))
+        if other != days and (other, tz) not in _USAGE and (busy is None or busy.done()):
+            _usage_later(other, tz)
     return JSONResponse(out)
 
 
