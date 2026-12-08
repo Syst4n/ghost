@@ -14,6 +14,7 @@
   pointer-events: auto;
 }
 .approval-card {
+  position: relative;
   padding: 12px;
   border-radius: 18px;
   border: 1px solid var(--popover-border);
@@ -164,4 +165,34 @@
   border-color: var(--bubble-border);
   box-shadow: none;
   backdrop-filter: none;
+}
+.approval-tray .approval-card {
+  cursor: grab;
+}
+.approval-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+.approval-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.approval-tray .approval-text {
+  padding-right: 22px;
+}
+.approval-headline.as-link {
+  display: block;
+  text-align: left;
+  cursor: pointer;
+}
+.approval-headline.as-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

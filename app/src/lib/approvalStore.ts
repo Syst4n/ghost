@@ -13,6 +13,9 @@ export interface ApprovalState {
   list: PendingApproval[]
   /** The answer being sent, per approval id, so its buttons wait. */
   busy: Record<string, ApprovalChoice>
+  /** Floating cards Owner swiped away: they stay in their bot's chat, unanswered. */
+  hidden: Record<string, true>
+  hide: (id: string) => void
   load: () => Promise<void>
   /** Send Owner's answer. True when the hub passed it on (or the request had already ended). */
   decide: (id: string, choice: ApprovalChoice) => Promise<boolean>
@@ -24,6 +27,8 @@ export function createApprovalStore(hub: HubLike, say: (text: string) => void) {
   return create<ApprovalState>((set, get) => ({
     list: [],
     busy: {},
+    hidden: {},
+    hide: (id) => set({ hidden: { ...get().hidden, [id]: true } }),
     load: async () => {
       try {
         const r = await hub.rest<{ approvals?: unknown[] }>('/api/approvals')
