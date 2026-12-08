@@ -5,7 +5,9 @@
  */
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import Animated, { FadeInUp, FadeOutRight, LinearTransition } from 'react-native-reanimated'
+import Animated, { Easing, FadeInUp, FadeOutRight, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
+import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { approvalAge, approvalBadge, approvalHeadline, type PendingApproval } from '@shared/lib/approvals'
 import { useApprovals } from '../lib/approvals'
@@ -17,11 +19,55 @@ import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 
 const SHOWN = 2
+const SWIPE_AWAY = 110
+
+/** Hide a floating card; the bot's chat keeps it and shows as unread until Owner looks. */
+function putAway(item: PendingApproval) {
+  haptic('light')
+  useApprovals.getState().hide(item.id)
+  const s = useGroove.getState()
+  useGroove.setState({ unread: { ...s.unread, [item.profile]: true } })
+}
+
+/** A floating card that swipes away sideways, either way. */
+function Swipeable({ item }: { item: PendingApproval }) {
+  const x = useSharedValue(0)
+  const speed = useSharedValue(0)
+  const away = () => putAway(item)
+  const pan = usePanGesture({
+    activeOffsetX: [-14, 14],
+    failOffsetY: [-12, 12],
+    onUpdate: (e) => {
+      'worklet'
+      x.value = e.translationX
+      speed.value = e.velocityX
+    },
+    onFinalize: () => {
+      'worklet'
+      if (Math.abs(x.value) > SWIPE_AWAY || Math.abs(speed.value) > 800) {
+        const to = x.value < 0 ? -500 : 500
+        x.value = withTiming(to, { duration: 180, reduceMotion: ReduceMotion.System })
+        scheduleOnRN(away)
+      } else {
+        x.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System })
+      }
+    },
+  })
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }], opacity: 1 - Math.min(Math.abs(x.value) / 400, 0.6) }))
+  return (
+    <GestureDetector gesture={pan}>
+      <Animated.View style={slide}>
+        <ApprovalCard item={item} floating />
+      </Animated.View>
+    </GestureDetector>
+  )
+}
 
 export function ApprovalTray() {
   const all = useApprovals((st) => st.list)
   const open = useGroove((st) => st.open)
-  const list = all.filter((a) => a.profile !== open)
+  const hidden = useApprovals((st) => st.hidden)
+  const list = all.filter((a) => a.profile !== open && !hidden[a.id])
   const insets = useSafeAreaInsets()
   const s = useStyles()
   if (!list.length) return null
@@ -29,7 +75,7 @@ export function ApprovalTray() {
     <View pointerEvents="box-none" style={[s.tray, { top: insets.top + 6 }]}>
       {list.slice(0, SHOWN).map((item) => (
         <Animated.View key={item.id} entering={FadeInUp.duration(220)} exiting={FadeOutRight.duration(180)} layout={LinearTransition}>
-          <ApprovalCard item={item} />
+          <Swipeable item={item} />
         </Animated.View>
       ))}
       {list.length > SHOWN && <Text style={s.more}>{list.length - SHOWN} more waiting</Text>}
@@ -50,7 +96,7 @@ export function ChatApprovals({ profile }: { profile: string }) {
   )
 }
 
-function ApprovalCard({ item }: { item: PendingApproval }) {
+function ApprovalCard({ item, floating = false }: { item: PendingApproval; floating?: boolean }) {
   const colors = useColors()
   const s = useStyles()
   const bot = useGroove((st) => st.bots.find((b) => b.profile === item.profile))
@@ -74,7 +120,9 @@ function ApprovalCard({ item }: { item: PendingApproval }) {
             <Text style={[s.badge, danger && s.badgeDanger]}>{approvalBadge(item.kind)}</Text>
             <Text style={s.metaText}>Needs your OK · {approvalAge(item.ts)}</Text>
           </View>
-          <Text style={s.headline}>{approvalHeadline(name, item)}</Text>
+          {floating
+            ? <Text style={s.headline} onPress={() => openChatFromLink(item.profile)} suppressHighlighting>{approvalHeadline(name, item)}</Text>
+            : <Text style={s.headline}>{approvalHeadline(name, item)}</Text>}
           {!!item.rule && <Text style={s.rule}>Your rule: “{item.rule}”</Text>}
           {!!item.detail && (
             <Pressable onPress={() => setOpen(!open)} hitSlop={6} style={s.moreBtn}>

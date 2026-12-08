@@ -12,6 +12,16 @@ import { useApprovals } from '../lib/approvalsLive'
 import { approvalAge, approvalBadge, approvalHeadline, type PendingApproval } from '../lib/approvals'
 
 const SHOWN = 3
+const SWIPE_AWAY_PX = 90
+/** A swipe ends with a mouse-up on the card: that is not a click on its title. */
+let draggedAt = 0
+
+/** Hide a floating card; the bot's chat keeps it and shows as unread until Owner looks. */
+function putAway(item: PendingApproval) {
+  useApprovals.getState().hide(item.id)
+  const s = useGroove.getState()
+  useGroove.setState({ unread: { ...s.unread, [item.profile]: true } })
+}
 
 /** The bot whose chat is on screen ('' when none), so its cards show in the chat instead of floating. */
 const chatOnScreen = (s: ReturnType<typeof useGroove.getState>) =>
@@ -20,7 +30,8 @@ const chatOnScreen = (s: ReturnType<typeof useGroove.getState>) =>
 export function ApprovalTray() {
   const all = useApprovals((s) => s.list)
   const inChat = useGroove(chatOnScreen)
-  const list = all.filter((a) => a.profile !== inChat)
+  const hidden = useApprovals((s) => s.hidden)
+  const list = all.filter((a) => a.profile !== inChat && !hidden[a.id])
   const reduce = useReducedMotion()
   const shown = list.slice(0, SHOWN)
   return (
@@ -30,9 +41,13 @@ export function ApprovalTray() {
           <motion.div key={item.id} layout={!reduce}
             initial={reduce ? { opacity: 0 } : { y: -16, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={reduce ? { opacity: 0 } : { x: 24, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
-            <ApprovalCardView item={item} />
+            exit={reduce ? { opacity: 0 } : { x: 120, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            // Swipe it away to the right: it stays in that bot's chat.
+            drag="x" dragConstraints={{ left: 0, right: 0 }} dragElastic={{ left: 0.05, right: 0.9 }}
+            onDragStart={() => { draggedAt = Date.now() }}
+            onDragEnd={(_, info) => { draggedAt = Date.now(); if (info.offset.x > SWIPE_AWAY_PX || info.velocity.x > 600) putAway(item) }}>
+            <ApprovalCardView item={item} floating />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -53,16 +68,22 @@ export function ChatApprovals({ profile }: { profile: string }) {
   )
 }
 
-function ApprovalCardView({ item }: { item: PendingApproval }) {
+function ApprovalCardView({ item, floating = false }: { item: PendingApproval; floating?: boolean }) {
   const bot = useGroove((s) => s.bots.find((b) => b.profile === item.profile))
   const busy = useApprovals((s) => s.busy[item.id])
   const decide = useApprovals((s) => s.decide)
   const [open, setOpen] = useState(false)
   const name = bot?.name ?? item.profile
+  const openChat = () => { if (Date.now() - draggedAt > 400) void useGroove.getState().openBot(item.profile) }
   return (
     <div className={`approval-card kind-${item.kind}`} role="alertdialog" aria-label={approvalHeadline(name, item)}>
+      {floating && (
+        <button className="approval-close" onClick={() => putAway(item)} aria-label="Hide (it stays in the chat)" title="Hide (it stays in the chat)">
+          <X size={14} />
+        </button>
+      )}
       <div className="approval-top">
-        <button className="approval-bot" onClick={() => void useGroove.getState().openBot(item.profile)} aria-label={`Open ${name}`}>
+        <button className="approval-bot" onClick={openChat} aria-label={`Open ${name}`}>
           {bot ? <Avatar bot={bot} size={34} rest /> : <span className="approval-dot" />}
         </button>
         <div className="approval-text">
@@ -70,7 +91,9 @@ function ApprovalCardView({ item }: { item: PendingApproval }) {
             <span className="approval-badge">{approvalBadge(item.kind)}</span>
             <span>Needs your OK · {approvalAge(item.ts)}</span>
           </div>
-          <div className="approval-headline">{approvalHeadline(name, item)}</div>
+          {floating
+            ? <button className="approval-headline as-link" onClick={openChat}>{approvalHeadline(name, item)}</button>
+            : <div className="approval-headline">{approvalHeadline(name, item)}</div>}
           {item.rule && <div className="approval-rule">Your rule: “{item.rule}”</div>}
         </div>
       </div>
