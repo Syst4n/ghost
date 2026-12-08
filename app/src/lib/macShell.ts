@@ -11,7 +11,7 @@ import { hub, isMacDesktop, isTauri, isWindowsDesktop } from './hub'
 import { avatarSvg } from '../components/Avatar'
 import type { Attachment } from '../types'
 import { watchBoxAnswer } from './boxAnswer'
-import { fileTarget } from './quickAsk'
+import { fileTarget, isWorking } from './quickAsk'
 import { useGroove } from './store'
 
 const UPDATE_DELAY_MS = 300
@@ -108,8 +108,7 @@ interface ShellBot { profile: string; name: string; working: boolean; unread: bo
 function snapshot(): { bots: ShellBot[]; unread: number } {
   const s = useGroove.getState()
   const bots = s.bots.filter((b) => !b.hidden).map((b) => {
-    const status = s.chats[b.profile]?.status
-    return { profile: b.profile, name: b.name, working: Boolean(status && status !== 'idle'), unread: Boolean(s.unread[b.profile]), picture: pictureOf(b) }
+    return { profile: b.profile, name: b.name, working: isWorking(s.chats[b.profile]?.status), unread: Boolean(s.unread[b.profile]), picture: pictureOf(b) }
   })
   return { bots, unread: bots.filter((b) => b.unread).length }
 }

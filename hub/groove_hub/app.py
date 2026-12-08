@@ -1928,7 +1928,10 @@ async def cards_lookup(request: Request) -> Response:
         return JSONResponse({"error": "bad card"}, status_code=400)
     if not isinstance(card, dict) or card.get("kind") not in ("map", "music", "product", "route"):
         return JSONResponse({"error": "bad card"}, status_code=400)
-    return JSONResponse(await asyncio.to_thread(cards.lookup, card), headers={"Cache-Control": "private, max-age=86400"})
+    filled = await asyncio.to_thread(cards.lookup, card)
+    # A miss is kept only briefly, so the app asks again once the shop answers (it was kept a day, 2026-12-08).
+    keep = 86400 if cards.found(filled) else 120
+    return JSONResponse(filled, headers={"Cache-Control": f"private, max-age={keep}"})
 
 
 @guard

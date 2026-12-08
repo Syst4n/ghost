@@ -15,7 +15,7 @@ import { Dialog } from './NewBotDialog'
 import { openFindInChat } from './SearchPalette'
 import { AHEAD_SCREENS, initialHidden, onRevealWholeChat, revealWholeChat, rowsForScreens } from '../lib/chatWindow'
 import { cardSnippet, splitCards, type RichCard } from '../lib/cards'
-import { RichCards } from './RichCards'
+import { ProductCarousel, RichCards } from './RichCards'
 import { FileGroup } from './FileCard'
 import { Avatar, accentVars } from './Avatar'
 import { SecureAsks, SignInCardView, useSignIns } from './SecureAsk'
@@ -402,16 +402,28 @@ const Bubble = memo(function Bubble({ item, bot, animate }: { item: UserItem | A
             </motion.div>
             )
           })}
-        {cards.map((c, i) => (
+        {cards.map((c, i) => {
+          // A reply's products sit together in one sideways row (ChatGPT style), where the first product was.
+          if (c.kind === 'product') {
+            if (cards.findIndex((x) => x.kind === 'product') !== i) return null
+            const products = cards.filter((x): x is Extract<RichCard, { kind: 'product' }> => x.kind === 'product')
+            return (
+              <div key={i} className="bubble-row rich-card-row product-carousel-row">
+                <ProductCarousel cards={products} onReply={phone ? undefined : (p) => setReply(profile, { key, name: who, snippet: cardSnippet([p]) })} />
+              </div>
+            )
+          }
           // Each card is replied to on its own, like a message (Owner, 2026-11-21); replying to one product quoted
           // every card in the reply (Owner, 2026-12-04), so the quote now names only the card you picked.
-          <div key={i} className="bubble-row rich-card-row">
-            <RichCards cards={[c]} />
-            {!phone && <button className="msg-action card-reply" onClick={() => setReply(profile, { key, name: who, snippet: cardSnippet([c]) })} aria-label="Reply to this card">
-              <CornerUpLeft size={15} />
-            </button>}
-          </div>
-        ))}
+          return (
+            <div key={i} className="bubble-row rich-card-row">
+              <RichCards cards={[c]} />
+              {!phone && <button className="msg-action card-reply" onClick={() => setReply(profile, { key, name: who, snippet: cardSnippet([c]) })} aria-label="Reply to this card">
+                <CornerUpLeft size={15} />
+              </button>}
+            </div>
+          )
+        })}
         {draft && <DraftCard profile={profile} itemId={item.id} draft={draft} />}
         {options.length > 0 && <ChoiceCard profile={profile} itemId={item.id} options={options} />}
         {madeFiles.length > 0 && (
