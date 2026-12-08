@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useGroove } from '../lib/store'
 import { startExtensions } from '../lib/extensions'
 import { UpdateBanner } from '../components/UpdateBanner'
+import { ApprovalTray } from '../components/ApprovalTray'
 import { GhostLogo } from '../components/GhostLogo'
 import { AppearanceProvider } from '../lib/AppearanceProvider'
 import { useColors } from '../theme'
@@ -86,6 +87,7 @@ function Navigation() {
               <Stack.Screen name="new-bot" options={{ title: 'New Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="connect-apps" options={{ title: 'Connectors & Plugins', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
             </Stack>
+            <ApprovalTray />
             <UpdateBanner />
           </ThemeProvider>
         </KeyboardProvider>

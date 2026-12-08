@@ -4,6 +4,7 @@ import { openWhenListed, useGroove } from './lib/store'
 import { menuOwnsKey, startMacShell } from './lib/macShell'
 import { installServiceWorker, syncNotificationIcons } from './lib/notifications'
 import { Sidebar } from './components/Sidebar'
+import { ApprovalTray } from './components/ApprovalTray'
 import { ChatView } from './components/ChatView'
 import { InfoPanel } from './components/InfoPanel'
 import { Dialog, NewBotDialog } from './components/NewBotDialog'
@@ -499,6 +500,7 @@ export function App() {
         <PageViewer />
         <Lightbox />
         <NoticeBanner />
+        <ApprovalTray />
         <Toast />
         <DemoBadge />
       </div>

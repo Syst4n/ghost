@@ -48,6 +48,8 @@ class Hub:
     def __init__(self) -> None:
         self.sockets: set = set()
         self.watchers: list = []  # callables (profile, event) for hub-side listeners (notifications)
+        # callables (profile, frame) -> True when the hub itself answers that server -> client request (approvals)
+        self.request_watchers: list = []
 
     async def send(self, message: dict) -> None:
         data = json.dumps(message, default=str)
@@ -59,6 +61,15 @@ class Hub:
 
 
 HUB = Hub()
+
+
+def _hub_takes(profile: str, frame: dict) -> bool:
+    """True when a hub-side watcher answers this request itself (approvals.py), so the apps don't get the raw frame."""
+    for watcher in HUB.request_watchers:
+        with contextlib.suppress(Exception):
+            if watcher(profile, frame):
+                return True
+    return False
 
 
 class GatewayLink:
@@ -116,7 +127,8 @@ class GatewayLink:
                                 with contextlib.suppress(Exception):
                                     watcher(self.profile, params)
                         else:  # server -> client request (sudo, secret, clarify, ...)
-                            await HUB.send({"type": "request", "profile": self.profile, "frame": frame})
+                            if not _hub_takes(self.profile, frame):
+                                await HUB.send({"type": "request", "profile": self.profile, "frame": frame})
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - report, back off, reconnect

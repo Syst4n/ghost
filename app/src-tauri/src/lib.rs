@@ -297,6 +297,44 @@ fn pending_replies() -> Vec<NotificationReply> {
     PENDING_REPLIES.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
 }
 
+/// Approve or Deny pressed on a notification about a bot's waiting action:
+/// `groovebot://approve/<id>?choice=once|deny`. The id is the hub's random handle for that one request.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct NotificationApproval {
+    pub(crate) id: String,
+    pub(crate) choice: String,
+}
+
+/// Answers that arrived before the page could listen (the app was launched by the button).
+static PENDING_APPROVALS: std::sync::Mutex<Vec<NotificationApproval>> = std::sync::Mutex::new(Vec::new());
+
+fn approval_from_link(link: &str) -> Option<NotificationApproval> {
+    let url = tauri::Url::parse(link).ok()?;
+    if url.scheme() != "groovebot" || url.host_str() != Some("approve") {
+        return None;
+    }
+    let id = url.path().trim_matches('/').to_string();
+    let valid = (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    let choice = url.query_pairs().find(|(k, _)| k == "choice")?.1.to_string();
+    (valid && matches!(choice.as_str(), "once" | "deny")).then_some(NotificationApproval { id, choice })
+}
+
+/// Hand an answer to the page, which sends it to the hub: now, or once the page listens.
+#[cfg(desktop)]
+fn deliver_approval(app: &tauri::AppHandle, approval: NotificationApproval) {
+    if PAGE_ASKED.load(std::sync::atomic::Ordering::SeqCst) {
+        let _ = app.emit("groove-approve", approval);
+    } else if let Ok(mut list) = PENDING_APPROVALS.lock() {
+        list.push(approval);
+    }
+}
+
+/// The page asks once it listens: answers pressed before then.
+#[tauri::command]
+fn pending_approvals() -> Vec<NotificationApproval> {
+    PENDING_APPROVALS.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default()
+}
+
 /// macOS hands `groovebot://` links (a notification click) to the running app as an Apple event.
 #[cfg(target_os = "macos")]
 fn open_links(app: &tauri::AppHandle, urls: &[tauri::Url]) {
@@ -304,6 +342,14 @@ fn open_links(app: &tauri::AppHandle, urls: &[tauri::Url]) {
     let files = mac_files::file_paths(urls);
     if !files.is_empty() {
         mac_files::hand_over(app, &files);
+        return;
+    }
+    // Approve / Deny on a notification: answered from the background, the window stays where it is.
+    let answers: Vec<NotificationApproval> = urls.iter().filter_map(|u| approval_from_link(u.as_str())).collect();
+    if !answers.is_empty() {
+        for answer in answers {
+            deliver_approval(app, answer);
+        }
         return;
     }
     // A reply is sent from the background, like replying in Messages: the window stays where it is.
@@ -364,6 +410,14 @@ pub fn run() {
     {
         // One window: a notification click while Ghost Bot runs focuses it and opens that bot.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // Approve / Deny on a Windows toast: answered without bringing the window forward.
+            let answers: Vec<NotificationApproval> = argv.iter().filter_map(|a| approval_from_link(a)).collect();
+            if !answers.is_empty() {
+                for answer in answers {
+                    deliver_approval(app, answer);
+                }
+                return;
+            }
             show_main(app);
             if let Some(profile) = target_from_args(argv) {
                 let _ = app.emit("groove-open", profile);
@@ -383,6 +437,10 @@ pub fn run() {
     }
     builder
         .setup(|_app| {
+            // Launched by a notification's Approve / Deny (Windows passes the link as an argument).
+            if let Ok(mut list) = PENDING_APPROVALS.lock() {
+                list.extend(std::env::args().filter_map(|a| approval_from_link(&a)));
+            }
             #[cfg(all(desktop, windows))]
             {
                 std::thread::spawn(register_protocol);
@@ -407,6 +465,7 @@ pub fn run() {
             desktop_updates_supported,
             launch_target,
             pending_replies,
+            pending_approvals,
             update_mac_shell,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_bots,
@@ -523,4 +582,27 @@ fn update_mac_shell(
 #[tauri::command]
 fn desktop_updates_supported() -> bool {
     cfg!(desktop)
+}
+
+#[cfg(test)]
+mod approval_link_tests {
+    use super::*;
+
+    #[test]
+    fn reads_approve_and_deny_links() {
+        let ok = approval_from_link("groovebot://approve/abcDEF123_-xyz?choice=once");
+        assert_eq!(ok, Some(NotificationApproval { id: "abcDEF123_-xyz".into(), choice: "once".into() }));
+        let no = approval_from_link("groovebot://approve/abcDEF123_-xyz?choice=deny");
+        assert_eq!(no.map(|a| a.choice), Some("deny".to_string()));
+    }
+
+    #[test]
+    fn refuses_other_choices_ids_and_links() {
+        assert_eq!(approval_from_link("groovebot://approve/abcDEF123?choice=always"), None);
+        assert_eq!(approval_from_link("groovebot://approve/short?choice=once"), None);
+        assert_eq!(approval_from_link("groovebot://approve/abc%2F..%2Fdef12?choice=once"), None);
+        assert_eq!(approval_from_link("groovebot://reply/abcDEF123?choice=once"), None);
+        assert_eq!(approval_from_link("https://approve/abcDEF123?choice=once"), None);
+        assert_eq!(approval_from_link("groovebot://approve/abcDEF123"), None);
+    }
 }

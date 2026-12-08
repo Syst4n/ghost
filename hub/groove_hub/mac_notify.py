@@ -89,8 +89,10 @@ def _fallback(title: str, body: str) -> tuple[int, str]:
     return done.returncode, (done.stdout + done.stderr).strip() or "shown (Script Editor)"
 
 
-def show(profile: str, title: str, body: str, image: Path | None, *, silent: bool = False) -> tuple[int, str]:
-    """Show one notification. Returns (0, "shown") on success, otherwise a code and the reason."""
+def show(profile: str, title: str, body: str, image: Path | None, *, silent: bool = False,
+         approve: str = "") -> tuple[int, str]:
+    """Show one notification. Returns (0, "shown") on success, otherwise a code and the reason.
+    `approve` (a waiting approval's id) adds Approve and Deny buttons; a helper built before them shows it plainly."""
     if not IS_MAC:
         return 1, "not a Mac"
     safe_profile = re.sub(r"[^A-Za-z0-9_.-]", "", profile)[:60]
@@ -99,6 +101,8 @@ def show(profile: str, title: str, body: str, image: Path | None, *, silent: boo
         args += ["--image", str(image)]
     if silent:
         args.append("--silent")
+    if approve and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", approve):
+        args += ["--approve", approve]
     code, out = _run_helper(args, SHOW_TIMEOUT_S)
     if code == 127:
         return _fallback(title, body)
