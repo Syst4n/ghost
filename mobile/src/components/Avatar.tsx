@@ -10,7 +10,7 @@ import { hub } from '../lib/hub'
 export const Avatar = memo(function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar'>; size?: number }) {
   const colors = useColors()
   if (bot.avatar) {
-    return <Image source={{ uri: hub.media(bot.avatar) }} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" transition={120} cachePolicy="memory-disk" />
+    return <Image source={{ uri: hub.media(bot.avatar) }} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" cachePolicy="memory-disk" />
   }
   const d = PATHS[bot.shape] ?? PATHS.pebble!
   const tilt = TILT[bot.shape] ?? 0

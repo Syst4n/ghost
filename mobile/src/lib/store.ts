@@ -10,6 +10,8 @@ import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from '@shared/lib
 import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
 import { createLibraryLoader } from '@shared/lib/library'
 import { warmProfiles } from '@shared/lib/startup'
+import { homeBot } from '@shared/lib/home'
+import { Image } from 'expo-image'
 import type { Attachment, Bot, ChatState, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef } from '@shared/types'
 import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
@@ -172,11 +174,15 @@ export const useGroove = create<State>()((set, get) => ({
         // A (re)connected hub has fresh Hermes connections: every chat re-attaches before it can send.
         set({ chats: Object.fromEntries(Object.entries(get().chats).map(([k, c]) => [k, { ...c, loaded: false, status: c.status === 'opening' ? 'idle' : c.status }])) })
         void get().loadRoster().then(async () => {
-          const open = get().open
-          const profiles = get().bots.map((bot) => bot.profile)
-          const ordered = open ? [open, ...profiles.filter((p) => p !== open)] : profiles
-          void warmProfiles(ordered, loadChat)
-          await warmProfiles(ordered, loadLibrary)
+          const bots = get().bots
+          // What the first screen shows is ready before the loading logo goes (Owner, 8 Dec 2026: the main bot's
+          // picture and its chat were still loading after the logo): Home's chat (or the chat a link opened) and
+          // every bot's picture. The other chats and the Libraries follow in the background.
+          const first = [...new Set([get().open, homeBot(bots)?.profile].filter((p): p is string => !!p))]
+          const ordered = [...first, ...bots.map((bot) => bot.profile).filter((p) => !first.includes(p))]
+          const chats = warmProfiles(ordered, loadChat)
+          void chats.then(() => warmProfiles(ordered, loadLibrary))
+          await Promise.all([...first.map((p) => loadChat(p)), prefetchAvatars(bots)])
         }).finally(() => set({ startupReady: true }))
         void get().loadModels().catch(() => {})
       }
@@ -357,6 +363,12 @@ const loadLibrary = createLibraryLoader(
   async (profile) => (await hub.rest<{ items: LibraryItem[] }>('/api/library?profile=' + encodeURIComponent(profile))).items,
   (profile, items) => useGroove.setState((state) => ({ library: { ...state.library, [profile]: items } })),
 )
+
+/** Bots' pictures into the image cache, so they are drawn at once instead of popping in after the loader. */
+function prefetchAvatars(bots: Bot[]): Promise<unknown> {
+  const urls = bots.filter((bot) => bot.avatar && !bot.hidden).map((bot) => hub.media(bot.avatar!))
+  return urls.length ? Image.prefetch(urls, 'memory-disk').catch(() => false) : Promise.resolve()
+}
 
 const chatLoads = new Map<string, Promise<void>>()
 function loadChat(profile: string, refresh = false): Promise<void> {
