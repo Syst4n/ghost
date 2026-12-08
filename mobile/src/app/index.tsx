@@ -253,7 +253,7 @@ function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real:
 
 
 /** Home: the bot list, unchanged, with the round Settings and New bot buttons floating over it. */
-function BotsPage() {
+function BotsPage({ search }: { search: () => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -266,6 +266,19 @@ function BotsPage() {
   useEffect(() => setTallest(0), [bots.length, sections])
 
   const [heldFeatured, setHeldFeatured] = useState<{ profile: string; at: number } | null>(null)
+  // Pull the list down past PULL_SEARCH and let go to open Search (Owner, 8 Dec 2026). A magnifier fades in as
+  // you pull, with a tick when letting go would open it.
+  const pull = useSharedValue(0)
+  const armed = useRef(false)
+  const onPull = (y: number) => {
+    pull.value = Math.max(0, -y)
+    const over = -y > PULL_SEARCH
+    if (over !== armed.current) { armed.current = over; if (over) haptic('selection') }
+  }
+  const pullHint = useAnimatedStyle(() => ({
+    opacity: interpolate(pull.value, [16, PULL_SEARCH], [0, 1], 'clamp'),
+    transform: [{ scale: interpolate(pull.value, [16, PULL_SEARCH], [0.6, 1], 'clamp') }],
+  }))
   const { pinned, groups } = useMemo(() => {
     const visible = bots.filter((b) => !b.hidden)
     // Several bots can be pinned; they sit side by side at the top, in their saved order.
@@ -284,7 +297,12 @@ function BotsPage() {
         {/* Collapsing a group never shrinks the list: it keeps the tallest height it reached, so the rows
             above stay where they are instead of the page dropping down (most visible with the bottom group). */}
         <ScrollView contentContainerStyle={{ paddingTop: insets.top + 70, paddingBottom: Math.max(insets.bottom, 12) + BAR_H + 40, minHeight: tallest || undefined }}
-          onContentSizeChange={(_w, h) => { if (h > tallest) setTallest(h) }} showsVerticalScrollIndicator={false}>
+          onContentSizeChange={(_w, h) => { if (h > tallest) setTallest(h) }} showsVerticalScrollIndicator={false}
+          alwaysBounceVertical scrollEventThrottle={16} onScroll={(e) => onPull(e.nativeEvent.contentOffset.y)}
+          onScrollEndDrag={(e) => {
+            if (-e.nativeEvent.contentOffset.y > PULL_SEARCH) search()
+            armed.current = false
+          }}>
           {conn === 'demo' && (
             <PressScale onPress={() => router.push('/settings')} style={s.banner}>
               <Icon name="desktopcomputer" size={15} color={colors.text2} />
@@ -324,6 +342,9 @@ function BotsPage() {
         </ScrollView>
         {/* The round buttons float over the list, as on Grok Bot; rows fade out under them. */}
         <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
+        <Animated.View style={[s.pullHint, { top: insets.top + 62 }, pullHint]} pointerEvents="none">
+          <Icon name="magnifyingglass" size={18} color={colors.text2} />
+        </Animated.View>
         <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
           <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
           <UsageMeter />
@@ -333,6 +354,11 @@ function BotsPage() {
     </View>
   )
 }
+
+/** How far the Bots list is pulled down before letting go opens Search. */
+const PULL_SEARCH = 76
+/** How far Home is pulled to the right before letting go opens Search. */
+const SEARCH_SWIPE = 0.22
 
 // Home, Bots and Canvas, in the dock's order. Search opens from Home's search button (Owner, 8 Dec 2026).
 type Page = 0 | 1 | 2
@@ -409,14 +435,20 @@ export default function Main() {
   const [layer, setLayer] = useState<Layer | null>(null)
   const [focusSearch, setFocusSearch] = useState(0)
   const layerX = useSharedValue(width)
+  // 1: the layer came in from the right (a chat, Search from its button); -1: from the left (Search pulled out of
+  // Home with a swipe to the right). It leaves the way it came.
+  const [side, setSide] = useState<1 | -1>(1)
+  const sideV = useSharedValue(1)
   const dropLayer = () => setLayer(null)
   const dismiss = () => Keyboard.dismiss()
   const focusField = () => setFocusSearch((n) => n + 1)
-  const showLayer = (next: Layer) => {
+  const showLayer = (next: Layer, from: 1 | -1 = 1) => {
     const search = next.kind === 'search'
     if (!layer) {
+      setSide(from)
+      sideV.value = from
       cancelAnimation(layerX)
-      layerX.value = width
+      layerX.value = from * width
       // The search field takes the cursor once Search is in place, so the keyboard doesn't rise during the slide.
       layerX.value = withTiming(0, pageGlide, (done) => { if (done && search) scheduleOnRN(focusField) })
     } else if (search) focusField()
@@ -424,7 +456,7 @@ export default function Main() {
   }
   const closeLayer = () => {
     Keyboard.dismiss()
-    layerX.value = withTiming(width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
+    layerX.value = withTiming(sideV.value * width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
   }
   // The Bots list (and every other open() on this screen) opens its chat over the pages.
   useEffect(() => {
@@ -432,16 +464,17 @@ export default function Main() {
     return () => { openOver = null }
   })
   const layerPan = usePanGesture({
-    // Only a rightward drag closes it; anything else is the chat's own.
-    activeOffsetX: [-10000, 14],
+    // Only a drag back the way it came closes it; anything else is the chat's own.
+    activeOffsetX: side > 0 ? [-10000, 14] : [-14, 10000],
     failOffsetY: [-12, 12],
     onActivate: () => { 'worklet'; cancelAnimation(layerX) },
-    onUpdate: (e) => { 'worklet'; layerX.value = Math.max(0, e.translationX) },
+    onUpdate: (e) => { 'worklet'; layerX.value = sideV.value > 0 ? Math.max(0, e.translationX) : Math.min(0, e.translationX) },
     onDeactivate: (e) => {
       'worklet'
-      if (layerX.value > width / 3 || e.velocityX > 600) {
+      const away = sideV.value * layerX.value
+      if (away > width / 3 || sideV.value * e.velocityX > 600) {
         scheduleOnRN(dismiss)
-        layerX.value = withTiming(width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
+        layerX.value = withTiming(sideV.value * width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
       } else layerX.value = withTiming(0, pageGlide)
     },
   })
@@ -455,6 +488,7 @@ export default function Main() {
     pos.value = withTiming(tab, pageGlide)
     setPage(tab)
   }
+  const searchFromLeft = () => { haptic('selection'); showLayer({ kind: 'search' }, -1) }
   const pager = usePanGesture({
     activeOffsetX: [-14, 14],
     failOffsetY: [-12, 12],
@@ -467,6 +501,12 @@ export default function Main() {
     },
     onDeactivate: (e) => {
       'worklet'
+      // A swipe to the right on Home (there is no page left of it) pulls Search out from the left (Owner, 8 Dec 2026).
+      if (start.value < 0.01 && (e.translationX > width * SEARCH_SWIPE || (e.translationX > 30 && e.velocityX > 700))) {
+        pos.value = withTiming(0, pageGlide)
+        scheduleOnRN(searchFromLeft)
+        return
+      }
       const fling = -e.velocityX / width
       let target = Math.round(pos.value + fling * 0.18)
       target = Math.max(0, Math.min(LAST, Math.max(Math.floor(start.value) - 1, Math.min(Math.ceil(start.value) + 1, target))))
@@ -495,7 +535,7 @@ export default function Main() {
         <GestureDetector gesture={pager}>
           <Animated.View style={[s.pages, { width: width * 3 }, row]}>
             {pageView(0, <Home active={page === 0 && !layer} search={() => showLayer({ kind: 'search' })} showBots={() => go(1)} />, !main)}
-            {pageView(1, seen[1] && <BotsPage />)}
+            {pageView(1, seen[1] && <BotsPage search={() => showLayer({ kind: 'search' })} />)}
             {pageView(2, seen[2] && <CanvasPage active={page === 2 && !layer} />)}
           </Animated.View>
         </GestureDetector>
@@ -559,5 +599,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   layer: { backgroundColor: colors.bg },
   barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
+  pullHint: { position: 'absolute', alignSelf: 'center', left: 0, right: 0, alignItems: 'center' },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
 }))
