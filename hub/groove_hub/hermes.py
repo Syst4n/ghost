@@ -50,6 +50,8 @@ class Hub:
         self.watchers: list = []  # callables (profile, event) for hub-side listeners (notifications)
         # callables (profile, frame) -> True when the hub itself answers that server -> client request (approvals)
         self.request_watchers: list = []
+        # async callables (profile) run each time a bot's connection comes up (approvals re-reads waiting asks)
+        self.connect_watchers: list = []
 
     async def send(self, message: dict) -> None:
         data = json.dumps(message, default=str)
@@ -70,6 +72,15 @@ def _hub_takes(profile: str, frame: dict) -> bool:
             if watcher(profile, frame):
                 return True
     return False
+
+
+_BG: set = set()
+
+
+def _spawn_bg(coro) -> None:
+    task = asyncio.get_running_loop().create_task(coro)
+    _BG.add(task)
+    task.add_done_callback(_BG.discard)
 
 
 class GatewayLink:
@@ -114,6 +125,8 @@ class GatewayLink:
                     self.ready.set()
                     backoff = 1.0
                     await self._set("connected")
+                    for on_connect in HUB.connect_watchers:
+                        _spawn_bg(on_connect(self.profile))
                     while True:
                         frame = await client.events.get()
                         if isinstance(frame, Exception):

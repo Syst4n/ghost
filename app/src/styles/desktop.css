@@ -193,7 +193,14 @@
 
 /* Mac app: macOS draws its own close / minimize / full-screen buttons at the top left (tauri.macos.conf.json),
    so keep the sidebar's first row clear of them in every layout. */
-.tauri.mac .sidebar-top { padding-left: 84px; }
+.tauri.mac .sidebar-top { padding-left: 84px; justify-content: flex-start; gap: 6px; container-type: inline-size; }
+/* Never let the row spill left under those buttons: the actions keep the right edge, and in a narrow sidebar the
+   week's API spend drops out of the pill (it is still in the pill's popover). */
+.tauri.mac .sidebar-top .sidebar-actions { margin-left: auto; gap: 4px; flex: none; }
+.tauri.mac .sidebar-top .usage-meter { flex: 0 1 auto; min-width: 0; }
+@container (max-width: 380px) {
+  .tauri.mac .sidebar-top .usage-meter-spend { display: none; }
+}
 
 /* Mac app: Liquid Glass. The window is transparent with macOS' glass behind the page (src-tauri/src/mac_shell.rs):
    the sidebar lets it show through, like Finder's and Notes' sidebars, and the chat keeps a solid background for

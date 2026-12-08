@@ -120,6 +120,28 @@ class Approvals:
         self.pending[entry["id"]] = entry
         self._spawn(self._announce(profile, entry))
 
+    async def resync(self, profile: str) -> None:
+        """Read the asks still waiting in this bot's live sessions (after a hub restart or a reconnect), so their
+        cards come back. Events only announce new asks; without this a restart lost every waiting card."""
+        bot = self.link(profile)
+        try:
+            rows = (await bot.call("session.active_list", {}, timeout=20)).get("sessions") or []
+        except Exception as exc:  # noqa: BLE001 - an older Hermes or a busy bot: new asks still arrive live
+            log.info("approvals: could not list %s sessions: %s", profile, exc)
+            return
+        for row in rows:
+            sid = str((row or {}).get("id") or "")
+            if not sid:
+                continue
+            try:
+                waiting = (await bot.call("approval.pending", {"session_id": sid}, timeout=20)).get("approvals") or []
+            except Exception as exc:  # noqa: BLE001
+                log.info("approvals: could not read %s/%s: %s", profile, sid, exc)
+                continue
+            for data in waiting:
+                if isinstance(data, dict) and data.get("request_id"):
+                    self._take_prompt(profile, {"session_id": sid}, {**data, "prompt_id": data["request_id"]})
+
     def _close(self, profile: str, match: Callable[[dict], bool], status: str) -> None:
         for entry in list(self.pending.values()):
             if entry["profile"] == profile and match(entry):
@@ -156,7 +178,7 @@ class Approvals:
         try:
             if entry.get("promptId"):
                 await self.link(entry["profile"]).call("approval.respond", {
-                    "session_id": entry["sessionId"], "prompt_id": entry["promptId"],
+                    "session_id": entry["sessionId"], "prompt_id": entry["promptId"], "request_id": entry["promptId"],
                     "execution_generation": entry.get("generation"), "choice": choice}, timeout=30)
             else:
                 await self.link(entry["profile"]).reply({"jsonrpc": "2.0", "id": entry["requestId"], "result": {"choice": choice}})
