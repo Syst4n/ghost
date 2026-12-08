@@ -201,3 +201,15 @@ def test_resync_brings_back_asks_still_waiting_after_a_restart():
         [entry] = box.listing()
         assert entry["promptId"] == "r-5" and entry["sessionId"] == "sess-9" and entry["action"] == "delete files"
     asyncio.run(run())
+
+
+def test_answer_in_the_chats_own_card_closes_the_floating_card():
+    async def run():
+        box, hub, *_ = make()
+        box.on_event("default", PROMPT_EVENT)
+        [entry] = box.listing()
+        box.answered_in_chat("default", "p-77", "once")
+        await asyncio.sleep(0)
+        assert box.listing() == []
+        hub.send.assert_any_await({"type": "approval-done", "id": entry["id"], "profile": "default", "status": "approved"})
+    asyncio.run(run())

@@ -5649,6 +5649,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 choice = str((msg.get("params") or {}).get("choice") or "")
                 action_guard.audit(msg.get("profile") or "default", "answer",
                                    "denied by user" if choice == "deny" else "approved by user", "Hermes approval card")
+                prompt = str((msg.get("params") or {}).get("prompt_id") or (msg.get("params") or {}).get("request_id") or "")
+                APPROVALS.answered_in_chat(msg.get("profile") or "default", prompt, choice)
             await ws.send_text(json.dumps({"type": "result", "id": rid, "result": result}, default=str))
         except Exception as exc:  # noqa: BLE001
             with contextlib.suppress(Exception):

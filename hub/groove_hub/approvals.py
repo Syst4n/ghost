@@ -120,6 +120,12 @@ class Approvals:
         self.pending[entry["id"]] = entry
         self._spawn(self._announce(profile, entry))
 
+    def answered_in_chat(self, profile: str, prompt_id: str, choice: str) -> None:
+        """Owner answered the chat's own card: Hermes does not always send `approval.settled` right away, so the
+        floating card and the phone's card close here."""
+        status = "denied" if choice == "deny" else "approved"
+        self._close(profile, lambda e: bool(prompt_id) and e.get("promptId") == prompt_id, status)
+
     async def resync(self, profile: str) -> None:
         """Read the asks still waiting in this bot's live sessions (after a hub restart or a reconnect), so their
         cards come back. Events only announce new asks; without this a restart lost every waiting card."""
