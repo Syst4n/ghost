@@ -3841,20 +3841,8 @@ button.tile {
 }
 .settings-section-back { min-height: 44px; display: flex; align-items: center; gap: 6px; font-size: 15px; }
 .settings-content > .page-section { display: none; }
-.settings-content[data-settings-active="profile"] > [data-settings-section="profile"],
-.settings-content[data-settings-active="about-you"] > [data-settings-section="about-you"],
-.settings-content[data-settings-active="rules"] > [data-settings-section="rules"],
-.settings-content[data-settings-active="agents"] > [data-settings-section="agents"],
-.settings-content[data-settings-active="approvals"] > [data-settings-section="approvals"],
-.settings-content[data-settings-active="vault"] > [data-settings-section="vault"],
-.settings-content[data-settings-active="memory"] > [data-settings-section="memory"],
-.settings-content[data-settings-active="notifications"] > [data-settings-section="notifications"],
-.settings-content[data-settings-active="chats"] > [data-settings-section="chats"],
-.settings-content[data-settings-active="computer"] > [data-settings-section="computer"],
-.settings-content[data-settings-active="models"] > [data-settings-section="models"],
-.settings-content[data-settings-active="hidden"] > [data-settings-section="hidden"],
-.settings-content[data-settings-active="usage"] > [data-settings-section="usage"],
-.settings-content[data-settings-active="updates"] > [data-settings-section="updates"] { display: block; }
+/* Which sections show is set in Pages.tsx (data-shown), from the same groups as the iPhone. */
+.settings-content > .page-section[data-shown] { display: block; }
 
 /* "Show more" / "Show less" under long lists (sidebar sections, Library, routines) */
 .show-row {
@@ -4147,15 +4135,6 @@ button.tile {
 .settings-pane { overflow-y: auto; padding: 26px 40px 40px; }
 .settings-pane-title { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
 .settings-content.desk { padding-top: 0; }
-.settings-content.desk[data-settings-group="general"] > :is([data-settings-section="profile"], [data-settings-section="about-you"]),
-.settings-content.desk[data-settings-group="notifications"] > [data-settings-section="notifications"],
-.settings-content.desk[data-settings-group="bots"] > :is([data-settings-section="rules"], [data-settings-section="agents"], [data-settings-section="chats"], [data-settings-section="hidden"]),
-.settings-content.desk[data-settings-group="memory"] > [data-settings-section="memory"],
-.settings-content.desk[data-settings-group="models"] > [data-settings-section="models"],
-.settings-content.desk[data-settings-group="usage"] > [data-settings-section="usage"],
-.settings-content.desk[data-settings-group="privacy"] > :is([data-settings-section="approvals"], [data-settings-section="vault"]),
-.settings-content.desk[data-settings-group="computer"] > [data-settings-section="computer"],
-.settings-content.desk[data-settings-group="updates"] > [data-settings-section="updates"] { display: block; }
 .settings-content.desk > .page-section {
   position: relative;
   margin: 46px 0 0;
@@ -4744,3 +4723,92 @@ button.card-face:hover { transform: translateY(-2px); }
 /* fix/usage-fast: a quiet note while another range is read (the kept one stays on screen). */
 .usage-ranges { align-items: center; }
 .usage-reading { margin-left: auto; color: var(--text-3); font-size: 12px; }
+
+/* ───────────── Home: the main bot's chat opens fresh with a greeting (PC and web, like the iPhone) ───────────── */
+.home-hello { gap: 8px; }
+.home-hello-face {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: light-dark(var(--surface), #161616);
+  border: 1px solid var(--bubble-border);
+}
+.home-hello-greeting {
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  max-width: 520px;
+}
+.home-hello { animation: home-hello-in 320ms var(--ease-out) both; }
+@keyframes home-hello-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.head-center .home-history {
+  height: 32px;
+  padding: 0 12px 0 10px;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.head-center .home-history:is(:hover, :focus-visible) { color: var(--text); }
+.head-center .home-history[aria-pressed='true'] { color: var(--text); }
+@media (max-width: 720px) {
+  .head-center .home-history span { display: none; }
+  .head-center .home-history { width: 38px; height: 38px; padding: 0; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .home-hello { animation: none; } }
+
+/* ───────────── PC and web: quick, animated switches (tabs, Library filters, bot chats, pages) ───────────── */
+/* The chosen tab's and filter's highlight is one element that slides to the new choice (motion layoutId). */
+.tabs .tab.on { background: transparent; box-shadow: none; }
+.tabs .tab-bg { background: light-dark(var(--row-active), #1b1b1b); border: 0; box-shadow: inset 0 0 0 1px var(--bubble-border); }
+.lib-filters .lib-filter.on { background: var(--surface); }
+.phone-details .lib-filters .lib-filter.on { background: light-dark(var(--surface), #2a2a2c); }
+.phone-details .lib-filter-bg { background: light-dark(var(--text), #fafafa); }
+.tab, .lib-filter { cursor: pointer; }
+/* The tab or filter you switch to fades in (kept tabs show again without being drawn again). */
+.panel-pane { animation: switch-in 180ms var(--ease-out) both; }
+.lib-list { animation: switch-in 160ms var(--ease-out) both; }
+@keyframes switch-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (min-width: 721px) {
+  /* Another bot's chat: the messages rise in a little while the header and the message box stay put. */
+  .stage-chat .chat-body > .transcript-wrap { animation: chat-switch-in 200ms var(--ease-out) both; }
+  /* Chat, Canvas, Skills and Connectors pages fade in instead of popping. */
+  .stage > .stage-chat, .stage > .wf-canvas, .stage > .page { animation: page-switch-in 220ms var(--ease-out) both; }
+}
+@keyframes chat-switch-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes page-switch-in { from { opacity: 0; transform: scale(0.992); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .panel-pane, .lib-list, .stage-chat .chat-body > .transcript-wrap, .stage > .stage-chat, .stage > .wf-canvas, .stage > .page { animation: none; }
+}
+
+/* ───────────── PC Settings grouped like the iPhone (you, Customize Bots, then the rest) ───────────── */
+.settings-nav-item { position: relative; }
+.settings-nav-item > :not(.settings-nav-bg) { position: relative; }
+.settings-nav-item.on { background: transparent; }
+.settings-nav-bg { position: absolute; inset: 0; border-radius: inherit; background: light-dark(var(--row-active), #2a2a2a); }
+.settings-nav-gap { flex: none; height: 1px; margin: 7px 11px; background: light-dark(var(--line), #ffffff12); }
+.settings-nav-initials {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: light-dark(var(--surface-2), #424245);
+  color: light-dark(var(--text-2), #d6d6da);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.settings-value { color: var(--text-2); font-size: var(--fs-base); }
+.settings-nav-item, .phone-setting-row { cursor: pointer; }
+/* A phone-width group with several sections keeps each section's heading (one-section groups show it in the bar). */
+.dialog.floating-card .settings-content[data-settings-active][data-settings-many] > .page-section > h2:first-child { display: block; }
+.dialog.floating-card .settings-content[data-settings-active][data-settings-many] > .page-section + .page-section { margin-top: 22px; }
+.settings-desk { grid-template-columns: 244px 1fr; }
+.settings-content.desk, .settings-content[data-settings-active] { display: flex; flex-direction: column; }
+.settings-content[data-settings-active] > .settings-section-head { order: -1; }

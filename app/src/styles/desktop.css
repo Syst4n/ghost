@@ -219,3 +219,28 @@ html.tauri.mac, html.tauri.mac body { background: transparent; }
 .update-copy details, .update-copy summary + div { margin-top: 6px; }
 .update-row .pill-btn { flex: none; max-width: 100%; white-space: normal; }
 .ask-message { white-space: pre-line; margin: 0 0 12px; }
+
+/* ---- Ghost Bot updates in three steps: Download, Install and rebuild, Restart (feat/update-flow, 8 Dec 2026) ---- */
+.update-settings .tile-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; white-space: normal; }
+.update-badge { font-size: var(--fs-sm); font-weight: 500; line-height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--success) 18%, transparent); color: light-dark(#0b7a4b, #93e2bd); }
+.update-badge.quiet { background: var(--surface-2); color: var(--text-2); }
+.update-steps { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 2px 0 0; padding: 0; }
+.update-step { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); }
+.update-step + .update-step::before { content: ''; width: 14px; height: 1px; background: var(--line); margin-right: 8px; }
+.update-step-dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px;
+  font-weight: 600; background: var(--surface-2); color: var(--text-2); transition: background var(--t-normal, 190ms), color var(--t-normal, 190ms); }
+.update-step.now, .update-step.busy { color: var(--text); }
+.update-step.now .update-step-dot, .update-step.busy .update-step-dot { background: var(--text); color: var(--bg); }
+.update-step.done .update-step-dot { background: color-mix(in srgb, var(--success) 22%, transparent); color: var(--success); }
+.update-line { color: var(--text-2); }
+.update-line.problem, .update-settings .tile-desc.problem { color: light-dark(var(--danger), #ffb4b7); }
+.update-progress { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--text-3); }
+.update-progress li { display: flex; align-items: center; gap: 8px; }
+.update-progress li.done svg { color: var(--success); }
+.update-progress li.now { color: var(--text); }
+.update-time { margin-left: auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.update-phone { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.update-spinner { color: var(--text-3); flex: none; }
+.update-settings .pill-btn { cursor: pointer; }
+.update-settings .pill-btn:disabled { cursor: default; }

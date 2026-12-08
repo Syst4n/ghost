@@ -468,16 +468,15 @@ button.rich-card:disabled { cursor: default; }
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: auto;
 }
-.look .look-eyes {
-  transform: translate(calc(var(--lx, 0) * 6px), calc(var(--ly, 0) * 5px));
-  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
-}
 .look:hover .look-body { will-change: transform; }
-.newbot-preview.look .look-eyes { transform: translate(calc(var(--lx, 0) * 7px), calc(var(--ly, 0) * 6px)); }
 /* An avatar follows the mouse only while the mouse is on its own card (followPointerInChat sets --lx/--ly on
    the avatar's parent then and clears them otherwise, so a resting avatar never moves). */
+/* The eyes move toward the pointer as far as the shape allows on that side (--el/--er/--eu/--ed, viewBox units, set
+   by Avatar from EYE_ROOM), so a full look left, right, up or down reaches the side of the face and stays on it. */
 .look-eyes {
-  transform: translate(calc(var(--lx, 0) * 6px), calc(var(--ly, 0) * 5px));
+  transform: translate(
+    calc((max(var(--lx, 0), 0) * var(--er, 6) - max(var(--lx, 0) * -1, 0) * var(--el, 6)) * 1px),
+    calc((max(var(--ly, 0), 0) * var(--ed, 5) - max(var(--ly, 0) * -1, 0) * var(--eu, 5)) * 1px));
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 svg.look-body {
@@ -911,3 +910,15 @@ svg.look-body {
   justify-content: center;
   flex: none;
 }
+
+/* ───────────── reply to files, pictures and drafts (PC; the iPhone swipes them) ───────────── */
+.file-reply-row { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+.msg.user .file-reply-row { flex-direction: row-reverse; }
+.file-reply-row > :first-child { min-width: 0; }
+.file-reply-row .card-reply,
+.rich-card-row .card-reply { opacity: 0; transition: opacity 120ms; border: 0; background: transparent; color: var(--text-3); cursor: pointer; padding: 6px; border-radius: 50%; flex: none; }
+.file-reply-row:hover .card-reply,
+.file-reply-row:focus-within .card-reply,
+.rich-card-row:hover .card-reply,
+.rich-card-row:focus-within .card-reply { opacity: 1; }
+.file-reply-row .card-reply:hover { background: var(--surface-2); color: var(--text); }

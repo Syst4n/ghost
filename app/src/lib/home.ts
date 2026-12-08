@@ -1,9 +1,14 @@
 import type { Bot } from '../types'
 
-/** Same convention as the bot picker. Hidden profiles stay out of Home. */
+/** The bot picked in Settings > General > Opens first (Owner, 8 Dec 2026), while it's still there and shown. */
+export function pickedHomeBot(bots: Bot[]) {
+  return bots.find((bot) => bot.home && !bot.hidden)
+}
+
+/** The picked bot, else the same convention as the bot picker. Hidden profiles stay out of Home. */
 export function homeBot(bots: Bot[]) {
   const visible = bots.filter((bot) => !bot.hidden)
-  return visible.find((bot) => bot.featured) ?? visible.find((bot) => bot.profile === 'default') ?? visible[0]
+  return pickedHomeBot(visible) ?? visible.find((bot) => bot.featured) ?? visible.find((bot) => bot.profile === 'default') ?? visible[0]
 }
 
 /**

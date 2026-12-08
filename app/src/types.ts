@@ -23,6 +23,8 @@ export interface Bot {
   section: string | null
   featured: boolean
   hidden: boolean
+  /** Picked in Settings > General > Opens first: the bot the apps open when they start (and the iPhone's Home). */
+  home?: boolean
   color: string
   shape: Shape | string
   order: number

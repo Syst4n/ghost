@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '../lib/uploadTypes'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DocIcon } from './DocIcon'
-import { Download, ExternalLink, File, FileText, Film, Globe, Music, Sheet, X } from 'lucide-react'
+import { CornerUpLeft, Download, ExternalLink, File, FileText, Film, Globe, Music, Sheet, X } from 'lucide-react'
 import { downloadFile, extOf, fileKind, fileMissing, fileSubtitle, type FileKind } from '../lib/files'
 import { columnName, isTable, loadTable, type Sheet as TableSheet } from '../lib/tables'
 import { Markdown, SaveImage } from './Markdown'
@@ -91,15 +91,33 @@ export function openGallery(list: string[], at = 0) {
 }
 
 /** Several pictures sit in one row of up to three tiles, the last showing "+N" for the rest; other files follow as cards. */
-export function FileGroup({ files }: { files: FileRef[] }) {
+/** A small Reply button beside a file or picture (PC; the iPhone swipes the card). Shows while the card is hovered. */
+function WithReply({ snippet, onReply, children }: { snippet: string; onReply?: (snippet: string) => void; children: ReactNode }) {
+  if (!onReply) return <>{children}</>
+  return (
+    <div className="file-reply-row">
+      {children}
+      <button type="button" className="msg-action card-reply" onClick={() => onReply(snippet)} aria-label="Reply to this file">
+        <CornerUpLeft size={15} />
+      </button>
+    </div>
+  )
+}
+
+/** What a reply to a file quotes, the same words as the iPhone: "📷 Photo", "📷 3 photos", "📄 report.pdf". */
+export const fileSnippet = (name: string) => `\u{1F4C4} ${name}`
+export const photoSnippet = (count: number) => (count > 1 ? `\u{1F4F7} ${count} photos` : '\u{1F4F7} Photo')
+
+export function FileGroup({ files, onReply }: { files: FileRef[]; onReply?: (snippet: string) => void }) {
   const pics = files.filter((f) => fileKind(f.name, f.mime) === 'image')
   const docs = files.filter((f) => fileKind(f.name, f.mime) !== 'image')
   const urls = pics.map((p) => p.url)
   const shown = pics.slice(0, 3)
   return (
     <>
-      {pics.length === 1 && <ImageCard file={pics[0]!} />}
+      {pics.length === 1 && <WithReply snippet={photoSnippet(1)} onReply={onReply}><ImageCard file={pics[0]!} /></WithReply>}
       {pics.length > 1 && (
+        <WithReply snippet={photoSnippet(pics.length)} onReply={onReply}>
         <div className={`image-grid n${shown.length}`}>
           {shown.map((p, i) => {
             const more = i === shown.length - 1 ? pics.length - shown.length : 0
@@ -115,8 +133,13 @@ export function FileGroup({ files }: { files: FileRef[] }) {
             )
           })}
         </div>
+        </WithReply>
       )}
-      {docs.map((f) => (isPageFile(f.name) ? <PageCard key={f.url} file={f} /> : <FileCard key={f.url} file={f} />))}
+      {docs.map((f) => (
+        <WithReply key={f.url} snippet={fileSnippet(f.name)} onReply={onReply}>
+          {isPageFile(f.name) ? <PageCard file={f} /> : <FileCard file={f} />}
+        </WithReply>
+      ))}
     </>
   )
 }

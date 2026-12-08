@@ -19,6 +19,8 @@ declare global {
   }
   const __DEV_HUB__: { url: string; token: string } | null
   const __APP_VERSION__: string
+  /** The commit this build was made from ('' in `vite dev`). */
+  const __APP_BUILD__: string
 }
 
 export interface HermesEvent {

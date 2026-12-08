@@ -31,7 +31,9 @@ import { LocalModels } from '../components/LocalModels'
 import { PhoneAlerts } from '../components/PhoneAlerts'
 import { ProviderKey } from '../components/ProviderKey'
 import { useUpdates, updatesOn, versionLine } from '../lib/updates'
+import { PcUpdate } from '../components/PcUpdate'
 import { BETA } from '@shared/lib/releases'
+import { HomeBotSetting } from '../components/HomeBotSetting'
 
 const CONN_LABEL: Record<string, string> = {
   open: 'Connected', connecting: 'Connecting…', closed: 'Reconnecting…', demo: 'Demo data',
@@ -242,6 +244,7 @@ function GeneralPage() {
     <>
       <Label>Appearance</Label>
       <Chips items={appearanceOptions} value={choice} onChange={select} />
+      <HomeBotSetting />
     </>
   )
 }
@@ -335,11 +338,13 @@ function AboutPage() {
   const s = useStyles()
   const update = useUpdates()
   return (
+    <>
     <Card icons>
       <Row icon="info.circle" iconColor={TINT.info} title="Version" value={`${versionLine(Constants.expoConfig?.version ?? '')}${BETA ? ' · Beta' : ''}`} chevron={false} />
       <Row icon="clock.arrow.circlepath" iconColor={TINT.history} title="Version history" subtitle="What each version brought" onPress={() => router.push('/versions')} />
       {update.state === 'available' ? (
-        <Row icon="arrow.down.circle" iconColor={TINT.update} title="New update available" subtitle={update.notes[0] ?? 'Tap to download it from your PC and restart.'}
+        <Row icon="arrow.down.circle" iconColor={TINT.update} title={update.version ? `Version ${update.version} is ready` : 'New update available'}
+          subtitle={update.fromPc ? 'Sent from your PC. Tap Update to install it and restart.' : update.notes[0] ?? 'Tap to download it from your PC and restart.'}
           right={<Text style={s.link}>Update</Text>} chevron={false} onPress={() => void update.install()} />
       ) : (
         <Row icon="arrow.down.circle" iconColor={TINT.update} title={UPDATE_LABEL[update.state]}
@@ -348,6 +353,9 @@ function AboutPage() {
           chevron={false} onPress={updatesOn && update.state !== 'checking' && update.state !== 'downloading' ? () => void update.check() : undefined} />
       )}
     </Card>
+    {/* The PC's own update, the same steps as its Settings > About (feat/update-flow). */}
+    <PcUpdate />
+    </>
   )
 }
 

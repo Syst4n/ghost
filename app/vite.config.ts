@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 /** In `vite dev` the page is not served by the hub, so the hub address and token are read from
  *  the hub's local state file. Nothing is baked into production builds. */
@@ -15,12 +16,23 @@ function devHub(): { url: string; token: string } | null {
   }
 }
 
+/** The commit a build is made from. The desktop app sends it to the hub, which then knows when the app is older than
+ *  the PC's code and needs a rebuild or a restart (Settings > About, hub/groove_hub/code_updates.py window()). */
+function buildCommit(): string {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return ''
+  }
+}
+
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   clearScreen: false,
   define: {
     __DEV_HUB__: JSON.stringify(command === 'serve' ? devHub() : null),
     __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version),
+    __APP_BUILD__: JSON.stringify(command === 'build' ? buildCommit() : ''),
   },
   server: { port: 5183, strictPort: true, host: '127.0.0.1' },
   build: {

@@ -35,12 +35,15 @@ def setup() -> tuple[Path, Path]:
     (friend / "data").mkdir()
     (friend / "data/mine.json").write_text('{"groups": ["Friends"]}')
     cu.ROOT = friend
+    cu.STATE_FILE.unlink(missing_ok=True)  # each test starts with no saved update state
+    cu.STATUS.clear()
+    cu.STATUS.update(state="idle")
     return owner, friend
 
 
 def publish(owner: Path, path: str, text: str, title: str) -> None:
     (owner / path).write_text(text)
-    git(owner, "commit", "-am", title), git(owner, "push")
+    git(owner, "add", "-A"), git(owner, "commit", "-m", title), git(owner, "push")
 
 
 def test_update_keeps_local_edits_and_data():
@@ -120,6 +123,164 @@ def test_build_env_and_command_suit_the_tauri_cli():
     assert '"createUpdaterArtifacts": false' in command[-1]
     with patch.dict(os.environ, {"TAURI_SIGNING_PRIVATE_KEY": "release-key"}):
         assert "--config" not in cu.mac_build_command()
+
+
+# ---------------------------------------------------------------- 0.3.6: Download, then Install and rebuild
+
+
+def test_download_checks_without_touching_the_checkout():
+    owner, friend = setup()
+    publish(owner, "hub/groove_hub/__init__.py", 'HUB_VERSION = "9.9.9"\n', "Release 9.9.9")
+    (friend / "notes.txt").write_text("one\ntwo\nthree\nmine\n")
+    before = git(friend, "rev-parse", "HEAD")
+    result = cu.download()
+    assert result["ok"] and result["version"] == "9.9.9", result
+    view = cu.view()
+    assert view["available"] and view["targetVersion"] == "9.9.9" and view["downloaded"]["version"] == "9.9.9"
+    assert view["status"]["state"] == "downloaded"
+    assert git(friend, "rev-parse", "HEAD") == before and git(friend, "stash", "list") == ""
+    assert (friend / "notes.txt").read_text().endswith("mine\n")
+    assert cu.apply()["ok"] and cu.view()["version"] == "9.9.9" and cu.view()["downloaded"] is None
+
+
+def test_download_names_a_clashing_edit_and_changes_nothing():
+    owner, friend = setup()
+    publish(owner, "notes.txt", "one\nTWO\nthree\n", "Owner edit")
+    (friend / "notes.txt").write_text("one\nzwei\nthree\n")
+    before = git(friend, "rev-parse", "HEAD")
+    result = cu.download()
+    assert not result["ok"] and "notes.txt" in result["error"], result
+    assert cu.view()["status"]["state"] == "blocked" and cu.view()["downloaded"]["problem"]
+    assert git(friend, "rev-parse", "HEAD") == before and git(friend, "stash", "list") == ""
+    assert (friend / "notes.txt").read_text() == "one\nzwei\nthree\n"
+
+
+def test_download_names_clashing_local_commits():
+    owner, friend = setup()
+    publish(owner, "notes.txt", "one\nTWO\nthree\n", "Owner edit")
+    (friend / "notes.txt").write_text("one\nzwei\nthree\n")
+    git(friend, "commit", "-am", "Friend edit")
+    result = cu.download()
+    assert not result["ok"] and "commits" in result["error"] and "notes.txt" in result["error"], result
+
+
+def test_download_refuses_broken_hub_code():
+    owner, friend = setup()
+    publish(owner, "hub/groove_hub/a.py", "def broken(:\n", "Broken")
+    result = cu.download()
+    assert not result["ok"] and "doesn't start" in result["error"] and "a.py" in result["error"], result
+
+
+def test_edits_on_other_lines_pass_with_windows_line_endings():
+    owner, friend = setup()
+    git(friend, "config", "core.autocrlf", "true")  # Owner's PC: CRLF files on disk, LF in git
+    (friend / "notes.txt").unlink()
+    git(friend, "checkout", "--", "notes.txt")
+    assert b"\r\n" in (friend / "notes.txt").read_bytes()
+    publish(owner, "notes.txt", "one\ntwo\nthree\nfour\n", "Owner adds a line")
+    (friend / "notes.txt").write_bytes(b"ONE\r\ntwo\r\nthree\r\n")
+    assert cu.download()["ok"]
+    assert cu.apply()["ok"]
+    assert (friend / "notes.txt").read_bytes().replace(b"\r\n", b"\n") == b"ONE\ntwo\nthree\nfour\n"
+
+
+def test_a_failure_stays_visible_until_the_next_try():
+    owner, friend = setup()
+    publish(owner, "hub/groove_hub/a.py", "def broken(:\n", "Broken")
+    cu.apply()
+    cu.STATUS.clear()  # a hub restart forgets the live status
+    cu.STATUS.update(state="idle")
+    assert cu.view()["status"]["state"] == "failed"
+    publish(owner, "hub/groove_hub/a.py", "X = 5\n", "Fixed")
+    assert cu.apply()["ok"] and cu.view()["status"]["state"] == "done"
+
+
+def test_window_knows_when_its_app_is_older_than_the_checkout():
+    owner, friend = setup()
+    (owner / "app").mkdir()
+    (owner / "app/main.ts").write_text("one")
+    git(owner, "add", "app"), git(owner, "commit", "-m", "App"), git(owner, "push")
+    build = patch.object(cu, "_run")
+    build.start()
+    cu.apply()
+    built = git(friend, "rev-parse", "HEAD")
+    assert not cu.window(built, "0.0.1")["stale"]
+    publish(owner, "notes.txt", "docs only\n", "Docs")
+    cu.apply()
+    assert not cu.window(built, "0.0.1")["stale"]  # no app file changed since that build
+    publish(owner, "app/main.ts", "two", "App change")
+    cu.apply()
+    assert cu.window(built, "0.0.1")["stale"]
+    assert cu.window("", "0.0.1")["stale"] and not cu.window("", cu.view()["version"])["stale"]  # older windows: version only
+    build.stop()
+
+
+def fake_windows(friend: Path):
+    exe = friend / "app/src-tauri/target/release/ghost-bot.exe"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_text("old app")
+    return exe
+
+
+def test_windows_update_rebuilds_the_app_beside_the_running_one():
+    owner, friend = setup()
+    (owner / "app").mkdir()
+    (owner / "app/main.ts").write_text("one")
+    git(owner, "add", "app"), git(owner, "commit", "-m", "App"), git(owner, "push")
+    (friend / ".gitignore").write_text("data/\napp/src-tauri/target/\n")
+    exe = fake_windows(friend)
+    old_build = git(friend, "rev-parse", "HEAD")
+
+    def build(args, cwd, timeout):
+        if args[:3] == ["pnpm", "tauri", "build"]:
+            assert "--no-bundle" in args and not exe.exists()  # the running exe moved aside first
+            exe.write_text("new app")
+    with patch.object(cu.sys, "platform", "win32"), patch.object(cu, "_run", side_effect=build) as run:
+        result = cu.apply(old_build, "0.0.1")
+        assert result["ok"] and result["relaunch"] and result["desktop"], result
+        assert exe.read_text() == "new app"
+        assert any(call.args[0][:3] == ["pnpm", "tauri", "build"] for call in run.call_args_list)
+        assert not any(call.args[0] == ["pnpm", "build"] for call in run.call_args_list)  # tauri build does it
+        window = cu.window(old_build, "0.0.1")
+        assert window["stale"] and window["ready"], window
+        assert not cu.window(git(friend, "rev-parse", "HEAD"), "0.0.1")["stale"]
+
+
+def test_failed_windows_build_keeps_the_old_app():
+    owner, friend = setup()
+    publish(owner, "notes.txt", "new\n", "Docs")
+    exe = fake_windows(friend)
+    with patch.object(cu.sys, "platform", "win32"), \
+            patch.object(cu, "_run", side_effect=RuntimeError("cargo failed")):
+        result = cu.apply("", "0.0.0", rebuild=True)
+    assert not result["ok"] and "cargo failed" in result["error"]
+    assert exe.read_text() == "old app"
+
+
+def test_rebuild_only_when_nothing_new_waits():
+    owner, friend = setup()
+    exe = fake_windows(friend)
+    def build(args, cwd, timeout):
+        if args[:3] == ["pnpm", "tauri", "build"]:
+            exe.write_text("rebuilt")
+    with patch.object(cu.sys, "platform", "win32"), patch.object(cu, "_run", side_effect=build) as run:
+        assert cu.apply()["upToDate"]  # nothing new and no stale window: nothing to do
+        result = cu.apply("", "0.0.0", rebuild=True)
+    assert result["ok"] and result["desktop"] and any(c.args[0][:3] == ["pnpm", "tauri", "build"] for c in run.call_args_list)
+    assert exe.read_text() == "rebuilt"
+
+
+def test_windows_restart_goes_through_the_watchdog_task():
+    with patch.object(cu.sys, "platform", "win32"), \
+            patch.object(cu.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), \
+            patch.object(cu.subprocess, "Popen") as popen, patch.object(cu.threading, "Timer") as timer:
+        assert cu.restart_soon(3.0)
+    assert "Groove Hub watchdog" in " ".join(popen.call_args.args[0]) and timer.call_args.args[0] == 3.0
+    with patch.object(cu.sys, "platform", "win32"), \
+            patch.object(cu.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)), \
+            patch.object(cu.threading, "Timer") as timer:
+        assert not cu.restart_soon(3.0)  # no watchdog task: the hub keeps running and Settings asks
+    timer.assert_not_called()
 
 
 if __name__ == "__main__":

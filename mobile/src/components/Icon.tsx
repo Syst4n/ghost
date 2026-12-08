@@ -101,6 +101,7 @@ const FALLBACK: Record<string, keyof typeof Ionicons.glyphMap> = {
   'book': 'book-outline',
   'terminal': 'terminal-outline',
   'clock.arrow.circlepath': 'time-outline',
+  'clock.badge.xmark': 'close-circle-outline',
   'arrow.down.circle': 'arrow-down-circle-outline',
   'rectangle.portrait.and.arrow.right': 'log-out-outline',
   'house.fill': 'home',
