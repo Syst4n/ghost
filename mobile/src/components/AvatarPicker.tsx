@@ -18,7 +18,7 @@ export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string
           </PressScale>
         ))}
       </View>
-      <View style={s.grid}>
+      <View style={[s.grid, s.colors]}>
         {COLORS.map((c) => (
           <Pressable key={c} onPress={() => { haptic('selection'); onColor(c) }} hitSlop={4} accessibilityLabel={`Color ${c}`} accessibilityState={{ selected: c === color }}
             style={[s.colorRing, c === color && { borderColor: colors.text3 }]}>
@@ -34,6 +34,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, alignSelf: 'stretch' },
   shape: { width: 60, height: 60, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
   picked: { borderColor: colors.text3, backgroundColor: colors.subtle },
-  colorRing: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-  color: { width: 34, height: 34, borderRadius: 17 },
+  // 22 colours: seven to a row on a phone, a little tighter than the shapes.
+  colors: { gap: 6, paddingHorizontal: 4 },
+  colorRing: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  color: { width: 32, height: 32, borderRadius: 16 },
 }))

@@ -1,6 +1,6 @@
 /** Web preview of GlassMenu: a glass circle that opens a small glass menu under it. */
 import { useRef, useState } from 'react'
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, type HostInstance } from 'react-native'
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native'
 import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated'
 import { haptic } from '../lib/haptics'
 import { size as sizes, useColors, themedStyles } from '../theme'
@@ -8,7 +8,7 @@ import { Glass } from './Glass'
 import { Icon } from './Icon'
 import type { GlassMenuProps } from './GlassMenu.types'
 
-export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenuProps) {
+export function GlassMenu({ icon, label, items, size = sizes.button, plain = false }: GlassMenuProps) {
   const colors = useColors()
   const s = useStyles()
   const [open, setOpen] = useState(false)
@@ -19,9 +19,15 @@ export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenu
     <>
       <Pressable ref={anchor} accessibilityRole="button" accessibilityLabel={label}
         onPress={() => { haptic('selection'); anchor.current?.measureInWindow((x, y, w, h) => { setAt({ x, y, w, h }); setOpen(true) }) }}>
-        <Glass interactive style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={icon} size={sizes.icon(size)} />
-        </Glass>
+        {plain ? (
+          <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={icon} size={Math.round(size * 0.56)} />
+          </View>
+        ) : (
+          <Glass interactive style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={icon} size={sizes.icon(size)} />
+          </Glass>
+        )}
       </Pressable>
       <Modal transparent visible={open} onRequestClose={() => setOpen(false)} animationType="none">
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityLabel="Close menu" />
