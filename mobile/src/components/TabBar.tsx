@@ -32,7 +32,7 @@ export const dockTop = (bottomInset: number) => dockPad(bottomInset) + BAR_H
 /** Space between the dock and the message box or search field above it. */
 export const DOCK_GAP = 10
 /** The shared background's black glass: stays black, lets a colour under it glow through. */
-const BACKDROP_TINT = { dark: 'rgba(0,0,0,0.62)', light: 'rgba(255,255,255,0.72)' } as const
+const BACKDROP_TINT = { dark: 'rgba(0,0,0,0.62)' } as const
 
 /**
  * One Liquid Glass background for the dock and the message box above it (Owner, 8 Dec 2026): it reaches from the
@@ -41,11 +41,14 @@ const BACKDROP_TINT = { dark: 'rgba(0,0,0,0.62)', light: 'rgba(255,255,255,0.72)
  */
 export function DockBackdrop({ height }: { height: number }) {
   const s = useStyles()
-  // Black glass in dark mode, white glass in light mode (it was the same dark grey in both; Owner, 8 Dec 2026).
   const scheme = useColors().scheme
+  // Light mode: the page's own white, the same colour as the chat behind it. White-tinted Liquid Glass didn't match
+  // the page (Owner, 8 Dec 2026: "the dock background should match the color of the chat").
+  if (scheme === 'light') return <View style={[s.backdrop, s.backdropLight, { height }]} pointerEvents="none" />
+  // Dark mode: black glass, so a colour under it glows through dimly while the bar stays black.
   return (
     <View style={[s.backdrop, { height }]} pointerEvents="none">
-      <Glass tint={BACKDROP_TINT[scheme]} style={s.backdropGlass} />
+      <Glass tint={BACKDROP_TINT.dark} style={s.backdropGlass} />
     </View>
   )
 }
@@ -117,6 +120,7 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   bar: { flexDirection: 'row', padding: PAD, height: BAR_H },
   backdrop: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   backdropGlass: { flex: 1, borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden' },
+  backdropLight: { backgroundColor: colors.bg, borderTopLeftRadius: 30, borderTopRightRadius: 30 },
   tab: { width: TAB_W, height: TAB_H, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: 2, right: 10, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: '#ff3b30', alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#fff', fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },

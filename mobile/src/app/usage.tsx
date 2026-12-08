@@ -2,7 +2,7 @@
  *  Twin of UsageSettings on the PC; both read `/api/usage` and shape it with @shared/lib/usage. */
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
-import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
+import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
 import { Chips } from '../components/Chips'
@@ -120,7 +120,7 @@ export default function UsageScreen() {
           <Label>By bot</Label>
           <Bars bars={botBars(usage)} />
         </> : <Text style={s.note}>No chats in this time yet.</Text>}
-        <Text style={s.note}>From each bot's own records on your PC. "~" marks an estimate from public prices; a ChatGPT subscription is included in its monthly price.</Text>
+        <Text style={s.note}>{usageNote(usage, 'your PC')}</Text>
       </>}
     </Sheet>
   )

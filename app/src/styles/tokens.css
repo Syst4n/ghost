@@ -6,20 +6,21 @@
   --link: #7fb2ff;
   --action-blue: #0a84ff;
   --focus: #8a8a8a;
-  /* surfaces */
-  --bg-sidebar: #0e0e0e;
-  --bg: #121212;
-  --surface: #1f1f1f;
+  /* surfaces: absolute black behind everything with #1c1c1c cards on top, the same as the iPhone (8 Dec 2026,
+     mobile/src/theme.ts darkColors); the sidebar sits a shade above black so the two columns still read apart. */
+  --bg-sidebar: #0b0b0b;
+  --bg: #000000;
+  --surface: #1c1c1c;
   --surface-hover: #262626;
-  --surface-2: #282828;
-  --surface-2-hover: #323232;
-  --chip: #1f1f1f;
-  --row-active: #202020;
-  --row-hover: #181818;
-  --bubble-top: #232323;
-  --bubble-bottom: #1b1b1b;
-  --bubble-border: #272727;
-  --line: #1c1c1c;
+  --surface-2: #262626;
+  --surface-2-hover: #303030;
+  --chip: #1c1c1c;
+  --row-active: #1c1c1c;
+  --row-hover: #141414;
+  --bubble-top: #1f1f1f;
+  --bubble-bottom: #191919;
+  --bubble-border: #262626;
+  --line: #1a1a1a;
   --line-strong: #2b2b2b;
   --composer-border: #353535;
   --overlay: rgba(0, 0, 0, 0.56);

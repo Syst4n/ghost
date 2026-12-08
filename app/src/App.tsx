@@ -22,6 +22,7 @@ import { phoneHaptic } from './lib/nativeActions'
 import { Avatar, followPointerInChat } from './components/Avatar'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { downloadFile, nameFromUrl } from './lib/files'
+import { isOpenPicker } from './lib/focusRing'
 
 const WorkflowCanvas = lazy(() => import('./components/WorkflowCanvas'))
 
@@ -332,7 +333,7 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === 'i') {
         e.preventDefault()
         set({ panelOpen: !useGroove.getState().panelOpen })
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !isOpenPicker(e.target)) {
         const s = useGroove.getState()
         if (s.resetPending) set({ resetPending: undefined })
         else if (s.newBotOpen) set({ newBotOpen: false })
