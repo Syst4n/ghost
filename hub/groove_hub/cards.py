@@ -157,6 +157,21 @@ def _public_host(host: str) -> bool:
     return True
 
 
+def sniff_image(data: bytes) -> str | None:
+    """The picture type a file's first bytes show (JPEG, PNG, GIF, WebP, AVIF), or None for anything else."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
+        return "image/avif"
+    return None
+
+
 def fetch_image(url: str, cache_dir) -> tuple[bytes, str] | None:
     """A card's photo from the web, fetched by the hub: many shops refuse pictures shown on other sites (Sony's
     product photo came back blocked in the app). Images only, at most 8 MB, cached on disk by address."""
@@ -179,8 +194,14 @@ def fetch_image(url: str, cache_dir) -> tuple[bytes, str] | None:
     except Exception as exc:  # noqa: BLE001
         log.info("card image failed %s: %s", parts.hostname, exc)
         return None
-    if not mime.startswith("image/") or len(data) > IMG_MAX:
+    if len(data) > IMG_MAX:
         return None
+    if not mime.startswith("image/"):
+        # Some shops' image servers label pictures application/octet-stream or not at all (Barbora's .avif
+        # product photos, 2026-12-08): trust the file's own first bytes instead of the label.
+        mime = sniff_image(data) or ""
+        if not mime:
+            return None
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif",
            "image/svg+xml": "svg"}.get(mime, "jpg")
     with contextlib.suppress(OSError):
@@ -248,6 +269,9 @@ PRODUCT_IMAGE = [
     r"""<meta[^>]+name=["']twitter:image["'][^>]+content=["'](https://[^"']+)""",
     r'"image"\s*:\s*"(https://[^"]+)"',
     r'"image"\s*:\s*\[\s*"(https://[^"]+)"',
+    # Last resort: the first picture filed under a product folder, as in a shop's own gallery (Barbora names its
+    # photo only in <picture> sources, 2026-12-08). JPEG/PNG/WebP rather than the AVIF twin.
+    r"""["'\s,=](https://[^"'\s<>,]+/products?/[^"'\s<>,]+\.(?:jpe?g|png|webp)(?:\?[^"'\s<>,]*)?)""",
 ]
 
 
@@ -351,6 +375,21 @@ def product(card: dict) -> dict:
     return out
 
 
+def found(card: dict) -> bool:
+    """True when a lookup got what the card was missing (a product's photo, a place's coordinates, a song's cover,
+    a drive's time). A miss must not be kept: a Barbora card stayed photo-less for a day (2026-12-08)."""
+    kind = card.get("kind")
+    if kind == "product":
+        return bool(card.get("storePhoto")) or not card.get("url")
+    if kind == "map":
+        return card.get("lat") is not None and card.get("lng") is not None
+    if kind == "music":
+        return bool(card.get("artwork"))
+    if kind == "route":
+        return card.get("minutes") is not None
+    return True
+
+
 def lookup(card: dict) -> dict:
     key = json.dumps(card, sort_keys=True)
     if key in _cache:
@@ -360,7 +399,8 @@ def lookup(card: dict) -> dict:
     spotify_list = kind == "music" and any(p in str(card.get("spotify") or "") for p in ("/playlist/", "/album/"))
     filled = (place(card) if kind == "map" else route(card) if kind == "route" else playlist(card) if spotify_list
               else song(card) if kind == "music" else product(card) if kind == "product" else dict(card))
-    _cache[key] = filled
+    if found(filled):  # a miss is asked again next time: the shop or the bots' browser may answer then
+        _cache[key] = filled
     while len(_cache) > 500:
         _cache.popitem(last=False)
     return filled
