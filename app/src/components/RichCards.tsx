@@ -1,6 +1,8 @@
 /** Map, music and product cards under a bot's reply (lib/cards.ts). iPhone twin: mobile/src/components/RichCards.tsx. */
-import { useEffect, useState } from 'react'
-import { MapPin, Music2, ShoppingBag, Zap } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, CornerUpLeft, MapPin, Music2, ShoppingBag, Zap } from 'lucide-react'
+import { SiteIcon } from './Cards'
+import { webUrl } from '../lib/links'
 import { hub, isMacDesktop, isTauri } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, productPhoto, shortcutUrl, type AppLink, type RichCard } from '../lib/cards'
@@ -21,17 +23,23 @@ const openApp = (l: AppLink) => {
   open(l.url)
 }
 
-function useFilled(card: RichCard): RichCard & { apple?: string } {
-  const [filled, setFilled] = useState<RichCard & { apple?: string }>(card)
+/** The card with the gaps the hub filled, and whether that lookup is still running. */
+function useLookup(card: RichCard): { filled: RichCard & { apple?: string }; loading: boolean } {
+  const [state, setState] = useState(() => ({ filled: card as RichCard & { apple?: string }, loading: !hub.demo && needsLookup(card) }))
   useEffect(() => {
-    setFilled(card)
-    if (hub.demo || !needsLookup(card)) return
+    const loading = !hub.demo && needsLookup(card)
+    setState({ filled: card, loading })
+    if (!loading) return
     let live = true
-    hub.rest<RichCard>(lookupPath(card)).then((c) => { if (live) setFilled({ ...card, ...c }) }).catch(() => {})
+    hub.rest<RichCard>(lookupPath(card))
+      .then((c) => { if (live) setState({ filled: { ...card, ...c }, loading: false }) })
+      .catch((err: unknown) => { console.warn('card lookup failed', err); if (live) setState({ filled: card, loading: false }) })
     return () => { live = false }
   }, [JSON.stringify(card)]) // eslint-disable-line react-hooks/exhaustive-deps
-  return filled
+  return state
 }
+
+const useFilled = (card: RichCard) => useLookup(card).filled
 
 const MAP_W = 460
 const MAP_H = 220
@@ -92,23 +100,62 @@ function MusicCard({ card }: { card: Extract<RichCard, { kind: 'music' }> }) {
   )
 }
 
-function ProductCard({ card: given }: { card: Extract<RichCard, { kind: 'product' }> }) {
-  const card = useFilled(given) as typeof given
-  const [failed, setFailed] = useState<string | undefined>()
+type ProductData = Extract<RichCard, { kind: 'product' }>
+
+/** One product in the ChatGPT-style row: the shop's photo on a soft square, then name, price and shop. */
+function ProductTile({ card: given, onReply }: { card: ProductData; onReply?: (card: ProductData) => void }) {
+  const { filled, loading } = useLookup(given)
+  const card = filled as ProductData
+  const [failed, setFailed] = useState<string[]>([])
   // The shop's photo for this link first; if it won't load, the bot's own photo.
-  const src = failed && failed === card.storePhoto ? card.photo : failed === card.photo ? undefined : productPhoto(card)
+  const src = [productPhoto(card), card.photo].find((s) => s && !failed.includes(s))
   const picture = src ? imageUrl(src) : undefined
+  const link = card.url ? webUrl(card.url) : null
+  const store = card.store || link?.hostname.replace(/^www\./, '')
   return (
-    <button className="rich-card product-card" onClick={() => open(card.url)} disabled={!card.url} aria-label={card.name}>
-      <span className="rich-media">
-        {picture ? <img key={src} src={picture} alt="" loading="lazy" onError={() => setFailed(src)} /> : <span className="rich-media-empty"><ShoppingBag size={28} /></span>}
-      </span>
-      <span className="rich-body">
-        <span className="rich-title">{card.name}</span>
-        {(card.price || card.store) && <span className="rich-sub">{[card.price, card.store].filter(Boolean).join(' · ')}</span>}
-        {card.note && <span className="rich-sub">{card.note}</span>}
-      </span>
-    </button>
+    <div className="product-tile">
+      <button className="product-hit" onClick={() => open(card.url)} disabled={!card.url} aria-label={[card.name, card.price, store].filter(Boolean).join(', ')} title={card.note}>
+        <span className={`product-photo${loading && !picture ? ' loading' : ''}`}>
+          {picture ? <img key={src} src={picture} alt="" loading="lazy" onError={() => setFailed((f) => [...f, src!])} />
+            : loading ? null : <ShoppingBag size={26} />}
+        </span>
+        <span className="product-name">{card.name}</span>
+        {card.price && <span className="product-price">{card.price}</span>}
+        {store && <span className="product-store">{link && <SiteIcon url={link} />}<span>{store}</span></span>}
+        {card.note && <span className="product-note">{card.note}</span>}
+      </button>
+      {onReply && <button className="product-reply" onClick={() => onReply(given)} aria-label={`Reply about ${card.name}`}><CornerUpLeft size={14} /></button>}
+    </div>
+  )
+}
+
+/** Products side by side in a row that scrolls sideways, with arrows when it overflows (like ChatGPT's shopping
+ *  results). One product is the same tile on its own. */
+export function ProductCarousel({ cards, onReply }: { cards: ProductData[]; onReply?: (card: ProductData) => void }) {
+  const row = useRef<HTMLDivElement>(null)
+  const [edges, setEdges] = useState({ atStart: true, atEnd: true })
+  const measure = useCallback(() => {
+    const el = row.current
+    if (!el) return
+    setEdges({ atStart: el.scrollLeft <= 2, atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 })
+  }, [])
+  useLayoutEffect(() => {
+    measure()
+    const el = row.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [measure, cards.length])
+  const page = (dir: 1 | -1) => row.current?.scrollBy({ left: dir * row.current.clientWidth * 0.8, behavior: 'smooth' })
+  return (
+    <div className="product-carousel">
+      <div className="product-row" ref={row} onScroll={measure}>
+        {cards.map((c, i) => <ProductTile key={`${i}-${c.url ?? c.name}`} card={c} onReply={onReply} />)}
+      </div>
+      {!edges.atStart && <button className="product-arrow left" onClick={() => page(-1)} aria-label="Previous products"><ChevronLeft size={18} /></button>}
+      {!edges.atEnd && <button className="product-arrow right" onClick={() => page(1)} aria-label="More products"><ChevronRight size={18} /></button>}
+    </div>
   )
 }
 
@@ -180,7 +227,7 @@ export function RichCards({ cards }: { cards: RichCard[] }) {
   return (
     <div className="rich-cards">
       {cards.map((c, i) => c.kind === 'map' ? <MapCard key={i} card={c} /> : c.kind === 'music' ? <MusicCard key={i} card={c} />
-        : c.kind === 'route' ? <RouteCard key={i} card={c} /> : c.kind === 'shortcut' ? <ShortcutCard key={i} card={c} /> : <ProductCard key={i} card={c} />)}
+        : c.kind === 'route' ? <RouteCard key={i} card={c} /> : c.kind === 'shortcut' ? <ShortcutCard key={i} card={c} /> : <ProductCarousel key={i} cards={[c]} />)}
     </div>
   )
 }

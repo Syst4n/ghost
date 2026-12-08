@@ -504,13 +504,13 @@ fn update_mac_shell(
     }
     #[cfg(windows)]
     {
-        let _ = (app, unread);
+        let _ = unread;
         let bots = bots
             .into_iter()
             .map(serde_json::from_value)
             .collect::<Result<Vec<quick_ask::BotName>, _>>()
             .map_err(|e| e.to_string())?;
-        quick_ask::set_bots(bots);
+        quick_ask::set_bots(&app, bots);
         Ok(())
     }
     #[cfg(not(any(target_os = "macos", windows)))]
