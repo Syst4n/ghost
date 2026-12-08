@@ -193,13 +193,24 @@
 
 /* Mac app: macOS draws its own close / minimize / full-screen buttons at the top left (tauri.macos.conf.json),
    so keep the sidebar's first row clear of them in every layout. */
-.tauri.mac .sidebar-top { padding-left: 84px; justify-content: flex-start; gap: 6px; container-type: inline-size; }
-/* Never let the row spill left under those buttons: the actions keep the right edge, and in a narrow sidebar the
-   week's API spend drops out of the pill (it is still in the pill's popover). */
-.tauri.mac .sidebar-top .sidebar-actions { margin-left: auto; gap: 4px; flex: none; }
-.tauri.mac .sidebar-top .usage-meter { flex: 0 1 auto; min-width: 0; }
-@container (max-width: 380px) {
-  .tauri.mac .sidebar-top .usage-meter-spend { display: none; }
+.tauri.mac .sidebar-top { padding-left: 84px; }
+/* In the PC and Mac apps the row never spills left (under the Mac's window buttons, or cut off at the window's
+   edge on Windows): the actions keep the right edge, and as the sidebar narrows the usage pill drops the week's API
+   spend, then its bars, then hides (Settings › Usage still has it all). */
+@media (min-width: 721px) {
+  .tauri .sidebar-top { justify-content: flex-start; gap: 6px; container-type: inline-size; }
+  .tauri .sidebar-top .sidebar-actions { margin-left: auto; gap: 4px; flex: none; }
+  .tauri .sidebar-top .usage-meter { flex: none; }
+  /* Sizes are the row's content width (inside its padding), so the same steps fit the Mac and Windows rows. */
+  @container (max-width: 260px) {
+    .tauri .sidebar-top .usage-meter-spend { display: none; }
+  }
+  @container (max-width: 200px) {
+    .tauri .sidebar-top .usage-meter-bars { display: none; }
+  }
+  @container (max-width: 170px) {
+    .tauri .sidebar-top .usage-meter { display: none; }
+  }
 }
 
 /* Mac app: Liquid Glass. The window is transparent with macOS' glass behind the page (src-tauri/src/mac_shell.rs):
