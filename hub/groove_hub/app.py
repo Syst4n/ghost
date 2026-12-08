@@ -5362,7 +5362,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
                                                           timeout=float(msg.get("timeout") or 60))
             if isinstance(keep, int) and keep > 0:
                 result = history_pages.tail(msg.get("profile") or "default", params.get("session_id"), result, keep)
-            if msg.get("method") == "approval.respond" and result.get("resolved"):
+            if msg.get("method") == "approval.respond" and (result.get("resolved") is True or result.get("status") == "resolved"):
                 choice = str((msg.get("params") or {}).get("choice") or "")
                 action_guard.audit(msg.get("profile") or "default", "answer",
                                    "denied by user" if choice == "deny" else "approved by user", "Hermes approval card")

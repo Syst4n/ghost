@@ -219,7 +219,7 @@ export function ComputerCard({ item }: { item: ComputerItem }) {
 export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: string }) {
   const answer = useGroove((s) => s.answer)
   const settled = item.status !== 'open'
-  const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c)
+  const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
   return (
     <motion.div className="ask-card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.12 }}>
       <div className="ask-title">{item.title}</div>

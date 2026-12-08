@@ -25,6 +25,7 @@ CHOICES = ("once", "deny")
 KEEP_S = 24 * 3600  # a request nobody answered or withdrew in a day is dropped from the list
 DETAIL_MAX = 600
 GUARD_TEXT = re.compile(r'^Ghost Bot: \S+ wants to (?P<action>.+?)\.(?: Your rule: "(?P<rule>.*)"\.)?$', re.S)
+SYNTHETIC = re.compile(r"^<(?P<tool>[^>]+)> \(plugin approval rule\)$")  # Hermes' label, not the real step
 MATCHED = re.compile(r'\s*\(matched "(?P<word>[^"]*)"\)')
 KINDS = (("buy", re.compile(r"\b(pay|order|buy|purchase|checkout)\b", re.I)),
          ("delete", re.compile(r"\b(delete|remove|erase)\b", re.I)),
@@ -35,6 +36,8 @@ def describe(description: str, command: str) -> dict:
     """What the card says: `action` finishes "<Bot> wants to ...", `detail` is the exact step, `rule` Owner's rule."""
     description = (description or "").strip()
     command = (command or "").strip()
+    if SYNTHETIC.match(command):
+        command = ""
     found = GUARD_TEXT.match(description)
     rule = ""
     if found:
@@ -82,23 +85,54 @@ class Approvals:
         return True
 
     def on_event(self, profile: str, event: dict) -> None:
-        """Hermes withdrew a request (answered elsewhere, timed out, the turn stopped): close its card."""
-        if event.get("type") != "request.cancel":
+        """Hermes' prompt events. A gateway session asks with an `approval.request` event (answered by the
+        `approval.respond` call) instead of a server request; `approval.settled` and `request.cancel` close a card."""
+        kind = event.get("type")
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        if kind == "approval.request":
+            self._take_prompt(profile, event, payload)
             return
-        payload = event.get("payload") if isinstance(event.get("payload"), dict) else event
-        request_id = str(payload.get("id") or "")
+        if kind == "approval.settled":
+            prompt_id = str(payload.get("prompt_id") or "")
+            self._close(profile, lambda e: e.get("promptId") == prompt_id, "settled")
+            return
+        if kind == "request.cancel":
+            request_id = str((payload or event).get("id") or "")
+            self._close(profile, lambda e: e.get("requestId") == request_id, "withdrawn")
+
+    def _take_prompt(self, profile: str, event: dict, payload: dict) -> None:
+        prompt_id = str(payload.get("prompt_id") or payload.get("request_id") or "")
+        if not prompt_id or any(e["profile"] == profile and e.get("promptId") == prompt_id for e in self.pending.values()):
+            return
+        self._prune()
+        generation = payload.get("execution_generation", event.get("execution_generation"))
+        command = str(payload.get("command") or "")
+        tool = SYNTHETIC.match(command.strip())
+        entry = {
+            "id": secrets.token_urlsafe(16), "profile": profile, "requestId": "", "promptId": prompt_id,
+            "sessionId": str(event.get("session_id") or payload.get("session_id") or ""),
+            "generation": generation if isinstance(generation, int) else None,
+            "tool": (tool.group("tool") if tool else str(payload.get("tool_name") or ""))[:80],
+            # The chat already draws this prompt as its own card: the in-chat copy is left out there.
+            "inChat": True,
+            "ts": time.time(), **describe(str(payload.get("description") or ""), command),
+        }
+        self.pending[entry["id"]] = entry
+        self._spawn(self._announce(profile, entry))
+
+    def _close(self, profile: str, match: Callable[[dict], bool], status: str) -> None:
         for entry in list(self.pending.values()):
-            if entry["profile"] == profile and entry["requestId"] == request_id:
+            if entry["profile"] == profile and match(entry):
                 self.pending.pop(entry["id"], None)
                 self._spawn(self.hub.send({"type": "approval-done", "id": entry["id"], "profile": profile,
-                                           "status": "withdrawn"}))
+                                           "status": status}))
 
     def owns_reply(self, profile: str, frame: dict) -> bool:
         """An app answered a request the hub holds. An older app answers "not supported", which would withdraw
         the request: that answer is dropped. A real choice is passed on and the card closes everywhere."""
         request_id = str((frame or {}).get("id") or "")
         entry = next((e for e in self.pending.values() if e["profile"] == profile and e["requestId"] == request_id), None)
-        if entry is None:
+        if entry is None or not request_id:
             return False
         if "error" in frame or not isinstance(frame.get("result"), dict):
             return True
@@ -120,14 +154,20 @@ class Approvals:
         if entry is None:
             raise LookupError("This request is no longer waiting: it was answered, withdrawn or timed out.")
         try:
-            await self.link(entry["profile"]).reply({"jsonrpc": "2.0", "id": entry["requestId"], "result": {"choice": choice}})
+            if entry.get("promptId"):
+                await self.link(entry["profile"]).call("approval.respond", {
+                    "session_id": entry["sessionId"], "prompt_id": entry["promptId"],
+                    "execution_generation": entry.get("generation"), "choice": choice}, timeout=30)
+            else:
+                await self.link(entry["profile"]).reply({"jsonrpc": "2.0", "id": entry["requestId"], "result": {"choice": choice}})
         except Exception:
             self.pending[entry["id"]] = entry  # not delivered: the card stays so Owner can try again
             raise
         status = "denied" if choice == "deny" else "approved"
         self.audit(entry["profile"], "answer", f"{status} by user", entry["action"][:200], entry["tool"] or "approval card")
         await self.hub.send({"type": "approval-done", "id": entry["id"], "profile": entry["profile"], "status": status})
-        await self.hub.send({"type": "request-done", "profile": entry["profile"], "id": entry["requestId"]})
+        if entry["requestId"]:
+            await self.hub.send({"type": "request-done", "profile": entry["profile"], "id": entry["requestId"]})
         return {"id": entry["id"], "status": status}
 
     # --- inside

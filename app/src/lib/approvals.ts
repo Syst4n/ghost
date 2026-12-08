@@ -20,6 +20,8 @@ export interface PendingApproval {
   tool: string
   /** Seconds since 1970, as the hub sends it. */
   ts: number
+  /** The bot's chat draws this ask as its own card, so the chat leaves this copy out. */
+  inChat: boolean
 }
 
 const KINDS: ApprovalKind[] = ['send', 'buy', 'delete', 'other']
@@ -38,6 +40,7 @@ export function approvalFrom(raw: unknown): PendingApproval | null {
     action: str(r.action).trim() || 'take an action that needs your OK',
     detail: str(r.detail), rule: str(r.rule), tool: str(r.tool),
     ts: typeof r.ts === 'number' && Number.isFinite(r.ts) ? r.ts : Date.now() / 1000,
+    inChat: r.inChat === true,
   }
 }
 
@@ -53,6 +56,20 @@ export function withoutApproval(list: PendingApproval[], id: string): PendingApp
 /** The card's first line: "Chef wants to send or post in the browser". */
 export function approvalHeadline(botName: string, item: Pick<PendingApproval, 'action'>): string {
   return `${botName || 'A bot'} wants to ${item.action}`
+}
+
+const GUARD = /^Ghost Bot: \S+ wants to (.+?)(?: \(matched "[^"]*"\))?\.(?: Your rule: "[^"]*"\.)?$/s
+const SYNTHETIC = /^<[^>]+> \(plugin approval rule\)$/
+
+/** What the chat's own approval card shows: the real step, or "Wants to delete files" instead of Hermes' label
+ * "<terminal> (plugin approval rule)". */
+export function approvalStep(command: unknown, description: unknown): string {
+  const cmd = typeof command === 'string' ? command.trim() : ''
+  const desc = typeof description === 'string' ? description.trim() : ''
+  if (cmd && !SYNTHETIC.test(cmd)) return cmd
+  const guard = GUARD.exec(desc)
+  if (guard) return `Wants to ${guard[1]}`
+  return desc || 'Run a sensitive action'
 }
 
 /** A short word for the card's badge. */

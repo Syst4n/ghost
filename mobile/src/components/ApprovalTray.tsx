@@ -87,7 +87,7 @@ export function ApprovalTray() {
 export function ChatApprovals({ profile }: { profile: string }) {
   const all = useApprovals((st) => st.list)
   const s = useStyles()
-  const list = all.filter((a) => a.profile === profile)
+  const list = all.filter((a) => a.profile === profile && !a.inChat)
   if (!list.length) return null
   return (
     <View style={s.inChat}>

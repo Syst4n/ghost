@@ -1,4 +1,4 @@
-import { approvalAge, approvalBadge, approvalFrom, approvalGone, approvalHeadline, withApproval, withoutApproval } from '../src/lib/approvals.ts'
+import { approvalAge, approvalBadge, approvalFrom, approvalGone, approvalHeadline, approvalStep, withApproval, withoutApproval } from '../src/lib/approvals.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -31,4 +31,12 @@ test('the card reads plainly', () => {
   assert.equal(approvalAge(100, 400), '5 min ago')
   assert.equal(approvalAge(0, 7300), '2 h ago')
   assert.ok(approvalGone(410) && !approvalGone(503))
+})
+
+test("the chat's own card shows the step, not Hermes' rule label", () => {
+  assert.equal(approvalStep('<terminal> (plugin approval rule)', 'Ghost Bot: default wants to delete files (matched "rm").'), 'Wants to delete files')
+  assert.equal(approvalStep('rm -rf ~/old', 'recursive delete'), 'rm -rf ~/old')
+  assert.equal(approvalStep('', ''), 'Run a sensitive action')
+  assert.equal(approvalFrom({ ...raw, inChat: true }).inChat, true)
+  assert.equal(approvalFrom(raw).inChat, false)
 })
