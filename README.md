@@ -60,3 +60,7 @@ After installing the web dependencies above, install Rust and the [Tauri prerequ
 ### Platform limits
 
 Whole-PC control and Windows system notifications require Windows. The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.
+
+## For contributors
+
+See [docs/WORKING-NOTES.md](docs/WORKING-NOTES.md) for how the work is organised.
