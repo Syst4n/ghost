@@ -179,9 +179,9 @@ export function cardImage(src: string | undefined, media: (path: string) => stri
 
 /** What the hub fills in for a card: /api/cards/lookup returns the same card with the gaps filled. */
 export function lookupPath(card: RichCard): string {
-  const path = `/api/cards/lookup?card=${encodeURIComponent(JSON.stringify(card))}`
-  // A cached miss from before address-only lookup would still hide the preview.
-  return card.kind === 'map' ? `${path}&v=2` : path
+  // `v` skips answers the app saved before: a miss was kept for a day until 2026-12-08 (and before address-only
+  // place lookup); the hub now keeps a miss for two minutes.
+  return `/api/cards/lookup?card=${encodeURIComponent(JSON.stringify(card))}&v=3`
 }
 
 /** True when the hub could add something (a photo, cover, link or coordinates). */
