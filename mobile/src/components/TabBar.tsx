@@ -32,7 +32,7 @@ export const dockTop = (bottomInset: number) => dockPad(bottomInset) + BAR_H
 /** Space between the dock and the message box or search field above it. */
 export const DOCK_GAP = 10
 /** The shared background's black glass: stays black, lets a colour under it glow through. */
-const BACKDROP_TINT = 'rgba(0,0,0,0.62)'
+const BACKDROP_TINT = { dark: 'rgba(0,0,0,0.62)', light: 'rgba(255,255,255,0.72)' } as const
 
 /**
  * One Liquid Glass background for the dock and the message box above it (Owner, 8 Dec 2026): it reaches from the
@@ -41,9 +41,11 @@ const BACKDROP_TINT = 'rgba(0,0,0,0.62)'
  */
 export function DockBackdrop({ height }: { height: number }) {
   const s = useStyles()
+  // Black glass in dark mode, white glass in light mode (it was the same dark grey in both; Owner, 8 Dec 2026).
+  const scheme = useColors().scheme
   return (
     <View style={[s.backdrop, { height }]} pointerEvents="none">
-      <Glass tint={BACKDROP_TINT} style={s.backdropGlass} />
+      <Glass tint={BACKDROP_TINT[scheme]} style={s.backdropGlass} />
     </View>
   )
 }

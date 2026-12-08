@@ -2,7 +2,7 @@
  *  Usage screen; both read `/api/usage` and shape it with lib/usage.ts. */
 import { useEffect, useState } from 'react'
 import { hub, computerWord } from '../lib/hub'
-import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usagePath, type Subscription, type Usage, type UsageBar } from '../lib/usage'
+import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '../lib/usage'
 
 /** The ChatGPT/Codex subscription windows (short + weekly) as "% used" meters with their reset time. Shown only
  *  when the hub has real numbers; otherwise nothing (never a made-up figure). */
@@ -52,14 +52,30 @@ function BarList({ bars }: { bars: UsageBar[] }) {
 
 export function UsageSettings() {
   const [days, setDays] = useState<number>(30)
-  const [usage, setUsage] = useState<Usage | null>(null)
+  const [usage, setUsage] = useState<Usage | null>(() => usageKept(30))
   const [error, setError] = useState('')
+  // The range you pick shows at once from what was kept; the PC's answer replaces it when it comes in.
+  const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     let gone = false
     setError('')
-    hub.rest<Usage>(usagePath(days)).then((u) => { if (!gone) setUsage(u) }, (e: Error) => { if (!gone) setError(e.message) })
+    const kept = usageKept(days)
+    if (kept) setUsage(kept)
+    setWaiting(!kept)
+    hub.rest<Usage>(usagePath(days)).then((u) => {
+      keepUsage(days, u)
+      if (!gone) { setUsage(u); setWaiting(false) }
+    }, (e: Error) => { if (!gone) { setError(e.message); setWaiting(false) } })
     return () => { gone = true }
   }, [days])
+  // The other ranges are read once the first is in, so switching between them doesn't wait.
+  const ready = Boolean(usage)
+  useEffect(() => {
+    if (!ready) return
+    for (const d of USAGE_RANGES) {
+      if (!usageKept(d)) hub.rest<Usage>(usagePath(d)).then((u) => keepUsage(d, u), () => undefined)
+    }
+  }, [ready])
   const columns = usage ? dayColumns(usage) : []
   const top = Math.max(...columns.map((c) => c.value), 0) || 1
   const credit = usage ? creditLine(usage.openrouter) : ''
@@ -71,8 +87,9 @@ export function UsageSettings() {
             {d} days
           </button>
         ))}
+        {waiting && usage ? <span className="usage-reading">Updating…</span> : null}
       </div>
-      {error ? <p className="page-note">{error}</p> : !usage ? <p className="page-note">Adding up…</p> : <>
+      {error && !usage ? <p className="page-note">{error}</p> : !usage ? <p className="page-note">Adding up…</p> : <>
         <div className="usage-headline">{usageHeadline(usage)}</div>
         {credit ? <div className="usage-note">{credit}</div> : null}
         {usage.subscription ? <SubscriptionUsage sub={usage.subscription} /> : null}

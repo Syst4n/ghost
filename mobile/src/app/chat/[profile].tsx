@@ -17,7 +17,7 @@ import { foldRelays, groupSteps, isSilent, messageKey } from '@shared/lib/chat'
 import { visitRows } from '@shared/lib/home'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
-import { initialHidden, MORE_ROWS, AHEAD_SCREENS } from '@shared/lib/chatWindow'
+import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
 import type { Item, ToolItem } from '@shared/types'
 import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
@@ -259,24 +259,41 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
   // moved the list under your finger and dropped you somewhere else in the chat (Owner, 4 Dec). The last position
   // is kept so the add runs as soon as the glide ends.
   const lastPos = useRef({ y: 0, screen: 0 })
+  // A fast scroll up used to land on the oldest drawn messages and then jump (Owner, 8 Dec 2026: "it should load
+  // while remaining on the exact same screen and only the scrollbar change"). The list only draws what is on
+  // screen anyway, so every message already on the phone goes into it as soon as the chat is still after opening:
+  // there is no edge to hit, and the scroll bar shows the whole loaded chat. Only a page from the PC is added at
+  // the top, and it waits until the list is still, all at once, while FlashList keeps the message you read in place.
   const loadOlder = useCallback((offsetY: number, screen: number) => {
     lastPos.current = { y: offsetY, screen }
     if (!dragged.current || adding.current || hidden === null || screen <= 0) return
-    if (offsetY > AHEAD_SCREENS * screen) return
     if (touching.current) return
-    if (start <= 0) {
-      // Everything loaded is drawn: ask the PC for the page before it (a small loader shows at the top).
-      // Home's fresh view stops at this visit's messages.
-      if (!olderOnPC || fetchingOlder || since !== null) return
+    if (start > 0) {
       adding.current = true
-      void loadOlderHistory(profile)
+      setHidden(0)
       return
     }
+    if (offsetY > AHEAD_SCREENS * screen) return
+    // Everything loaded is drawn: ask the PC for the page before it (a small loader shows at the top). The page
+    // stays out of the list (kept by the current first row) until the list is still. Home's fresh view stops at
+    // this visit's messages.
+    if (!olderOnPC || fetchingOlder || since !== null) return
     adding.current = true
-    setHidden(Math.max(0, start - MORE_ROWS))
+    setFromId(rowsRef.current[0]?.id ?? null)
+    void loadOlderHistory(profile)
   }, [hidden, start, setHidden, olderOnPC, fetchingOlder, profile, since])
   const loadOlderRef = useRef(loadOlder)
   loadOlderRef.current = loadOlder
+  // Rows still left out (the opening window, or a page that just came from the PC) go in once nothing moves.
+  useEffect(() => {
+    if (!drawn || hidden === null || start <= 0) return
+    const t = setTimeout(() => {
+      if (touching.current) return
+      adding.current = true
+      setHidden(0)
+    }, 600)
+    return () => clearTimeout(t)
+  }, [drawn, hidden, start, setHidden])
   // Scrolling up jumped and flickered (Owner, 8 Dec 2026): rows above the screen were drawn and measured only as
   // they came into view, and each one's real height moved the rows under your finger while the list corrected it.
   // The list now draws (and measures) three screens ahead, so the rows added at the top when the list stops are
