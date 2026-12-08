@@ -151,3 +151,17 @@
     translate: -50% 0;
   }
 }
+/* In the bot's own chat: the same card, at the end of the conversation, like a message. */
+.chat-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, var(--bubble-max, 100%));
+  margin: 6px 0 4px;
+}
+.chat-approvals .approval-card {
+  background: linear-gradient(var(--bubble-top), var(--bubble-bottom));
+  border-color: var(--bubble-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
