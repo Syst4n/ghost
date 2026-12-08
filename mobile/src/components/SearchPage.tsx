@@ -21,7 +21,8 @@ import { Icon } from './Icon'
 import { DocIcon } from './DocIcon'
 import { PressScale } from './Motion'
 import { shortWhen } from '../lib/when'
-import { BAR_H } from './TabBar'
+import { DOCK_GAP, DockBackdrop, dockTop } from './TabBar'
+import { GlassButton } from './GlassButton'
 import { size, useColors, themedStyles } from '../theme'
 
 function open(profile: string) {
@@ -108,7 +109,7 @@ function around(text: string, q: string) {
   return at > 40 ? `…${text.slice(at - 30)}` : text
 }
 
-function SearchResults({ query, filter, onFilter, bottom }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number }) {
+function SearchResults({ query, filter, onFilter, bottom, open }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number; open: (profile: string) => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -167,10 +168,12 @@ function SearchResults({ query, filter, onFilter, bottom }: { query: string; fil
   )
 }
 
-/** Space between the bar and the search field above it. */
-const GAP = 10
 
-export function SearchPage({ active, focusKey }: { active: boolean; focusKey: number }) {
+/**
+ * Search, opened from Home's search button over the pages (Owner, 8 Dec 2026: no longer a page you swipe to).
+ * `onOpen` opens a result's chat over the pages; `onClose` puts Search away (the X beside the field).
+ */
+export function SearchPage({ active, focusKey, onOpen, onClose }: { active: boolean; focusKey: number; onOpen?: (profile: string) => void; onClose?: () => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -180,12 +183,14 @@ export function SearchPage({ active, focusKey }: { active: boolean; focusKey: nu
   // Tapping the Search tab puts the cursor in the field; swiping over to the page does not raise the keyboard.
   useEffect(() => { if (focusKey) field.current?.focus() }, [focusKey])
   useEffect(() => { if (!active) field.current?.blur() }, [active])
-  const above = Math.max(insets.bottom, 12) + BAR_H + GAP
+  const above = dockTop(insets.bottom) + DOCK_GAP
   return (
     <View style={s.screen}>
-      <SearchResults query={query} filter={filter} onFilter={setFilter} bottom={above + size.dock + 24} />
+      <SearchResults query={query} filter={filter} onFilter={setFilter} bottom={above + size.dock + 24} open={onOpen ?? open} />
       {/* Results fade out under the field and the bar. */}
       <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.4, 1]} style={[s.fade, { height: above + size.dock + 30 }]} pointerEvents="none" />
+      {/* Over the pages, Search shares the dock's black glass background up to its field. */}
+      {onClose && <DockBackdrop height={above + size.dock} />}
       <KeyboardStickyView offset={{ closed: 0, opened: above - 8 }} style={[s.fieldWrap, { bottom: above }]}>
         <Glass style={s.searchPill} interactive>
           <Icon name="magnifyingglass" size={17} color={colors.text2} />
@@ -206,6 +211,7 @@ export function SearchPage({ active, focusKey }: { active: boolean; focusKey: nu
             </Pressable>
           )}
         </Glass>
+        {onClose && <GlassButton icon="xmark" label="Close search" size={size.dock} onPress={onClose} />}
       </KeyboardStickyView>
     </View>
   )
@@ -215,8 +221,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 60, fontSize: 15, paddingHorizontal: 32 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  fieldWrap: { position: 'absolute', left: size.edge, right: size.edge },
-  searchPill: { flexDirection: 'row', alignItems: 'center', gap: 10, height: size.dock, borderRadius: size.dock / 2, paddingHorizontal: 18 },
+  fieldWrap: { position: 'absolute', left: size.edge, right: size.edge, flexDirection: 'row', alignItems: 'center', gap: size.gap },
+  searchPill: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, height: size.dock, borderRadius: size.dock / 2, paddingHorizontal: 18 },
   searchInput: { flex: 1, color: colors.text, fontSize: 16, height: size.dock },
   fileIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
   hit: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10, minHeight: 72 },

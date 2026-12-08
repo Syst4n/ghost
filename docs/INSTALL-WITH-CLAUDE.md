@@ -238,6 +238,10 @@ and fixed. Rules:
   owner chooses to take them.
 - **You can't push to the owner's GitHub repos, and must not try.** They only read from them. Share fixes through
   your own fork (below). Never ask to be added as a collaborator.
+- **Never change the version number** (`releases.ts`, `package.json`, `app.json`, `tauri.conf.json`, `Cargo.toml`,
+  the hub's `HUB_VERSION`). The owner sets one number for every install when they release; your fixes ship in their
+  next release, and Settings > About then shows the same version on both sides. If it differs, run Ghost Bot updates.
+- One fix per commit, so the owner can take each one on its own.
 - Fix what's broken on the Mac. Keep changes small and Mac-only where you can (`sys.platform == "darwin"`,
   `isMacDesktop()`), so they don't change how Windows works. Don't change the hub's rules, the bots' notes, the
   guard or the update system; report those to the owner instead.

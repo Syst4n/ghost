@@ -74,8 +74,10 @@ export function bubbleFor(tint: string | null): string {
 
 export const SHAPES = Object.keys(PATHS)
 
-/** Body colors offered when making a bot. */
-export const COLORS = ['#905AFB', '#1884FC', '#FC2C3E', '#E8A33D', '#35C28B', '#F4F1EA', '#9AA3AD', '#6C5CE0', '#A16B39', '#FF6FB1', '#2BC4D6']
+/** Bot colours. The first eleven are the originals (saved bots keep theirs); Owner asked for more, aqua included
+ *  (8 Dec 2026): aqua, sky, mint, lime, yellow, coral, rose, indigo, navy, olive and graphite. */
+export const COLORS = ['#905AFB', '#1884FC', '#FC2C3E', '#E8A33D', '#35C28B', '#F4F1EA', '#9AA3AD', '#6C5CE0', '#A16B39', '#FF6FB1', '#2BC4D6',
+  '#3FE8D8', '#5AC8FA', '#7DDBA3', '#A4D65E', '#F7CF46', '#FF7F5C', '#E5466B', '#4B5FD6', '#2F4C8F', '#8A8F3C', '#4A4A4E']
 
 /** Eye color that reads on the given body color. */
 /** Owner, 2026-11-16: black eyes on every bot. */

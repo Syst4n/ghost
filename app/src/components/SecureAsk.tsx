@@ -6,7 +6,9 @@ import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
 import { TakeoverDialog } from './Takeover'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '../lib/takeover'
-import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
+import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
+import { formatExpiry, groupCard, previewCard, VAULT_FIELDS } from '../lib/vault'
+import { CardFace } from './CardFace'
 import { VaultAddDialog } from './Vault'
 
 const DONE: Record<SecureAsk['status'], string> = { open: '', sent: 'Sent to the bot', skipped: 'Skipped', withdrawn: 'No longer needed' }
@@ -274,6 +276,69 @@ function CodeCardView({ card }: { card: SignInCard }) {
     </form>
   )
 }
+/** A bot needs a login or a card that isn't in your Vault yet (botctl ask-login / ask-card; same card as the iPhone).
+ *  You type it here and the hub saves it with Hermes' vault for every bot. Nothing goes into a page or the chat;
+ *  the bot only hears the saved item's name. */
+function VaultAddCardView({ card }: { card: SignInCard }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const want = card.want === 'card' ? 'card' : 'login'
+  const fields = VAULT_FIELDS[want].filter((f) => f.name !== 'origin' && f.name !== 'bank' && f.name !== 'billing_postal_code')
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const bots = useGroove((st) => st.bots)
+  const unavailable = (card.unavailable ?? []).map((p) => bots.find((b) => b.profile === p)?.name ?? p).join(', ')
+  const outcome = unavailable ? `Couldn’t save for ${unavailable}.` : `${name} carries on.`
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const ready = !busy && fields.every((f) => f.optional || (values[f.name] ?? '').trim())
+  const change = (k: string, v: string) => setValues((old) => ({ ...old, [k]: k === 'card_number' ? groupCard(v) : k === 'expiry' ? formatExpiry(v) : v }))
+  const answer = async (skip: boolean) => {
+    if (busy || (!skip && !ready)) return
+    setBusy(true)
+    setError('')
+    try {
+      const { updated, message } = await answerVaultRequest(card, skip ? null : values, (body) => hub.rest('/api/vault/ask', body))
+      setValues({})
+      useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+      if (message) void useGroove.getState().send(card.profile, message)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const title = want === 'card' ? 'Add a card to your Vault' : `Add your ${site} login`
+  return (
+    <form className={`secure-card${card.done ? ' done' : ''}`} autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (ready) void answer(false) }}>
+      <div className="secure-head">
+        <span className="secure-icon">{want === 'card' ? <CreditCard size={16} /> : <KeyRound size={16} />}</span>
+        <div className="secure-title">
+          <strong>{card.done === 'done' ? `Saved to your Vault${card.label ? `: ${card.label}` : ''}` : card.done ? 'Not added' : title}</strong>
+          <small>{card.done === 'done' ? outcome : card.done ? `${name} carries on without it.`
+            : `${card.reason ? `${card.reason}. ` : ''}Saved encrypted on your ${computerWord()} for every bot. ${name} never sees it and it never goes in the chat.`}</small>
+          {error && <small className="secure-error">{error}</small>}
+        </div>
+      </div>
+      {!card.done && (
+        <>
+          {want === 'card' && <div className="vault-ask-preview"><CardFace item={previewCard(values, '')} /></div>}
+          {fields.map((f) => (
+            <label key={f.name} className="secure-field">
+              <span>{f.label}{f.optional ? ' (optional)' : ''}</span>
+              <input className="field" name={`groove-ask-${f.name}`} type={f.type ?? 'text'} inputMode={f.inputMode} autoComplete="off" spellCheck={false}
+                placeholder={f.placeholder} value={values[f.name] ?? ''} onChange={(e) => change(f.name, e.target.value)} />
+            </label>
+          ))}
+          <div className="secure-actions">
+            <button type="button" className="pill-btn sm ghost" disabled={busy} onClick={() => void answer(true)}>Not now</button>
+            <button type="submit" className="pill-btn sm primary" disabled={!ready}>{busy ? 'Saving…' : 'Save to Vault'}</button>
+          </div>
+        </>
+      )}
+    </form>
+  )
+}
 /** A bot is at a checkout and asks to use your saved card there. Allow gives it that card for this one site; the
  *  card number is filled by the vault on your PC and never reaches the bot or the chat. */
 function PayCardView({ card }: { card: SignInCard }) {
@@ -323,6 +388,7 @@ export function SignInCardView({ card }: { card: SignInCard }) {
   if (card.kind === 'pay') return <PayCardView card={card} />
   if (card.kind === 'login') return <LoginCardView card={card} />
   if (card.kind === 'code') return <CodeCardView card={card} />
+  if (card.kind === 'vault-add') return <VaultAddCardView key={`${card.id}-${card.done || 'open'}`} card={card} />
   if (card.kind === 'takeover') return <TakeoverCardView card={card} />
   if (card.kind === 'save-login') return <SaveLoginCardView card={card} />
   return <ConnectorSignIn card={card} />

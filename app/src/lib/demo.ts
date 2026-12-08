@@ -87,6 +87,7 @@ const ROUTINES: Record<string, Routine[]> = {
 
 const DEMO_FILES: Record<string, { id: string; name: string; mime: string; size: number; ts: number; url: string; source: string }[]> = {
   maestro: [{ id: 'f1', name: 'Q3 plan.pdf', mime: 'application/pdf', size: 482000, ts: Date.now() / 1000 - 86400, url: '', source: 'sent' },
+    { id: 't1', name: 'bag-weights.page.tsx', mime: 'text/plain', size: 760, ts: now() - 300, url: '', source: 'tool' },
     { id: 'p1', name: 'q3-budget.page.tsx', mime: 'text/plain', size: 4200, ts: Date.now() / 1000 - 2 * 3600, url: '', source: 'made' }],
   lumen: [{ id: 'f2', name: 'living-room.jpg', mime: 'image/jpeg', size: 1210000, ts: Date.now() / 1000 - 3 * 86400, url: '', source: 'sent' }],
 }
@@ -117,9 +118,18 @@ export class DemoBackend {
   private running: Record<string, boolean> = {}
   private resetProfiles = new Set<string>()
   private approvals = 'smart'
+  /** Demo bot cards: an Add to your Vault card in the first bot's chat, so the preview shows it. */
+  private signins: any[] = [{ id: 'demo-ask', kind: 'vault-add', want: 'login', profile: 'maestro', slug: '', url: '', site: 'https://www.netflix.com',
+    reason: 'To check what is new on your watch list', at: Date.now() - 60_000 }]
   private vault: any[] = [
     { key: 'login|amazon|https://www.amazon.ae', kind: 'login', label: 'Amazon', origin: 'https://www.amazon.ae', username: 'you@example.com', hint: 'Personal shopping', bots: [] as string[] },
-    { key: 'card|main visa|', kind: 'card', label: 'Main Visa', origin: '', brand: 'Visa', last4: '4242', exp_month: '07', exp_year: '2029', hint: 'Use for work purchases', bots: ['maestro'] },
+    { key: 'login|github.com|https://github.com', kind: 'login', label: 'github.com', origin: 'https://github.com', username: 'you', two_step: true, hint: '', bots: [] as string[] },
+    { key: 'card|everyday card •••• 4242|', kind: 'card', label: 'Everyday card •••• 4242', origin: '', brand: 'Visa', last4: '4242', exp_month: '07', exp_year: '2029',
+      cardholder_name: 'Alex Morgan', bank: 'example.com', color: 'navy', hint: 'Use for work purchases', bots: ['maestro'],
+      sites: [{ origin: 'https://checkout.stripe.com', key: 'card|everyday card •••• 4242|https://checkout.stripe.com', bots: ['maestro'] }] },
+    { key: 'card|travel •••• 4444|', kind: 'card', label: 'Travel •••• 4444', origin: '', brand: 'Mastercard', last4: '4444', exp_month: '11', exp_year: '2028',
+      cardholder_name: 'Alex Morgan', color: 'graphite', hint: '', bots: [] as string[], sites: [] },
+    { key: 'contact|home|', kind: 'contact', label: 'Home', origin: '', city: 'Springfield', country: 'Example', hint: '', bots: [] as string[] },
   ]
 
   constructor(private emit: (msg: HubMessage) => void) {
@@ -151,7 +161,24 @@ export class DemoBackend {
       case '/api/agents/briefing':
         return { briefing: '# Bots setup briefing\n\nDemo data: connect to your PC to see your own team.\n', file: '' }
       case '/api/signins':
-        return { signins: [] }
+        return { signins: this.signins }
+      case '/api/vault/ask': {
+        const card = this.signins.find((c) => c.id === body?.id)
+        if (!card) return { error: 'That card has expired.' }
+        if (card.done) return { error: 'That card was already answered.' }
+        if (!body?.skip) {
+          const v = body.values ?? {}
+          const digits = String(v.card_number ?? '').replace(/\D/g, '')
+          const label = card.want === 'card' ? `Card •••• ${digits.slice(-4)}` : String(card.site ?? '').replace('https://', '')
+          this.vault.push(card.want === 'card'
+            ? { key: `card|${label}|${Date.now()}`, kind: 'card', label, origin: '', brand: digits.startsWith('5') ? 'Mastercard' : 'Visa', last4: digits.slice(-4), cardholder_name: v.cardholder_name, hint: '', bots: [], sites: [] }
+            : { key: `login|${label}|${Date.now()}`, kind: 'login', label, origin: card.site, username: v.username, hint: '', bots: [] })
+          Object.assign(card, { done: 'done', label, saved: true })
+          return { ok: true, done: 'done', label, saved: [card.profile] }
+        }
+        card.done = 'skipped'
+        return { ok: true, done: 'skipped' }
+      }
       case '/api/router':
         return { enabled: false, model: '' }
       case '/api/takeover/status':
@@ -185,8 +212,8 @@ export class DemoBackend {
             origin, username: s.username, last4: digits.slice(-4) || undefined, brand: digits ? 'Visa' : undefined, exp_month: m, exp_year: y, city: s.city, country: s.country,
             hint: body.hint ?? '', bots: body.bots?.length ? body.bots : all })
         }
-        if (url.pathname === '/api/vault/item') this.vault = this.vault.map((v) => v.key === body.key ? { ...v, hint: body.hint ?? '' } : v)
-        if (url.pathname === '/api/vault/item/delete') this.vault = this.vault.filter((v) => v.key !== body.key)
+        if (url.pathname === '/api/vault/item') this.vault = this.vault.map((v) => v.key === body.key ? { ...v, ...('hint' in body ? { hint: body.hint } : {}), ...('bank' in body ? { bank: body.bank } : {}), ...('color' in body ? { color: body.color } : {}) } : v)
+        if (url.pathname === '/api/vault/item/delete') this.vault = this.vault.filter((v) => v.key !== body.key).map((v) => ({ ...v, sites: v.sites?.filter((x: { key: string }) => x.key !== body.key) }))
         return { ok: true, items: this.vault.map((v) => ({ ...v })), bots: all, unreachable: [] }
       }
       case '/api/owner-facts':
@@ -220,7 +247,7 @@ export class DemoBackend {
             { label: 'Weekly', usedPercent: 81, resetAt: now + 3.2 * 86400, detail: null, scope: 'weekly' },
           ],
         }
-        if (q.get('summary') === 'subscription') return subscription
+        if (q.get('summary') === 'subscription') return { ...subscription, spend: { days: 7, cost: 4.37, estimated: false, top: [{ name: 'Kimi K3', cost: 2.62 }, { name: 'GLM 5.3 Flash', cost: 1.75 }] } }
         const days = Number(q.get('days') ?? 30)
         const daily = Array.from({ length: days }, (_, i) => {
           const d = new Date(Date.now() - (days - 1 - i) * 86400000)
@@ -557,7 +584,7 @@ export class DemoBackend {
         await tool(second, `wf${n}-b1`, 'browser_navigate', { url: 'https://www.example.com/music-apis' }, 'Opened', 2800)()
         await tool(second, `wf${n}-b2`, 'browser_snapshot', {}, 'Page text (3 plans)', 2200)()
         await tool(second, `wf${n}-b3`, 'web_extract', { urls: ['https://docs.example.com/pricing'] }, 'Free, 9 USD, 29 USD plans', 2600)()
-        return 'Three options: Free (limited), 9 USD a month, 29 USD a month. The 9 USD plan fits.'
+        return 'Three options: Free (limited), 9 USD a month, 29 USD a month. The 9 USD plan fits.\n\n```canvas\nresult: The 9 USD plan fits.\nchart: bar\ntitle: Monthly prices\nlabels: Free, Basic, Pro\nvalues: 0, 9, 29\nunit: USD\n```'
       })
       answer(second, lead, toSecond, 'Three options: Free (limited), 9 USD a month, 29 USD a month. The 9 USD plan fits.')
     })()

@@ -5,14 +5,16 @@ import { botTint, bubbleFor, isLight, isPale } from '@shared/lib/avatarShapes'
 
 export const darkColors = {
   scheme: 'dark' as ColorScheme,
-  bg: '#121212',
-  bgDeep: '#0e0e0e',
-  surface: '#1f1f1f',
-  surface2: '#282828',
-  bubbleTop: '#232323',
-  bubbleBottom: '#1b1b1b',
-  bubbleBorder: '#272727',
-  line: '#1c1c1c',
+  // Absolute black behind everything, grouped cards in #212121 on top (Owner, 8 Dec 2026, ChatGPT's iPhone Settings
+  // as the reference). Six-digit hex only: several screens add an alpha suffix (colors.bg + 'cc').
+  bg: '#000000',
+  bgDeep: '#000000',
+  surface: '#1c1c1c',
+  surface2: '#262626',
+  bubbleTop: '#1f1f1f',
+  bubbleBottom: '#191919',
+  bubbleBorder: '#262626',
+  line: '#1a1a1a',
   lineStrong: '#2b2b2b',
   text: '#f5f5f5',
   text2: '#a6a6a6',
@@ -23,12 +25,12 @@ export const darkColors = {
   success: '#3ecf8e',
   warn: '#f5a524',
   onPrimary: '#121212',
-  sheet: '#1b1b1d',
-  group: '#262628',
-  groupLine: '#363638',
+  sheet: '#000000',
+  group: '#212121',
+  groupLine: '#323232',
   control: '#2c2c2e',
   controlStrong: '#3a3a3c',
-  glass: 'rgba(40,40,42,0.94)',
+  glass: 'rgba(33,33,33,0.94)',
   glassLine: 'rgba(255,255,255,0.14)',
   pressed: 'rgba(255,255,255,0.10)',
   subtle: 'rgba(255,255,255,0.06)',
@@ -38,8 +40,10 @@ export const darkColors = {
   actionBlue: '#0a84ff',
   onMedia: '#ffffff',
   mediaMuted: '#a6a6a6',
-  codeBg: '#161616',
+  codeBg: '#121212',
   composerIcon: '#dedee2',
+  /** The section titles above grouped cards ("Connections", "Composer"). */
+  label: '#a1a1a1',
 }
 
 export type Palette = typeof darkColors
@@ -64,9 +68,10 @@ export const lightColors: Palette = {
   success: '#13683f',
   warn: '#784900',
   onPrimary: '#ffffff',
-  sheet: '#fafafa',
-  group: '#eeeeee',
-  groupLine: '#ededed',
+  // Light sheets: iOS grouped grey with white cards, the same layout as the dark ones.
+  sheet: '#f2f2f4',
+  group: '#ffffff',
+  groupLine: '#e3e3e6',
   control: '#e2e2e2',
   controlStrong: '#d2d2d2',
   glass: 'rgba(252,252,252,0.96)',
@@ -81,6 +86,7 @@ export const lightColors: Palette = {
   mediaMuted: '#dadada',
   codeBg: '#f0f0f0',
   composerIcon: '#363636',
+  label: '#5c5c60',
 }
 
 export const PaletteContext = createContext(darkColors)

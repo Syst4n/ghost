@@ -46,7 +46,7 @@ export default function Relay() {
       {/* Opens at the newest message; older rows are drawn as you scroll up, as in a bot chat. */}
       <FlashList style={s.list} data={lines} keyExtractor={(l) => l.id} showsVerticalScrollIndicator={false}
         maintainVisibleContentPosition={FROM_BOTTOM}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingTop: head + 8, paddingBottom: insets.bottom + 84 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingTop: head + 22, paddingBottom: insets.bottom + 84 }}
         ItemSeparatorComponent={Gap}
         ListEmptyComponent={<Text style={s.empty}>No messages between {name(first)} and {name(second)} yet.</Text>}
         renderItem={({ item: l, index }) => {

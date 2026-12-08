@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, CreditCard, KeyRound, Lock, MapPin, Plus, Search, Trash2, User } from 'lucide-react'
+import { ChevronDown, CreditCard, KeyRound, Lock, Plus, Search, Trash2, User, X } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { Dialog } from './NewBotDialog'
 import { SiteIcon } from './Cards'
-import { VAULT_FIELDS, VAULT_KINDS, formatExpiry, groupCard, vaultBody, vaultBotsText, vaultDetail, type VaultItem, type VaultKind, type VaultView } from '../lib/vault'
+import { CARD_COLORS, VAULT_FIELDS, VAULT_KINDS, VAULT_NAME, cardTitle, formatExpiry, groupCard, previewCard, siteShort, vaultBody, vaultBotsText, vaultDetail, type CardColor, type VaultItem, type VaultKind, type VaultView } from '../lib/vault'
+import { CardFace } from './CardFace'
 import { ask } from '../lib/ask'
 
 const ICONS: Record<VaultKind, React.ReactNode> = { login: <KeyRound size={16} />, card: <CreditCard size={16} />, contact: <User size={16} /> }
@@ -53,10 +54,12 @@ export function VaultSettings() {
       (!q || [it.label, it.origin, it.username, it.email].some((v) => v?.toLowerCase().includes(q))))
   }, [view, filter, query])
 
-  const remove = async (item: VaultItem) => {
-    if (!await ask(`Remove “${item.label}” from every bot? Bots can't use it after this.`, { confirm: 'Remove', danger: true })) return
-    setBusyKey(item.key)
-    try { setView(await hub.rest<VaultView>('/api/vault/item/delete', { key: item.key })) }
+  const remove = async (item: VaultItem, site?: { origin: string; key: string }) => {
+    const question = site ? `Stop using “${cardTitle(item)}” on ${siteShort(site.origin)}? Bots ask you again before paying there.`
+      : `Remove “${item.kind === 'card' ? cardTitle(item) : item.label}” from every bot? Bots can't use it after this.`
+    if (!await ask(question, { confirm: 'Remove', danger: true })) return
+    setBusyKey(site?.key ?? item.key)
+    try { setView(await hub.rest<VaultView>('/api/vault/item/delete', { key: site?.key ?? item.key })) }
     catch (e) { say(`Not removed: ${(e as Error).message}`) }
     finally { setBusyKey('') }
   }
@@ -73,7 +76,15 @@ export function VaultSettings() {
       setView({ ...view, autoPay: r.autoPay })
     } catch (e) { say(`Limit not saved: ${(e as Error).message}`) }
   }
-  const sub = (it: VaultItem) => it.username || it.email || (it.last4 ? `${it.brand ? it.brand + ' ' : ''}•••• ${it.last4}` : it.city) || it.origin
+  const saveStyle = async (item: VaultItem, change: { bank?: string; color?: string }) => {
+    if (change.bank !== undefined && change.bank.trim() === (item.bank ?? '')) return
+    try { setView(await hub.rest<VaultView>('/api/vault/item', { key: item.key, ...change })) }
+    catch (e) { say(`Not saved: ${(e as Error).message}`) }
+  }
+  const sub = (it: VaultItem) => it.kind === 'login'
+    ? [it.username || it.email, it.origin && siteShort(it.origin) !== it.label ? siteShort(it.origin) : ''].filter(Boolean).join(' · ') || siteShort(it.origin)
+    : [it.city, it.country].filter(Boolean).join(', ') || 'Address'
+  const cards = shown.filter((it) => it.kind === 'card')
 
   return (
     <div className="vault">
@@ -136,37 +147,89 @@ export function VaultSettings() {
           <div>{counts.all ? 'Nothing here for this filter.' : 'Nothing saved yet. Add a login so bots can sign in for you, or a card for purchases you approve.'}</div>
         </div>
       )}
-      {shown.length > 0 && (
-        <div className="vault-card">
-          {shown.map((item) => {
-            const url = item.kind === 'login' ? originUrl(item.origin) : null
-            const expanded = open === item.key
-            return (
-              <div key={item.key} className={`vault-row-wrap${expanded ? ' open' : ''}`}>
-                <button className="vault-row" onClick={() => setOpen(expanded ? '' : item.key)} aria-expanded={expanded}>
-                  <span className="vault-ico">{url ? <SiteIcon key={url.origin} url={url} /> : (ICONS[item.kind] ?? <Lock size={16} />)}</span>
-                  <span className="vault-row-text">
-                    <span className="vault-row-name">{item.label}</span>
-                    <span className="vault-row-sub">{sub(item)}</span>
-                  </span>
-                  <ChevronDown className="vault-row-chev" size={16} />
-                </button>
-                {expanded && (
-                  <div className="vault-detail">
-                    <div className="tile-desc">{vaultDetail(item)}{vaultDetail(item) ? ' · ' : ''}{vaultBotsText(item, view!.bots, nameOf)}</div>
-                    <input className="field vault-hint" defaultValue={item.hint} placeholder="Hint for bots, e.g. use for work purchases"
-                      aria-label={`Hint for ${item.label}`} maxLength={200}
-                      onBlur={(e) => void saveHint(item, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-                    <button className="pill-btn sm danger" disabled={busyKey === item.key} onClick={() => void remove(item)}>
-                      <Trash2 size={14} /> Remove
-                    </button>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
+      {cards.length > 0 && (
+        <section className="vault-section">
+          {filter === 'all' && <h4 className="vault-section-title">Cards</h4>}
+          <div className="vault-wallet">
+            {cards.map((item) => {
+              const expanded = open === item.key
+              return (
+                <div key={item.key} className={`vault-wallet-item${expanded ? ' open' : ''}`}>
+                  <CardFace item={item} open={expanded} onClick={() => setOpen(expanded ? '' : item.key)} />
+                  {expanded && (
+                    <div className="vault-card-detail">
+                      <div className="tile-desc">{[vaultDetail(item), vaultBotsText(item, view!.bots, nameOf)].filter(Boolean).join(' · ')}</div>
+                      {!!item.sites?.length && (
+                        <div className="vault-sites">
+                          <span className="vault-detail-label">Used on</span>
+                          {item.sites.map((site) => (
+                            <button key={site.key} className="vault-site" disabled={busyKey === site.key} onClick={() => void remove(item, site)}
+                              title={`Stop using it on ${siteShort(site.origin)}`}>
+                              <SiteIcon url={new URL(site.origin)} /> {siteShort(site.origin)} <X size={12} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="vault-sites">
+                        <span className="vault-detail-label">Colour</span>
+                        <ColorDots value={item.color} onChange={(c) => void saveStyle(item, { color: c })} />
+                      </div>
+                      <input className="field vault-hint" defaultValue={item.bank ?? ''} placeholder="Bank name or website, for its logo"
+                        aria-label={`Bank of ${cardTitle(item)}`} maxLength={60}
+                        onBlur={(e) => void saveStyle(item, { bank: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+                      <input className="field vault-hint" defaultValue={item.hint} placeholder="Hint for bots, e.g. use for work purchases"
+                        aria-label={`Hint for ${cardTitle(item)}`} maxLength={200}
+                        onBlur={(e) => void saveHint(item, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+                      <button className="pill-btn sm danger" disabled={busyKey === item.key} onClick={() => void remove(item)}>
+                        <Trash2 size={14} /> Remove card
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
       )}
+      {(['login', 'contact'] as const).map((kind) => {
+        const rows = shown.filter((it) => it.kind === kind)
+        if (!rows.length) return null
+        return (
+          <section key={kind} className="vault-section">
+            {filter === 'all' && <h4 className="vault-section-title">{kind === 'login' ? 'Logins' : 'Contact info'}</h4>}
+            <div className="vault-card">
+              {rows.map((item) => {
+                const url = item.kind === 'login' ? originUrl(item.origin) : null
+                const expanded = open === item.key
+                return (
+                  <div key={item.key} className={`vault-row-wrap${expanded ? ' open' : ''}`}>
+                    <button className="vault-row" onClick={() => setOpen(expanded ? '' : item.key)} aria-expanded={expanded}>
+                      <span className="vault-ico">{url ? <SiteIcon key={url.origin} url={url} /> : (ICONS[item.kind] ?? <Lock size={16} />)}</span>
+                      <span className="vault-row-text">
+                        <span className="vault-row-name">{item.label}</span>
+                        <span className="vault-row-sub">{sub(item)}</span>
+                      </span>
+                      {item.two_step && <span className="vault-badge">2-step</span>}
+                      <ChevronDown className="vault-row-chev" size={16} />
+                    </button>
+                    {expanded && (
+                      <div className="vault-detail">
+                        <div className="tile-desc">{vaultDetail(item)}{vaultDetail(item) ? ' · ' : ''}{vaultBotsText(item, view!.bots, nameOf)}</div>
+                        <input className="field vault-hint" defaultValue={item.hint} placeholder="Hint for bots, e.g. use for work purchases"
+                          aria-label={`Hint for ${item.label}`} maxLength={200}
+                          onBlur={(e) => void saveHint(item, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+                        <button className="pill-btn sm danger" disabled={busyKey === item.key} onClick={() => void remove(item)}>
+                          <Trash2 size={14} /> Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )
+      })}
       <AnimatePresence>
         {adding && view && <VaultAddDialog kind={adding} allBots={view.bots} nameOf={nameOf} onClose={() => setAdding(null)}
           onSaved={(v) => { setView(v); setAdding(null) }} />}
@@ -217,10 +280,16 @@ export function VaultAddDialog({ kind, allBots, nameOf, onClose, onSaved, initia
     <Dialog title={`New ${meta.label.toLowerCase()}`} onClose={onClose} sheet={phone}>
       <form className="newbot vault-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save() }}>
         <div className="tile-desc">{meta.detail}</div>
+        {kind === 'card' && (
+          <div className="vault-preview">
+            <CardFace item={previewCard(values, label)} />
+            <ColorDots value={(values.color || undefined) as CardColor | undefined} onChange={(c) => setValues((v) => ({ ...v, color: c }))} />
+          </div>
+        )}
         <label className="form-row">
-          <span className="label">Name</span>
+          <span className="label">{VAULT_NAME[kind].label}</span>
           <input className="field" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80}
-            placeholder={kind === 'login' ? 'Amazon' : kind === 'card' ? 'Main Visa' : 'Home'} />
+            placeholder={VAULT_NAME[kind].placeholder} />
         </label>
         {fields.map((f) => (
           <label key={f.name} className="form-row">
@@ -250,5 +319,17 @@ export function VaultAddDialog({ kind, allBots, nameOf, onClose, onSaved, initia
         </div>
       </form>
     </Dialog>
+  )
+}
+
+/** The colours a card can have: a row of dots, the chosen one ringed (same list as the iPhone). */
+export function ColorDots({ value, onChange }: { value?: CardColor; onChange: (c: CardColor) => void }) {
+  return (
+    <span className="color-dots" role="radiogroup" aria-label="Card colour">
+      {(Object.keys(CARD_COLORS) as CardColor[]).map((c) => (
+        <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} title={c}
+          className={`color-dot${value === c ? ' on' : ''}`} style={{ ['--dot' as string]: CARD_COLORS[c] }} onClick={() => onChange(c)} />
+      ))}
+    </span>
   )
 }
