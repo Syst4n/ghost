@@ -2,7 +2,9 @@
  *  PC, never into the chat or a model. */
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { formatExpiry, groupCard, previewCard, VAULT_FIELDS } from '@shared/lib/vault'
+import { CardFace } from './CardFace'
 import { hub } from '../lib/hub'
 import { router } from 'expo-router'
 import { Image } from 'expo-image'
@@ -319,6 +321,80 @@ function CodeCard({ card }: { card: SignInCard }) {
     </View>
   )
 }
+/** A bot needs a login or a card that isn't in your Vault yet (botctl ask-login / ask-card; same card as the PC).
+ *  You type it here and the hub saves it with Hermes' vault for every bot. Nothing goes into a page or the chat;
+ *  the bot only hears the saved item's name. */
+function VaultAddCard({ card }: { card: SignInCard }) {
+  const colors = useColors()
+  const s = useStyles()
+  const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
+  const name = bot?.name ?? 'The bot'
+  const want = card.want === 'card' ? 'card' : 'login'
+  const fields = VAULT_FIELDS[want].filter((f) => f.name !== 'origin' && f.name !== 'bank' && f.name !== 'billing_postal_code')
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const bots = useGroove((st) => st.bots)
+  const unavailable = (card.unavailable ?? []).map((p) => bots.find((b) => b.profile === p)?.name ?? p).join(', ')
+  const outcome = unavailable ? `Couldn’t save for ${unavailable}.` : `${name} carries on.`
+  const site = (card.site || '').replace(/^https:\/\//, '')
+  const ready = !busy && fields.every((f) => f.optional || (values[f.name] ?? '').trim())
+  const change = (k: string, v: string) => setValues((old) => ({ ...old, [k]: k === 'card_number' ? groupCard(v) : k === 'expiry' ? formatExpiry(v) : v }))
+  const answer = async (skip: boolean) => {
+    if (busy || (!skip && !ready)) return
+    setBusy(true)
+    setError('')
+    try {
+      const { updated, message } = await answerVaultRequest(card, skip ? null : values, (body) => hub.rest('/api/vault/ask', body))
+      setValues({})
+      haptic(skip ? 'selection' : 'success')
+      useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
+      if (message) void useGroove.getState().send(card.profile, message)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (card.done) {
+    return (
+      <View style={[s.card, s.done]}>
+        <Text style={s.detail}>{card.done === 'done' ? `Saved to your Vault${card.label ? `: ${card.label}` : ''}. ${outcome}` : `Not added. ${name} carries on without it.`}</Text>
+      </View>
+    )
+  }
+  return (
+    <View style={s.card}>
+      <View style={s.head}>
+        <View style={s.icon}><Icon name={want === 'card' ? 'creditcard' : 'key'} size={15} color={colors.text} /></View>
+        <View style={s.titles}>
+          <Text style={s.title}>{want === 'card' ? 'Add a card to your Vault' : `Add your ${site} login`}</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Saved encrypted on your PC for every bot. {name} never sees it and it never goes in the chat.</Text>
+          {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
+        </View>
+      </View>
+      {want === 'card' ? <CardFace item={previewCard(values, '')} /> : null}
+      {fields.map((f) => (
+        <View key={f.name} style={s.field}>
+          <Text style={s.label}>{f.label}{f.optional ? ' (optional)' : ''}</Text>
+          <TextInput style={s.input} value={values[f.name] ?? ''} onChangeText={(v) => change(f.name, v)} placeholder={f.placeholder}
+            placeholderTextColor={colors.text4} secureTextEntry={f.type === 'password'} autoComplete="off" autoCapitalize={f.name === 'cardholder_name' ? 'words' : 'none'}
+            textContentType={f.name === 'password' ? 'password' : f.name === 'username' ? 'username' : 'none'}
+            keyboardType={f.inputMode === 'numeric' ? 'number-pad' : f.name === 'username' ? 'email-address' : 'default'}
+            autoCorrect={false} spellCheck={false} keyboardAppearance={colors.scheme} />
+        </View>
+      ))}
+      <View style={s.actions}>
+        <Pressable disabled={busy} onPress={() => void answer(true)} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+          <Text style={s.btnText}>Not now</Text>
+        </Pressable>
+        <Pressable disabled={!ready} onPress={() => void answer(false)} style={({ pressed }) => [s.btn, s.primary, !ready && s.off, (pressed || busy) && s.pressed]} accessibilityRole="button">
+          <Text style={[s.btnText, s.primaryText]}>{busy ? 'Saving…' : 'Save to Vault'}</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
 /** A bot is at a checkout and asks to use your saved card there (same card as the PC). Allow gives it that card for
  *  this one site; the vault on the PC fills the number, which never reaches the bot or the chat. */
 function PayCard({ card }: { card: SignInCard }) {
@@ -379,6 +455,7 @@ export function SignIn({ card }: { card: SignInCard }) {
   if (card.kind === 'pay') return <PayCard card={card} />
   if (card.kind === 'login') return <LoginCard card={card} />
   if (card.kind === 'code') return <CodeCard card={card} />
+  if (card.kind === 'vault-add') return <VaultAddCard key={`${card.id}-${card.done || 'open'}`} card={card} />
   if (card.kind === 'takeover') return <TakeoverCard card={card} />
   if (card.kind === 'save-login') return <SaveLoginCard card={card} />
   return <ConnectorSignIn card={card} />

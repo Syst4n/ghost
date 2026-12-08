@@ -92,8 +92,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 20, paddingBottom: 120, gap: 24, alignItems: 'center' },
   preview: { marginTop: 20, marginBottom: 8, width: 170, height: 170, alignItems: 'center', justifyContent: 'center' },
   name: { alignSelf: 'stretch', height: 58, borderRadius: 18, backgroundColor: colors.control, color: colors.text, fontSize: 22, fontWeight: '500', paddingHorizontal: 16 },
-  models: { alignSelf: 'stretch' },
-  hint: { color: colors.text4, fontSize: 13, marginTop: 6, textAlign: 'center' },
+  // The Model title, the list and the hint each get their own room (they ran together, Owner, 8 Dec 2026).
+  models: { alignSelf: 'stretch', gap: 8, marginTop: 8 },
+  hint: { color: colors.text4, fontSize: 13.5, lineHeight: 19, marginTop: 4, textAlign: 'center', paddingHorizontal: 12 },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center', marginBottom: 10 },
   footer: { paddingHorizontal: 24, paddingBottom: 34, paddingTop: 8 },
   create: { height: 54, borderRadius: 27, backgroundColor: colors.controlStrong, alignItems: 'center', justifyContent: 'center' },

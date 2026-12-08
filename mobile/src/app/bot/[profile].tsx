@@ -17,7 +17,6 @@ import { Avatar } from '../../components/Avatar'
 import { Card, Label, Row } from '../../components/Grouped'
 import { GlassButton } from '../../components/GlassButton'
 import { GlassMenu } from '../../components/GlassMenu'
-import { Icon } from '../../components/Icon'
 import { PressScale } from '../../components/Motion'
 import { size, useColors, themedStyles } from '../../theme'
 
@@ -77,26 +76,26 @@ export default function BotProfile() {
           </PressScale>
         </Animated.View>
 
-        <Card>
-          <Row left={<Icon name="folder" size={19} color={colors.text2} />} title="Library" value={files ? String(files) : undefined}
+        <Card icons>
+          <Row icon="folder" iconColor="#5ac8fa" title="Library" value={files ? String(files) : undefined}
             onPress={() => router.push({ pathname: '/library', params: { profile } })} />
-          <Row left={<Icon name="desktopcomputer" size={19} color={colors.text2} />} title="Computer" value={STATUS[status] ?? 'Idle'}
+          <Row icon="desktopcomputer" iconColor="#4f8dff" title="Computer" value={STATUS[status] ?? 'Idle'}
             valueColor={status === 'idle' ? undefined : colors.success} />
         </Card>
 
         <Label>Configure bot</Label>
-        <Card>
-          <Row left={<Icon name="cpu" size={19} color={colors.text2} />} title="Model" value={modelName}
+        <Card icons>
+          <Row icon="cpu" iconColor="#a873ff" title="Model" value={modelName}
             onPress={() => router.push({ pathname: '/bot-model', params: { profile } })} />
-          <Row left={<Icon name="clock" size={19} color={colors.text2} />} title="Routines" value={routines ? (routines.length ? `${on} on` : 'None') : undefined}
+          <Row icon="clock" iconColor="#ff9f2e" title="Routines" value={routines ? (routines.length ? `${on} on` : 'None') : undefined}
             onPress={() => router.push({ pathname: '/routines', params: { profile } })} />
-          <Row left={<Icon name="hand.raised" size={19} color={colors.text2} />} title="Permissions" value={MODES.find((m) => m.id === mode)?.label}
+          <Row icon="hand.raised" iconColor="#f2c94c" title="Permissions" value={MODES.find((m) => m.id === mode)?.label}
             onPress={mode ? () => pickMode(profile, bot.name, mode, setMode) : undefined} />
-          <Row left={<Icon name="square.grid.2x2" size={19} color={colors.text2} />} title="Connect apps" onPress={() => router.push('/connect-apps')} />
+          <Row icon="puzzlepiece.extension" iconColor="#22c3b6" title="Connect apps" onPress={() => router.push('/connect-apps')} />
         </Card>
 
-        <Card>
-          <Row title="Notifications" chevron={false} right={<Switch value={notifyOn} disabled={!muted} onValueChange={(v) => { haptic('selection'); setNotify(v) }} />} />
+        <Card icons>
+          <Row icon="bell" iconColor="#ff5e57" title="Notifications" chevron={false} right={<Switch value={notifyOn} disabled={!muted} onValueChange={(v) => { haptic('selection'); setNotify(v) }} />} />
         </Card>
         <Text style={s.foot}>Get notified when this bot finishes or is waiting for you.</Text>
       </ScrollView>
@@ -114,12 +113,12 @@ export default function BotProfile() {
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.sheet },
-  content: { paddingHorizontal: 16, gap: 14 },
+  content: { paddingHorizontal: 18, gap: 16 },
   top: { alignItems: 'center', gap: 8, marginBottom: 14 },
   name: { color: colors.text, fontSize: 27, fontWeight: '700', marginTop: 8 },
   role: { color: colors.text3, fontSize: 15, textAlign: 'center', paddingHorizontal: 30, lineHeight: 20 },
   edit: { marginTop: 6, height: 38, paddingHorizontal: 22, borderRadius: 19, backgroundColor: colors.control, justifyContent: 'center' },
   editText: { color: colors.text, fontSize: 16, fontWeight: '500' },
-  foot: { color: colors.text4, fontSize: 13.5, marginLeft: 16, marginTop: -6 },
+  foot: { color: colors.text4, fontSize: 13.5, lineHeight: 19, marginLeft: 18, marginTop: -8 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
 }))

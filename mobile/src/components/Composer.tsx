@@ -4,13 +4,13 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated'
+import Animated, { Easing, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
-import type { Attachment, Bot } from '@shared/types'
+import type { Attachment, Bot, ModelPolicy, ModelRef } from '@shared/types'
 import { fileQuote, isLongText, mimeOf, pastedTextName, shortPaths } from '@shared/lib/files'
 import * as Clipboard from 'expo-clipboard'
-import { canPasteFiles, clipboardHasFile, pastedFiles } from '../../modules/ghost-paste'
+import { canPasteFiles, clipboardHasFile, nativePaste, onPastedFiles, pastedFiles } from '../../modules/ghost-paste'
 import { File, Paths } from 'expo-file-system'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
@@ -20,12 +20,26 @@ import { Icon } from './Icon'
 import { GlassMenu } from './GlassMenu'
 import { DocIcon } from './DocIcon'
 import { Avatar } from './Avatar'
-import { router } from 'expo-router'
+import { router, useNavigation } from 'expo-router'
 import { shortModel } from '@shared/lib/models'
 import { hub } from '../lib/hub'
 import { requireOptionalNativeModule } from 'expo'
 import type { Recorder as RecorderType } from './Recorder'
 import { onCompose, takeCompose, type ComposeMode } from '../lib/composeRequest'
+import { ModelMenu } from './ModelMenu'
+import type { ModelChoice, ModelGroup } from './ModelMenu.types'
+import { onRecentModels, recentModels, rememberModel } from '../lib/recentModels'
+
+/**
+ * Buttons appear, go and move calmly (Owner, 8 Dec 2026: the send button bounced, and so did the model button when
+ * it came and went with the text): a short grow with no overshoot, and a glide when the mic makes room for Send.
+ * Scale only, never a fade from 0: iOS doesn't draw Liquid Glass under a view that fades in.
+ */
+const GROW_IN = ZoomIn.duration(170).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)
+const GROW_OUT = ZoomOut.duration(130).easing(Easing.in(Easing.quad)).reduceMotion(ReduceMotion.System)
+const GLIDE = LinearTransition.duration(200).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)
+/** Models per source in the model menu; the full Model page has them all. */
+const MENU_MODELS = 40
 
 /** Wait for the chat to slide in before the keyboard, mic or picker opens. */
 const COMPOSE_DELAY_MS = 450
@@ -114,7 +128,8 @@ async function chooseFiles(): Promise<Pick[]> {
   return res.assets.map((a) => ({ uri: a.uri, name: a.name, mime: a.mimeType ?? 'application/octet-stream' }))
 }
 
-export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) => void }) {
+/** `lift`: room under the composer for the dock on Home; the keyboard still meets the composer itself. */
+export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; onHeight: (h: number) => void; lift?: number; home?: boolean }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -171,9 +186,19 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   // A very long paste into the field becomes a Markdown file in the tray instead of a wall of text (Owner, 24 Nov).
   // A file on the clipboard: offer it above the box while typing, like a suggestion (checked without the paste prompt).
   const [fileWaiting, setFileWaiting] = useState(false)
-  const checkClipboard = () => { if (canPasteFiles) void clipboardHasFile().then(setFileWaiting) }
+  // Builds with iOS's own Paste for files (hold the field, Paste) don't need the chip (Owner, 8 Dec 2026); older builds keep it.
+  const checkClipboard = () => { if (canPasteFiles && !nativePaste) void clipboardHasFile().then(setFileWaiting) }
+  // On focus the clipboard is read only after the keyboard is up, so the read doesn't compete with its animation.
+  const checkClipboardSoon = () => { if (canPasteFiles && !nativePaste) setTimeout(checkClipboard, 450) }
+  useEffect(() => onPastedFiles((picks) => {
+    // Every chat's composer hears it; only the one being typed in takes the files.
+    if (!picks.length || !input.current?.isFocused()) return
+    haptic('success')
+    upload(picks)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [])
   useEffect(() => {
-    if (!canPasteFiles) return
+    if (!canPasteFiles || nativePaste) return
     const sub = Clipboard.addClipboardListener(checkClipboard)
     return () => Clipboard.removeClipboardListener(sub)
   }, [])
@@ -195,22 +220,25 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   // Something sent here from the share sheet: it waits in the box, ready to send with a note.
   const shared = useGroove((s) => s.shared[bot.profile])
   useEffect(() => {
-    if (!shared) return
+    if (home || !shared) return
     useGroove.setState({ shared: { ...useGroove.getState().shared, [bot.profile]: undefined } })
     if (shared.text) setText((t) => (t ? `${t}\n${shared.text}` : shared.text))
     setFiles((list) => [...list, ...shared.files.map((f) => ({ key: `shared-${f.id}`, pick: { uri: hub.media(f.url), name: f.name, mime: f.mime }, done: f }))])
-  }, [shared, bot.profile])
+  }, [home, shared, bot.profile])
   const send = useGroove((s) => s.send)
   // Reply (from the message menu or a swipe): a quote above the field; the keyboard comes up to answer.
   const reply = useGroove((s) => s.replyTo[bot.profile])
   const input = useRef<TextInputInstance>(null)
-  useEffect(() => { if (reply) input.current?.focus() }, [reply])
+  useEffect(() => { if (!home && reply) input.current?.focus() }, [home, reply])
   // A widget button or Control Center control opened this chat to type, talk, or send a picture.
   const [micSignal, setMicSignal] = useState(0)
+  const composeAsked = useRef(false)
   useEffect(() => {
+    if (home) return // Widget and share-sheet shortcuts open the standalone chat.
     const run = (profile: string) => {
       if (profile !== bot.profile) return
       const mode = takeCompose(profile)
+      if (mode) composeAsked.current = true
       // After the chat's slide-in, so the keyboard, mic or picker isn't cut off by the animation.
       if (mode) setTimeout(() => runCompose(mode), COMPOSE_DELAY_MS)
     }
@@ -222,7 +250,25 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
     run(bot.profile)
     return onCompose(run)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bot.profile])
+  }, [bot.profile, home])
+  // Opening a chat brings the keyboard up at once, ready to type (Owner, 8 Dec 2026); pulling the chat down to read
+  // puts it away. It waits for the slide-in to end so the keyboard isn't cut by the animation, then for the next
+  // frame, so the list's first layout is done and the keyboard rises smoothly (the slide over the pages takes 320 ms;
+  // 600 ms made the keyboard feel late: Owner, 8 Dec 2026).
+  const navigation = useNavigation()
+  useEffect(() => {
+    if (home || Platform.OS === 'web') return
+    let done = false
+    const go = () => {
+      if (done) return
+      done = true
+      requestAnimationFrame(() => { if (!composeAsked.current && navigation.isFocused()) input.current?.focus() })
+    }
+    const off = navigation.addListener('transitionEnd' as never, ((e: { data?: { closing?: boolean } }) => { if (!e.data?.closing) go() }) as never)
+    const t = setTimeout(go, 380)
+    return () => { done = true; off(); clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const stop = useGroove((s) => s.stop)
   const status = useGroove((s) => s.chats[bot.profile]?.status ?? 'idle')
   const busy = status === 'sending' || status === 'thinking' || status === 'streaming'
@@ -230,7 +276,44 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   const accent = accentFor(colors, bot)
   const showStop = busy && !ready
   const live = ready || showStop
-  const button = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(ready || showStop ? 1 : 0.86, { damping: 16, stiffness: 260 }) }] }), [ready, showStop])
+  // Empty box: the mic sits where Send goes. Once you type (or attach), Send comes in and the mic moves left of it.
+  const hasDraft = text.trim().length > 0 || files.length > 0
+  const showSend = hasDraft || showStop
+
+  // The model menu (Owner, 8 Dec 2026): recent models, then each signed-in source, then the full Model page.
+  // A pick shows at once; the button spins until the PC has saved it.
+  const providers = useGroove((s) => s.models)
+  const setModels = useGroove((s) => s.setModels)
+  const [switching, setSwitching] = useState(false)
+  const [, redrawRecent] = useState(0)
+  useEffect(() => onRecentModels(() => redrawRecent((n) => n + 1)), [])
+  useEffect(() => { if (!useGroove.getState().models.length) void useGroove.getState().loadModels().catch(() => {}) }, [])
+  const currentRef: ModelRef = { provider: bot.model?.provider, model: bot.model?.model }
+  const isCurrent = (provider: string, model: string) => currentRef.provider === provider && currentRef.model === model
+  const choice = (provider: string, model: string): ModelChoice => ({ provider, model, label: shortModel(model), current: isCurrent(provider, model) })
+  const recentChoices: ModelChoice[] = [
+    ...(currentRef.provider && currentRef.model ? [choice(currentRef.provider, currentRef.model)] : []),
+    ...recentModels().filter((r) => !isCurrent(r.provider, r.model)).map((r) => choice(r.provider, r.model)),
+  ].slice(0, 6)
+  const groups: ModelGroup[] = providers.filter((p) => p.authenticated && p.models.length)
+    .map((p) => ({ title: p.name, items: p.models.slice(0, MENU_MODELS).map((m) => choice(p.slug, m)) }))
+  const pickModel = async (c: ModelChoice) => {
+    const ref: ModelRef = { provider: c.provider, model: c.model }
+    const policy: ModelPolicy = bot.models?.mode ? bot.models : { mode: 'single' }
+    const next: ModelPolicy = policy.mode === 'single'
+      ? { mode: 'single', fast: ref, deep: ref }
+      : policy.mode === 'deep' ? { ...policy, deep: ref } : { ...policy, fast: ref }
+    setSwitching(true)
+    try {
+      await setModels(bot.profile, next)
+      rememberModel(ref)
+      haptic('success')
+    } catch (e) {
+      Alert.alert('Model not changed', (e as Error).message)
+    } finally {
+      setSwitching(false)
+    }
+  }
 
   const submit = () => {
     if (showStop) {
@@ -262,7 +345,7 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   const tall = files.length > 0
   const plus = !recording && (
     <View style={tall ? null : s.plus}>
-      <GlassMenu icon="plus" label="Attach" size={sizes.inner} items={[
+      <GlassMenu plain icon="plus" label="Attach" size={sizes.inner} items={[
         { id: 'photo', label: 'Photo or Video', icon: 'photo.on.rectangle', onPress: () => void attach(pickPhotos) },
         { id: 'camera', label: 'Take Photo', icon: 'camera', onPress: () => void attach(takePhoto) },
         { id: 'file', label: 'Choose File', icon: 'folder', onPress: () => void attach(chooseFiles) },
@@ -270,14 +353,16 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
       ]} />
     </View>
   )
-  const field = !recording && (
+  // The field stays mounted while recording (only tucked away), so the keyboard stays up if it was open: taking it
+  // out closed the keyboard on every tap of the mic (Owner, 8 Dec 2026).
+  const field = (
     <TextInput
       ref={input}
-      style={[s.input, tall && s.inputTall]}
+      style={[s.input, tall && s.inputTall, recording && s.inputAway]}
       value={text}
       onChangeText={changeText}
       onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
-      onFocus={checkClipboard}
+      onFocus={checkClipboardSoon}
       placeholder={`Ask ${bot.name}`}
       placeholderTextColor={colors.text4}
       multiline
@@ -287,27 +372,29 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
       {...(Platform.OS === 'web' ? { numberOfLines: 1 } : {})}
     />
   )
-  const mic = (!uploading || recording) && (Recorder
+  const micButton = (!uploading || recording) && (Recorder
     ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal}
         onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
       <Pressable onPress={() => Alert.alert('Dictation', 'This needs the new app build. Rebuild Ghost Bot from your Mac once, then the mic works here.')}
-        hitSlop={8} style={({ pressed }) => [s.send, { backgroundColor: colors.subtle }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
+        hitSlop={8} style={({ pressed }) => [s.send, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
         <Icon name="mic" size={18} color={colors.composerIcon} />
       </Pressable>
     ))
-  // Quick model switch (Owner, 2026-11-20): opens the bot's Model sheet, the same one as on its page.
-  const modelButton = !recording && (
-    <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot-model', params: { profile: bot.profile } }) }}
-      hitSlop={6} style={({ pressed }) => [tall ? s.modelPill : s.send, { backgroundColor: colors.subtle }, pressed && s.pressed]}
-      accessibilityRole="button" accessibilityLabel={`Model: ${bot.model?.model || 'not set'}`}>
-      <Icon name="cpu" size={16} color={colors.composerIcon} />
-      {tall && <Text style={s.modelName} numberOfLines={1}>{shortModel(bot.model?.model)}</Text>}
-    </Pressable>
+  // The same wrapper whether idle or recording, so the recorder never unmounts when it starts (see below).
+  const mic = micButton && (
+    <Animated.View key="mic" layout={recording ? undefined : GLIDE} style={recording ? s.micRecording : null}>{micButton}</Animated.View>
   )
-  const sendButton = !recording && (
-    <Animated.View style={button}>
+  // Quick model switch: a menu of models (Owner, 8 Dec 2026); its last item opens the bot's full Model page.
+  const modelButton = !recording && (
+    <Animated.View key="model" entering={GROW_IN} exiting={GROW_OUT} layout={GLIDE}>
+      <ModelMenu tall={tall} name={shortModel(bot.model?.model)} switching={switching} recent={recentChoices} groups={groups}
+        onPick={(c) => void pickModel(c)} onMore={() => router.push({ pathname: '/bot-model', params: { profile: bot.profile } })} />
+    </Animated.View>
+  )
+  const sendButton = !recording && showSend && (
+    <Animated.View key="send" entering={GROW_IN} exiting={GROW_OUT} layout={GLIDE}>
       <Pressable onPress={submit} disabled={!ready && !showStop} hitSlop={10} accessibilityLabel={showStop ? 'Stop' : 'Send'}
         style={({ pressed }) => [s.send, { backgroundColor: live ? composerFill(accent.accent) : colors.subtle }, pressed && s.pressed]}>
         <Icon name={showStop ? 'stop.fill' : 'arrow.up'} size={showStop ? 12 : 17} color={live ? colors.onMedia : colors.text4} />
@@ -316,7 +403,7 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
   )
 
   return (
-    <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 }} style={s.dock}>
+    <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
       <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
@@ -375,7 +462,7 @@ export function Composer({ bot, onHeight }: { bot: Bot; onHeight: (h: number) =>
               the spacer and centres, and the recorder bar fills it with the attachments in the tray above. */}
           {tall ? (
             <>
-              {field && <View style={s.textLine}>{field}</View>}
+              <View style={recording ? s.inputAway : s.textLine}>{field}</View>
               <View style={[s.row, recording && s.recRow]}>
                 {plus}
                 {!recording && <View style={{ flex: 1 }} />}
@@ -429,9 +516,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   veil: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   remove: { position: 'absolute', top: 6, right: 6, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' },
   textLine: { paddingHorizontal: 6, paddingTop: 4, paddingBottom: 6 },
-  modelPill: { height: sizes.inner, borderRadius: sizes.inner / 2, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, marginLeft: 8, maxWidth: 170 },
-  modelName: { color: colors.text2, fontSize: 14, fontFamily: font.text, flexShrink: 1 },
+  micRecording: { flex: 1, flexDirection: 'row' },
   inputTall: { minHeight: 30 },
+  inputAway: { position: 'absolute', width: 1, height: 1, opacity: 0, left: 0, top: 0 },
   input: { flex: 1, color: colors.text, fontFamily: font.text, fontSize: 17, lineHeight: 22, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as object) : null), maxHeight: 132, minHeight: sizes.inner, paddingTop: 7, paddingBottom: 7 },
   pressed: { transform: [{ scale: 0.94 }] },
   send: { width: sizes.inner, height: sizes.inner, borderRadius: sizes.inner / 2, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },

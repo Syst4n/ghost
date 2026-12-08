@@ -18,6 +18,7 @@ Why it exists (Dec 2026):
     owner can type a texted code into a card ("code").
 
     stdin: {"action": "list"}
+           {"action": "faces"}   (each saved card's network, last 4, expiry and name on card; nothing secret)
            {"action": "bind", "id": "<vault item id>", "origin": "https://site"}
            {"action": "fill", "id": "<bound item id>", "origin": "https://site", "port": <DevTools port>,
             "address_id": "<optional saved address item for the billing address>"}
@@ -83,6 +84,12 @@ def main() -> None:
             out = {"items": [{"id": m.id, "kind": m.kind, "label": m.label, "origin": m.origin,
                               **({"has_otp": True} if getattr(m, "has_otp", False) else {})}
                              for m in store.list_items()]}
+        elif action == "faces":
+            # What each saved card's front shows (network, last 4, expiry, name on card) for the Vault's card view:
+            # Hermes lists payment items with only a label. The number and security code never leave here.
+            from .card_face import face
+            out = {"items": [{"id": m.id, "label": m.label, "origin": m.origin, **face(store.resolve_secret(m.id))}
+                             for m in store.list_items() if m.kind == "payment"]}
         elif action == "login":
             origin = normalize_origin(str(args.get("origin") or ""))
             ident, password, otp = str(args.get("identifier") or ""), str(args.get("password") or ""), ""

@@ -1,15 +1,20 @@
+/**
+ * One bot's chat: a native list that starts at the newest message and a composer pinned above the keyboard.
+ * Used as its own page and, with `home`, as the main bot's Home page on the main screen:
+ * no back button, the composer sits above the dock, and only this visit's messages show until you ask for the rest.
+ */
 import { placeSignIns, type SignInRow } from '@shared/lib/secure'
-/** One bot's chat: a native list that starts at the newest message and a composer pinned above the keyboard. */
-import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps } from 'react-native'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewProps } from 'react-native'
 import { SecureAsks, SignIn, useSignIns } from '../../components/SecureAsk'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
+import { KeyboardChatScrollView, KeyboardController, KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
-import { router, useLocalSearchParams } from 'expo-router'
-import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut, useAnimatedStyle } from 'react-native-reanimated'
 import { foldRelays, groupSteps, isSilent, messageKey } from '@shared/lib/chat'
+import { visitRows } from '@shared/lib/home'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
 import { initialHidden, MORE_ROWS, AHEAD_SCREENS } from '@shared/lib/chatWindow'
@@ -23,7 +28,9 @@ import { Icon } from '../../components/Icon'
 import { Glass } from '../../components/Glass'
 import { GlassButton } from '../../components/GlassButton'
 import { GlassMenu } from '../../components/GlassMenu'
+import { DockBackdrop } from '../../components/TabBar'
 import { haptic } from '../../lib/haptics'
+import { useHubDown } from '../../lib/hubDown'
 import { size, useColors, themedStyles } from '../../theme'
 
 type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
@@ -42,22 +49,72 @@ function rowsFor(items: Item[], deleted?: Record<string, true>, working = false)
   return groupSteps(kept)
 }
 
-// React 19 passes ref as a normal prop, so the list's ref reaches the scroll view underneath.
-function ChatScroll(props: ScrollViewProps & { ref?: Ref<any> }) {
-  if (Platform.OS === 'web') return <ScrollView {...props} />
-  return <KeyboardChatScrollView {...props} keyboardLiftBehavior="whenAtEnd" />
+/** The main bot's chat on Home (Owner, 8 Dec 2026). */
+export type HomeChat = {
+  /** Home is the page on screen (the pager can hold it off screen). */
+  active: boolean
+  /** Room under the composer for the dock. */
+  lift: number
+  /** Drawn at the top instead of Back / the bot / the menu. */
+  header: ReactNode
+  /** Only messages from this time (seconds) on; null shows the whole chat. */
+  since: number | null
+  /** Shown in the middle while nothing has been said since `since`. */
+  empty: ReactNode
 }
 
-export default function Chat() {
+/** A bot's chat opened from the Bots page: drawn over the pages, with the dock still below it (Owner, 8 Dec 2026). */
+export type DockedChat = {
+  /** Room under the composer for the dock. */
+  lift: number
+  /** Back closes the chat and shows the Bots page again. */
+  onBack: () => void
+}
+
+// React 19 passes ref as a normal prop, so the list's ref reaches the scroll view underneath.
+// The composer rides the keyboard `insets.bottom - 8` lower than the keyboard's own top (its home-bar padding is
+// not needed then), so the messages lift by that much less: before, they lifted by the whole keyboard and left a
+// wide empty gap between the last message and the box (Owner, 8 Dec 2026).
+// On Home and over the pages the composer also gives back the dock's room (`lift`) when the keyboard is up, so the
+// messages lift by that much less too; before, the last message and the typing dots floated a dock's height above
+// the box (Owner, 8 Dec 2026).
+function ChatScroll(props: ScrollViewProps & { ref?: Ref<any> }) {
+  const insets = useSafeAreaInsets()
+  const lift = useContext(LiftContext)
+  if (Platform.OS === 'web') return <ScrollView {...props} />
+  return <KeyboardChatScrollView {...props} keyboardLiftBehavior="whenAtEnd" offset={Math.max(0, insets.bottom - 8) + lift} />
+}
+const LiftContext = createContext(0)
+
+/** The composer's last height, so a chat opens with the right space under the messages instead of correcting it
+ *  (and scrolling) a moment later. */
+let lastComposerHeight = 72
+/** How far your finger pulls the chat down (towards older messages) before the keyboard goes away. */
+const DISMISS_PULL = 6
+
+export function ChatView({ profile, home, dock }: { profile: string; home?: HomeChat; dock?: DockedChat }) {
   const colors = useColors()
   const s = useStyles()
-  const { profile } = useLocalSearchParams<{ profile: string }>()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const chat = useGroove((s) => s.chats[profile])
-  const conn = useGroove((s) => s.conn)
+  const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
   const header = insets.top + 6 + size.button + 12
-  const [composerH, setComposerH] = useState(72)
+  const lift = home?.lift ?? dock?.lift ?? 0
+  const since = home ? home.since : null
+  const homeActive = home?.active ?? true
+  const [composerH, setComposerHeight] = useState(lastComposerHeight)
+  const setComposerH = useCallback((h: number) => { lastComposerHeight = h; setComposerHeight(h) }, [])
+  // The list stays hidden until it has drawn its newest rows at the bottom, so opening a chat doesn't show the
+  // list measuring itself (it went up, then down again: Owner, 8 Dec 2026). A fallback shows it regardless.
+  const [drawn, setDrawn] = useState(false)
+  const showList = useCallback(() => requestAnimationFrame(() => {
+    list.current?.scrollToEnd({ animated: false })
+    requestAnimationFrame(() => setDrawn(true))
+  }), [])
+  useEffect(() => { const t = setTimeout(() => setDrawn(true), 700); return () => clearTimeout(t) }, [])
+  // Where the finger started, to close the keyboard as soon as you pull the chat down to read.
+  const dragFrom = useRef<number | null>(null)
   const list = useRef<FlashListRef<Row>>(null)
   const asksOpen = useGroove((st) => st.asks.filter((a) => a.profile === profile && a.status === 'open').length)
   // When the composer grows (a photo in the tray, a longer message), keep the last message in view above it, but
@@ -66,7 +123,9 @@ export default function Chat() {
   const lastComposerH = useRef(composerH)
   useEffect(() => {
     if (composerH > lastComposerH.current + 1 && atBottom.current && !touching.current) {
-      requestAnimationFrame(() => list.current?.scrollToEnd({ animated: true }))
+      // While the chat is still opening this happens at once, not as a visible scroll.
+      const animated = mounted.current
+      requestAnimationFrame(() => list.current?.scrollToEnd({ animated }))
     }
     lastComposerH.current = composerH
   }, [composerH])
@@ -85,16 +144,19 @@ export default function Chat() {
   chatRef.current = chat
   const seeded = useRef(false)
 
-  useEffect(() => {
+  // On Home the chat counts as open (read, no alert for it) only while Home is the page on screen and no other
+  // page is pushed over it; a chat page opened from the Bots list closes it again when it goes.
+  useFocusEffect(useCallback(() => {
+    if (!homeActive) return
     useGroove.getState().openChat(profile)
+    return () => useGroove.getState().closeChat(profile)
+  }, [profile, homeActive]))
+  useEffect(() => {
     const t = setTimeout(() => {
       for (const r of rowsRef.current) seen.current.add(r.id)
       mounted.current = true
     }, 400)
-    return () => {
-      clearTimeout(t)
-      useGroove.getState().closeChat(profile)
-    }
+    return () => clearTimeout(t)
   }, [profile])
 
   const signins = useSignIns(profile)
@@ -102,9 +164,11 @@ export default function Chat() {
   const busy = chat?.status === 'sending' || chat?.status === 'thinking' || chat?.status === 'streaming'
   // The thinking dots are the last row (not a list footer) so the list scrolls them into view.
   const rows = useMemo(() => {
-    const list = placeSignIns(rowsFor(chat?.items ?? [], deleted, !!chat && chat.status !== 'idle' && chat.status !== 'opening'), signins, profile)
-    return busy ? [...list, { kind: 'status' as const, id: '~status' }] : list
-  }, [chat?.items, chat?.status, busy, deleted, signins, profile])
+    const items = visitRows(chat?.items ?? [], since)
+    const cards = since === null ? signins : signins.filter((card) => card.at >= since * 1000)
+    const shown = placeSignIns(rowsFor(items, deleted, !!chat && chat.status !== 'idle' && chat.status !== 'opening'), cards, profile)
+    return busy ? [...shown, { kind: 'status' as const, id: '~status' }] : shown
+  }, [chat?.items, chat?.status, busy, deleted, signins, profile, since])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()
@@ -202,22 +266,40 @@ export default function Chat() {
     if (touching.current) return
     if (start <= 0) {
       // Everything loaded is drawn: ask the PC for the page before it (a small loader shows at the top).
-      if (!olderOnPC || fetchingOlder) return
+      // Home's fresh view stops at this visit's messages.
+      if (!olderOnPC || fetchingOlder || since !== null) return
       adding.current = true
       void loadOlderHistory(profile)
       return
     }
     adding.current = true
     setHidden(Math.max(0, start - MORE_ROWS))
-  }, [hidden, start, setHidden, olderOnPC, fetchingOlder, profile])
+  }, [hidden, start, setHidden, olderOnPC, fetchingOlder, profile, since])
   const loadOlderRef = useRef(loadOlder)
   loadOlderRef.current = loadOlder
+  // Scrolling up jumped and flickered (Owner, 8 Dec 2026): rows above the screen were drawn and measured only as
+  // they came into view, and each one's real height moved the rows under your finger while the list corrected it.
+  // The list now draws (and measures) three screens ahead, so the rows added at the top when the list stops are
+  // measured while it is still. It also gets the same objects every render, so a state change mid-scroll (the
+  // "new message" pill, follow) doesn't make it lay itself out again.
+  const screenH = useWindowDimensions().height
+  const drawAhead = Math.round(screenH * 3)
+  const listPad = useMemo(() => ({ paddingTop: header + 8, paddingBottom: composerH + lift + 12, paddingHorizontal: 14 }), [header, composerH, lift])
+  const barInsets = useMemo(() => ({ top: header, bottom: composerH + lift }), [header, composerH, lift])
+  const olderHeader = useMemo(() => <OlderLoader busy={fetchingOlder} />, [fetchingOlder])
   // History that arrives after the open delay (a slow hub) is still history: mark it before it renders.
   if (chat?.loaded && !seeded.current) {
     seeded.current = true
     for (const r of rows) seen.current.add(r.id)
   }
-  const notice = conn === 'closed' ? 'Reconnecting to your PC…' : chat?.banner?.text
+  const notice = hubDown ? 'Can’t reach your PC right now.' : chat?.banner?.text
+  // Home's greeting and picture rise with the keyboard, staying in the middle of the space left above the box
+  // (Owner, 8 Dec 2026). The keyboard's own animation drives it, so it moves as smoothly as the keyboard.
+  const keyboard = useReanimatedKeyboardAnimation()
+  const rideUp = Math.max(0, insets.bottom - 8) + lift
+  const greetingRise = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.max(0, Math.abs(keyboard.height.value) - rideUp) / 2 }],
+  }))
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!finding || q.length < 2) return [] as number[]
@@ -295,14 +377,18 @@ export default function Chat() {
       {chat?.status === 'opening' && !chat.items.length ? (
         <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
       ) : (
+        <LiftContext.Provider value={lift}>
         <RevealTimes>
         <LatestPages.Provider value={latestPages}>
         <ClampAnchor.Provider value={keepInPlace}>
+        <Animated.View key={since === null ? 'history' : 'visit'} entering={home ? FadeIn.duration(180).reduceMotion(ReduceMotion.System) : undefined} style={[s.listWrap, !drawn && s.listHidden]}>
         <FlashList
           ref={list}
           data={shownRows}
-          onScrollBeginDrag={() => { dragged.current = true; touching.current = true; setFollow(false) }}
+          onLoad={showList}
+          onScrollBeginDrag={(e) => { dragged.current = true; touching.current = true; dragFrom.current = e.nativeEvent.contentOffset.y; setFollow(false) }}
           onScrollEndDrag={(e) => {
+            dragFrom.current = null
             // no glide after the finger lifts: the scroll is over now; otherwise wait for the glide to end
             const v = e.nativeEvent.velocity?.y ?? 0
             if (Math.abs(v) < 0.05) settle()
@@ -314,6 +400,12 @@ export default function Chat() {
           renderScrollComponent={ChatScroll}
           onScroll={(e) => {
             const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+            // Pulling the chat down to read closes the keyboard right away, with the keyboard's own animation
+            // (Owner, 8 Dec 2026: it sometimes stayed up, and the interactive drag glitched the chat).
+            if (dragFrom.current !== null && contentOffset.y < dragFrom.current - DISMISS_PULL) {
+              dragFrom.current = null
+              if (Platform.OS !== 'web' && KeyboardController.isVisible()) void KeyboardController.dismiss()
+            }
             const gap = contentSize.height - contentOffset.y - layoutMeasurement.height
             atBottom.current = gap < 140
             if (!touching.current && atBottom.current !== follow) setFollow(atBottom.current)
@@ -324,27 +416,35 @@ export default function Chat() {
           }}
           scrollEventThrottle={48}
           maintainVisibleContentPosition={anchor}
-          contentContainerStyle={{ paddingTop: header + 8, paddingBottom: composerH + 16, paddingHorizontal: 14 }}
+          drawDistance={drawAhead}
+          contentContainerStyle={listPad}
+          // The scroll bar runs between the header and the message box, not the whole phone (Owner, 8 Dec 2026).
+          scrollIndicatorInsets={barInsets}
           ItemSeparatorComponent={Gap}
-          keyboardDismissMode="interactive"
+          keyboardDismissMode={Platform.OS === 'web' ? 'interactive' : 'none'}
           keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={chat?.loaded ? (
+          ListEmptyComponent={home ? null : chat?.loaded ? (
             <View style={s.hello}>
               <Avatar bot={bot} size={72} />
               <Text style={s.helloName}>{bot.name}</Text>
               <Text style={s.helloRole}>{bot.description || bot.role}</Text>
             </View>
           ) : null}
-          ListHeaderComponent={<OlderLoader busy={fetchingOlder} />}
+          ListHeaderComponent={olderHeader}
           ListFooterComponent={<SecureAsks profile={profile} />}
           extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}`}
         />
+        </Animated.View>
         </ClampAnchor.Provider>
         </LatestPages.Provider>
         </RevealTimes>
+        </LiftContext.Provider>
+      )}
+      {home && !asksOpen && !rows.length && chat?.status !== 'opening' && (
+        <Animated.View style={[s.homeEmpty, { top: header, bottom: composerH + lift }, greetingRise]} pointerEvents="box-none">{home.empty}</Animated.View>
       )}
       {unseen > 0 && !finding && (
-        <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={[s.newPill, { bottom: composerH + 10 }]}>
+        <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={[s.newPill, { bottom: composerH + lift + 10 }]}>
           <Pressable style={s.newPillGo} hitSlop={6} onPress={() => { haptic('selection'); setUnseen(0); list.current?.scrollToEnd({ animated: true }) }}>
             <Icon name="arrow.down" size={13} color="#fff" />
             <Text style={s.newPillText}>{unseen} new {unseen === 1 ? 'message' : 'messages'}</Text>
@@ -358,7 +458,7 @@ export default function Chat() {
           No fade: iOS draws Liquid Glass only when nothing above it changes opacity, so a fade-in from 0 left the
           button invisible while you scrolled up (Owner, 7 Dec 2026). It grows in instead (scale only). */}
       {away && !unseen && !finding && (
-        <Animated.View entering={ZoomIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={ZoomOut.duration(120)} style={[s.toBottomWrap, { bottom: composerH + 10 }]}>
+        <Animated.View entering={ZoomIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={ZoomOut.duration(120)} style={[s.toBottomWrap, { bottom: composerH + lift + 10 }]}>
           <Pressable onPress={() => { haptic('selection'); list.current?.scrollToEnd({ animated: true }) }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Jump to the newest message">
             <Glass style={s.toBottom} interactive>
               <Icon name="arrow.down" size={17} color={colors.text} />
@@ -367,13 +467,16 @@ export default function Chat() {
         </Animated.View>
       )}
       {notice && (
-        <View style={[s.notice, { bottom: composerH + 6 }]}>
-          <Icon name={conn === 'closed' || chat?.banner?.kind === 'offline' ? 'wifi.slash' : 'exclamationmark.triangle'} size={13} color={colors.warn} />
+        <View style={[s.notice, { bottom: composerH + lift + 6 }]}>
+          <Icon name={hubDown || chat?.banner?.kind === 'offline' ? 'wifi.slash' : 'exclamationmark.triangle'} size={13} color={colors.warn} />
           <Text style={s.noticeText}>{notice}</Text>
         </View>
       )}
+      {/* Over the pages, the dock and the message box share one black glass background up to the box (Owner,
+          8 Dec 2026). The box's own padding under the field is inside composerH, so this ends at the field's top. */}
+      {lift > 0 && <DockBackdrop height={lift + composerH - 8} />}
       {finding ? (
-        <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 }} style={s.dock}>
+        <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
           <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)}
             style={[s.findRow, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => setComposerH(e.nativeEvent.layout.height)}>
             <Glass style={s.findField} interactive>
@@ -387,15 +490,16 @@ export default function Chat() {
             <GlassButton icon="xmark" label="Done" size={size.dock} onPress={closeFind} />
           </Animated.View>
         </KeyboardStickyView>
-      ) : <Composer bot={bot} onHeight={setComposerH} />}
+      ) : <Composer bot={bot} onHeight={setComposerH} lift={lift} home={!!home} />}
 
       {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
       {/* A light shade behind the header: messages dim softly as they reach the top of the phone instead of
           going under a dark band. Owner asked for it lighter (2026-11-18). */}
       <LinearGradient colors={[colors.bg + 'cc', colors.bg + '8c', colors.bg + '40', colors.bg + '00']}
         locations={[0, insets.top / (header + 40), header / (header + 40), 1]} style={[s.fade, { height: header + 40 }]} pointerEvents="none" />
+      {home ? <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">{home.header}</View> : (
       <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-        <GlassButton icon="chevron.left" label="Back" onPress={() => router.back()} />
+        <GlassButton icon="chevron.left" label="Back" onPress={() => (dock ? dock.onBack() : router.back())} />
         <View style={s.headCenter} pointerEvents="box-none">
           <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
             <Glass interactive style={s.pill}>
@@ -406,6 +510,7 @@ export default function Chat() {
         </View>
         <GlassMenu icon="ellipsis" label="Chat actions" items={menu} />
       </View>
+      )}
     </View>
   )
 }
@@ -437,6 +542,8 @@ function rowType(r: Row): string {
 const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  listWrap: { flex: 1 },
+  listHidden: { opacity: 0 },
   fade: { position: 'absolute', top: 0, left: 0, right: 0 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
   headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
@@ -449,6 +556,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   findInput: { flex: 1, color: colors.text, fontSize: 16, height: size.dock },
   findCount: { color: colors.text3, fontSize: 14 },
   hello: { alignItems: 'center', gap: 6, marginTop: 120 },
+  homeEmpty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
   helloName: { color: colors.text, fontSize: 20, fontWeight: '600', marginTop: 6 },
   helloRole: { color: colors.text3, fontSize: 15, textAlign: 'center', paddingHorizontal: 40 },
   toBottomWrap: { position: 'absolute', alignSelf: 'center' },
@@ -461,3 +569,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   notice: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 14, backgroundColor: colors.surface },
   noticeText: { color: colors.text2, fontSize: 13, flex: 1 },
 }))
+
+/** The chat as its own page (from the Bots list, a notification or a link). */
+export default function Chat() {
+  const { profile } = useLocalSearchParams<{ profile: string }>()
+  return <ChatView profile={profile} />
+}

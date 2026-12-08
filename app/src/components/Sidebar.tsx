@@ -1,7 +1,7 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Clock, LayoutGrid, Plug, Plus, Search, Settings, Sparkles, Star, X } from 'lucide-react'
+import { ChevronDown, Clock, LayoutGrid, Network, Plug, Plus, Search, Settings, Sparkles, Star, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { UsageMeter } from './UsageMeter'
@@ -308,6 +308,9 @@ export function Sidebar() {
         </button>
         <UsageMeter />
         <div className="sidebar-actions no-drag">
+          <button className="icon-btn" onClick={() => set({ page: 'canvas' })} aria-label="Canvas" title="Canvas">
+            <Network size={17} strokeWidth={2.2} />
+          </button>
           <button className="icon-btn desktop-search" onClick={() => set({ searchOpen: true })} aria-label="Search">
             <Search size={17} strokeWidth={2.2} />
           </button>

@@ -11,12 +11,19 @@ import { size as sizes, useColors, themedStyles } from '../theme'
 
 const liquid = Platform.OS === 'ios' && isLiquidGlassAvailable()
 
-export function Glass({ style, children, interactive = false }: { style?: StyleProp<ViewStyle>; children?: ReactNode; interactive?: boolean }) {
+/** `tint` colours the glass (the dock's shared background is glass tinted black, so it stays black but lets a
+ *  colour under it glow through). */
+export function Glass({ style, children, interactive = false, tint }: { style?: StyleProp<ViewStyle>; children?: ReactNode; interactive?: boolean; tint?: string }) {
   const colors = useColors()
   const s = useStyles()
-  if (liquid) return <GlassView style={style} glassEffectStyle="regular" colorScheme={colors.scheme} isInteractive={interactive}>{children}</GlassView>
-  if (Platform.OS === 'ios') return <BlurView style={[style, s.clip]} tint={colors.scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'} intensity={80}>{children}</BlurView>
-  return <View style={[style, s.clip, s.web]}>{children}</View>
+  if (liquid) return <GlassView style={style} glassEffectStyle="regular" colorScheme={colors.scheme} isInteractive={interactive} tintColor={tint}>{children}</GlassView>
+  if (Platform.OS === 'ios') return (
+    <BlurView style={[style, s.clip]} tint={colors.scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'} intensity={80}>
+      {tint ? <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} pointerEvents="none" /> : null}
+      {children}
+    </BlurView>
+  )
+  return <View style={[style, s.clip, s.web, tint ? { backgroundColor: tint } : null]}>{children}</View>
 }
 
 /** Groups glass shapes so iOS 26 can blend them: a button that appears next to the search pill

@@ -13,7 +13,7 @@ import type { GlassMenuProps } from './GlassMenu.types'
 
 const glass = isLiquidGlassAvailable()
 
-export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenuProps) {
+export function GlassMenu({ icon, label, items, size = sizes.button, plain = false }: GlassMenuProps) {
   const colors = useColors()
   const entries = items.map((it) => (
     <Button key={it.id} label={it.label} systemImage={it.icon} role={it.destructive ? 'destructive' : undefined}
@@ -21,8 +21,14 @@ export function GlassMenu({ icon, label, items, size = sizes.button }: GlassMenu
       onPress={() => { haptic('selection'); it.onPress() }} />
   ))
   return (
-    <Host style={{ width: size, height: size }} colorScheme={colors.scheme}>
-      {glass ? (
+    // ignoreSafeArea: in the message box it sits right on the keyboard, which pushed SwiftUI's content up.
+    <Host style={{ width: size, height: size }} colorScheme={colors.scheme} ignoreSafeArea="all">
+      {plain ? (
+        <Menu label={<Image systemName={icon} size={Math.round(size * 0.56)} color={colors.text} modifiers={[frame({ width: size, height: size })]} />}
+          modifiers={[menuStyle('button'), buttonStyle('plain'), menuIndicator('hidden')]}>
+          {entries}
+        </Menu>
+      ) : glass ? (
         <Menu label={<Image systemName={icon} size={sizes.icon(size)} color={colors.text}
           modifiers={[frame({ width: size, height: size }), glassEffect({ glass: { variant: 'regular', interactive: true }, shape: 'circle' })]} />}
           modifiers={[menuStyle('button'), buttonStyle('plain'), menuIndicator('hidden')]}>

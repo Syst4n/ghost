@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import { openWhenListed, useGroove } from './lib/store'
 import { menuOwnsKey, startMacShell } from './lib/macShell'
@@ -22,6 +22,8 @@ import { phoneHaptic } from './lib/nativeActions'
 import { Avatar, followPointerInChat } from './components/Avatar'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { downloadFile, nameFromUrl } from './lib/files'
+
+const WorkflowCanvas = lazy(() => import('./components/WorkflowCanvas'))
 
 function PairScreen({ rejected }: { rejected: boolean }) {
   const [value, setValue] = useState('')
@@ -462,6 +464,8 @@ export function App() {
                   )}
                 </AnimatePresence>
               </div>
+            ) : stagePage === 'canvas' ? (
+              <Suspense fallback={<div role="status" className="empty-note">Opening Canvas…</div>}><WorkflowCanvas /></Suspense>
             ) : stagePage === 'skills' ? (
               <SkillsPage key="skills" />
             ) : stagePage === 'connectors' ? (
