@@ -3,7 +3,7 @@
  * PC twin: app/src/components/RichCards.tsx and PageCard in FileCard.tsx.
  */
 import { useEffect, useState } from 'react'
-import { AppState, ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { AppState, ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
 import Svg, { Circle, Path, Polyline } from 'react-native-svg'
 import { cardImage, lookupPath, mapFrame, mapLabels, mapLinks, mapMosaic, routeLinks, routeSummary, musicLinks, needsLookup, productPhoto, shortcutUrl, type AppLink, type RichCard } from '@shared/lib/cards'
@@ -23,17 +23,25 @@ import { font, useColors, themedStyles } from '../theme'
 const WebView = hasWebView ? (require('react-native-webview') as typeof import('react-native-webview')).WebView : null
 const imageUrl = (src?: string) => (hub.demo ? src : cardImage(src, (p) => hub.media(p), (p) => hub.localFile(p)))
 
-function useFilled<T extends RichCard>(card: T): T & { apple?: string } {
-  const [filled, setFilled] = useState<T & { apple?: string }>(card)
+/** The card with the gaps the hub filled, and whether that lookup is still running. */
+function useLookup<T extends RichCard>(card: T): { filled: T & { apple?: string }; loading: boolean } {
+  const [state, setState] = useState(() => ({ filled: card as T & { apple?: string }, loading: !hub.demo && needsLookup(card) }))
   const key = JSON.stringify(card)
   useEffect(() => {
-    setFilled(card)
-    if (hub.demo || !needsLookup(card)) return
+    const loading = !hub.demo && needsLookup(card)
+    setState({ filled: card, loading })
+    if (!loading) return
     let live = true
-    hub.rest<T>(lookupPath(card)).then((c) => { if (live) setFilled({ ...card, ...c }) }).catch(() => {})
+    hub.rest<T>(lookupPath(card))
+      .then((c) => { if (live) setState({ filled: { ...card, ...c }, loading: false }) })
+      .catch((err: unknown) => { console.warn('card lookup failed', err); if (live) setState({ filled: card, loading: false }) })
     return () => { live = false }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-  return filled
+  return state
+}
+
+function useFilled<T extends RichCard>(card: T): T & { apple?: string } {
+  return useLookup(card).filled
 }
 
 /** Open the app itself (Maps, Google Maps, Waze, Spotify, Music); its website only when the app isn't installed. */
@@ -134,27 +142,55 @@ function MusicCard({ card }: { card: Extract<RichCard, { kind: 'music' }> }) {
   )
 }
 
-function ProductCard({ card: given }: { card: Extract<RichCard, { kind: 'product' }> }) {
+type ProductData = Extract<RichCard, { kind: 'product' }>
+const TILE_W = 164
+
+const hostOf = (url?: string) => { try { return url ? new URL(url).hostname.replace(/^www\./, '') : undefined } catch { return undefined } }
+const originOf = (url?: string) => { try { return url ? new URL(url).origin : undefined } catch { return undefined } }
+
+/** One product in the ChatGPT-style row: the shop's photo on a soft square, then name, price and shop. Long-press
+ *  replies to just this product (a sideways swipe scrolls the row). */
+function ProductTile({ card: given, onReply }: { card: ProductData; onReply?: (card: ProductData) => void }) {
   const colors = useColors()
   const s = useStyles()
-  const card = useFilled(given)
-  const [failed, setFailed] = useState<string | undefined>()
+  const { filled: card, loading } = useLookup(given)
+  const [failed, setFailed] = useState<string[]>([])
   // The shop's photo for this link first; if it won't load, the bot's own photo.
-  const src = failed && failed === card.storePhoto ? card.photo : failed === card.photo ? undefined : productPhoto(card)
+  const src = [productPhoto(card), card.photo].find((p) => p && !failed.includes(p))
   const picture = src ? imageUrl(src) : undefined
+  const store = card.store || hostOf(card.url)
+  const origin = originOf(card.url)
   return (
-    <Pressable onPress={() => { if (card.url) { haptic('selection'); Linking.openURL(card.url).catch(() => openLink(card.url!)) } }} style={({ pressed }) => [s.card, pressed && s.pressed]}
-      accessibilityRole="button" accessibilityLabel={card.name}>
-      <View style={[s.media, s.productMedia]}>
-        {picture ? <Image key={src} source={{ uri: picture }} style={s.fill} contentFit="contain" transition={150} onError={() => setFailed(src)} />
-          : <View style={s.empty}><Icon name="bag" size={28} color={colors.text3} /></View>}
+    <Pressable onPress={() => { if (card.url) { haptic('selection'); Linking.openURL(card.url).catch(() => openLink(card.url!)) } }}
+      onLongPress={onReply ? () => { haptic('selection'); onReply(given) } : undefined}
+      style={({ pressed }) => [s.tile, pressed && s.pressed]} accessibilityRole="button"
+      accessibilityLabel={[card.name, card.price, store].filter(Boolean).join(', ')}>
+      <View style={s.tilePhoto}>
+        {picture ? <Image key={src} source={{ uri: picture }} style={s.tileImage} contentFit="contain" transition={150} onError={() => setFailed((f) => [...f, src!])} />
+          : loading ? <ActivityIndicator color="#9a9a9a" /> : <Icon name="bag" size={26} color="#9a9a9a" />}
       </View>
-      <View style={s.body}>
-        <Text style={s.title} numberOfLines={2}>{card.name}</Text>
-        {!!(card.price || card.store) && <Text style={s.sub}>{[card.price, card.store].filter(Boolean).join(' · ')}</Text>}
-        {!!card.note && <Text style={s.sub} numberOfLines={2}>{card.note}</Text>}
-      </View>
+      <Text style={s.tileName} numberOfLines={2}>{card.name}</Text>
+      {!!card.price && <Text style={s.tilePrice}>{card.price}</Text>}
+      {!!store && (
+        <View style={s.tileStore}>
+          {!!origin && !hub.demo && <Image source={{ uri: hub.media(`/api/site-icon?origin=${encodeURIComponent(origin)}`) }} style={s.tileIcon} />}
+          <Text style={s.sub} numberOfLines={1}>{store}</Text>
+        </View>
+      )}
+      {!!card.note && <Text style={[s.sub, { color: colors.text3 }]} numberOfLines={2}>{card.note}</Text>}
     </Pressable>
+  )
+}
+
+/** A reply's products side by side in a row that scrolls sideways, like ChatGPT's shopping results. */
+export function ProductCarousel({ cards, onReply }: { cards: ProductData[]; onReply?: (card: ProductData) => void }) {
+  const s = useStyles()
+  const { width: screen } = useWindowDimensions()
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.carousel, { width: Math.min(screen - 24, 560) }]}
+      contentContainerStyle={s.carouselRow} decelerationRate="fast" snapToInterval={TILE_W + 12} snapToAlignment="start">
+      {cards.map((c, i) => <ProductTile key={`${i}-${c.url ?? c.name}`} card={c} onReply={onReply} />)}
+    </ScrollView>
   )
 }
 
@@ -241,7 +277,7 @@ export function RichCards({ cards }: { cards: RichCard[] }) {
   return (
     <View style={[s.list, { width: Math.min(screen - 48, 520) }]}>
       {cards.map((c, i) => c.kind === 'map' ? <MapCard key={i} card={c} /> : c.kind === 'music' ? <MusicCard key={i} card={c} />
-        : c.kind === 'route' ? <RouteCard key={i} card={c} /> : c.kind === 'shortcut' ? <ShortcutCard key={i} card={c} /> : <ProductCard key={i} card={c} />)}
+        : c.kind === 'route' ? <RouteCard key={i} card={c} /> : c.kind === 'shortcut' ? <ShortcutCard key={i} card={c} /> : <ProductCarousel key={i} cards={[c]} />)}
     </View>
   )
 }
@@ -334,7 +370,15 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingRight: 14 },
   pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
   media: { width: '100%', aspectRatio: 16 / 9, backgroundColor: colors.surface2 },
-  productMedia: { aspectRatio: 4 / 3, backgroundColor: '#fff' },
+  carousel: { marginTop: 4, flexGrow: 0 },
+  carouselRow: { gap: 12, paddingRight: 12 },
+  tile: { width: TILE_W, gap: 2 },
+  tilePhoto: { width: TILE_W, height: TILE_W, borderRadius: 16, backgroundColor: '#f3f3f3', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  tileImage: { width: TILE_W - 24, height: TILE_W - 24 },
+  tileName: { color: colors.text, fontSize: 15, fontFamily: font.medium ?? font.text, fontWeight: '600', lineHeight: 19 },
+  tilePrice: { color: colors.text, fontSize: 15, fontFamily: font.text, fontWeight: '500' },
+  tileStore: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  tileIcon: { width: 14, height: 14, borderRadius: 3 },
   fill: { width: '100%', height: '100%' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: 14, paddingTop: 11, paddingBottom: 12, gap: 3 },
