@@ -17,16 +17,17 @@ import { Chips } from '../components/Chips'
 import { fileKind, pageFileTitle } from '@shared/lib/files'
 import { useColors, themedStyles } from '../theme'
 
-type Filter = 'all' | 'pages' | 'media' | 'files'
+type Filter = 'all' | 'tools' | 'pages' | 'media' | 'files'
 const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' }, { id: 'pages', label: 'Pages' }, { id: 'media', label: 'Media' }, { id: 'files', label: 'Files' },
+  { id: 'all', label: 'All' }, { id: 'tools', label: 'Tools' }, { id: 'pages', label: 'Pages' }, { id: 'media', label: 'Media' }, { id: 'files', label: 'Files' },
 ]
 const isPage = (i: LibraryItem) => fileKind(i.name, i.mime) === 'page'
 const isMedia = (i: LibraryItem) => ['image', 'audio', 'video'].includes(fileKind(i.name, i.mime))
 const MATCH: Record<Filter, (i: LibraryItem) => boolean> = {
-  all: () => true, pages: isPage, media: isMedia, files: (i) => !isPage(i) && !isMedia(i),
+  all: () => true, tools: (i) => i.source === 'tool', pages: (i) => isPage(i) && i.source !== 'tool', media: isMedia, files: (i) => !isPage(i) && !isMedia(i),
 }
 const EMPTY: Record<Filter, string> = {
+  tools: 'This bot has no mini tools yet.',
   all: 'Nothing here yet. Pages this bot makes and photos and files you send it show up here.',
   pages: 'No pages yet. Ask this bot for a report, plan or tracker and it shows up here.',
   media: 'No photos, videos or audio yet.',
@@ -46,7 +47,7 @@ export default function Library() {
   const shown = useMemo(() => items?.filter(MATCH[filter]).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)), [items, filter])
   useEffect(() => {
     setError('')
-    void useGroove.getState().loadLibrary(profile).catch((e: Error) => setError(e.message))
+    void useGroove.getState().loadLibrary(profile, true).catch((e: Error) => setError(e.message))
   }, [profile])
   return (
     <Sheet title={`${bot?.name ?? 'Bot'}'s Library`} contentStyle={s.content}
@@ -62,7 +63,7 @@ export default function Library() {
           )}
           <View style={{ flex: 1 }}>
             <Text style={s.name} numberOfLines={1}>{isPage(it) && it.source !== 'sent' ? pageFileTitle(it.name) : it.name}</Text>
-            <Text style={s.meta}>{[it.source === 'sent' ? 'You sent' : isPage(it) ? 'Page' : 'Made by the bot', size(it.size), it.ts ? shortWhen(it.ts) : ''].filter(Boolean).join(' · ')}</Text>
+            <Text style={s.meta}>{[it.source === 'tool' ? 'Mini tool' : it.source === 'sent' ? 'You sent' : isPage(it) ? 'Page' : 'Made by the bot', size(it.size), it.ts ? shortWhen(it.ts) : ''].filter(Boolean).join(' · ')}</Text>
           </View>
         </PressScale>
       ))}

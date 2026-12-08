@@ -198,9 +198,10 @@ function fromTranscript(items: Item[]): LibraryItem[] {
   return out.reverse()
 }
 
-type LibFilter = 'all' | 'pages' | 'media' | 'links' | 'files'
+type LibFilter = 'all' | 'tools' | 'pages' | 'media' | 'links' | 'files'
 const LIB_FILTERS: { id: LibFilter; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'tools', label: 'Tools' },
   { id: 'pages', label: 'Pages' },
   { id: 'media', label: 'Media' },
   { id: 'links', label: 'Links' },
@@ -228,7 +229,7 @@ function LibRow({ item: given }: { item: LibraryItem }) {
     if (url) void openExternal(url.href)
     else openFile({ name: item.name, url: hub.media(item.url), mime: item.mime })
   }
-  const kind = url ? url.hostname.replace(/^www\./, '') : fileSubtitle(item.name, item.mime)
+  const kind = item.source === 'tool' ? 'Mini tool' : url ? url.hostname.replace(/^www\./, '') : fileSubtitle(item.name, item.mime)
   const when = age(item.ts)
   return (
     <button className="lib-row" onClick={open} aria-label={isLink(item) ? item.url : item.name}>
@@ -263,15 +264,17 @@ function Library({ bot }: { bot: Bot }) {
   const items = useGroove((s) => s.chats[profile]?.items)
   const uploads = useGroove((s) => s.library[profile])
   const [filter, setFilter] = useState<LibFilter>('all')
-  useEffect(() => { void useGroove.getState().loadLibrary(profile).catch(() => {}) }, [profile])
+  useEffect(() => { void useGroove.getState().loadLibrary(profile, true).catch(() => {}) }, [profile])
   const all = useMemo(() => {
     const fromChat = fromTranscript(items ?? [])
-    const known = new Set(fromChat.map((i) => i.id))
-    return [...fromChat, ...(uploads ?? []).filter((u) => !known.has(u.id))]
+    const tools = (uploads ?? []).filter((i) => i.source === 'tool')
+    const known = new Set([...fromChat, ...tools].map((i) => i.id))
+    const toolIds = new Set(tools.map((i) => i.id))
+    return [...tools, ...fromChat.filter((i) => !toolIds.has(i.id)), ...(uploads ?? []).filter((u) => !known.has(u.id))]
       .sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
   }, [items, uploads])
   const match: Record<LibFilter, (i: LibraryItem) => boolean> = {
-    all: () => true, pages: isPage, media: isMedia, links: isLink,
+    all: () => true, tools: (i) => i.source === 'tool', pages: (i) => isPage(i) && i.source !== 'tool', media: isMedia, links: isLink,
     files: (i) => !isMedia(i) && !isPage(i) && !isLink(i),
   }
   const shown = all.filter(match[filter])
@@ -291,7 +294,7 @@ function Library({ bot }: { bot: Bot }) {
           </button>
         ))}
       </div>
-      {!shown.length && <div className="library-empty">Pages, files, links and photos from this chat show up here</div>}
+      {!shown.length && <div className="library-empty">{filter === 'tools' ? 'This bot has no mini tools yet.' : 'Pages, files, links and photos from this chat show up here'}</div>}
       {groups.map(([label, list]) =>
         list.length ? <LibGroup key={label} id={`lib:${profile}:${filter}:${label}`} label={label} list={list} /> : null,
       )}

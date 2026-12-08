@@ -2,7 +2,7 @@
  *  Twin of UsageSettings on the PC; both read `/api/usage` and shape it with @shared/lib/usage. */
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
-import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
+import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
 import { Chips } from '../components/Chips'
@@ -60,14 +60,30 @@ export default function UsageScreen() {
   const colors = useColors()
   const s = useStyles()
   const [days, setDays] = useState<number>(30)
-  const [usage, setUsage] = useState<Usage | null>(null)
+  const [usage, setUsage] = useState<Usage | null>(() => usageKept(30))
   const [error, setError] = useState('')
+  // The range you pick shows at once from what was kept; the PC's answer replaces it when it comes in.
+  const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     let gone = false
     setError('')
-    hub.rest<Usage>(usagePath(days)).then((u) => { if (!gone) setUsage(u) }, (e: Error) => { if (!gone) setError(e.message) })
+    const kept = usageKept(days)
+    if (kept) setUsage(kept)
+    setWaiting(!kept)
+    hub.rest<Usage>(usagePath(days)).then((u) => {
+      keepUsage(days, u)
+      if (!gone) { setUsage(u); setWaiting(false) }
+    }, (e: Error) => { if (!gone) { setError(e.message); setWaiting(false) } })
     return () => { gone = true }
   }, [days])
+  // The other ranges are read once the first is in, so switching between them doesn't wait.
+  const ready = Boolean(usage)
+  useEffect(() => {
+    if (!ready) return
+    for (const d of USAGE_RANGES) {
+      if (!usageKept(d)) hub.rest<Usage>(usagePath(d)).then((u) => keepUsage(d, u), () => undefined)
+    }
+  }, [ready])
   const columns = usage ? dayColumns(usage) : []
   const top = Math.max(...columns.map((c) => c.value), 0) || 1
   const credit = usage ? creditLine(usage.openrouter) : ''
@@ -77,8 +93,9 @@ export default function UsageScreen() {
       <View style={s.chips}>
         <Chips items={USAGE_RANGES.map((d) => ({ id: String(d), label: `${d} days` }))} value={String(days)}
           onChange={(id) => setDays(Number(id))} />
+        {waiting && usage ? <ActivityIndicator size="small" color={colors.text3} style={s.reading} /> : null}
       </View>
-      {error ? <Text style={s.note}>{error}</Text> : !usage ? <ActivityIndicator color={colors.text3} style={{ marginTop: 24 }} /> : <>
+      {error && !usage ? <Text style={s.note}>{error}</Text> : !usage ? <ActivityIndicator color={colors.text3} style={{ marginTop: 24 }} /> : <>
         <View>
           <Text style={s.headline}>{usageHeadline(usage)}</Text>
           {credit ? <Text style={s.note}>{credit}</Text> : null}
@@ -112,6 +129,7 @@ export default function UsageScreen() {
 const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 48, gap: 12 },
   chips: { marginHorizontal: -16 },
+  reading: { position: 'absolute', right: 20, top: 0, bottom: 0 },
   headline: { color: colors.text, fontFamily: font.semibold, fontSize: 20, fontWeight: '600', lineHeight: 26 },
   note: { color: colors.text4, fontFamily: font.text, fontSize: 13, lineHeight: 18, marginTop: 4 },
   box: { backgroundColor: colors.group, borderRadius: 22, padding: 16, gap: 14 },

@@ -415,6 +415,10 @@ export function reconcile(current: Item[], fresh: Item[]): Item[] {
       continue
     }
     if (it.kind !== 'user' || used.has(it) || (!it.pending && !it.steerSent && (!it.ts || now - it.ts >= 600))) continue
+    // A second copy of a message the transcript already has (sent a moment apart) is the same message shown twice:
+    // after a failed turn ("usage limit reached") it stayed under the error as if sent again (Owner, 8 Dec 2026).
+    if (!it.pending && fresh.some((row) => row.kind === 'user' && signature(row) === signature(it) &&
+      (it.ts === undefined || row.ts === undefined || Math.abs(row.ts - it.ts) < 120))) continue
     const after = merged.findIndex((row) => (
       (it.ts !== undefined && row.ts !== undefined && row.ts > it.ts) ||
       (row.kind === 'assistant' && row.streaming)
@@ -1002,7 +1006,10 @@ export async function steerTurn(
  *  (reconcile swaps a matched item for the transcript's copy, which carries no steerSent). */
 export function lostSteers(chat?: ChatState): UserItem[] {
   if (!chat || chat.status !== 'idle') return []
-  return chat.items.filter((i): i is UserItem => i.kind === 'user' && !!i.steerSent && !inTranscript(chat, i))
+  // A turn that failed (the model's usage limit, a provider error) is not sent again by itself: the error line
+  // says what happened and you decide (Owner, 8 Dec 2026).
+  const failedAt = chat.items.map((i) => i.kind).lastIndexOf('error')
+  return chat.items.filter((i, at): i is UserItem => i.kind === 'user' && !!i.steerSent && at > failedAt && !inTranscript(chat, i))
 }
 
 /** Hermes joins two corrections sent during one answer into one message, so a sent message also counts

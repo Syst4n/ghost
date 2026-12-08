@@ -3,11 +3,11 @@
     "name": "Ghost Bot",
     "slug": "groove-bot",
     "scheme": "groovebot",
-    "version": "0.2.9",
+    "version": "0.3.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#121212",
+    "backgroundColor": "#000000",
     "ios": {
       "bundleIdentifier": "ai.groove.bot.native",
       "supportsTablet": false,
@@ -39,7 +39,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 120,
           "backgroundColor": "#ffffff",
-          "dark": { "image": "./assets/splash-icon-dark.png", "backgroundColor": "#121212" }
+          "dark": { "image": "./assets/splash-icon-dark.png", "backgroundColor": "#000000" }
         }
       ],
       "expo-asset",

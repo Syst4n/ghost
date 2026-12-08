@@ -276,5 +276,5 @@ export interface LibraryItem {
   mime: string
   url: string
   ts?: number
-  source: 'sent' | 'made' | 'link'
+  source: 'sent' | 'made' | 'link' | 'tool'
 }

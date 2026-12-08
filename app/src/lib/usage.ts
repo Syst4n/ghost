@@ -14,7 +14,11 @@ export interface UsageWindow { label: string; usedPercent: number | null; resetA
 export interface Subscription {
   available: boolean; provider?: string; plan?: string | null; title?: string
   windows?: UsageWindow[]; fetchedAt?: number | null; reason?: string
+  /** Only on `?summary=subscription`: paid API dollars over the last `days` days. */
+  spend?: WeekSpend | null
 }
+/** What the bots spent through paid APIs (OpenRouter, API keys) lately; a subscription adds nothing. */
+export interface WeekSpend { days: number; cost: number; estimated: boolean; top?: { name: string; cost: number }[] }
 export interface Usage {
   days: number
   total: { cost: number; tokens: number; sessions: number; estimated: boolean }
@@ -34,12 +38,21 @@ const providerName = (slug: string) => PROVIDERS[slug] ?? slug
 export const USAGE_RANGES = [7, 30, 90] as const
 
 export const usagePath = (days: number) => `/api/usage?days=${days}&tz=${new Date().getTimezoneOffset()}`
+
+/** The last answer for each range, kept while the app runs, so Usage and costs opens and switches between 7, 30
+ *  and 90 days at once and refreshes underneath (Owner, 8 Dec 2026: slow to open and glitchy when switching). */
+const keptUsage = new Map<number, Usage>()
+export const usageKept = (days: number): Usage | null => keptUsage.get(days) ?? null
+export const keepUsage = (days: number, usage: Usage) => { keptUsage.set(days, usage) }
 export const subscriptionPath = '/api/usage?summary=subscription'
 export const USAGE_REFRESH_MS = 60_000
 
 export type UsageTone = 'ok' | 'high' | 'full'
 export interface MeterWindow { label: string; percent: number; reset: string; tone: UsageTone }
-export interface UsageMeter { windows: MeterWindow[]; percent: number; tone: UsageTone; plan: string; label: string }
+export interface MeterSpend { display: string; label: string; top: { name: string; display: string }[] }
+export interface UsageMeter {
+  windows: MeterWindow[]; percent: number | null; tone: UsageTone; plan: string; label: string; spend: MeterSpend | null
+}
 
 const tone = (percent: number): UsageTone => (percent >= 90 ? 'full' : percent >= 75 ? 'high' : 'ok')
 
@@ -52,12 +65,26 @@ export function usageMeter(subscription?: Subscription): UsageMeter | null {
     const percent = Math.max(0, Math.min(100, Math.round(window.usedPercent)))
     return [{ label: window.label, percent, reset: resetLabel(window.resetAt), tone: tone(percent) }]
   }).slice(0, 3) : []
-  if (!subscription || !windows.length) return null
-  const percent = Math.max(...windows.map((w) => w.percent))
+  const spend = meterSpend(subscription?.spend)
+  if (!subscription || (!windows.length && !spend)) return null
+  const percent = windows.length ? Math.max(...windows.map((w) => w.percent)) : null
   const plan = subscriptionTitle(subscription)
+  const parts = windows.length ? [`${plan}: ${windows.map((w) => `${w.label} ${w.percent}% used${w.reset ? `, ${w.reset}` : ''}`).join('; ')}`] : []
+  if (spend) parts.push(spend.label)
+  return { windows, percent, tone: tone(percent ?? 0), plan, label: parts.join('. '), spend }
+}
+
+/** Dollars beside the plan meter: what paid API models cost over the last week (8 Dec 2026, Owner: add API spend
+ *  next to the Codex usage, weekly). A week without paid usage shows "$0" so the meter keeps its place. */
+export function meterSpend(spend?: WeekSpend | null): MeterSpend | null {
+  if (!spend || typeof spend.cost !== 'number' || !Number.isFinite(spend.cost)) return null
+  const cost = spend.cost
+  const amount = cost <= 0 ? '$0' : cost < 0.01 ? '<$0.01' : cost >= 10 ? `$${Math.round(cost)}` : `$${cost.toFixed(2)}`
+  const when = spend.days === 7 ? 'this week' : `in ${spend.days} days`
   return {
-    windows, percent, tone: tone(percent), plan,
-    label: `${plan}: ${windows.map((w) => `${w.label} ${w.percent}% used${w.reset ? `, ${w.reset}` : ''}`).join('; ')}`,
+    display: `${spend.estimated && cost > 0 ? '~' : ''}${amount}`,
+    label: cost > 0 ? `API spend ${when}: ${spend.estimated ? 'about ' : ''}${money(cost)}` : `No paid API usage ${when}`,
+    top: (spend.top ?? []).filter((m) => m.cost > 0).slice(0, 3).map((m) => ({ name: m.name, display: money(m.cost) })),
   }
 }
 

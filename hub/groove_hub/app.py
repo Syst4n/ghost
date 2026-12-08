@@ -286,8 +286,8 @@ def _profile_meta(row: dict, seed: dict) -> dict:
     return merged
 
 
-async def roster_rows() -> list[dict]:
-    listed = await link("default").call("profiles.list", {"include_sessions": True}, timeout=40)
+async def roster_rows(*, include_sessions: bool = True) -> list[dict]:
+    listed = await link("default").call("profiles.list", {"include_sessions": include_sessions}, timeout=40)
     return listed.get("profiles", [])
 
 
@@ -681,7 +681,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 58
+NOTES_VERSION = 59
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -924,6 +924,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 ### Saved logins and cards (the vault)
 - Owner saves logins, cards and contact info in the Ghost Bot vault. You never see a password, card number or code: Ghost Bot types them into your open page for you with real key presses, also inside payment and bank frames. Use the commands below, not the browser vault tool, and never click through a sign-in or card form yourself.
 - Signing in: on the site's sign-in page run `{botctl} login --site <https://site> "<why>"`. A saved login for that site (www. and sign-in subdomains count) is typed in and sent at once, with the 2-step code too when Owner saved an authenticator key; otherwise Owner gets a sign-in card. A texted or emailed code: `{botctl} code --site <https://site> "<where it was sent>"`.
+- Nothing saved for what you need: for a site's login run `{botctl} ask-login --site <https://site> "<why>"`, for a payment card `{botctl} ask-card "<why>"`. Owner gets an Add to your Vault card and types it there; it is saved for every bot and you never see it. Use this instead of asking him for a password or card number in the chat (if he writes one in the chat anyway, don't repeat it; send this card). His next message says when it is saved; then use `login` or `pay` as usual.
 - Address forms (delivery, sign-up, bookings): `{botctl} fill-address --site <https://site> [--address "<label>"]` types his saved address; fill name and phone yourself from what you know.
 - Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address> [--address "<label>"]`: it types the card number, expiry, CVV, name and billing address into the page, including card boxes inside the payment provider's frame. Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank code (SMS, 3-D Secure): `{botctl} code --site <checkout page address> "<what the bank says>"`; an approval in his bank app: tell him in one line and wait. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
 - If a command says a field was not filled, tell Owner which one in one line and send a take-over card for that page; don't retry more than once.
@@ -1267,6 +1268,67 @@ def _with_catalog(cloud: list[dict]) -> None:
         log.warning("model catalog details unavailable: %s", exc)
 
 
+# ChatGPT (Codex) models that only a live catalog lists (8 Dec 2026: GPT 6.2 Sol vanished from the picker although it
+# is Owner's main model). Hermes lists gpt-6.2-* and the Astra models only after asking ChatGPT with a fresh sign-in;
+# with an expired token it falls back to a short offline list without them ("a picker never refreshes a credential",
+# hermes_cli/models.py _codex_catalog). The hub asked the default profile, whose local, read-only main bot never runs
+# Codex, so its token is the one most likely to be stale. Now: ask a bot that runs on Codex (its token is refreshed by
+# every turn), remember what a live catalog listed (21 days), and always keep the models bots are set on.
+CODEX = "openai-codex"
+CODEX_SEEN = STATE_DIR / "codex-models.json"
+CODEX_SEEN_DAYS = 21
+
+
+def _codex_profile_and_models(profiles: list[str]) -> tuple[str, set[str]]:
+    """The first bot whose own model is on Codex (else default), and every Codex model a bot is set on now."""
+    picked, used = "", set()
+    for name in profiles:
+        with contextlib.suppress(Exception):
+            m = profile_model(name)
+            if m.get("provider") == CODEX and m.get("model"):
+                used.add(m["model"])
+                picked = picked or name
+    return picked or "default", used
+
+
+def _codex_seen(live: list[str] | None) -> dict[str, float]:
+    """Codex model ids seen in a live catalog, with when they were last seen. ``live`` is a catalog that looks live
+    (it lists an account-only model); its ids are added or refreshed. Old entries drop after CODEX_SEEN_DAYS."""
+    try:
+        seen = {str(k): float(v) for k, v in json.loads(CODEX_SEEN.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError, AttributeError):
+        seen = {}
+    now = time.time()
+    seen = {k: v for k, v in seen.items() if now - v < CODEX_SEEN_DAYS * 86400}
+    if live:
+        seen.update({m: now for m in live})
+        with contextlib.suppress(OSError):
+            tmp = CODEX_SEEN.with_suffix(".tmp")
+            tmp.write_text(json.dumps(seen), encoding="utf-8")
+            tmp.replace(CODEX_SEEN)
+    return seen
+
+
+def _codex_live(models: list[str]) -> bool:
+    """A live account catalog lists GPT 6.2 or Astra models; the offline fallback never does."""
+    return any(re.search(r"gpt-6\.2|astra", m) for m in models)
+
+
+def _keep_codex_models(cloud: list[dict], used: set[str]) -> None:
+    """Put back Codex models a short (offline) list dropped: ones seen live lately and ones a bot is set on."""
+    for p in cloud:
+        if p["slug"] != CODEX:
+            continue
+        models = list(p["models"])
+        live = _codex_live(models)
+        seen = _codex_seen(models if live else None)
+        extra = [m for m in sorted(seen, key=lambda k: -seen[k]) if m not in models and not live]
+        extra += [m for m in sorted(used) if m not in models and m not in extra]
+        p["models"] = extra + models if extra else models
+        if not live:
+            log.info("ChatGPT model list came back short (no live catalog); kept %d remembered models", len(extra))
+
+
 @guard
 async def models_view(request: Request) -> Response:
     """Every model source a bot can use: local Ollama (llama.cpp only when GROOVE_LLAMACPP_URL is set), and Hermes' provider catalog
@@ -1274,7 +1336,14 @@ async def models_view(request: Request) -> Response:
     hit = _cache.get("models")
     if not hit or time.monotonic() - hit[0] > 300:
         try:
-            res = await link("default").call("model.options", {}, timeout=60)
+            profiles = [r["name"] for r in await roster_rows()]
+            asker, used = await asyncio.to_thread(_codex_profile_and_models, profiles)
+            try:
+                res = await link(asker).call("model.options", {}, timeout=60)
+            except Exception:  # noqa: BLE001 - that bot's link is down: the main one still answers
+                if asker == "default":
+                    raise
+                res = await link("default").call("model.options", {}, timeout=60)
             cloud = []
             for p in res.get("providers", []):
                 if p.get("slug") in ("ollama", "custom", "copilot-acp"):
@@ -1282,6 +1351,7 @@ async def models_view(request: Request) -> Response:
                 cloud.append({"slug": p["slug"], "name": p.get("name") or p["slug"],
                               "authenticated": bool(p.get("authenticated")), "kind": "cloud",
                               "models": list(p.get("models") or [])})
+            await asyncio.to_thread(_keep_codex_models, cloud, used)
             await asyncio.to_thread(_with_catalog, cloud)
             _cache["models"] = (time.monotonic(), cloud)
         except Exception as exc:  # noqa: BLE001
@@ -1377,24 +1447,97 @@ async def _subscription_usage() -> dict:
         return sub
 
 
-@guard
-async def usage_view(request: Request) -> Response:
-    """GET ?days=30&tz=<minutes, as JS getTimezoneOffset>: models used, tokens and cost per model, bot and day (from
-    each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings â†’ Usage."""
+SPEND_DAYS = 7
+
+
+async def _week_spend() -> dict | None:
+    """Dollars the bots spent through paid APIs (OpenRouter, API keys) over the last 7 days, for the meter next to
+    the ChatGPT plan. A subscription costs nothing per chat, so it adds nothing here. Cached 2 minutes."""
+    hit = _cache.get("week-spend")
+    if hit and time.monotonic() - hit[0] < 120:
+        return hit[1]
     try:
-        if request.query_params.get("summary") == "subscription":
-            return JSONResponse(await _subscription_usage())
-        days = min(max(int(request.query_params.get("days") or 30), 1), 365)
-        tz = min(max(int(request.query_params.get("tz") or 0), -900), 900)
-    except ValueError:
-        return JSONResponse({"error": "days and tz are numbers"}, status_code=400)
+        team = await _team()
+        if not any(t["profile"] == "default" for t in team):
+            team.insert(0, {"profile": "default", "name": "Main bot"})
+        out = await asyncio.to_thread(usage.summary, team, SPEND_DAYS, 0)
+        paid = [m for m in out["models"] if m["cost"] > 0]
+        spend = {"days": SPEND_DAYS, "cost": out["total"]["cost"], "estimated": bool(out["total"]["estimated"]),
+                 "top": [{"name": m["name"], "cost": m["cost"]} for m in paid[:3]]}
+    except Exception as exc:  # noqa: BLE001 - the meter still shows the plan
+        log.warning("week spend unavailable: %s", type(exc).__name__)
+        spend = None
+    _cache["week-spend"] = (time.monotonic(), spend)
+    return spend
+
+
+# Usage and costs took seconds to open and to switch between 7, 30 and 90 days (Owner, 8 Dec 2026): every open read
+# every bot's records and asked OpenRouter about the key again. Like Connectors & Plugins, the last answer for each
+# range is kept: it shows at once and is refreshed in the background when it is older than USAGE_FRESH_S; the other
+# ranges are read right after the first one, so switching is instant too.
+USAGE_RANGES = (7, 30, 90)
+USAGE_FRESH_S = 30
+_USAGE: dict[tuple[int, int], tuple[float, dict]] = {}
+_USAGE_BUSY: dict[tuple[int, int], asyncio.Task] = {}
+
+
+async def _usage_payload(days: int, tz: int) -> dict:
     team = await _team()
     if not any(t["profile"] == "default" for t in team):
         team.insert(0, {"profile": "default", "name": "Main bot"})
     out = await asyncio.to_thread(usage.summary, team, days, tz)
-    key = await asyncio.to_thread(_saved_key, "openrouter")
-    out["openrouter"] = await asyncio.to_thread(_key_check, "openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
+
+    def credit() -> dict | None:
+        key = _saved_key("openrouter")
+        return _key_check("openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
+    out["openrouter"] = await asyncio.to_thread(cached, "openrouter-credit", 120, credit)
     out["subscription"] = await _subscription_usage()
+    return out
+
+
+async def _usage_fresh(days: int, tz: int) -> dict:
+    key = (days, tz)
+    task = _USAGE_BUSY.get(key)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(_usage_payload(days, tz))
+        _USAGE_BUSY[key] = task
+    data = await asyncio.shield(task)
+    _USAGE[key] = (time.time(), data)
+    return data
+
+
+def _usage_later(days: int, tz: int) -> None:
+    async def run() -> None:
+        with contextlib.suppress(Exception):
+            await _usage_fresh(days, tz)
+    task = asyncio.get_running_loop().create_task(run())
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+@guard
+async def usage_view(request: Request) -> Response:
+    """GET ?days=30&tz=<minutes, as JS getTimezoneOffset>: models used, tokens and cost per model, bot and day (from
+    each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings > Usage."""
+    try:
+        if request.query_params.get("summary") == "subscription":
+            # The top meter (8 Dec 2026, Owner): the plan's windows plus what the API models cost this week.
+            return JSONResponse({**await _subscription_usage(), "spend": await _week_spend()})
+        days = min(max(int(request.query_params.get("days") or 30), 1), 365)
+        tz = min(max(int(request.query_params.get("tz") or 0), -900), 900)
+    except ValueError:
+        return JSONResponse({"error": "days and tz are numbers"}, status_code=400)
+    kept = _USAGE.get((days, tz))
+    if kept and request.query_params.get("fresh") != "1":
+        if time.time() - kept[0] > USAGE_FRESH_S:
+            _usage_later(days, tz)
+        out = kept[1]
+    else:
+        out = await _usage_fresh(days, tz)
+    for other in USAGE_RANGES:
+        busy = _USAGE_BUSY.get((other, tz))
+        if other != days and (other, tz) not in _USAGE and (busy is None or busy.done()):
+            _usage_later(other, tz)
     return JSONResponse(out)
 
 
@@ -1955,8 +2098,39 @@ def _vault_index(items: list[dict], unreachable: list[dict]) -> None:
         _push_facts_soon()
 
 
+_FACES_TRIED: dict[str, float] = {}
+
+
+async def _fill_card_faces(items: list[dict]) -> None:
+    """Cards saved before the card view (or by a bot) have no known front: read it once from one bot's vault
+    (vault_worker "faces": network, last 4, expiry, name on card) and keep it in the hub state. Tried at most every
+    10 minutes per bot, so a broken vault never slows the Vault page down."""
+    from . import card_face
+    wanted = vault.missing_faces(items)
+    for profile in sorted(set(wanted.values())):
+        if time.time() - _FACES_TRIED.get(profile, 0) < 600:
+            continue
+        _FACES_TRIED[profile] = time.time()
+        try:
+            listed = (await asyncio.to_thread(hermes_vault_worker, profile, {"action": "faces"}, 30)).get("items") or []
+        except Exception as exc:  # noqa: BLE001 - the list still shows, just without the card details
+            log.info("card faces for %s: %s", profile, type(exc).__name__)
+            continue
+        for entry in listed:
+            key = card_face.label_key(entry.get("label") or "")
+            if key in wanted:  # a site copy holds the same card, so any copy will do
+                vault.save_face(entry["label"], {k: entry.get(k) for k in card_face.FACE_KEYS})
+    if wanted:
+        known = vault.faces()
+        for row in items:
+            if row.get("kind") == "card" and not row.get("last4"):
+                for k, v in (known.get(card_face.label_key(row["label"])) or {}).items():
+                    row.setdefault(k, v)
+
+
 async def _vault_reply(bots: list[str], **extra) -> JSONResponse:
     view = await vault.overview(bots)
+    await _fill_card_faces(view["items"])
     _vault_index(view["items"], view["unreachable"])
     return JSONResponse({**extra, **view, "bots": bots, "autoPay": auto_pay_limits()})
 
@@ -1999,7 +2173,8 @@ async def vault_view(request: Request) -> Response:
 
 @guard
 async def vault_item(request: Request) -> Response:
-    """POST /api/vault/item {key, hint}: change the hint. POST /api/vault/item/delete {key}: remove it from every bot.
+    """POST /api/vault/item {key, hint?, bank?, color?}: change the hint, or a card's bank and colour.
+    POST /api/vault/item/delete {key}: remove it from every bot (a card's site key: only that site's copy).
     Saved values can't be changed or read: remove the item and add it again, as in Grok Bot."""
     body = await request.json()
     key = str((body or {}).get("key") or "")
@@ -2011,7 +2186,14 @@ async def vault_item(request: Request) -> Response:
             return JSONResponse({"error": "That item is gone."}, status_code=404)
         action_guard.audit("user", "vault", "deleted", f"{done['kind']}: {done['label']} from {done['removed']} bots")
         return await _vault_reply(bots, ok=not done["failed"], removed=done)
-    vault.set_hint(key, body.get("hint"))
+    if "hint" in body:
+        vault.set_hint(key, body.get("hint"))
+    if key.startswith("card|") and ("bank" in body or "color" in body):
+        # A card's bank (name or website, for its logo) and colour: how it looks in the Vault, nothing a bot uses.
+        from . import card_face
+        current = vault.faces().get(key.split("|")[1], {})
+        wanted = {k: body[k] if k in body else current.get(k, "") for k in card_face.STYLE_KEYS}
+        vault.save_face(key.split("|")[1], style={k: card_face.style(wanted).get(k, "") for k in card_face.STYLE_KEYS})
     return await _vault_reply(bots, ok=True)
 
 
@@ -2106,14 +2288,18 @@ async def _connected(profile: str) -> list[str]:
 
 async def _team() -> list[dict]:
     seed = load_seed()
-    return [{"profile": r["name"], "name": _meta_for(r, seed).get("name") or r["name"]} for r in await roster_rows()]
+    return _team_names(await roster_rows(include_sessions=False), seed)
 
 
-async def _turn_notes(profile: str, text: str, force_plan: bool) -> list[str]:
+def _team_names(rows: list[dict], seed: dict) -> list[dict]:
+    return [{"profile": r["name"], "name": _meta_for(r, seed).get("name") or r["name"]} for r in rows]
+
+
+async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list[dict]) -> list[str]:
     settings = abilities.settings(profile)
     plan = force_plan or abilities.wants_plan(text, settings["planning"])
-    team, skills, connectors = await asyncio.gather(
-        _team() if settings["editBots"] != "block" and abilities.EDIT_BOT.search(text) else asyncio.sleep(0, []),
+    team = team_rows if settings["editBots"] != "block" and abilities.EDIT_BOT.search(text) else []
+    skills, connectors = await asyncio.gather(
         asyncio.to_thread(cached, f"skills:{profile}", 60, lambda: _skills(profile)) if plan else asyncio.sleep(0, []),
         _connected(profile) if plan else asyncio.sleep(0, []),
     )
@@ -2125,7 +2311,6 @@ async def _turn_notes(profile: str, text: str, force_plan: bool) -> list[str]:
     # (Measured 04 Dec 2026: the scan is ~4 ms and returns only the few matching lines — e.g. the bulb IPs/presets a
     # light command actually needs — so it is kept on every turn; it is not a source of latency.)
     with contextlib.suppress(Exception):
-        team_rows = await _team()
         names = {b["name"] for b in team_rows} | {b["profile"] for b in team_rows} | {owner_first_name()}
         found = await asyncio.to_thread(memory_keeper.recall, KNOWLEDGE, text, ignore=names)
         if found:
@@ -2189,7 +2374,10 @@ async def chat_send(request: Request) -> Response:
     # "shared": files sent from the iPhone share sheet (the Ghost Bot shortcut) before a bot was picked.
     attachments = [a for a in (store.upload(str(i)) for i in body.get("attachments") or []) if a and a["profile"] in (profile, "shared")]
     forced = body.get("tier") if body.get("tier") in ("fast", "deep") else None
-    meta = await _bot_meta(profile)
+    rows = await roster_rows(include_sessions=False)
+    seed = load_seed()
+    row = next((r for r in rows if r["name"] == profile), None)
+    meta = _meta_for(row, seed) if row else {}
     policy = meta.get("models") or {"mode": "single"}
     mode = policy.get("mode", "single")
     tier, reason = None, ""
@@ -2308,7 +2496,7 @@ async def chat_send(request: Request) -> Response:
     # Leave slash commands intact for Hermes and keep the visible user text unchanged.
     if final and not text.lstrip().startswith("/"):
         with contextlib.suppress(Exception):  # notes are a help, never a reason to drop the message
-            for note in await _turn_notes(profile, text, bool(planned)):
+            for note in await _turn_notes(profile, text, bool(planned), _team_names(rows, seed)):
                 final += "\n\n" + note
         if FOLLOW_UP.search(text):
             final += "\n\n" + CONTINUITY_NOTE
@@ -2865,7 +3053,28 @@ def bot_pages(profile: str, limit: int = 200) -> list[dict]:
 def _library_items(profile: str) -> list[dict]:
     rows = [{"id": u["id"], "name": u["name"], "mime": _library_mime(u), "size": u["size"], "ts": u["ts"],
              "url": f"/api/upload/{u['id']}", "source": "sent"} for u in store.uploads(profile)]
-    return rows + bot_pages(profile)
+    return rows + bot_pages(profile) + mini_tools(profile)
+
+
+def mini_tools(profile: str) -> list[dict]:
+    """Interactive pages in the bot's mini-tools folder. Its normal guarded file tools own their lifecycle."""
+    workspace = workspace_dir(profile).resolve()
+    folder = workspace / "mini-tools"
+    rows = []
+    with contextlib.suppress(OSError, RuntimeError):
+        if folder.resolve() != folder:
+            return []
+        for path in folder.iterdir():
+            if not path.name.lower().endswith((".page.tsx", ".page.jsx")):
+                continue
+            with contextlib.suppress(OSError, RuntimeError):
+                if path.resolve() != path or not path.is_file():
+                    continue
+                st = path.stat()
+                if st.st_size <= 2_000_000:
+                    rows.append({"id": str(path), "name": path.name, "mime": "text/plain", "size": st.st_size,
+                                 "ts": st.st_mtime, "url": f"/api/file?path={urllib.parse.quote(str(path))}", "source": "tool"})
+    return sorted(rows, key=lambda row: (-row["ts"], row["name"]))
 
 
 @guard
@@ -4079,6 +4288,77 @@ async def _botctl_code(actor: str, site: str, reason: str, rows: list[dict]) -> 
         "sent, then end your turn. When he is done you get a message: then look at the page and carry on.")})
 
 
+async def _botctl_vault_ask(actor: str, want: str, site: str, reason: str, rows: list[dict]) -> Response:
+    """A bot needs a login or a card that isn't in the Vault yet (Owner, 8 Dec 2026: "build a card that the bot sends
+    for login credentials when needed to add to the vault"). Owner gets an "Add to your Vault" card in the chat and
+    types the login or card there; the hub saves it with Hermes' vault for every bot. Nothing is typed into a page,
+    and the bot never sees a value: it only hears that the item was saved, by its name."""
+    if not any(r["name"] == actor for r in rows):
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    if want not in ("login", "card"):
+        return JSONResponse({"error": "Use ask-login --site <https://site> or ask-card."}, status_code=400)
+    origin = ""
+    if want == "login" or site:
+        try:
+            origin = vault.origin(site)
+        except vault.VaultError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+    card = {"id": secrets.token_hex(6), "kind": "vault-add", "want": want, "profile": actor, "slug": "", "url": "",
+            "operation": None, "site": origin, "reason": reason.strip()[:200], "at": time.time()}
+    SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
+    await HUB.send({"type": "signin", **card})
+    what = f"his login for {origin}" if want == "login" else "a payment card"
+    return JSONResponse({"ok": True, "note": (
+        f"Owner now sees an \"Add to your Vault\" card in your chat for {what}. He types it there and it is saved in "
+        "every bot's vault; you never see it. Tell him in one line why you need it, then end your turn. His next "
+        "message says when it is saved: then use it with botctl login (sign-in pages) or botctl pay (checkouts). "
+        "Never ask for a password or card number in the chat.")})
+
+
+VAULT_ASK_S = 24 * 3600  # an Add to your Vault card can be filled for a day
+_saving_vault_asks: set[str] = set()
+
+
+@guard
+async def vault_ask(request: Request) -> Response:
+    """Owner answered a bot's "Add to your Vault" card: {id, values{...}, label?, bank?, color?} or {id, skip}.
+    The values go straight to vault.add (Hermes encrypts them); they are never logged, stored here or returned."""
+    body = await request.json()
+    card = next((c for c in SIGNINS if c["id"] == str((body or {}).get("id") or "") and c.get("kind") == "vault-add"), None)
+    if card is None or time.time() - card["at"] > VAULT_ASK_S:
+        return JSONResponse({"error": "That card has expired. Ask the bot to send it again."}, status_code=404)
+    if card.get("done"):
+        return JSONResponse({"error": "That card was already answered."}, status_code=409)
+    if card["id"] in _saving_vault_asks:
+        return JSONResponse({"error": "This item is being saved on another device."}, status_code=409)
+    if body.get("skip"):
+        card["done"] = "skipped"
+        await HUB.send({"type": "signin", **card})
+        return JSONResponse({"ok": True, "done": "skipped"})
+    values = body.get("values") if isinstance(body.get("values"), dict) else {}
+    request_body = {"kind": card["want"], "label": body.get("label") or "", "hint": body.get("hint") or "",
+                    "origin": card["site"] or values.get("origin") or "",
+                    "bank": body.get("bank") or values.get("bank"), "color": body.get("color"),
+                    "secret": {k: v for k, v in values.items() if k not in {"origin", "bank"} and isinstance(v, str)}}
+    # Reserve the card before the first gateway call so another device cannot race the save.
+    _saving_vault_asks.add(card["id"])
+    try:
+        saved = await vault.add(request_body, await _vault_bots())
+        unavailable = [entry["profile"] for entry in saved["failed"]]
+        if card["profile"] not in saved["saved"] and card["profile"] not in unavailable:
+            unavailable.append(card["profile"])
+        card.update(done="done", label=saved["label"], saved=True, unavailable=unavailable)
+    except vault.VaultError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    finally:
+        _saving_vault_asks.discard(card["id"])
+    action_guard.audit(card["profile"], "vault", "added", f"{saved['kind']}: {saved['label']} from the bot's card, "
+                                                          f"for {len(saved['saved'])} bots")
+    await HUB.send({"type": "signin", **card})
+    return JSONResponse({"ok": True, "done": "done", "label": saved["label"], "saved": saved["saved"],
+                         "unavailable": card["unavailable"]})
+
+
 @guard
 async def vault_code(request: Request) -> Response:
     """Owner answered a bot's code card: {id, code} or {id, skip}. The code is typed into the bot's page by
@@ -4564,6 +4844,9 @@ async def botctl(request: Request) -> Response:
         return await _botctl_login(actor, str(body.get("url") or ""), str(body.get("value") or ""), rows)
     if command == "code":
         return await _botctl_code(actor, str(body.get("url") or ""), str(body.get("value") or ""), rows)
+    if command in ("ask-login", "ask-card"):
+        return await _botctl_vault_ask(actor, command.removeprefix("ask-"), str(body.get("url") or ""),
+                                       str(body.get("value") or ""), rows)
     if command == "fill-address":
         return await _botctl_fill_address(actor, str(body.get("url") or ""), rows, str(body.get("target") or ""))
     if command == "fill-card":
@@ -5632,6 +5915,7 @@ Route("/api/interim", interim_view),
             Route("/api/approvals/answer", approval_answer_view, methods=["POST"]),
             Route("/api/vault", vault_view, methods=["GET", "POST"]),
             Route("/api/vault/item", vault_item, methods=["POST"]),
+            Route("/api/vault/ask", vault_ask, methods=["POST"]),
             Route("/api/vault/item/delete", vault_item, methods=["POST"]),
             Route("/api/owner-rules", owner_rules_view, methods=["GET", "POST"]),
             Route("/api/local-models", local_models_view),

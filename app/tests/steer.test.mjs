@@ -49,3 +49,20 @@ test('a steer missing from the transcript is reported lost; a delivered or joine
   assert.equal(users(withoutDeliveredSteers(joined).items).length, 1)
   assert.deepEqual(lostSteers({ ...lost, status: 'thinking' }), [])
 })
+
+test('a message shown twice after a failed turn shows once, and is not sent again', () => {
+  const now = Date.now() / 1000
+  const local = [{ id: 'u1', kind: 'user', text: 'Hi', ts: now }, { id: 'u2', kind: 'user', text: 'Hi', ts: now + 1 }]
+  const fresh = [{ id: 'f1', kind: 'user', text: 'Hi', ts: now }, { id: 'e1', kind: 'error', text: 'Usage limit reached' }]
+  assert.deepEqual(users(reconcile(local, fresh)), ['Hi'])
+  const steer = { id: 's1', kind: 'user', text: 'also this', ts: now, steerSent: true }
+  const chat = { profile: 'x', status: 'idle', items: [{ id: 'f1', kind: 'user', text: 'Hi', ts: now }, steer, { id: 'e1', kind: 'error', text: 'Usage limit reached' }] }
+  assert.deepEqual(lostSteers(chat), [])
+})
+
+test('two real messages with the same words both stay', () => {
+  const now = Date.now() / 1000
+  const local = [{ id: 'u1', kind: 'user', text: 'ok', ts: now - 300 }, { id: 'u2', kind: 'user', text: 'ok', ts: now, pending: true }]
+  const fresh = [{ id: 'f1', kind: 'user', text: 'ok', ts: now - 300 }]
+  assert.deepEqual(users(reconcile(local, fresh)), ['ok', 'ok'])
+})

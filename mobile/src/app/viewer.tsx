@@ -71,7 +71,7 @@ function PageScreen({ url, name }: { url: string; name: string }) {
   return (
     <View style={s.sheet}>
       <View style={s.body}>
-        {page ? <PageDocView page={page} top={SHEET_HEAD + 8} bottom={insets.bottom + 40} onTitle={setBarTitle} />
+        {page ? <PageDocView page={page} top={SHEET_HEAD + 20} bottom={insets.bottom + 40} onTitle={setBarTitle} />
           : error ? <Text style={s.note}>{error}</Text> : <ActivityIndicator style={s.spin} color={colors.text3} />}
       </View>
       <View style={s.headBar} pointerEvents="box-none">
@@ -259,7 +259,7 @@ function Table({ url, name }: { url: string; name: string }) {
   return (
     <View style={{ flex: 1 }}>
       <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={s.tableWrap}>
-        <ScrollView contentContainerStyle={{ paddingTop: SHEET_HEAD, paddingBottom: 24 }}>
+        <ScrollView contentContainerStyle={{ paddingTop: SHEET_HEAD + 14, paddingBottom: 24 }}>
           <View style={s.row}>
             <Text style={[s.head, s.rowNum]} />
             {widths.map((w, c) => <Text key={c} style={[s.head, { width: w }]}>{columnName(c)}</Text>)}
@@ -298,7 +298,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   page: { flex: 1, backgroundColor: '#fff', marginTop: SHEET_HEAD },
   appPage: { backgroundColor: colors.sheet },
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
-  doc: { paddingHorizontal: 18, paddingBottom: 40, paddingTop: SHEET_HEAD + 6 },
+  doc: { paddingHorizontal: 18, paddingBottom: 40, paddingTop: SHEET_HEAD + 20 },
   mono: { color: colors.text, fontFamily: 'Menlo', fontSize: 13, lineHeight: 19 },
   note: { color: colors.text3, fontSize: 15, textAlign: 'center', marginTop: SHEET_HEAD + 40, paddingHorizontal: 30 },
   spin: { marginTop: SHEET_HEAD + 40 },
