@@ -166,7 +166,7 @@ def test_gateway_prompt_event_becomes_card_and_answer_uses_approval_respond():
         assert entry["detail"] == 'It matched "rm".' and entry["inChat"] is True
         await box.answer(entry["id"], "once")
         bot.call.assert_awaited_once_with("approval.respond", {
-            "session_id": "sess-9", "prompt_id": "p-77", "execution_generation": 3, "choice": "once"}, timeout=30)
+            "session_id": "sess-9", "prompt_id": "p-77", "request_id": "p-77", "execution_generation": 3, "choice": "once"}, timeout=30)
         bot.reply.assert_not_awaited()
         assert box.listing() == []
     asyncio.run(run())
@@ -181,4 +181,23 @@ def test_gateway_prompt_settled_in_chat_closes_card():
         await asyncio.sleep(0)
         assert box.listing() == []
         hub.send.assert_any_await({"type": "approval-done", "id": entry["id"], "profile": "default", "status": "settled"})
+    asyncio.run(run())
+
+
+def test_resync_brings_back_asks_still_waiting_after_a_restart():
+    async def run():
+        box, hub, bot, _ = make()
+        replies = {"session.active_list": {"sessions": [{"id": "sess-9"}, {"id": "sess-2"}]},
+                   "approval.pending": {"approvals": [{"request_id": "r-5", "command": "<terminal> (plugin approval rule)",
+                                                       "description": 'Ghost Bot: default wants to delete files (matched "rm").'}]}}
+
+        async def call(method, params, timeout=0):
+            if method == "approval.pending" and params["session_id"] == "sess-2":
+                raise RuntimeError("gone")
+            return replies[method]
+        bot.call = call
+        await box.resync("default")
+        await box.resync("default")  # a second reconnect: still one card
+        [entry] = box.listing()
+        assert entry["promptId"] == "r-5" and entry["sessionId"] == "sess-9" and entry["action"] == "delete files"
     asyncio.run(run())

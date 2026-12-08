@@ -5680,6 +5680,7 @@ async def lifespan(_app):
     NOTIFIER.start()
 
     HUB.request_watchers.append(APPROVALS.on_request)
+    HUB.connect_watchers.append(APPROVALS.resync)
     HUB.watchers.append(APPROVALS.on_event)
     HUB.watchers.append(_watch_replies)
     HUB.watchers.append(_watch_local)
