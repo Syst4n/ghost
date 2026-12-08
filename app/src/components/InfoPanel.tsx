@@ -1,6 +1,6 @@
 import { copyText } from '../lib/nativeActions'
 import { ShowMore, useShowMore } from './ShowMore'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Activity as ReactActivity, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '../lib/uploadTypes'
 import { BotAbilities } from './BotAbilities'
 import { AnimatePresence, motion } from 'motion/react'
@@ -19,7 +19,7 @@ import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { openExternal } from '../lib/open'
 import { SiteIcon, webUrl } from './Cards'
 import { DocIcon } from './DocIcon'
-import { CHAT_ACCENTS } from '../lib/avatarShapes'
+import { CHAT_ACCENTS, COLORS, SHAPES } from '../lib/avatarShapes'
 import { ask } from '../lib/ask'
 
 function SectionLabel({ children, action }: { children: string; action?: { label: string; onClick: () => void } }) {
@@ -128,6 +128,28 @@ function Activity({ bot }: { bot: Bot }) {
           <span>Notify me when {bot.name} replies</span>
           <button className="switch" role="switch" aria-checked={!muted} aria-label={`Notifications from ${bot.name}`}
             onClick={() => void useGroove.getState().setMuted(bot.profile, !muted)} />
+        </div>
+      </div>
+
+      {/* Shape and colour, like the iPhone's Edit Bot, with all 22 colours (aqua and the rest added 8 Dec 2026).
+          Saves at once. A bot with a photo keeps it; the shape and colour show where the photo can't. */}
+      <SectionLabel>Look</SectionLabel>
+      <div className="card bot-look-card">
+        {bot.avatar && <p className="bot-look-note">{bot.name} has a photo. The shape and colour show where the photo can't.</p>}
+        <div className="bot-look-shapes" role="group" aria-label="Shape">
+          {SHAPES.map((s) => (
+            <button key={s} className={`shape-pick${bot.shape === s ? ' on' : ''}`} aria-label={`Shape ${s}`} aria-pressed={bot.shape === s}
+              onClick={() => bot.shape !== s && void useGroove.getState().updateBot(bot.profile, { shape: s }).catch((e: Error) => useGroove.getState().say(e.message))}>
+              <Avatar bot={{ color: bot.color, shape: s, avatar: null, name: '' }} size={26} rest />
+            </button>
+          ))}
+        </div>
+        <div className="bot-look-colors" role="group" aria-label="Colour">
+          {COLORS.map((c) => (
+            <button key={c} className={`color-pick${bot.color.toLowerCase() === c.toLowerCase() ? ' on' : ''}`} style={{ background: c }} aria-label={`Colour ${c}`}
+              aria-pressed={bot.color.toLowerCase() === c.toLowerCase()}
+              onClick={() => bot.color !== c && void useGroove.getState().updateBot(bot.profile, { color: c }).catch((e: Error) => useGroove.getState().say(e.message))} />
+          ))}
         </div>
       </div>
 
@@ -290,14 +312,17 @@ function Library({ bot }: { bot: Bot }) {
       <div className="lib-filters">
         {LIB_FILTERS.map((f) => (
           <button key={f.id} className={`lib-filter${filter === f.id ? ' on' : ''}`} onClick={() => setFilter(f.id)}>
+            {filter === f.id && <motion.span layoutId={`lib-filter-${profile}`} className="lib-filter-bg" transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}
             <span>{f.label}</span>
           </button>
         ))}
       </div>
+      <div key={filter} className="lib-list">
       {!shown.length && <div className="library-empty">{filter === 'tools' ? 'This bot has no mini tools yet.' : 'Pages, files, links and photos from this chat show up here'}</div>}
       {groups.map(([label, list]) =>
         list.length ? <LibGroup key={label} id={`lib:${profile}:${filter}:${label}`} label={label} list={list} /> : null,
       )}
+      </div>
     </>
   )
 }
@@ -528,6 +553,31 @@ function EditableName({ bot }: { bot: Bot }) {
   )
 }
 
+/**
+ * Activity, Library and Abilities for one bot. A tab is drawn the first time you open it and then kept (hidden while
+ * another tab shows), so switching tabs is instant and doesn't load the Library or Abilities again from nothing
+ * (switching felt slow and had no animation, Owner 8 Dec 2026). The shown tab fades in.
+ */
+function PanelTabs({ bot, panel }: { bot: Bot; panel: 'activity' | 'library' | 'abilities' }) {
+  const [opened, setOpened] = useState<string[]>([panel])
+  if (!opened.includes(panel)) setOpened([...opened, panel])
+  return (
+    <>
+      {(['activity', 'library', 'abilities'] as const).filter((t) => t === panel || opened.includes(t)).map((t) => (
+        <ReactActivity key={t} mode={t === panel ? 'visible' : 'hidden'}>
+          <div className="panel-scroll scroll panel-pane" role="tabpanel">
+            <div className="panel-body">
+              {t === 'activity' && <Activity bot={bot} />}
+              {t === 'library' && <Library bot={bot} />}
+              {t === 'abilities' && <BotAbilities profile={bot.profile} />}
+            </div>
+          </div>
+        </ReactActivity>
+      ))}
+    </>
+  )
+}
+
 export function InfoPanel() {
   const active = useGroove((s) => s.active)
   const bot = useGroove((s) => s.bots.find((b) => b.profile === active))
@@ -593,18 +643,14 @@ export function InfoPanel() {
           <div className="tabs" role="tablist">
             {(['activity', 'library', 'abilities'] as const).map((t) => (
               <button key={t} role="tab" aria-selected={panel === t} className={`tab${panel === t ? ' on' : ''}`} onClick={() => set({ panel: t })}>
+                {/* One highlight that slides to the tab you pick, instead of a jump. */}
+                {panel === t && <motion.span layoutId="panel-tab" className="tab-bg" transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}
                 <span>{{ activity: 'Activity', library: 'Library', abilities: 'Abilities' }[t]}</span>
               </button>
             ))}
           </div>
         </div>
-      <div key={`${panel}-${bot.profile}`} className="panel-scroll scroll" role="tabpanel">
-        <div className="panel-body">
-          {panel === 'activity' && <Activity bot={bot} />}
-          {panel === 'library' && <Library bot={bot} />}
-          {panel === 'abilities' && <BotAbilities profile={bot.profile} />}
-        </div>
-      </div>
+      <PanelTabs key={bot.profile} bot={bot} panel={panel} />
       {jobDialog}
     </aside>
   )

@@ -6,6 +6,7 @@ import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from './historyPa
 import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
 import { createLibraryLoader } from './library'
 import { warmProfiles } from './startup'
+import { homeBot } from './home'
 import { isPhoneLayout } from './phoneLayout'
 import { currentSubscription } from './notifications'
 import type {
@@ -61,6 +62,8 @@ interface State {
   searchProfile?: string
   newBotOpen: boolean
   mobileView: 'list' | 'chat'
+  /** Home (the main bot's chat) shows only this visit until "Load old messages" is pressed (Owner, 8 Dec 2026). */
+  homeHistory: boolean
   toast?: { id: number; text: string }
   /** A reply that arrived from a bot whose chat is not on screen (shown as a banner, per bot). */
   notice?: { id: number; profile: string; text: string }
@@ -117,6 +120,10 @@ function savePrefs(s: State) {
   }
 }
 
+/** When this visit started: Home shows the main bot's messages from here on (lib/home.ts visitRows). */
+export const HOME_SINCE = Date.now() / 1000
+let openedHome = false
+
 const emptyChat = (profile: string): ChatState => ({ profile, loaded: false, status: 'idle', items: [], thinking: false, deliveries: {} })
 const prefs = loadPrefs()
 let toastId = 0
@@ -160,6 +167,7 @@ export const useGroove = create<State>((set, get) => ({
   searchOpen: false,
   newBotOpen: false,
   mobileView: 'list',
+  homeHistory: false,
   muted: prefs.muted || {},
 
   set: (patch) => {
@@ -255,8 +263,15 @@ export const useGroove = create<State>((set, get) => ({
     try {
       const data = await hub.rest<{ sections: string[]; bots: Bot[]; user?: { name?: string } }>('/api/roster')
       const prev = get()
-      const active = data.bots.some((b) => b.profile === prev.active) ? prev.active : (data.bots.find((b) => b.featured) ?? data.bots[0])?.profile || ''
-      set({ bots: data.bots, sections: data.sections, rosterError: undefined, active, userName: prev.userName || data.user?.name || '' })
+      let active = data.bots.some((b) => b.profile === prev.active) ? prev.active : (data.bots.find((b) => b.featured) ?? data.bots[0])?.profile || ''
+      // The app opens on Home: the main bot's chat with a fresh page and the greeting, like the iPhone (Owner,
+      // 8 Dec 2026), not on the chat that was open last. Only the first roster of a visit; a link or a
+      // notification that names a bot still opens that bot (openWhenListed runs after this).
+      const home = !openedHome ? homeBot(data.bots) : undefined
+      if (data.bots.length) openedHome = true
+      if (home) active = home.profile
+      set({ bots: data.bots, sections: data.sections, rosterError: undefined, active, userName: prev.userName || data.user?.name || '',
+        ...(home && isPhoneLayout() ? { mobileView: 'chat' as const } : {}) })
     } catch (e) {
       set({ rosterError: (e as Error).message })
     }

@@ -1,11 +1,12 @@
 /** The ChatGPT plan meter at the top of Home: a glass capsule with one slim bar per allowance window (Session,
- *  Weekly) and the fullest one's percent (smaller since 8 Dec 2026), then this week's paid API dollars.
+ *  Weekly) and the fullest one's percent (smaller since 8 Dec 2026), then the paid API dollars of the last 7 days,
+ *  the same number as Usage and costs' 7 days.
  *  Opens Usage and costs. Hidden when neither is known.
  *  Same logic as the PC's sidebar meter (@shared/lib/usage usageMeter). */
 import { useEffect, useState } from 'react'
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
-import { subscriptionPath, usageMeter, USAGE_REFRESH_MS, type Subscription, type UsageTone } from '@shared/lib/usage'
+import { METER_DAYS, onUsageKept, spendOf, subscriptionPath, usageMeter, USAGE_REFRESH_MS, type Subscription, type UsageTone } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
@@ -25,7 +26,7 @@ export function UsageMeter() {
     const refresh = async () => {
       if (loading || AppState.currentState !== 'active') return
       loading = true
-      const value = await hub.rest<Subscription>(subscriptionPath).catch(() => undefined)
+      const value = await hub.rest<Subscription>(subscriptionPath()).catch(() => undefined)
       if (active) setSubscription(value)
       loading = false
     }
@@ -34,6 +35,10 @@ export function UsageMeter() {
     const app = AppState.addEventListener('change', (state) => { if (state === 'active') void refresh() })
     return () => { active = false; clearInterval(timer); app.remove() }
   }, [live])
+  // Usage and costs just got its 7 days: show that very number here too.
+  useEffect(() => onUsageKept((days, u) => {
+    if (days === METER_DAYS) setSubscription((s) => (s ? { ...s, spend: spendOf(u) } : s))
+  }), [])
   const meter = usageMeter(live ? subscription : undefined)
   if (!meter) return null
   const fill = (tone: UsageTone) => (tone === 'full' ? colors.danger : tone === 'high' ? colors.warn : colors.text)

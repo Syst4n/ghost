@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const { homeBot, homeGreeting, visitRows } = await import('../src/lib/home.ts')
+const { homeBot, homeGreeting, pickedHomeBot, visitRows } = await import('../src/lib/home.ts')
 
 test('Home talks to the featured bot, else the default profile, else the first visible bot', () => {
   const bots = [{ profile: 'a' }, { profile: 'default' }, { profile: 'b', featured: true, hidden: true }]
@@ -9,6 +9,16 @@ test('Home talks to the featured bot, else the default profile, else the first v
   assert.equal(homeBot([...bots, { profile: 'c', featured: true }]).profile, 'c')
   assert.equal(homeBot([{ profile: 'x', hidden: true }, { profile: 'y' }]).profile, 'y')
   assert.equal(homeBot([]), undefined)
+})
+
+test('the bot picked to open first wins, unless it is hidden or gone', () => {
+  const bots = [{ profile: 'default' }, { profile: 'c', featured: true }, { profile: 'luma', home: true }]
+  assert.equal(homeBot(bots).profile, 'luma')
+  assert.equal(pickedHomeBot(bots).profile, 'luma')
+  const hidden = [{ profile: 'default' }, { profile: 'c', featured: true }, { profile: 'luma', home: true, hidden: true }]
+  assert.equal(homeBot(hidden).profile, 'c')
+  assert.equal(pickedHomeBot(hidden), undefined)
+  assert.equal(pickedHomeBot([{ profile: 'default' }]), undefined)
 })
 
 test('the greeting uses the first name and fits the time of day', () => {

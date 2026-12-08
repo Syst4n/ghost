@@ -1,10 +1,10 @@
 /** The ChatGPT plan meter at the top of the sidebar: one slim bar per allowance window (Session, Weekly) and the
- *  fullest one's percent, then what paid API models cost this week (8 Dec 2026; the plan part was made smaller).
- *  Opens Settings > Usage and costs. Hidden when neither is known. */
+ *  fullest one's percent, then what paid API models cost in the last 7 days: the same number as Usage and costs'
+ *  7 days (8 Dec 2026). Opens Settings > Usage and costs. Hidden when neither is known. */
 import { useEffect, useState } from 'react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
-import { subscriptionPath, usageMeter, USAGE_REFRESH_MS, type Subscription } from '../lib/usage'
+import { METER_DAYS, onUsageKept, spendOf, subscriptionPath, usageMeter, USAGE_REFRESH_MS, type Subscription } from '../lib/usage'
 
 export function UsageMeter() {
   const conn = useGroove((s) => s.conn)
@@ -16,7 +16,7 @@ export function UsageMeter() {
     const refresh = async () => {
       if (loading || document.hidden) return
       loading = true
-      const value = await hub.rest<Subscription>(subscriptionPath).catch(() => undefined)
+      const value = await hub.rest<Subscription>(subscriptionPath()).catch(() => undefined)
       if (active) setSubscription(value)
       loading = false
     }
@@ -25,6 +25,10 @@ export function UsageMeter() {
     document.addEventListener('visibilitychange', refresh)
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
   }, [conn])
+  // Usage and costs just got its 7 days: show that very number here too.
+  useEffect(() => onUsageKept((days, u) => {
+    if (days === METER_DAYS) setSubscription((s) => (s ? { ...s, spend: spendOf(u) } : s))
+  }), [])
   const meter = usageMeter(conn === 'open' || conn === 'demo' ? subscription : undefined)
   if (!meter) return null
   return (
@@ -52,7 +56,7 @@ export function UsageMeter() {
         ))}
         {meter.spend && (
           <span className="usage-meter-spend-pop">
-            <b>API spend this week</b>
+            <b>API spend, last {METER_DAYS} days</b>
             <span className="usage-meter-spend-total">{meter.spend.label.replace(/^.*?: /, '')}</span>
             {meter.spend.top.map((m) => <span key={m.name} className="usage-meter-spend-row"><span>{m.name}</span><span>{m.display}</span></span>)}
           </span>

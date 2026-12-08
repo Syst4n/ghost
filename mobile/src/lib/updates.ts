@@ -14,6 +14,10 @@ interface UpdateStore {
   state: UpdateState
   /** What the new version brings, from the hub (commit titles), when it says. */
   notes: string[]
+  /** The waiting update's version number ("0.3.6"), when the hub says. */
+  version: string
+  /** Send to iPhone was tapped on the PC for this update. */
+  fromPc: boolean
   error: string
   checkedAt: number
   /** The pop-up was closed with Later: Settings and the small pill still offer it. */
@@ -26,19 +30,31 @@ interface UpdateStore {
 const CHECK_EVERY_MS = 10 * 60 * 1000
 export const updatesOn = !__DEV__ && Updates.isEnabled
 
-interface HubUpdate { id: string; createdAt: string; notes?: string[] }
-interface HubView { approval?: boolean; runtimeVersion?: string; latest: HubUpdate | null; released: HubUpdate | null }
+interface HubUpdate { id: string; createdAt: string; notes?: string[]; version?: string }
+interface HubView {
+  approval?: boolean; runtimeVersion?: string; latest: HubUpdate | null; released: HubUpdate | null
+  sent?: { at: number; by: string } | null
+}
 /** The newest update on the PC that this phone doesn't run yet, when the hub asks for approval first. */
 let waiting: HubUpdate | null = null
+/** It was already let out to the phone (Send to iPhone on the PC): Update doesn't release it again. */
+let given = false
 
 function notesOf(manifest: unknown): string[] {
   const extra = (manifest as { extra?: { groove?: { notes?: unknown } } } | undefined)?.extra?.groove?.notes
   return Array.isArray(extra) ? extra.filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 6) : []
 }
 
+function versionOf(manifest: unknown): string {
+  const version = (manifest as { extra?: { groove?: { version?: unknown } } } | undefined)?.extra?.groove?.version
+  return typeof version === 'string' ? version : ''
+}
+
 export const useUpdates = create<UpdateStore>((set, get) => ({
   state: updatesOn ? 'idle' : 'off',
   notes: [],
+  version: '',
+  fromPc: false,
   error: '',
   checkedAt: 0,
   dismissed: false,
@@ -48,21 +64,25 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
     if (!updatesOn || state === 'checking' || state === 'downloading' || state === 'ready') return
     set({ state: 'checking', error: '' })
     try {
-      const view = await hub.rest<HubView>('/api/phone-update').catch(() => null)
+      // `?running=` tells the PC which update this phone runs, so its Settings can show the iPhone's version.
+      const query = Updates.updateId ? `?running=${encodeURIComponent(Updates.updateId)}` : ''
+      const view = await hub.rest<HubView>(`/api/phone-update${query}`).catch(() => null)
       if (view?.approval && (!view.runtimeVersion || view.runtimeVersion === Updates.runtimeVersion)) {
         const newest = view.latest
         const running = Updates.updateId
         const runningAt = Updates.createdAt?.getTime() ?? 0
         const previous = waiting?.id
         waiting = newest && newest.id !== running && Date.parse(newest.createdAt) > runningAt ? newest : null
-        if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), checkedAt: Date.now(), dismissed: quiet && waiting.id === previous ? get().dismissed : false })
-        else set({ state: 'current', checkedAt: Date.now() })
+        given = !!waiting && view.released?.id === waiting.id
+        if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), version: waiting.version ?? '', fromPc: given && view.sent?.by === 'pc',
+          checkedAt: Date.now(), dismissed: quiet && waiting.id === previous ? get().dismissed : false })
+        else set({ state: 'current', version: '', fromPc: false, checkedAt: Date.now() })
         return
       }
       waiting = null
       const found = await Updates.checkForUpdateAsync()
       if (found.isAvailable) {
-        set({ state: 'available', notes: notesOf(found.manifest), checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
+        set({ state: 'available', notes: notesOf(found.manifest), version: versionOf(found.manifest), fromPc: false, checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
       } else {
         set({ state: 'current', checkedAt: Date.now() })
       }
@@ -77,7 +97,7 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
     set({ state: 'downloading', error: '' })
     try {
       // Owner's tap is the OK: the hub now offers this update to the phone.
-      if (waiting) await hub.rest('/api/phone-update/release', { id: waiting.id })
+      if (waiting && !given) await hub.rest('/api/phone-update/release', { id: waiting.id })
       const got = await Updates.fetchUpdateAsync()
       if (!got.isNew) {
         set({ state: 'current' })

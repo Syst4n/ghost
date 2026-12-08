@@ -22,7 +22,7 @@ export function connectAppearance(win: Window) {
     }
     root.dataset.theme = theme
     const meta = win.document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (meta) meta.content = theme === 'light' ? '#ffffff' : '#121212'
+    if (meta) meta.content = theme === 'light' ? '#ffffff' : '#000000'
   }
 
   function update(next: AppearancePreference) {
