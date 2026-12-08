@@ -6,10 +6,25 @@ import { requireOptionalNativeModule } from 'expo'
 
 export interface PastedFile { uri: string; name: string; mime: string }
 
-const native = requireOptionalNativeModule<{ kinds(): Promise<string[]>; files(): Promise<PastedFile[]> }>('GhostPaste')
+const native = requireOptionalNativeModule<{
+  kinds(): Promise<string[]>
+  files(): Promise<PastedFile[]>
+  nativePaste?: boolean
+  addListener?: (event: 'onPasteFiles', listener: (e: { files: PastedFile[] }) => void) => { remove(): void }
+}>('GhostPaste')
 
 /** True when this build can paste files. */
 export const canPasteFiles = !!native
+
+/** True when iOS's own Paste in the text field takes copied photos and files (builds from 8 Dec 2026 on). */
+export const nativePaste = !!native?.nativePaste && !!native.addListener
+
+/** Files pasted with iOS's own Paste in the text field. Returns the unsubscribe; a no-op on older builds. */
+export function onPastedFiles(listener: (files: PastedFile[]) => void): () => void {
+  if (!nativePaste) return () => {}
+  const sub = native!.addListener!('onPasteFiles', (e) => listener(e.files ?? []))
+  return () => sub.remove()
+}
 
 /** The clipboard's type identifiers, read without the "Allow Paste" prompt. */
 export async function clipboardKinds(): Promise<string[]> {

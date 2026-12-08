@@ -834,5 +834,5 @@
     backdrop-filter: blur(14px);
     font-size: 13px;
   }
-  .sidebar-top .usage-meter-bars { width: 40px; gap: 4px; }
+  .sidebar-top .usage-meter-bars { width: 28px; gap: 3px; }
 }

@@ -2,7 +2,7 @@
  * Choose a bot's model from the phone. Picking one saves it on the PC at once: in the bot's own config
  * for specialists (so routines and teammates use it too), and in Stanly's Bot Chat for Stanly.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import type { ModelPolicy, ModelRef, ModelTier, RouteMode } from '@shared/types'
@@ -17,6 +17,8 @@ import { THINKING_LEVELS, thinkingLevel } from '@shared/lib/thinking'
 import { modelPrice } from '@shared/lib/models'
 import { groupOpen, toggleGroup } from '@shared/lib/modelGroups'
 import { seesPictures } from '@shared/lib/vision'
+import { rememberModel } from '../lib/recentModels'
+import type { ModelProvider } from '@shared/types'
 
 const MODES: { id: RouteMode; label: string; hint: string }[] = [
   { id: 'single', label: 'One model', hint: 'Every message uses the same model.' },
@@ -46,6 +48,13 @@ export default function BotModel() {
   const [slot, setSlot] = useState<'fast' | 'deep'>('fast')
   const [filter, setFilter] = useState('')
   const [, redraw] = useState(0)
+  // The long model lists are drawn once the sheet has slid up, so it opens smoothly (Owner, 8 Dec 2026: switching
+  // models felt slow and laggy); a spinner holds their place for that moment.
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => requestAnimationFrame(() => setSettled(true)), 320)
+    return () => clearTimeout(t)
+  }, [])
 
   useEffect(() => {
     useGroove.getState().loadModels().catch((e) => setError((e as Error).message)).finally(() => setLoading(false))
@@ -73,6 +82,8 @@ export default function BotModel() {
     setError('')
     try {
       await setModels(bot.profile, next)
+      const picked = next.mode === 'deep' ? next.deep : next.fast
+      if (picked) rememberModel(picked)
       haptic('success')
     } catch (e) {
       setError(`Model not changed: ${(e as Error).message}`)
@@ -145,8 +156,8 @@ export default function BotModel() {
         <TextInput style={s.searchInput} value={filter} onChangeText={setFilter} placeholder="Find a model" placeholderTextColor={colors.text4}
           keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" />
       </View>
-      {loading && !providers.length ? <ActivityIndicator style={{ marginTop: 30 }} color={colors.text3} /> : null}
-      {groups.map((p) => {
+      {(loading && !providers.length) || !settled ? <ActivityIndicator style={{ marginTop: 30 }} color={colors.text3} /> : null}
+      {settled && groups.map((p) => {
         // Each provider folds (Owner, 25 Nov 2026: the OpenRouter and OpenAI lists were too long to go through).
         const shown = groupOpen(p.slug, { current: value.provider, searching: !!filter.trim(), onlyOne: groups.length === 1 })
         return (
@@ -158,12 +169,9 @@ export default function BotModel() {
           </Pressable>
           {shown ? <Card>
             {p.models.map((m) => {
-              const on = value.provider === p.slug && value.model === m
               const key = `${p.slug}/${m}`
-              return (
-                <Row key={m} title={m} subtitle={[modelPrice(p, m), seesPictures(p.slug, m, p.vision) && 'Sees pictures'].filter(Boolean).join(' · ') || undefined} chevron={false} onPress={() => !on && !saving && void pick({ provider: p.slug, model: m })}
-                  right={saving === key ? <ActivityIndicator size="small" color={colors.text3} /> : on ? <Icon name="checkmark" size={15} color={colors.text} /> : null} />
-              )
+              return <ModelRow key={m} provider={p} model={m} on={value.provider === p.slug && value.model === m} saving={saving === key}
+                onPick={(ref) => !saving && void pick(ref)} />
             })}
           </Card> : null}
         </View>
@@ -174,6 +182,18 @@ export default function BotModel() {
     </Sheet>
   )
 }
+
+/** One model in a source's list. Kept still while others change, so picking one doesn't redraw every row. */
+const ModelRow = memo(function ModelRow({ provider, model, on, saving, onPick }: {
+  provider: ModelProvider; model: string; on: boolean; saving: boolean; onPick: (ref: ModelRef) => void
+}) {
+  const colors = useColors()
+  return (
+    <Row title={model} subtitle={[modelPrice(provider, model), seesPictures(provider.slug, model, provider.vision) && 'Sees pictures'].filter(Boolean).join(' · ') || undefined}
+      chevron={false} onPress={() => !on && onPick({ provider: provider.slug, model })}
+      right={saving ? <ActivityIndicator size="small" color={colors.text3} /> : on ? <Icon name="checkmark" size={15} color={colors.text} /> : null} />
+  )
+}, (a, b) => a.on === b.on && a.saving === b.saving && a.model === b.model && a.provider === b.provider)
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   // Sections spaced evenly: a label, its control, a quiet hint, then 22 pt to the next section.

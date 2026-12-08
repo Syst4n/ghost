@@ -27,6 +27,8 @@ export interface FlowEvent {
   text: string
   bot?: string
   state?: 'running' | 'done' | 'error'
+  /** The tool a step used (web_search, browser_navigate…), so the Canvas can count actions by kind. */
+  tool?: string
   /** The data behind a step: what went in (arguments) and what came out (result), shortened. */
   input?: string
   output?: string
@@ -234,12 +236,12 @@ function readTurn(items: Item[], turn: Turn, name: (p: string) => string) {
       case 'tool':
         if (it.name === 'message_agent') break
         steps++
-        events.push({ id: it.id, kind: 'step', ts: it.ts, text: stepText(it, name), state: it.status === 'running' ? 'running' : it.status === 'error' ? 'error' : 'done',
+        events.push({ id: it.id, kind: 'step', ts: it.ts, text: stepText(it, name), tool: it.name, state: it.status === 'running' ? 'running' : it.status === 'error' ? 'error' : 'done',
           input: brief(it.args && Object.keys(it.args).length ? it.args : undefined, 600), output: brief(it.result, 900) })
         break
       case 'computer':
         steps++
-        events.push({ id: it.id, kind: 'step', ts: it.ts, text: it.description, state: it.status === 'error' ? 'error' : it.status === 'done' ? 'done' : 'running' })
+        events.push({ id: it.id, kind: 'step', ts: it.ts, text: it.description, tool: 'computer', state: it.status === 'error' ? 'error' : it.status === 'done' ? 'done' : 'running' })
         break
       case 'assistant':
         if (!it.text.trim()) break

@@ -78,7 +78,8 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
       const { text } = await hub.transcribe(uri)
       if (!live.current) return
       const words = text.trim()
-      if (!words) Alert.alert('Nothing heard', 'Try again a little closer to the phone.')
+      // Nothing heard: just back to the chat, no alert (Owner, 8 Dec 2026).
+      if (!words) haptic('selection')
       else if (how === 'send') { haptic('light'); onSend(words) }
       else { haptic('success'); onText(words) }
     } catch (e) {
@@ -101,7 +102,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
   if (phase === 'idle') {
     return (
       <Pressable onPress={() => void start().catch((e: Error) => Alert.alert('Could not record', e.message))} hitSlop={8}
-        style={({ pressed }) => [s.round, s.plain, s.gap, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
+        style={({ pressed }) => [s.round, s.gap, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Dictate">
         <Icon name="mic" size={18} color={colors.composerIcon} />
       </Pressable>
     )

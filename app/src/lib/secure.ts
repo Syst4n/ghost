@@ -74,7 +74,7 @@ export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { co
  * kind "takeover" (botctl takeover): the bot wants him to drive its browser himself for a step (see takeover.ts).
  */
 export interface SignInCard {
-  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login' | 'code'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
+  id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login' | 'code' | 'vault-add'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
   site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped'
   /** kind "pay" (botctl pay): the saved card's label, and the vault handle the bot got after Allow. */
   label?: string; handle?: string
@@ -82,6 +82,10 @@ export interface SignInCard {
   auto?: boolean
   /** kind "login" (botctl login): which fields were typed into the page, and whether the login was saved to the vault. */
   filled?: string[]; saved?: boolean
+  /** kind "vault-add" (botctl ask-login / ask-card): what the bot needs saved. `label` is the saved item's name after. */
+  want?: 'login' | 'card'
+  /** Profiles whose vault did not accept this item. Contains no form values. */
+  unavailable?: string[]
 }
 
 /** What the bot is told after Owner answers its "Use your card on <site>?" card. */
@@ -93,9 +97,34 @@ export const LOGIN_DONE = (card: SignInCard) =>
 /** What the bot is told after Owner types (or skips) a code on its code card (botctl code). The code never goes in the chat. */
 export const CODE_DONE = (card: SignInCard) =>
   `I typed the code into ${card.site ?? 'the page'} for you and it was sent. Check the page and carry on.`
+/** What the bot is told after Owner fills its "Add to your Vault" card (botctl ask-login / ask-card). Only the name. */
+export const VAULT_ADDED = (card: SignInCard) => card.want === 'card'
+  ? `I added my card "${card.label ?? 'card'}" to the Vault. Carry on: at the checkout use botctl pay as usual.`
+  : `I saved my login for ${card.site ?? 'that site'} in the Vault. Carry on: on its sign-in page run botctl login --site ${card.site ?? '<site>'}.`
+export const VAULT_ADD_SKIPPED = 'Not now: I did not add it to the Vault. Carry on without it and tell me what you could not do.'
 export const CODE_SKIPPED = 'Skip the code for now. Leave the page as it is and tell me what is left.'
 export const LOGIN_SKIPPED = 'Skip the sign-in for now. Carry on without it and tell me what you could not do.'
 export const PAY_DENIED = 'Not now: do not pay. Leave the order as it is and tell me what is left.'
+
+/** Wait for the hub before closing the form or telling the requester the item's ready. */
+export async function answerVaultRequest(
+  card: SignInCard,
+  values: Record<string, string> | null,
+  post: (body: { id: string; values?: Record<string, string>; skip?: true }) =>
+    Promise<{ ok?: boolean; done?: 'done' | 'skipped'; error?: string; label?: string; saved?: string[]; unavailable?: string[] }>,
+) {
+  const result = await post(values === null ? { id: card.id, skip: true } : { id: card.id, values })
+  if (result.error) throw new Error(result.error)
+  if (!result.ok || result.done !== (values === null ? 'skipped' : 'done')) {
+    throw new Error('Your PC did not confirm the Vault request. Try again.')
+  }
+  const unavailable = result.unavailable ?? (result.saved && !result.saved.includes(card.profile) ? [card.profile] : undefined)
+  const updated: SignInCard = values === null ? { ...card, done: 'skipped' }
+    : { ...card, done: 'done', saved: true, label: result.label, unavailable }
+  const message = values === null ? VAULT_ADD_SKIPPED
+    : unavailable?.includes(card.profile) ? undefined : VAULT_ADDED(updated)
+  return { updated, message }
+}
 
 /** A card update from the hub (answered on another device) replaces the copy we have. */
 export const upsertSignIn = (cards: SignInCard[], card: SignInCard) =>

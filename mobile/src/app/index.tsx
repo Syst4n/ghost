@@ -1,16 +1,20 @@
 /**
- * The main screen: Search, Home and Canvas side by side under one Liquid Glass bar (see Main at the bottom).
- * Home is your bots, laid out like Grok Bot's home: round glass buttons on top (you, new bot), the pinned bot
- * and groups that fold.
+ * The main screen: Home (the main bot), Bots and Canvas side by side over the dock (see Main at the bottom).
+ * Bots is your bots, laid out like Grok Bot's home: round glass buttons on top (you, new bot), the pinned bot
+ * and groups that fold. A bot's chat and Search open over the pages, with the dock still below them.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Stack, router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
+import { homeBot, homeGreeting } from '@shared/lib/home'
+import { ChatView } from './chat/[profile]'
+import { PageSwipe, usePageSwipe } from '../lib/pageSwipe'
+import { Glass } from '../components/Glass'
 import { rowPreview } from '@shared/lib/chat'
 import type { Bot } from '@shared/types'
 import { useGroove } from '../lib/store'
@@ -23,19 +27,17 @@ import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { Icon } from '../components/Icon'
 import { PressScale } from '../components/Motion'
-import { BAR_H, TabBar, type Tab } from '../components/TabBar'
+import { BAR_H, DOCK_GAP, DockBackdrop, TabBar, dockPad, dockTop } from '../components/TabBar'
 import { UsageMeter } from '../components/UsageMeter'
 import { SearchPage } from '../components/SearchPage'
 import { CanvasPage } from '../components/CanvasPage'
 import { startFlows, useUnseenTasks } from '../lib/flows'
+import { useHubDown } from '../lib/hubDown'
 import { size, useColors, themedStyles } from '../theme'
 
 /** The pages settle like an iOS page swipe: quick start, soft landing, no bounce. */
 const pageGlide = { duration: 320, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }
 
-/** The pager's swipe, so Home's rows can claim a sideways swipe that starts on them. */
-type PagerPan = ReturnType<typeof usePanGesture>
-const PagerGesture = createContext<PagerPan | null>(null)
 
 const byOrder = (list: Bot[]) => [...list].sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
 
@@ -47,10 +49,13 @@ function heldAt(e: GestureResponderEvent, done: (y: number) => void) {
   else done(fallback)
 }
 
+/** Set by the main screen: opens a chat over the pages, with the dock below it. */
+let openOver: ((profile: string) => void) | null = null
 function open(profile: string) {
   haptic('selection')
   useGroove.getState().openChat(profile)
-  router.push({ pathname: '/chat/[profile]', params: { profile } })
+  if (openOver) openOver(profile)
+  else router.push({ pathname: '/chat/[profile]', params: { profile } })
 }
 
 /**
@@ -90,7 +95,7 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
     setOpened(true)
   }
   const didClose = () => { if (openRow === me) openRow = null; setOpened(false) }
-  const pager = useContext(PagerGesture)
+  const pager = usePageSwipe()
   const pan = usePanGesture({
     activeOffsetX: [-18, 18],
     failOffsetY: [-10, 10],
@@ -141,10 +146,14 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
     opacity: interpolate(x.value, [10, 40], [0, 1], 'clamp'),
     transform: [{ scale: interpolate(x.value, [10, MARK_AT], [0.6, 1], 'clamp') }],
   }))
+  // Swiping left uncovers the buttons the same way swiping right uncovers the pill (Owner, 8 Dec 2026): they sit in
+  // the gap the row leaves, that gap widens with the finger, and each button grows from 0.6 as its own room opens.
   const actions = useAnimatedStyle(() => ({
-    opacity: interpolate(x.value, [-20, OPEN_AT * 0.7], [0, 1], 'clamp'),
-    transform: [{ scale: interpolate(x.value, [-20, OPEN_AT], [0.6, 1], 'clamp') }],
+    width: Math.max(0, -x.value - 20),
+    opacity: interpolate(x.value, [-10, -40], [0, 1], 'clamp'),
   }))
+  const hideGrow = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(-x.value, [10, 20 + ACTION], [0.6, 1], 'clamp') }] }))
+  const pinGrow = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(-x.value, [30 + ACTION, -OPEN_AT], [0.6, 1], 'clamp') }] }))
   const act = (fn: () => void) => { haptic('selection'); close(); didClose(); fn() }
   return (
     <GestureDetector gesture={pan}>
@@ -153,12 +162,16 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
           <Icon name={unread ? 'checkmark.circle.fill' : 'envelope.badge.fill'} size={22} color="#fff" />
         </Animated.View>
         <Animated.View style={[s.actions, actions]} pointerEvents={opened ? 'box-none' : 'none'}>
-          <PressScale onPress={() => act(onPin)} scaleTo={0.9} style={[s.action, s.actionPin]} accessibilityRole="button" accessibilityLabel={pinned ? 'Unpin' : 'Pin'}>
-            <Icon name={pinned ? 'pin.slash' : 'pin'} size={20} color="#fff" />
-          </PressScale>
-          <PressScale onPress={() => act(onHide)} scaleTo={0.9} style={[s.action, s.actionHide]} accessibilityRole="button" accessibilityLabel="Hide">
-            <Icon name="eye.slash" size={20} color="#fff" />
-          </PressScale>
+          <Animated.View style={pinGrow}>
+            <PressScale onPress={() => act(onPin)} scaleTo={0.9} style={[s.action, s.actionPin]} accessibilityRole="button" accessibilityLabel={pinned ? 'Unpin' : 'Pin'}>
+              <Icon name={pinned ? 'pin.slash' : 'pin'} size={20} color="#fff" />
+            </PressScale>
+          </Animated.View>
+          <Animated.View style={hideGrow}>
+            <PressScale onPress={() => act(onHide)} scaleTo={0.9} style={[s.action, s.actionHide]} accessibilityRole="button" accessibilityLabel="Hide">
+              <Icon name="eye.slash" size={20} color="#fff" />
+            </PressScale>
+          </Animated.View>
         </Animated.View>
         <Animated.View style={slide}>
           {children}
@@ -170,7 +183,8 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
   )
 }
 
-function Row({ bot }: { bot: Bot }) {
+// A row draws again only when its own bot, chat or unread mark changes, not whenever the list around it does.
+const Row = memo(function Row({ bot }: { bot: Bot }) {
   const s = useStyles()
   const unread = useGroove((s) => s.unread[bot.profile])
   const chat = useGroove((s) => s.chats[bot.profile])
@@ -209,7 +223,7 @@ function Row({ bot }: { bot: Bot }) {
     {held !== null && <BotMenu bot={bot} at={held} onClose={() => setHeld(null)} />}
     </SwipeToMark>
   )
-}
+})
 
 function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real: boolean; order: string[] }) {
   const colors = useColors()
@@ -239,13 +253,14 @@ function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real:
 
 
 /** Home: the bot list, unchanged, with the round Settings and New bot buttons floating over it. */
-function HomePage() {
+function BotsPage() {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const bots = useGroove((s) => s.bots)
   const sections = useGroove((s) => s.sections)
   const conn = useGroove((s) => s.conn)
+  const hubDown = useHubDown()
   const userName = useGroove((s) => s.userName)
   const [tallest, setTallest] = useState(0)
   useEffect(() => setTallest(0), [bots.length, sections])
@@ -276,10 +291,10 @@ function HomePage() {
               <Text style={s.bannerText}>Demo data. Tap to pair with the Ghost Hub on your PC.</Text>
             </PressScale>
           )}
-          {(conn === 'closed' || conn === 'unauthorized') && (
+          {(hubDown || conn === 'unauthorized') && (
             <View style={s.banner}>
               <Icon name="wifi.slash" size={15} color={colors.warn} />
-              <Text style={s.bannerText}>{conn === 'closed' ? 'Reconnecting to your PC…' : 'This phone is no longer paired. Pair again in Settings.'}</Text>
+              <Text style={s.bannerText}>{conn === 'unauthorized' ? 'This phone is no longer paired. Pair again in Settings.' : 'Can’t reach your PC. Check that it’s on and Tailscale is connected.'}</Text>
             </View>
           )}
           {pinned.length > 0 && (
@@ -319,35 +334,126 @@ function HomePage() {
   )
 }
 
-/**
- * The main screen: three pages side by side, Search, Home and Canvas, with the glass bar at the bottom.
- * Swipe across the screen or along the bar to move between them, or tap a button. Home's rows keep their own
- * sideways swipes (mark read, pin, hide): a swipe that starts on a row belongs to the row.
- */
+// Home, Bots and Canvas, in the dock's order. Search opens from Home's search button (Owner, 8 Dec 2026).
+type Page = 0 | 1 | 2
+const LAST: Page = 2
+
+/** Room under a page's message box for the dock: the box sits DOCK_GAP above the dock (it keeps its own home-bar
+ *  padding, which the dock already covers). */
+export function useDockLift() {
+  const insets = useSafeAreaInsets()
+  return dockTop(insets.bottom) + DOCK_GAP - Math.max(insets.bottom, 10)
+}
+
+function Home({ active, search, showBots }: { active: boolean; search: () => void; showBots: () => void }) {
+  const s = useStyles()
+  const lift = useDockLift()
+  const main = useGroove((st) => homeBot(st.bots))
+  const name = useGroove((st) => st.userName)
+  const conn = useGroove((st) => st.conn)
+  const [started] = useState(() => Date.now() / 1000)
+  const [history, setHistory] = useState(false)
+  // One greeting per visit: picked when the app opens, kept while it stays open.
+  const [pick] = useState(Math.random)
+  const greeting = useMemo(() => homeGreeting(name, new Date(), pick), [name, pick])
+  if (!main) return <View style={s.homeWelcome}>
+    <Text style={s.greeting}>{conn === 'connecting' ? 'Connecting…' : 'Welcome to Ghost Bot'}</Text>
+    <PressScale style={s.homeAction} onPress={showBots}><Text style={s.homeLabel}>Open Bots</Text></PressScale>
+    <PressScale style={s.homeAction} onPress={() => router.push('/settings')}><Text style={s.homeLabel}>Settings</Text></PressScale>
+  </View>
+  return <ChatView key={main.profile} profile={main.profile} home={{
+    active, lift, since: history ? null : started,
+    header: <>
+      <GlassButton text={initials(name || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
+      <PressScale onPress={() => setHistory((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: history }}>
+        <Glass interactive style={s.history}>
+          <Icon name="clock.arrow.circlepath" size={16} />
+          <Text style={s.homeLabel}>{history ? 'Hide old messages' : 'Load old messages'}</Text>
+        </Glass>
+      </PressScale>
+      <GlassButton icon="magnifyingglass" label="Search" onPress={search} />
+    </>,
+    empty: <View style={s.homeWelcome}>
+      <View style={s.avatarCircle}><Avatar bot={main} size={64} /></View>
+      <Text style={s.greeting}>{greeting}</Text>
+      <Text style={s.greetingBy}>{main.name} is here.</Text>
+    </View>,
+  }} />
+}
+
+/** What is open over the pages: a bot's chat (from Bots or Search) or Search itself. */
+type Layer = { kind: 'chat'; profile: string } | { kind: 'search' }
+
 export default function Main() {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
-  const [page, setPage] = useState<Tab>(1)
-  // Search and Canvas are drawn the first time you visit them, then kept, so Home opens as fast as before.
-  const [seen, setSeen] = useState<Record<Tab, boolean>>({ 0: false, 1: true, 2: false })
-  const [focusSearch, setFocusSearch] = useState(0)
+  const [page, setPage] = useState<Page>(0)
+  // Bots and Canvas are drawn the first time you visit them, then kept, so Home opens as fast as before.
+  const [seen, setSeen] = useState<Record<Page, boolean>>({ 0: true, 1: false, 2: false })
   // The Canvas follows the bots' work from the start, so its tab can show new tasks before you open it.
   useEffect(() => startFlows(), [])
   const newTasks = useUnseenTasks()
-  const pos = useSharedValue(1)
-  const start = useSharedValue(1)
-  const land = (tab: Tab) => {
+  const main = useGroove((st) => homeBot(st.bots))
+  const pos = useSharedValue(0)
+  const start = useSharedValue(0)
+  const land = (tab: Page) => {
+    if (page !== tab) Keyboard.dismiss()
     setPage(tab)
     setSeen((v) => (v[tab] ? v : { ...v, [tab]: true }))
   }
-  const go = (tab: Tab, focus = false) => {
+
+  // A chat or Search slides in from the right over the pages and the dock stays below it. Swiping it to the right
+  // (or Back, or any dock button) slides it away again (Owner, 8 Dec 2026).
+  const [layer, setLayer] = useState<Layer | null>(null)
+  const [focusSearch, setFocusSearch] = useState(0)
+  const layerX = useSharedValue(width)
+  const dropLayer = () => setLayer(null)
+  const dismiss = () => Keyboard.dismiss()
+  const focusField = () => setFocusSearch((n) => n + 1)
+  const showLayer = (next: Layer) => {
+    const search = next.kind === 'search'
+    if (!layer) {
+      cancelAnimation(layerX)
+      layerX.value = width
+      // The search field takes the cursor once Search is in place, so the keyboard doesn't rise during the slide.
+      layerX.value = withTiming(0, pageGlide, (done) => { if (done && search) scheduleOnRN(focusField) })
+    } else if (search) focusField()
+    setLayer(next)
+  }
+  const closeLayer = () => {
+    Keyboard.dismiss()
+    layerX.value = withTiming(width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
+  }
+  // The Bots list (and every other open() on this screen) opens its chat over the pages.
+  useEffect(() => {
+    openOver = (profile) => showLayer({ kind: 'chat', profile })
+    return () => { openOver = null }
+  })
+  const layerPan = usePanGesture({
+    // Only a rightward drag closes it; anything else is the chat's own.
+    activeOffsetX: [-10000, 14],
+    failOffsetY: [-12, 12],
+    onActivate: () => { 'worklet'; cancelAnimation(layerX) },
+    onUpdate: (e) => { 'worklet'; layerX.value = Math.max(0, e.translationX) },
+    onDeactivate: (e) => {
+      'worklet'
+      if (layerX.value > width / 3 || e.velocityX > 600) {
+        scheduleOnRN(dismiss)
+        layerX.value = withTiming(width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
+      } else layerX.value = withTiming(0, pageGlide)
+    },
+  })
+  const layerStyle = useAnimatedStyle(() => ({ transform: [{ translateX: layerX.value }] }))
+
+  const go = (tab: Page) => {
+    if (layer) closeLayer()
+    else if (page !== tab) Keyboard.dismiss()
     // Draw the page before it slides in.
     setSeen((v) => (v[tab] ? v : { ...v, [tab]: true }))
     pos.value = withTiming(tab, pageGlide)
     setPage(tab)
-    if (focus) setFocusSearch((n) => n + 1)
   }
   const pager = usePanGesture({
     activeOffsetX: [-14, 14],
@@ -357,50 +463,70 @@ export default function Main() {
       'worklet'
       const v = start.value - e.translationX / width
       // A little give past the first and last page.
-      pos.value = v < 0 ? v * 0.25 : v > 2 ? 2 + (v - 2) * 0.25 : v
+      pos.value = v < 0 ? v * 0.25 : v > LAST ? LAST + (v - LAST) * 0.25 : v
     },
     onDeactivate: (e) => {
       'worklet'
       const fling = -e.velocityX / width
       let target = Math.round(pos.value + fling * 0.18)
-      target = Math.max(0, Math.min(2, Math.max(Math.floor(start.value) - 1, Math.min(Math.ceil(start.value) + 1, target))))
+      target = Math.max(0, Math.min(LAST, Math.max(Math.floor(start.value) - 1, Math.min(Math.ceil(start.value) + 1, target))))
       pos.value = withTiming(target, pageGlide)
-      scheduleOnRN(land, target as Tab)
+      scheduleOnRN(land, target as Page)
     },
   })
   const scrub = (value: number, done: boolean) => {
     if (!done) { cancelAnimation(pos); pos.value = value; return }
-    const tab = Math.round(value) as Tab
-    go(tab)
+    go(Math.round(value) as Page)
   }
   const row = useAnimatedStyle(() => ({ transform: [{ translateX: -pos.value * width }] }))
+  const lift = useDockLift()
+  // Pages without a message box draw the dock's background themselves, so it slides with them.
+  const pageView = (i: Page, child: React.ReactNode, backdrop = true) => (
+    <View style={{ width }} pointerEvents={page === i ? 'auto' : 'none'} accessibilityElementsHidden={page !== i || !!layer}
+      importantForAccessibility={page === i && !layer ? 'auto' : 'no-hide-descendants'}>
+      {child}
+      {backdrop && <DockBackdrop height={dockTop(insets.bottom)} />}
+    </View>
+  )
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ headerShown: false }} />
-      <PagerGesture.Provider value={pager}>
+      <PageSwipe.Provider value={pager}>
         <GestureDetector gesture={pager}>
           <Animated.View style={[s.pages, { width: width * 3 }, row]}>
-            <View style={{ width }} pointerEvents={page === 0 ? 'auto' : 'none'}>
-              {seen[0] && <SearchPage active={page === 0} focusKey={focusSearch} />}
-            </View>
-            <View style={{ width }} pointerEvents={page === 1 ? 'auto' : 'none'}>
-              <HomePage />
-            </View>
-            <View style={{ width }} pointerEvents={page === 2 ? 'auto' : 'none'}>
-              {seen[2] && <CanvasPage active={page === 2} />}
-            </View>
+            {pageView(0, <Home active={page === 0 && !layer} search={() => showLayer({ kind: 'search' })} showBots={() => go(1)} />, !main)}
+            {pageView(1, seen[1] && <BotsPage />)}
+            {pageView(2, seen[2] && <CanvasPage active={page === 2 && !layer} />)}
           </Animated.View>
         </GestureDetector>
-      </PagerGesture.Provider>
-      <LinearGradient colors={[colors.bg + '00', colors.bg + 'f0', colors.bg]} locations={[0, 0.45, 1]} style={[s.fadeBottom, { height: insets.bottom + 96 }]} pointerEvents="none" />
-      <View style={[s.barWrap, { paddingBottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
-        <TabBar pos={pos} page={page} onPick={(tab) => go(tab, tab === 0)} onScrub={scrub} canvasBadge={page === 2 ? 0 : newTasks} />
+      </PageSwipe.Provider>
+      {layer && (
+        <PageSwipe.Provider value={layerPan}>
+          <GestureDetector gesture={layerPan}>
+            <Animated.View style={[StyleSheet.absoluteFill, s.layer, layerStyle]}>
+              {layer.kind === 'chat'
+                ? <ChatView key={layer.profile} profile={layer.profile} dock={{ lift, onBack: closeLayer }} />
+                : <SearchPage active focusKey={focusSearch} onOpen={(profile) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile }) }} onClose={closeLayer} />}
+            </Animated.View>
+          </GestureDetector>
+        </PageSwipe.Provider>
+      )}
+      {/* The dock's icons float over each page's own black glass background (DockBackdrop). */}
+      <View style={[s.barWrap, { paddingBottom: dockPad(insets.bottom) }]} pointerEvents="box-none">
+        <TabBar pos={pos} page={page} onPick={(tab) => go(tab)} onScrub={scrub} canvasBadge={page === 2 ? 0 : newTasks} homeBot={main} />
       </View>
     </View>
   )
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
+  homeWelcome: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 8 },
+  avatarCircle: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  greeting: { color: colors.text, fontSize: 23, textAlign: 'center', fontWeight: '600' },
+  greetingBy: { color: colors.text2, fontSize: 17, textAlign: 'center' },
+  history: { minHeight: 44, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14 },
+  homeAction: { padding: 12 },
+  homeLabel: { color: colors.text, fontSize: 14, fontWeight: '500' },
   screen: { flex: 1, backgroundColor: colors.bg },
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingBottom: 8 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 16, backgroundColor: colors.surface },
@@ -414,7 +540,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   sectionName: { color: colors.text3, fontSize: 14, flex: 1 },
   sectionCount: { color: colors.text4, fontSize: 14, fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 11, minHeight: 78, backgroundColor: colors.bg },
-  actions: { position: 'absolute', right: 16, top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  actions: { position: 'absolute', right: 12, top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10, overflow: 'hidden' },
   action: { width: ACTION, height: ACTION, borderRadius: ACTION / 2, alignItems: 'center', justifyContent: 'center' },
   actionPin: { backgroundColor: '#48484a' },
   actionHide: { backgroundColor: '#f0605d' },
@@ -430,6 +556,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#3B8CF5' },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 60, fontSize: 15, paddingHorizontal: 32 },
   pages: { flex: 1, flexDirection: 'row' },
+  layer: { backgroundColor: colors.bg },
   barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },

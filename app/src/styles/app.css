@@ -4617,7 +4617,8 @@ button.tile {
   transition: background var(--t-fast);
 }
 .usage-meter:hover, .usage-meter:focus-visible { background: var(--surface-hover); }
-.usage-meter-bars { display: flex; flex-direction: column; gap: 3px; width: 34px; }
+.usage-meter-plan { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.usage-meter-bars { display: flex; flex-direction: column; gap: 2px; width: 24px; }
 .usage-meter-bar, .usage-meter-track {
   display: block;
   height: 4px;
@@ -4675,4 +4676,67 @@ button.tile {
 .usage-meter-track { height: 5px; }
 .usage-meter-pct { text-align: end; color: var(--text); }
 .usage-meter-row small { grid-column: 2 / -1; color: var(--text-4); font-size: 11px; }
+/* API spend this week, beside the plan (8 Dec 2026). A thin line separates the two when both show. */
+.usage-meter-spend { font-weight: 600; color: var(--text); font-size: 12px; }
+.usage-meter-plan + .usage-meter-spend { padding-inline-start: 8px; border-inline-start: 1px solid color-mix(in srgb, var(--text-2) 28%, transparent); }
+.usage-meter-plan .usage-meter-bar { height: 3px; }
+.usage-meter-spend-pop { display: grid; gap: 4px; padding-top: 4px; }
+.usage-meter-bars ~ .usage-meter-spend-pop, .usage-meter-row ~ .usage-meter-spend-pop { border-top: 1px solid var(--popover-border); padding-top: 8px; }
+.usage-meter-spend-total { color: var(--text); font-weight: 600; }
+.usage-meter-spend-row { display: flex; justify-content: space-between; gap: 8px; color: var(--text-2); }
 @media (hover: none) { .usage-meter-pop { display: none; } }
+
+/* ───────────── vault cards (feat/vault-cards, 8 Dec 2026) ─────────────
+   Saved cards drawn as real cards in a Wallet-style stack; logins and contact info as their own lists. */
+.vault-section { display: flex; flex-direction: column; gap: 8px; }
+.vault-section-title { margin: 4px 2px 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-3); }
+.vault-wallet { display: flex; flex-direction: column; max-width: 400px; }
+.vault-wallet-item { position: relative; }
+.vault-wallet-item:not(:last-child):not(.open) { height: 64px; }
+.vault-wallet-item.open { margin-bottom: 14px; }
+.card-face {
+  --card-bg: #2b2b30;
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 100%; aspect-ratio: 1.586;
+  padding: 18px; border-radius: 18px; overflow: hidden; text-align: left; color: #fff; border: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,.22), rgba(255,255,255,0) 45%, rgba(0,0,0,.28)), var(--card-bg);
+  box-shadow: 0 6px 18px rgba(0,0,0,.35); transition: transform var(--t-fast) var(--ease-in-out, ease);
+}
+button.card-face { cursor: pointer; }
+button.card-face:hover { transform: translateY(-2px); }
+.card-face::before, .card-face::after { content: ''; position: absolute; border-radius: 50%; border: 34px solid rgba(255,255,255,.05); pointer-events: none; }
+.card-face::before { width: 260px; height: 260px; right: -110px; top: -120px; }
+.card-face::after { width: 200px; height: 200px; left: -90px; bottom: -120px; }
+.card-face-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card-face-logo { width: 22px; height: 22px; border-radius: 6px; background: rgba(255,255,255,.9); display: grid; place-items: center; overflow: hidden; }
+.card-face-logo .site-icon, .card-face-logo img { width: 18px; height: 18px; }
+.card-face-bank { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-face-expired { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 8px; background: rgba(179,38,30,.9); }
+.card-face-chip { width: 40px; height: 30px; border-radius: 6px; background: #d8b96a; border: 1px solid rgba(0,0,0,.15); }
+.card-face-number { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 19px; letter-spacing: 1.5px; white-space: nowrap; }
+.card-face-bottom { display: flex; align-items: flex-end; gap: 14px; }
+.card-face-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; letter-spacing: .8px; }
+.card-face-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-face small { font-size: 9px; letter-spacing: .6px; color: rgba(255,255,255,.7); }
+.card-face-exp { display: flex; flex-direction: column; gap: 2px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+.card-face-exp small { font-family: inherit; }
+.card-face-mark { min-width: 44px; display: flex; justify-content: flex-end; }
+.net-visa { font-size: 22px; font-weight: 900; font-style: italic; letter-spacing: 1px; }
+.net-amex { font-size: 11px; font-weight: 900; letter-spacing: 1px; padding: 2px 5px; border: 1.5px solid #fff; border-radius: 3px; }
+.net-other { font-size: 13px; font-weight: 600; }
+.net-mc { display: inline-flex; }
+.net-mc i { width: 24px; height: 24px; border-radius: 50%; background: #eb001b; }
+.net-mc i + i { margin-left: -9px; background: #f79e1b; opacity: .92; }
+.net-mc.maestro i + i { background: #00a2e5; }
+.vault-card-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 4px 0; }
+.vault-card-detail .vault-hint { width: 100%; margin-top: 0; }
+.vault-sites { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vault-detail-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-3); margin-right: 4px; }
+.vault-site { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
+.vault-site:hover { background: var(--surface-2-hover); }
+.vault-site .site-icon img { width: 14px; height: 14px; border-radius: 3px; }
+.vault-badge { flex: none; padding: 2px 8px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.color-dots { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.color-dot { width: 24px; height: 24px; border-radius: 50%; padding: 3px; border: 2px solid transparent; background: var(--dot) content-box; }
+.color-dot.on { border-color: var(--text); }
+.vault-preview { display: flex; flex-direction: column; gap: 10px; max-width: 360px; }
+.vault-ask-preview { max-width: 300px; }
