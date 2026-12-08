@@ -16,9 +16,18 @@ const COPIED_PREVIEW = 48
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
+/** A bot's picture; while the bot is working, a ring turns around it and a dot pulses on its corner. */
 export function BotPicture({ bot, size }: { bot: QuickBot | undefined; size: number }) {
-  if (!bot?.picture) return <span className="quick-ask-picture blank" style={{ width: size, height: size }} />
-  return <img className="quick-ask-picture" src={bot.picture} width={size} height={size} alt="" draggable={false} />
+  const picture = bot?.picture
+    ? <img className="quick-ask-picture" src={bot.picture} width={size} height={size} alt="" draggable={false} />
+    : <span className="quick-ask-picture blank" style={{ width: size, height: size }} />
+  return (
+    <span className={`quick-ask-avatar${bot?.working ? ' working' : ''}`} style={{ width: size, height: size }}
+      title={bot?.working ? `${bot.name} is working` : undefined}>
+      {picture}
+      {bot?.working && <span className="quick-ask-busy" role="status" aria-label={`${bot.name} is working`} />}
+    </span>
+  )
 }
 
 /** The bots to pick from: all of them, or the ones an "@name" fits (the first is picked by Return or Tab). */
