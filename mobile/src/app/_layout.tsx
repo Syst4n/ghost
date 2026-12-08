@@ -32,10 +32,11 @@ function Navigation() {
   useEffect(() => init(), [init])
   // Widget, Share Sheet and Siri: keep their bot list current, open links Siri left while the app was starting.
   useEffect(() => startExtensions(), [])
-  // The reading font ships inside the app bundle, so this takes a moment; allow startup reads up to 3 seconds before showing the app.
+  // The reading font ships inside the app bundle, so this takes a moment. The logo stays until Home is fully
+  // loaded (its chat and the bots' pictures, see init in lib/store), at most 8 seconds when the PC is slow.
   const [fontsReady, fontsFailed] = useFonts({ Figtree_400Regular, Figtree_400Regular_Italic, Figtree_500Medium, Figtree_600SemiBold })
   const [waited, setWaited] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setWaited(true), 3000); return () => clearTimeout(t) }, [])
+  useEffect(() => { const t = setTimeout(() => setWaited(true), 8000); return () => clearTimeout(t) }, [])
   // The same logo as the launch screen, in the same place, so the start looks like one screen.
   if (!waited && ((!fontsReady && !fontsFailed) || (!startupReady && conn !== 'unauthorized' && conn !== 'closed'))) return (
     <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
