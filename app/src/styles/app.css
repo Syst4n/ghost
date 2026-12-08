@@ -4740,3 +4740,7 @@ button.card-face:hover { transform: translateY(-2px); }
 .color-dot.on { border-color: var(--text); }
 .vault-preview { display: flex; flex-direction: column; gap: 10px; max-width: 360px; }
 .vault-ask-preview { max-width: 300px; }
+
+/* fix/usage-fast: a quiet note while another range is read (the kept one stays on screen). */
+.usage-ranges { align-items: center; }
+.usage-reading { margin-left: auto; color: var(--text-3); font-size: 12px; }

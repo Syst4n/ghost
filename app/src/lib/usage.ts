@@ -38,6 +38,12 @@ const providerName = (slug: string) => PROVIDERS[slug] ?? slug
 export const USAGE_RANGES = [7, 30, 90] as const
 
 export const usagePath = (days: number) => `/api/usage?days=${days}&tz=${new Date().getTimezoneOffset()}`
+
+/** The last answer for each range, kept while the app runs, so Usage and costs opens and switches between 7, 30
+ *  and 90 days at once and refreshes underneath (Owner, 8 Dec 2026: slow to open and glitchy when switching). */
+const keptUsage = new Map<number, Usage>()
+export const usageKept = (days: number): Usage | null => keptUsage.get(days) ?? null
+export const keepUsage = (days: number, usage: Usage) => { keptUsage.set(days, usage) }
 export const subscriptionPath = '/api/usage?summary=subscription'
 export const USAGE_REFRESH_MS = 60_000
 

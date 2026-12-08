@@ -48,7 +48,7 @@ function Page({ title, right, children }: { title: string; right?: ReactNode; ch
   const head = insets.top + SHEET_HEAD
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
-      <ScrollView contentContainerStyle={{ paddingTop: head + 4, paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 32, gap: 18 }}
+      <ScrollView contentContainerStyle={{ paddingTop: head + 20, paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 32, gap: 18 }}
         showsVerticalScrollIndicator={false}>
         {children}
       </ScrollView>

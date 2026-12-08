@@ -27,6 +27,8 @@ const TOP = size.edge + 8
 /** Header height before it is measured: top padding, a 44 button, bottom padding. */
 export const SHEET_HEAD = TOP + size.button + 10
 const HEAD_GUESS = SHEET_HEAD
+/** How far the header's fade reaches below the header. Content starts under it. */
+export const FADE_BELOW = 14
 
 /** The header row on its own: X on the left, centered title, optional right button. */
 export function SheetHeader({ title, right, left, onClose }: { title?: string; right?: ReactNode; left?: ReactNode; onClose?: () => void }) {
@@ -104,7 +106,9 @@ export function Sheet({ title, right, left, onClose, below, footer, children, co
       {/* First child on purpose, see the note at the top of this file. */}
       <ScrollView
         style={s.scroll}
-        contentContainerStyle={[s.content, contentStyle, { paddingTop: head + 6, paddingBottom: bottom }]}
+        // The first thing on the page starts below the header's fade (FADE_BELOW), not inside it: the shade covered
+        // the top of the 7/30/90 days pills and the Vault card (Owner, 8 Dec 2026).
+        contentContainerStyle={[s.content, contentStyle, { paddingTop: head + FADE_BELOW + 6, paddingBottom: bottom }]}
         scrollIndicatorInsets={{ top: head, bottom: footer ? foot : 0 }}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustKeyboardInsets
@@ -136,7 +140,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingHorizontal: 16, gap: 10 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 10 },
-  headFade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -14 },
+  headFade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -FADE_BELOW },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingTop: TOP, minHeight: TOP + size.button },
   side: { minWidth: size.button, minHeight: size.button, justifyContent: 'center', zIndex: 1 },
   right: { alignItems: 'flex-end' },
