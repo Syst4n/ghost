@@ -20,6 +20,50 @@ export const PATHS: Record<string, string> = {
   flame: 'M53 5c3 15 20 23 30 40 13 23-1 49-33 49S5 72 15 49c4-9 10-11 13-20 5 3 7 8 9 12 5-12 5-25 16-36Z',
   spark: 'M50 5c6 0 9 4 11 10 3 12 12 21 24 24 6 2 10 5 10 11s-4 9-10 11c-12 3-21 12-24 24-2 6-5 10-11 10s-9-4-11-10c-3-12-12-21-24-24C9 59 5 56 5 50s4-9 10-11c12-3 21-12 24-24 2-6 5-10 11-10Z',
 }
+/**
+ * How far the eyes may move toward each side (viewBox units) and stay on the face, with a little colour left
+ * around them (Owner, 8 Dec 2026: the eyes should reach far left, right, up and down while following the cursor).
+ * Measured from the shapes above by scripts/eye-room.cjs: run it again after adding or changing a shape.
+ * The flame's left eye sits against its notch, so it can hardly look left or up.
+ */
+export const EYE_ROOM: Record<string, { l: number; r: number; u: number; d: number }> = {
+  pebble: { l: 10, r: 10, u: 8, d: 8 },
+  bean: { l: 10, r: 10, u: 8, d: 8 },
+  disc: { l: 10, r: 10, u: 8, d: 8 },
+  block: { l: 10, r: 10, u: 8, d: 8 },
+  pick: { l: 9.25, r: 7.75, u: 8, d: 7.5 },
+  drop: { l: 9, r: 10, u: 7.25, d: 8 },
+  cloud: { l: 7.25, r: 10, u: 7.5, d: 8 },
+  gem: { l: 9, r: 8.5, u: 8, d: 6.75 },
+  leaf: { l: 10, r: 10, u: 8, d: 8 },
+  hood: { l: 10, r: 10, u: 8, d: 8 },
+  shield: { l: 10, r: 10, u: 8, d: 8 },
+  crown: { l: 9.5, r: 7.5, u: 4.5, d: 8 },
+  flame: { l: 0.75, r: 10, u: 0.25, d: 8 },
+  spark: { l: 4, r: 4.5, u: 7.5, d: 3.5 },
+}
+
+/**
+ * Where the eyes look, from -1 to 1 on each axis, for a pointer at (x, y) inside the avatar's own card `box`.
+ * Each edge of the card is the far end on that side: the pointer at the card's left edge is a full look left,
+ * at its top edge a full look up, however close the avatar sits to that edge. A side farther away than `far`
+ * pixels reaches its end at `far`. A diagonal is scaled down to length 1, so the eyes move on an ellipse and
+ * never past a side's room (EYE_ROOM).
+ */
+export function gaze(body: { left: number; top: number; width: number; height: number }, box: { left: number; top: number; right: number; bottom: number },
+  x: number, y: number, far = 190): { lx: number; ly: number } {
+  const cx = body.left + body.width / 2
+  const cy = body.top + body.height / 2
+  const near = Math.max(8, Math.min(body.width, body.height) / 2)
+  const room = (edge: number) => Math.min(far, Math.max(near, edge))
+  const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+  let lx = clamp((x - cx) / room(x < cx ? cx - box.left : box.right - cx))
+  let ly = clamp((y - cy) / room(y < cy ? cy - box.top : box.bottom - cy))
+  const len = Math.hypot(lx, ly)
+  if (len > 1) { lx /= len; ly /= len }
+  return { lx, ly }
+}
+
 /** A slight lean gives the rounder shapes some character. */
 export const TILT: Record<string, number> = { pebble: -10, bean: 8, block: -8, pick: 6, drop: 0, leaf: 0 }
 

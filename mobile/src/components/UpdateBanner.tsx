@@ -1,5 +1,6 @@
 /** "New update available" like Grok Bot: a card pops up when the PC has a newer version; Update downloads it and
- *  restarts the app. Later closes the card and leaves a small pill at the top (and the row in Settings). */
+ *  restarts the app. Later closes the card and leaves a small pill at the top (and the row in Settings).
+ *  It names the version, and says so when Send to iPhone was tapped on the PC (feat/update-flow, 8 Dec 2026). */
 import { useEffect } from 'react'
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -13,6 +14,8 @@ export function UpdateBanner() {
   const s = useStyles()
   const state = useUpdates((s) => s.state)
   const notes = useUpdates((s) => s.notes)
+  const version = useUpdates((s) => s.version)
+  const fromPc = useUpdates((s) => s.fromPc)
   const error = useUpdates((s) => s.error)
   const dismissed = useUpdates((s) => s.dismissed)
   const install = useUpdates((s) => s.install)
@@ -31,11 +34,12 @@ export function UpdateBanner() {
         <View style={s.scrim}>
           <View style={s.card} accessibilityViewIsModal>
             <View style={s.badge}><Icon name="arrow.down.circle.fill" size={30} color={colors.text} /></View>
-            <Text style={s.title}>{state === 'error' ? 'Update didn’t finish' : 'New update available'}</Text>
+            <Text style={s.title}>{state === 'error' ? 'Update didn’t finish'
+              : !version ? 'New update available' : fromPc ? `Your PC sent version ${version}` : `Version ${version} is available`}</Text>
             <Text style={s.body}>
               {state === 'error'
                 ? `Check Tailscale is on and try again.${error ? `\n\n${error.slice(0, 200)}` : ''}`
-                : busy ? 'Downloading the update. Ghost Bot will restart.' : 'An update is ready. Tap Update to install it.'}
+                : busy ? `Downloading ${version ? `version ${version}` : 'the update'}. Ghost Bot will restart.` : 'Tap Update to install it.'}
             </Text>
             {notes.length && state !== 'error' ? (
               <View style={s.notes}>
@@ -56,9 +60,9 @@ export function UpdateBanner() {
       </Modal>
       {dismissed && state === 'available' ? (
         <View pointerEvents="box-none" style={[s.wrap, { top: insets.top + 6 }]}>
-          <Pressable style={s.pill} onPress={update} accessibilityRole="button" accessibilityLabel="Update available. Update now">
+          <Pressable style={s.pill} onPress={update} accessibilityRole="button" accessibilityLabel={`${version ? `Version ${version}` : 'Update'} available. Update now`}>
             <View style={s.dot} />
-            <Text style={s.pillText}>Update available</Text>
+            <Text style={s.pillText}>{version ? `Version ${version}` : 'Update available'}</Text>
             <Text style={s.pillAction}>Update</Text>
           </Pressable>
         </View>

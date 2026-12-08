@@ -3,13 +3,26 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.5'
+export const APP_VERSION = '0.3.6'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.6', date: '8 Dec 2026', notes: [
+      'Ghost Bot updates in three steps: Download, Install and rebuild, Send to iPhone.',
+      'PC: opens on Home with the main bot, like the iPhone; replies to cards; faster switching between bots; Settings grouped like the iPhone.',
+      "PC: Canvas redesigned for wide screens, and bots' eyes fixed.",
+      'PC polish: focus rings, top bar, New bot, Claude and Codex setup, bot look, black theme.',
+      'Pick the bot that opens first (PC and iPhone).',
+      'Usage numbers agree everywhere: the meter, Usage and costs, and the OpenRouter key.',
+      'iPhone: the chat stays put when older messages load or a reply comes in.',
+      "iPhone: Home header with the bot's name and a small Load/Hide old messages button.",
+      'iPhone: the Light/Dark switch answers at once, and the light-mode dock matches the chat.',
+    ],
+  },
   {
     version: '0.3.5', date: '8 Dec 2026', notes: [
       'iPhone: the loading logo stays until Home is ready, so the main bot\'s picture and chat are there when it opens.',

@@ -29,7 +29,9 @@ export function Dialog({ title, onClose, children, wide, sheet, floating }: { ti
             <X size={16} />
           </button>
         </div>
-        {scroll ? <div className="sheet-content">{children}</div> : children}
+        {/* A desktop dialog scrolls inside its own body, so the title stays put, the footer sticks to the bottom and the
+            scroll bar is the app's thin one inside the rounded card (it was the window's wide bar on its edge). */}
+        {scroll ? <div className="sheet-content">{children}</div> : <div className="dialog-body scroll">{children}</div>}
       </motion.div>
     </motion.div>
   )
@@ -72,76 +74,102 @@ export function NewBotDialog() {
     }
   }
 
+  const preview = (
+    <div className="newbot-preview look" onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 220)}
+      onPointerLeave={(e) => lookAway(e.currentTarget)}>
+      <motion.div key={shape} initial={reduce ? false : { scale: 0.62, rotate: -9 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 15, mass: 0.7 }}>
+        <Avatar bot={{ color, shape, avatar: null, name }} size={phone ? 148 : 72} />
+      </motion.div>
+      <div className="newbot-name">{name || 'New bot'}</div>
+    </div>
+  )
+  const nameRow = (
+    <label className="form-row">
+      <span className="label">Name</span>
+      <input className="field" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder={phone ? 'Name your bot' : 'Atlas'} autoFocus={!phone} maxLength={32} onKeyDown={(e) => e.key === 'Enter' && void create()} />
+    </label>
+  )
+  const modelRow = (
+    <label className="form-row">
+      <span className="label">Model</span>
+      <select className="field" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
+        <option value="" disabled>Choose a model…</option>
+        <option value={SAME_AS_STANLY}>Same as the main bot</option>
+        {[...new Set(choices.map((c) => c.group))].map((g) => (
+          <optgroup key={g} label={g}>
+            {choices.filter((c) => c.group === g).map((c) => (
+              <option key={`${c.provider}|${c.model}`} value={`${c.provider}|${c.model}`}>{c.model}{c.vision ? ' · sees photos' : ''}</option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  )
+  const hint = model && !choices.find((c) => `${c.provider}|${c.model}` === model)?.vision &&
+    <small className="newbot-hint">{model === SAME_AS_STANLY ? 'The main bot\'s model may not read photos. ' : 'This model can\'t read photos. '}You can change it later on the bot's page.</small>
+  const options = (
+    <>
+      <label className="form-row">
+        <span className="label">Title</span>
+        <input className="field" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Tutor" maxLength={60} />
+      </label>
+      <label className="form-row">
+        <span className="label">Job</span>
+        <textarea className="field" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this bot is responsible for, in a sentence or two." />
+      </label>
+      <div className="form-row">
+        <span className="label">Group</span>
+        <div className="seg">
+          {[...sections, ''].map((s) => (
+            <button key={s || 'none'} className={`seg-item${section === s ? ' on' : ''}`} onClick={() => setSection(s)}>
+              {s || 'None'}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+  const shapeRow = (
+    <div className="form-row">
+      <span className="label">Shape</span>
+      <div className="swatches newbot-shapes">
+        {SHAPES.map((s) => (
+          <button key={s} className={`shape-pick${shape === s ? ' on' : ''}`} onClick={() => setShape(s)} aria-label={s} aria-pressed={shape === s}>
+            <Avatar bot={{ color, shape: s, avatar: null, name: '' }} size={28} rest />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+  const colorRow = (
+    <div className="form-row">
+      <span className="label">Color</span>
+      <div className="swatches newbot-colors">
+        {COLORS.map((c) => (
+          <button key={c} className={`color-pick${color === c ? ' on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={c} aria-pressed={color === c} />
+        ))}
+      </div>
+    </div>
+  )
+
   return (
     <Dialog title={phone ? 'Create new bot' : 'New bot'} onClose={close} sheet={phone}>
       <div className="newbot">
-        <div className="newbot-preview look" onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 220)}
-          onPointerLeave={(e) => lookAway(e.currentTarget)}>
-          <motion.div key={shape} initial={reduce ? false : { scale: 0.62, rotate: -9 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 15, mass: 0.7 }}>
-            <Avatar bot={{ color, shape, avatar: null, name }} size={phone ? 148 : 72} />
-          </motion.div>
-          <div className="newbot-name">{name || 'New bot'}</div>
-        </div>
-        <label className="form-row">
-          <span className="label">Name</span>
-          <input className="field" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder={phone ? 'Name your bot' : 'Atlas'} autoFocus={!phone} maxLength={32} onKeyDown={(e) => e.key === 'Enter' && void create()} />
-        </label>
-        <label className="form-row">
-          <span className="label">Model</span>
-          <select className="field" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="" disabled>Choose a model…</option>
-            <option value={SAME_AS_STANLY}>Same as the main bot</option>
-            {[...new Set(choices.map((c) => c.group))].map((g) => (
-              <optgroup key={g} label={g}>
-                {choices.filter((c) => c.group === g).map((c) => (
-                  <option key={`${c.provider}|${c.model}`} value={`${c.provider}|${c.model}`}>{c.model}{c.vision ? ' · sees photos' : ''}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        {model && !choices.find((c) => `${c.provider}|${c.model}` === model)?.vision && <small className="newbot-hint">{model === SAME_AS_STANLY ? 'The main bot\'s model may not read photos. ' : 'This model can\'t read photos. '}You can change it later on the bot's page.</small>}
-        <details className="newbot-options" open={phone ? undefined : true}>
-        <summary>Bot settings</summary>
-        <div className="newbot-options-fields">
-        <label className="form-row">
-          <span className="label">Title</span>
-          <input className="field" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Tutor" maxLength={60} />
-        </label>
-        <label className="form-row">
-          <span className="label">Job</span>
-          <textarea className="field" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this bot is responsible for, in a sentence or two." />
-        </label>
-        <div className="form-row">
-          <span className="label">Group</span>
-          <div className="seg">
-            {[...sections, ''].map((s) => (
-              <button key={s || 'none'} className={`seg-item${section === s ? ' on' : ''}`} onClick={() => setSection(s)}>
-                {s || 'None'}
-              </button>
-            ))}
+        {phone ? <>
+          {preview}{nameRow}{modelRow}{hint}
+          <details className="newbot-options">
+            <summary>Bot settings</summary>
+            <div className="newbot-options-fields">{options}</div>
+          </details>
+          {shapeRow}{colorRow}
+        </> : (
+          // Desktop: the fields on the left, the bot's look on the right, so the whole form fits without scrolling
+          // and the shapes and colours sit in even rows (Owner, 8 Dec 2026: the dialog was cut off and uneven).
+          <div className="newbot-cols">
+            <div className="newbot-main">{nameRow}{modelRow}{hint}{options}</div>
+            <div className="newbot-look">{preview}{shapeRow}{colorRow}</div>
           </div>
-        </div>
-        </div>
-        </details>
-        <div className="form-row">
-          <span className="label">Shape</span>
-          <div className="swatches">
-            {SHAPES.map((s) => (
-              <button key={s} className={`shape-pick${shape === s ? ' on' : ''}`} onClick={() => setShape(s)} aria-label={s}>
-                <Avatar bot={{ color, shape: s, avatar: null, name: '' }} size={28} rest />
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="form-row">
-          <span className="label">Color</span>
-          <div className="swatches">
-            {COLORS.map((c) => (
-              <button key={c} className={`color-pick${color === c ? ' on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={c} />
-            ))}
-          </div>
-        </div>
+        )}
         {error && <div className="form-error">{error}</div>}
         <div className="dialog-foot">
           <button className="pill-btn newbot-cancel" onClick={close}>

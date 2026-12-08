@@ -151,14 +151,17 @@ function RelayBot({ profile }: { profile: string }) {
   )
 }
 
+/** The bot's picture and name inside a relay line. A plain span: the whole line is the button. It used to be a
+ *  button of its own inside the line's button, so a click on the name opened the chat and the line's own click
+ *  closed it again at once ("clicking Forge opens nothing", Owner, 8 Dec 2026). */
 function RelayName({ profile }: { profile: string }) {
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile)) ?? agentBot(profile)
   if (!bot) return <span>{profile === 'teammate' ? 'a teammate' : profile}</span>
   return (
-    <button className="relay-name" onClick={() => openRelay(profile)}>
+    <span className="relay-name">
       <Avatar bot={bot} size={16} rest />
       <span>{bot.name}</span>
-    </button>
+    </span>
   )
 }
 

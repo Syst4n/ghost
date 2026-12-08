@@ -114,6 +114,8 @@ export class DemoBackend {
   private reactions: Record<string, Record<string, { emoji: string; actor: string }[]>> = {}
   private bots = BOTS.map((b) => ({ ...b }))
   private sections = ['Studio', 'Ops', 'Work']
+  /** Settings > General > Opens first ('' = automatic). */
+  private homeBot = ''
   private turn = 0
   private running: Record<string, boolean> = {}
   private resetProfiles = new Set<string>()
@@ -132,6 +134,51 @@ export class DemoBackend {
     { key: 'contact|home|', kind: 'contact', label: 'Home', origin: '', city: 'Springfield', country: 'Example', hint: '', bots: [] as string[] },
   ]
 
+  /** Demo Ghost Bot updates: version 0.3.6 waits; Download, Install and Send to iPhone walk through their steps. */
+  private code = { phase: 'available', at: 0 }
+  private phoneSent = { state: 'idle', at: 0 }
+
+  private codeUpdate(path: string, body?: any) {
+    const now = Date.now() / 1000
+    const c = this.code
+    if (path.endsWith('/download') && c.phase === 'available') Object.assign(c, { phase: 'downloading', at: now })
+    if (path.endsWith('/apply') && (c.phase === 'downloaded' || body?.rebuild)) Object.assign(c, { phase: 'updating', at: now })
+    const steps = ['Getting the new code', 'Checking the new hub code', 'Building the web app', 'Restarting the hub']
+    if (c.phase === 'downloading' && now - c.at > 1.5) c.phase = 'downloaded'
+    const step = Math.floor((now - c.at) / 1.6)
+    if (c.phase === 'updating' && step >= steps.length) Object.assign(c, { phase: 'done', at: now })
+    const done = c.phase === 'done'
+    const changes = ['Ghost Bot updates in three steps: Download, Install and rebuild, Send to iPhone', 'Pick the bot that opens first', 'Chat scroll stays put while older messages load']
+    const status = c.phase === 'downloading' ? { state: 'downloading', message: 'Checking that version 0.3.6 installs cleanly' }
+      : c.phase === 'downloaded' ? { state: 'downloaded', message: 'Version 0.3.6 is downloaded and ready to install.' }
+      : c.phase === 'updating' ? { state: step >= 3 ? 'restarting' : 'updating', message: steps[Math.min(step, 3)], done: steps.slice(0, Math.min(step, 3)), started: c.at }
+      : done ? { state: 'done', message: 'Updated.' } : { state: 'idle' }
+    return {
+      ok: true, available: !done, behind: done ? 0 : 3, ahead: 0, current: done ? 'a1b2c3d' : '8864c64', target: 'a1b2c3d',
+      version: done ? '0.3.6' : '0.3.5', targetVersion: '0.3.6', running: done ? '0.3.6' : '0.3.5', restartNeeded: false,
+      downloaded: ['downloaded', 'updating'].includes(c.phase) ? { target: 'a1b2c3d', version: '0.3.6', at: c.at, changes, problem: null } : null,
+      changes: done ? [] : changes, localEdits: [], desktop: true, iphoneRebuild: false, checkedAt: now - 300, platform: 'win32', retry: false,
+      status, last: done ? { at: c.at, from: '8864c64', to: 'a1b2c3d', version: '0.3.6', changes, notes: [], relaunch: true, desktop: true } : null,
+      window: { stale: done, ready: done, version: '0.3.5', built: done ? { commit: 'a1b2c3d', version: '0.3.6', at: c.at } : null, exe: true },
+    }
+  }
+
+  private phoneUpdate(path: string) {
+    const now = Date.now() / 1000
+    const p = this.phoneSent
+    if (path.endsWith('/send') && p.state === 'idle') Object.assign(p, { state: 'sending', at: now })
+    if (p.state === 'sending' && now - p.at > 2) Object.assign(p, { state: 'sent', at: now })
+    const running = { id: 'demo-1', commit: '8864c64', version: '0.3.5', createdAt: new Date(Date.now() - 86_400_000).toISOString() }
+    const latest = { id: 'demo-2', commit: 'a1b2c3d', version: '0.3.6', createdAt: new Date().toISOString() }
+    return {
+      runtimeVersion: '0.1.4', version: '0.3.6', approval: true, upToDate: true, latest,
+      released: p.state === 'sent' ? latest : running, sent: p.state === 'sent' ? { at: p.at, by: 'pc' } : { at: now - 86_400, by: 'phone' },
+      phone: { at: now - 600, id: running.id, version: running.version, commit: running.commit, known: true },
+      status: p.state === 'sending' ? { state: 'sending', message: 'Getting the iPhone update ready' }
+        : p.state === 'sent' ? { state: 'sent', message: 'Sent 0.3.6 to your iPhone. Open Ghost Bot there and tap Update.' } : { state: 'idle' },
+    }
+  }
+
   constructor(private emit: (msg: HubMessage) => void) {
     for (const b of this.bots) {
       const rows = HISTORY[b.profile] ?? []
@@ -146,7 +193,11 @@ export class DemoBackend {
     const q = url.searchParams
     switch (url.pathname) {
       case '/api/roster':
-        return { sections: [...this.sections], bots: this.bots.map((item) => ({ ...item })), user: { name: 'You' } }
+        return { sections: [...this.sections], bots: this.bots.map((item) => ({ ...item, ...(item.profile === this.homeBot ? { home: true } : {}) })), user: { name: 'You' } }
+      case '/api/home-bot':
+        this.homeBot = String(body?.profile ?? '')
+        this.emit({ type: 'roster' })
+        return { ok: true, profile: this.homeBot }
       case '/api/health':
         return {
           hub: 'demo', hostname: 'This device', os: 'Demo',
@@ -156,8 +207,14 @@ export class DemoBackend {
         }
       case '/api/approval-rules':
         return { rules: q.get('kind') === 'allow' ? [] : ['send email', 'git push'], max: 20 }
-      case '/api/agents/keys':
-        return { url: 'http://127.0.0.1:7430/mcp', agents: [], tasks: [] }
+      case '/api/agents/keys': {
+        // Claude connected with a made-up key, Codex not, so the Settings page shows both states.
+        const url = 'http://127.0.0.1:7430/mcp', key = 'gba_demo0000000000000000000000000000', env = 'GHOST_CLAUDE_KEY'
+        return { url, tasks: [{ id: 'demo-task', agent: 'claude', bot: 'Atlas', target: 'atlas', state: 'done', created: Date.now() / 1000 - 3600 }],
+          agents: [{ agent: 'claude', name: 'Claude', key, url, env, lastUsed: Date.now() / 1000 - 3600,
+            claude: `claude mcp add --scope user --transport http ghost-bots ${url} --header "Authorization: Bearer ${key}"`,
+            codex: `codex mcp add ghost-bots --url ${url} --bearer-token-env-var ${env}`, codexEnv: `setx ${env} "${key}"` }] }
+      }
       case '/api/agents/briefing':
         return { briefing: '# Bots setup briefing\n\nDemo data: connect to your PC to see your own team.\n', file: '' }
       case '/api/signins':
@@ -221,10 +278,14 @@ export class DemoBackend {
       case '/api/owner-rules':
         return { rules: ['Use this computer\'s local time for dates, times and reminders.', 'Write in simple, plain English.'] }
       case '/api/code-update':
-        return { ok: true, available: false, current: 'Preview', status: { state: 'idle' } }
+      case '/api/code-update/download':
+      case '/api/code-update/apply':
+      case '/api/code-update/restart':
+        return this.codeUpdate(url.pathname, body)
       case '/api/phone-update':
       case '/api/phone-update/publish':
-        return { runtimeVersion: '0.1.4', approval: true, released: null, upToDate: true, latest: { id: 'demo', commit: '00276e1', createdAt: new Date().toISOString() }, status: { state: 'idle' } }
+      case '/api/phone-update/send':
+        return this.phoneUpdate(url.pathname)
       case '/api/local-models':
         return { hold: '30m', loaded: [{ name: 'qwen-hauhau-9b', sizeVram: 6.1 * 1024 ** 3, size: 6.4 * 1024 ** 3, expiresAt: new Date(Date.now() + 22 * 60000).toISOString(), busy: [] }] }
       case '/api/local-models/unload':
@@ -247,28 +308,41 @@ export class DemoBackend {
             { label: 'Weekly', usedPercent: 81, resetAt: now + 3.2 * 86400, detail: null, scope: 'weekly' },
           ],
         }
-        if (q.get('summary') === 'subscription') return { ...subscription, spend: { days: 7, cost: 4.37, estimated: false, top: [{ name: 'Kimi K3', cost: 2.62 }, { name: 'GLM 5.3 Flash', cost: 1.75 }] } }
-        const days = Number(q.get('days') ?? 30)
-        const daily = Array.from({ length: days }, (_, i) => {
-          const d = new Date(Date.now() - (days - 1 - i) * 86400000)
-          const cost = Math.round((0.05 + Math.abs(Math.sin(i * 1.7)) * 0.4) * 100) / 100
-          return { date: d.toISOString().slice(0, 10), cost, tokens: Math.round(cost * 400000) }
-        })
-        const cost = daily.reduce((n, d) => n + d.cost, 0)
+        // One set of made-up days, so the meter, every range and the key agree as they do with a real hub.
+        const dayCost = (i: number) => Math.round((0.05 + Math.abs(Math.sin(i * 1.7)) * 0.4) * 100) / 100
+        const range = (days: number) => {
+          const midnight = new Date()
+          midnight.setHours(0, 0, 0, 0)
+          const since = midnight.getTime() / 1000 - (days - 1) * 86400
+          const daily = Array.from({ length: days }, (_, i) => {
+            const d = new Date((since + i * 86400 + 43200) * 1000)
+            const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+            const cost = dayCost(90 - days + i)
+            return { date, cost, tokens: Math.round(cost * 400000) }
+          })
+          return { since, daily, cost: Math.round(daily.reduce((n, d) => n + d.cost, 0) * 100) / 100 }
+        }
+        const days = q.get('summary') === 'subscription' ? 7 : Number(q.get('days') ?? 30)  // the meter: 7 days
+        const { since, daily, cost } = range(days)
+        const models = [
+          { model: 'moonshotai/kimi-k3', name: 'Kimi K3', provider: 'openrouter', cost: Math.round(cost * 60) / 100, input: 2.1e6, output: 3.2e5, sessions: days, bots: ['Pace'], estimated: false, subscription: false },
+          { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: Math.round(cost * 40) / 100, input: 1.4e6, output: 2.1e5, sessions: days, bots: ['Atlas', 'Sage'], estimated: false, subscription: false },
+          { model: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex', cost: 0, input: 3.3e6, output: 4e5, sessions: days, bots: ['Ghost'], estimated: false, subscription: true },
+        ]
+        if (q.get('summary') === 'subscription') {
+          return { ...subscription, spend: { days, cost, estimated: false, top: models.filter((m) => m.cost > 0).map((m) => ({ name: m.name, cost: m.cost })) } }
+        }
+        const keyUsed = Math.round((range(90).cost + 0.4) * 100) / 100  // the key is a little older than 90 days
         return {
-          days, daily,
+          days, since, daily, billed: { source: 'openrouter', exact: true },
           total: { cost, tokens: daily.reduce((n, d) => n + d.tokens, 0), sessions: days * 3, estimated: false },
-          models: [
-            { model: 'moonshotai/kimi-k3', name: 'Kimi K3', provider: 'openrouter', cost: cost * 0.6, input: 2.1e6, output: 3.2e5, sessions: days, bots: ['Pace'], estimated: false, subscription: false },
-            { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: cost * 0.4, input: 1.4e6, output: 2.1e5, sessions: days, bots: ['Atlas', 'Sage'], estimated: false, subscription: false },
-            { model: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex', cost: 0, input: 3.3e6, output: 4e5, sessions: days, bots: ['Ghost'], estimated: false, subscription: true },
-          ],
+          models,
           bots: [
-            { profile: 'pace', name: 'Pace', cost: cost * 0.6, tokens: 2.4e6, sessions: days },
-            { profile: 'lyrics', name: 'Lyrics', cost: cost * 0.3, tokens: 1.2e6, sessions: days },
-            { profile: 'sage', name: 'Sage', cost: cost * 0.1, tokens: 4e5, sessions: days },
+            { profile: 'pace', name: 'Pace', cost: Math.round(cost * 60) / 100, tokens: 2.4e6, sessions: days },
+            { profile: 'lyrics', name: 'Lyrics', cost: Math.round(cost * 30) / 100, tokens: 1.2e6, sessions: days },
+            { profile: 'sage', name: 'Sage', cost: Math.round(cost * 10) / 100, tokens: 4e5, sessions: days },
           ],
-          openrouter: { valid: true, usage: 3.42, limit: 10, remaining: 6.58 },
+          openrouter: { valid: true, usage: keyUsed, limit: 50, remaining: Math.round((50 - keyUsed) * 100) / 100 },
           subscription,
         }
       }

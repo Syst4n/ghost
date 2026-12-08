@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { appearance } from '../lib/webAppearance'
 import { appearanceOptions, preferenceOf } from '../lib/appearance'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { HomeBotSetting } from './HomeBotSetting'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Bell, BarChart3, Bot as BotIcon, Brain, Check, ChevronRight, Cloud, CloudDownload, Cpu, Lock, Monitor, Plug, Search, Settings, Shield, Sparkles, Trash2, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Search, Settings, Shield, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
 import { Dialog } from './NewBotDialog'
 import type { Skill } from '../types'
 import { hub, isHostedHubPage, isTauri, computerWord } from '../lib/hub'
@@ -477,29 +478,24 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
   )
 }
 
-// Names and groups as of 25 Nov 2026 (the owner found Settings hard to find things in): you, your bots, models and
-// what they cost, privacy, this PC, and the app. Section ids stay the same so deep links keep working.
-const SECTION_TITLES: Record<string, string> = {
-  profile: 'Profile', 'about-you': 'About you', 'my-profile': 'Your profile', notifications: 'Notifications',
-  rules: 'Instructions for every bot', agents: 'Claude and Codex', memory: 'Memory', chats: 'Chat history', hidden: 'Hidden bots',
-  models: 'Models and API keys', usage: 'Usage and costs',
-  approvals: 'Approvals', vault: 'Vault',
-  get computer() { return `This ${computerWord()}` }, updates: 'About Ghost Bot',
-}
-
-/** PC settings: a left nav of groups, each showing its sections as cards (phones keep the drill-down list). */
-const DESK_GROUPS: { id: string; label: string; icon: React.ReactNode; sections?: string[] }[] = [
-  // Usage and Vault moved to the top (Owner, 27 Nov 2026); vault shows before the approval rules.
-  { id: 'general', label: 'Profile', icon: <Settings size={16} />, sections: ['profile', 'about-you', 'my-profile'] },
-  { id: 'usage', label: 'Usage and costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
-  { id: 'privacy', label: 'Privacy and security', icon: <Shield size={16} />, sections: ['vault', 'approvals'] },
+// Groups as on the iPhone (Owner, 8 Dec 2026: "group the settings the same way as the phone"): you, Customize Bots,
+// then General, Usage and Costs, Notifications, Connectors and Plugins, Privacy and Security, Models and API Keys,
+// This PC and About. Section ids stay the same so deep links keep working; a group shows its sections as cards.
+type SettingsGroup = { id: string; label: string; icon: React.ReactNode; sections?: string[]; block?: number }
+const SETTINGS_GROUPS: SettingsGroup[] = [
+  { id: 'you', label: 'You', icon: <User size={16} />, sections: ['profile', 'about-you', 'my-profile'], block: 0 },
+  { id: 'bots', label: 'Customize Bots', icon: <SlidersHorizontal size={16} />, sections: ['rules', 'memory', 'agents', 'chats', 'hidden'], block: 1 },
+  { id: 'general', label: 'General', icon: <Settings size={16} />, sections: ['appearance'], block: 2 },
+  { id: 'usage', label: 'Usage and Costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
-  { id: 'bots', label: 'Bots', icon: <BotIcon size={16} />, sections: ['rules', 'agents', 'browser', 'chats', 'hidden'] },
-  { id: 'memory', label: 'Memory', icon: <Brain size={16} />, sections: ['memory'] },
-  { id: 'models', label: 'Models and API keys', icon: <Cloud size={16} />, sections: ['models'] },
+  { id: 'connectors', label: 'Connectors and Plugins', icon: <Puzzle size={16} /> },
+  { id: 'privacy', label: 'Privacy and Security', icon: <Shield size={16} />, sections: ['vault', 'approvals', 'browser'] },
+  { id: 'models', label: 'Models and API Keys', icon: <Cpu size={16} />, sections: ['models', 'local-models'] },
   { id: 'computer', get label() { return `This ${computerWord()}` }, icon: <Monitor size={16} />, sections: ['computer'] },
-  { id: 'updates', label: 'About', icon: <CloudDownload size={16} />, sections: ['updates'] },
+  { id: 'updates', label: 'About Ghost Bot', icon: <Info size={16} />, sections: ['updates'] },
 ]
+/** The group that holds a section, for links that name a section (Settings opened at Usage, say). */
+const groupOf = (section?: string) => SETTINGS_GROUPS.find((g) => g.id === section || g.sections?.includes(section ?? ''))
 
 export function SettingsModal({ onClose, initialSection }: { onClose: () => void; initialSection?: 'usage' }) {
   const reduce = useReducedMotion()
@@ -523,10 +519,25 @@ export function SettingsModal({ onClose, initialSection }: { onClose: () => void
 
 export function SettingsPage({ embedded = false, desk = false, initialSection }: { embedded?: boolean; desk?: boolean; initialSection?: 'usage' }) {
   const preference = useSyncExternalStore(appearance.subscribe, appearance.get)
-  const [section, setSection] = useState<string>(desk ? '' : initialSection ?? '')
-  const [group, setGroup] = useState<string>(initialSection ?? 'general')
+  // Phones open a group from the list (section); the PC shows one group beside the list (group).
+  const [section, setSection] = useState<string>(desk ? '' : groupOf(initialSection)?.id ?? '')
+  const [group, setGroup] = useState<string>(groupOf(initialSection)?.id ?? 'you')
   const deskPane = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { if (deskPane.current) deskPane.current.scrollTop = 0 }, [group])
+  useLayoutEffect(() => {
+    const pane = deskPane.current
+    if (!pane) return
+    pane.scrollTop = 0
+    // The chosen group's cards fade in instead of popping (Owner asked for smooth switches, 8 Dec 2026).
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      pane.querySelector('.settings-content')?.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
+    }
+  }, [group])
+  const openGroup = SETTINGS_GROUPS.find((g) => g.id === (desk ? group : section))
+  /** The sections on screen now: the open group's. Everything else in Settings stays hidden (and unloaded). */
+  const shown = new Set(openGroup?.sections ?? [])
+  // A group's sections show in the group's order (the iPhone's), whatever their order in the code below.
+  const sec = (id: string) => ({ className: 'page-section', 'data-settings-section': id, 'data-shown': shown.has(id) || undefined,
+    style: shown.has(id) ? { order: openGroup!.sections!.indexOf(id) } : undefined })
   const sheetContent = useRef<HTMLDivElement>(null)
   usePhoneBackDismiss(embedded && Boolean(section), () => setSection(''))
   useLayoutEffect(() => {
@@ -574,23 +585,17 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
 
   const content = (
     <>
-      <section className="page-section" data-settings-section="profile">
-        <h2>You</h2>
+      <section {...sec('profile')}>
+        <h2>Profile</h2>
         <div className="form-grid">
-          <label className="form-row">
-            <span className="label">Appearance</span>
-            <select className="field" value={preference} onChange={event => appearance.set(preferenceOf(event.target.value))}>
-              {appearanceOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
-          </label>
           <label className="form-row">
             <span className="label">Name</span>
             <input className="field" value={userName} placeholder="Your name" onChange={(e) => set({ userName: e.target.value })} onBlur={() => !hub.demo && void hub.rest('/api/user', { name: userName })} />
           </label>
-          <label className="form-row">
-            <span className="label">Bot groups (comma separated)</span>
-            <input className="field" value={groups} onChange={(e) => setGroups(e.target.value)} onBlur={() => void setSections(groups.split(',').map((s) => s.trim()).filter(Boolean)).then(() => say('Groups saved'))} />
-          </label>
+          <div className="form-row">
+            <span className="label">Time zone</span>
+            <span className="settings-value">{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+          </div>
           {isHostedHubPage() && <>
             <form className="form-row" action="/auth/password" method="get">
               <button className="pill-btn" type="submit">Change website password</button>
@@ -602,7 +607,24 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         </div>
       </section>
 
-      <section className="page-section" data-settings-section="notifications">
+      <section {...sec('appearance')}>
+        <h2>Appearance</h2>
+        <div className="form-grid">
+          <label className="form-row">
+            <span className="label">Light or dark</span>
+            <select className="field" value={preference} onChange={event => appearance.set(preferenceOf(event.target.value))}>
+              {appearanceOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+          <HomeBotSetting />
+          <label className="form-row">
+            <span className="label">Bot groups (comma separated)</span>
+            <input className="field" value={groups} onChange={(e) => setGroups(e.target.value)} onBlur={() => void setSections(groups.split(',').map((s) => s.trim()).filter(Boolean)).then(() => say('Groups saved'))} />
+          </label>
+        </div>
+      </section>
+
+      <section {...sec('notifications')}>
         <h2>Notifications</h2>
         <p className="page-note-line">
           Each bot notifies you under its own name, including routines and messages it starts on its own. Inside the app a banner appears when you are in another chat.
@@ -610,17 +632,17 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         <NotificationSettings />
       </section>
 
-      <section className="page-section" data-settings-section="agents">
+      <section {...sec('agents')}>
         <h2>Claude and Codex</h2>
-        {(section === 'agents' || (desk && group === 'bots')) && <AgentBridgeSettings />}
+        {shown.has('agents') && <AgentBridgeSettings />}
       </section>
 
-      <section className="page-section" data-settings-section="browser">
-        <h2>Browser</h2>
+      <section {...sec('browser')}>
+        <h2>Bots' browser</h2>
         <BrowserStealth />
       </section>
 
-      <section className="page-section" data-settings-section="chats">
+      <section {...sec('chats')}>
         <h2>Chat history</h2>
         <p className="page-note-line">
           Start every bot with an empty chat. Each conversation is first saved on this {computerWord()} (GrooveBot/archive) as a readable file, and the bots keep what they stored in memory.
@@ -636,7 +658,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       </section>
 
       {hiddenBots.length > 0 && (
-        <section className="page-section" data-settings-section="hidden">
+        <section {...sec('hidden')}>
           <h2>Hidden bots</h2>
           <div className="form-grid">
             {hiddenBots.map((bot) => (
@@ -649,38 +671,38 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         </section>
       )}
 
-      <section className="page-section" data-settings-section="about-you">
+      <section {...sec('about-you')}>
         <h2>What every bot knows about you</h2>
         <OwnerFacts />
       </section>
 
-      <section className="page-section" data-settings-section="my-profile">
+      <section {...sec('my-profile')}>
         <h2>Your profile</h2>
         <OwnerProfile />
       </section>
 
-      <section className="page-section" data-settings-section="rules">
+      <section {...sec('rules')}>
         <h2>Instructions for every bot</h2>
         <OwnerRules />
       </section>
 
-      <section className="page-section" data-settings-section="approvals">
+      <section {...sec('approvals')}>
         <h2>Approvals</h2>
         <AskRules />
         <AllowRules />
       </section>
 
-      <section className="page-section" data-settings-section="vault">
+      <section {...sec('vault')}>
         <h2>Vault</h2>
-        {(section === 'vault' || (desk && group === 'privacy')) && <VaultSettings />}
+        {shown.has('vault') && <VaultSettings />}
       </section>
 
-      <section className="page-section" data-settings-section="memory">
+      <section {...sec('memory')}>
         <h2>Memory</h2>
-        {(section === 'memory' || (desk && group === 'memory')) && <MemoryKeeperSettings />}
+        {shown.has('memory') && <MemoryKeeperSettings />}
       </section>
 
-      <section className="page-section" data-settings-section="computer">
+      <section {...sec('computer')}>
         <h2>This {computerWord()}</h2>
         <div className="stat-grid">
           <Stat label="Hub" value={conn === 'demo' ? 'Demo data (no hub)' : conn === 'open' ? `Connected · v${health?.hub ?? ''}` : conn} ok={conn === 'open'} />
@@ -691,11 +713,10 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
           {health?.servers.llamacpp && <Stat label="llama.cpp" value={health.servers.llamacpp.up ? `${health.servers.llamacpp.models?.join(', ')}` : 'Not running on :8080'} ok={health.servers.llamacpp.up} />}
         </div>
         {hasMacSettings() && <MacSettings />}
-        <LocalModels />
         <RunawayGuard />
       </section>
 
-      <section className="page-section" data-settings-section="models">
+      <section {...sec('models')}>
         <h2>Models and API keys</h2>
         <div className="tile-grid">
           {models.map((p) => (
@@ -713,14 +734,19 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         <p className="page-note">Pick each bot's model in its details panel. Sign in to more providers with Hermes (for example ChatGPT/Codex).</p>
       </section>
 
-      <section className="page-section" data-settings-section="usage">
-        <h2>Usage and costs</h2>
-        {(section === 'usage' || (desk && group === 'usage')) && <UsageSettings />}
+      <section {...sec('local-models')}>
+        <h2>Local models</h2>
+        <LocalModels />
       </section>
 
-      <section className="page-section" data-settings-section="updates">
+      <section {...sec('usage')}>
+        <h2>Usage and costs</h2>
+        {shown.has('usage') && <UsageSettings />}
+      </section>
+
+      <section {...sec('updates')}>
         <h2>Updates</h2>
-        {(section === 'updates' || (desk && group === 'updates')) && <AppUpdateSettings />}
+        {shown.has('updates') && <AppUpdateSettings />}
         <VersionHistory />
       </section>
     </>
@@ -733,61 +759,53 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
     </button>
   )
   const initials = userName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'Y'
+  const label = (g: SettingsGroup) => (g.id === 'you' ? userName.trim() || 'You' : g.label)
+  // The same three blocks as the iPhone: you, Customize Bots, then everything else.
+  const blocks = [0, 1, 2].map((b) => SETTINGS_GROUPS.filter((g, i) => (g.block ?? SETTINGS_GROUPS.slice(0, i).reverse().find((x) => x.block !== undefined)?.block) === b))
+  const DETAIL: Record<string, string | undefined> = {
+    you: 'Name, about you, your profile',
+    bots: 'Rules, memory, Claude and Codex, hidden bots',
+    computer: health?.hostname,
+    updates: `Version ${__APP_VERSION__}${BETA ? ' Beta' : ''} · history`,
+  }
   const grouped = (
-    <div ref={sheetContent} className="settings-page settings-content" data-settings-active={section || undefined}>
+    <div ref={sheetContent} className="settings-page settings-content" data-settings-active={section || undefined}
+      data-settings-many={(openGroup?.sections?.length ?? 0) > 1 || undefined}>
       {section ? <>
         <div className="settings-section-head">
           <button className="icon-btn settings-section-back" onClick={() => setSection('')} aria-label="Back to Settings"><ArrowLeft size={18} /></button>
-          <h2 className="settings-section-title">{SECTION_TITLES[section] ?? 'Settings'}</h2>
+          <h2 className="settings-section-title">{openGroup ? label(openGroup) : 'Settings'}</h2>
         </div>
         {content}
       </> : <>
-        <div className="phone-settings-list">
-          {row('profile', userName.trim() || 'You', 'Appearance, name and bot groups', <span className="settings-initials">{initials}</span>)}
-          {row('about-you', 'About you', 'What every bot knows about you')}
-          {row('notifications', 'Notifications', `Alerts on your phone and this ${computerWord()}`)}
-        </div>
-        <h2 className="phone-settings-label">Bots</h2>
-        <div className="phone-settings-list">
-          {row('rules', 'Instructions for every bot', 'Standing rules all your bots follow')}
-          {row('agents', 'Claude and Codex', 'Let Claude Code or Codex send tasks to your bots')}
-          {row('memory', 'Memory', 'What bots remember for you')}
-          {row('chats', 'Chat history', 'Archive and clear all chats')}
-          {hiddenBots.length > 0 && row('hidden', 'Hidden bots')}
-        </div>
-        <h2 className="phone-settings-label">Models</h2>
-        <div className="phone-settings-list">
-          {row('models', 'Models and API keys', 'Providers, local models, OpenRouter key')}
-          {row('usage', 'Usage and costs', 'Models used and money spent')}
-        </div>
-        <h2 className="phone-settings-label">Privacy and security</h2>
-        <div className="phone-settings-list">
-          {row('approvals', 'Approvals', 'When bots ask first')}
-          {row('vault', 'Vault', 'Logins, cards and contact info')}
-        </div>
-        <h2 className="phone-settings-label">System</h2>
-        <div className="phone-settings-list">
-          {row('computer', `This ${computerWord()}`, health?.hostname)}
-          {row('updates', 'About Ghost Bot', `Version ${__APP_VERSION__}${BETA ? ' Beta' : ''} · history`)}
-        </div>
+        {blocks.map((list, b) => (
+          <div key={b} className="phone-settings-list">
+            {list.map((g) => row(g.id, label(g), DETAIL[g.id], g.id === 'you' ? <span className="settings-initials">{initials}</span> : undefined))}
+          </div>
+        ))}
       </>}
     </div>
   )
   if (desk) {
-    const current = DESK_GROUPS.find((g) => g.id === group) ?? DESK_GROUPS[0]!
+    const current = openGroup ?? SETTINGS_GROUPS[0]!
     return (
       <div className="settings-desk">
         <nav className="settings-nav" aria-label="Settings sections">
-          {DESK_GROUPS.map((g) => (
-            <button key={g.id} className={`settings-nav-item${g.id === group ? ' on' : ''}`} aria-current={g.id === group ? 'page' : undefined}
-              onClick={() => g.sections ? setGroup(g.id) : set({ page: 'connectors' })}>
-              {g.icon}<span>{g.label}</span>
-            </button>
+          {SETTINGS_GROUPS.map((g, i) => (
+            <Fragment key={g.id}>
+              {i > 0 && g.block !== undefined && <span className="settings-nav-gap" aria-hidden />}
+              <button className={`settings-nav-item${g.id === group ? ' on' : ''}`} aria-current={g.id === group ? 'page' : undefined}
+                onClick={() => g.sections ? setGroup(g.id) : set({ page: 'connectors' })}>
+                {/* One highlight that slides to the group you pick. */}
+                {g.id === group && <motion.span layoutId="settings-nav" className="settings-nav-bg" transition={{ type: 'spring', stiffness: 520, damping: 44 }} />}
+                {g.id === 'you' ? <span className="settings-nav-initials">{initials}</span> : g.icon}<span>{label(g)}</span>
+              </button>
+            </Fragment>
           ))}
           <span className="settings-nav-version">Ghost Bot {__APP_VERSION__}{BETA ? ' Beta' : ''}</span>
         </nav>
         <div ref={deskPane} className="settings-pane scroll">
-          <h1 className="settings-pane-title">{current.label}</h1>
+          <h1 className="settings-pane-title">{label(current)}</h1>
           <div className="settings-content desk" data-settings-group={current.id}>{content}</div>
         </div>
       </div>
