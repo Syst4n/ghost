@@ -98,10 +98,29 @@ fn named_format(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(wide.as_ptr()) }
 }
 
-/// Run `read` with the clipboard open; nothing when another app holds it.
+/// How often, and how many times, to try opening the clipboard while another program has it open. Right after a
+/// copy, Windows' clipboard history (Win+V) and other clipboard watchers open it to read the new copy, so one try
+/// fails now and then.
+const OPEN_TRIES: u32 = 25;
+const OPEN_RETRY: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// Open the clipboard for `owner` (null: no window), trying again for a moment while another program has it open.
+pub fn open_clipboard(owner: *mut c_void) -> bool {
+    for attempt in 0..OPEN_TRIES {
+        if unsafe { OpenClipboard(owner) } != 0 {
+            return true;
+        }
+        if attempt + 1 < OPEN_TRIES {
+            std::thread::sleep(OPEN_RETRY);
+        }
+    }
+    false
+}
+
+/// Run `read` with the clipboard open; nothing when another app keeps it open.
 fn with_clipboard<T>(read: impl FnOnce() -> Option<T>) -> Option<T> {
     unsafe {
-        if OpenClipboard(std::ptr::null_mut()) == 0 {
+        if !open_clipboard(std::ptr::null_mut()) {
             return None;
         }
         let got = read();
