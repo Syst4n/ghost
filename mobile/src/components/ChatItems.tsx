@@ -22,7 +22,7 @@ import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
 import { cardSnippet, splitCards, type RichCard } from '@shared/lib/cards'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '@shared/lib/uploadTypes'
-import { Markdown } from './Markdown'
+import { Markdown, MineText } from './Markdown'
 import { LinkCard } from './Links'
 import { openFile, saveFile } from './openFile'
 import { MessageMenu } from './MessageMenu'
@@ -334,7 +334,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
           style={({ pressed }) => [s.bubble, mine ? [s.mine, { backgroundColor: accent.bubble }] : s.theirs, mine && item.pending && s.pending, pressed && s.pressed]}>
           {streaming ? <Markdown text={part} linkColor={link} selectable={false} /> : (
             <Clamp max={mine ? CLAMP.mine : CLAMP.theirs} fade={mine ? accent.bubble : colors.bubbleTop} text={part}>
-              {mine ? <Text style={s.mineText}>{part}</Text> : <Markdown text={part} linkColor={link} selectable={false} />}
+              {mine ? <MineText text={part} style={s.mineText} /> : <Markdown text={part} linkColor={link} selectable={false} />}
             </Clamp>
           )}
         </Pressable>

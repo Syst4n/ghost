@@ -7,16 +7,7 @@ import { hub } from '../lib/hub'
 import { downloadFile, nameFromUrl } from '../lib/files'
 import { Avatar } from './Avatar'
 import { LinkCard } from './Cards'
-import { handleTarget, linkBotNames, linkHandles, type Network } from '../lib/mentions'
-
-/** @name inside text becomes a link on a custom scheme so the renderer can make it a clickable chip. */
-function withMentions(text: string, names: Map<string, string>): string {
-  if (!names.size) return text
-  return text.replace(/(^|[\s(])@([A-Za-zÀ-ÿ][\wÀ-ÿ.-]{0,31})/g, (m, pre, name) => {
-    const profile = names.get(String(name).toLowerCase())
-    return profile ? `${pre}[@${name}](bot:${profile})` : m
-  })
-}
+import { handleTarget, linkBotTags, linkHandles, splitBotTags, type Network } from '../lib/mentions'
 
 export function BotChip({ profile, label }: { profile: string; label?: string }) {
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
@@ -142,15 +133,6 @@ const components = (): Components => ({
 
 export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
   const bots = useGroove((s) => s.bots)
-  const names = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const b of bots) {
-      m.set(b.profile.toLowerCase(), b.profile)
-      m.set(b.name.toLowerCase(), b.profile)
-    }
-    m.set('hermes', 'default')
-    return m
-  }, [bots])
   const comps = useMemo(components, [])
   return (
     <div className={`md selectable${streaming ? ' streaming' : ''}`}>
@@ -158,7 +140,7 @@ export const Markdown = memo(function Markdown({ text, streaming }: { text: stri
         if (url.startsWith('bot:') || url.startsWith('handle:') || (key === 'src' && /^(?:[a-z]:[\\/]|data:image\/)/i.test(url))) return url
         return defaultUrlTransform(url)
       }}>
-        {linkHandles(linkBotNames(withMentions(unwrapSources(text), names), bots))}
+        {linkHandles(linkBotTags(unwrapSources(text), bots))}
       </ReactMarkdown>
     </div>
   )
@@ -172,17 +154,10 @@ function unwrapSources(text: string): string {
 /** Plain text with clickable @bot chips (used for user bubbles, which are not markdown). */
 export function MentionText({ text }: { text: string }) {
   const bots = useGroove((s) => s.bots)
-  const parts = text.split(/(@[A-Za-zÀ-ÿ][\wÀ-ÿ.-]{0,31})/g)
+  const parts = useMemo(() => splitBotTags(text, bots), [text, bots])
   return (
     <>
-      {parts.map((p, i) => {
-        if (p.startsWith('@')) {
-          const name = p.slice(1).toLowerCase()
-          const bot = bots.find((b) => b.profile.toLowerCase() === name || b.name.toLowerCase() === name)
-          if (bot) return <BotChip key={i} profile={bot.profile} />
-        }
-        return <span key={i}>{p}</span>
-      })}
+      {parts.map((p, i) => (typeof p === 'string' ? <span key={i}>{p}</span> : <BotChip key={i} profile={p.profile} />))}
     </>
   )
 }

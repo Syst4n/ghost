@@ -5,7 +5,7 @@
 import { memo, useMemo, type ReactNode } from 'react'
 import { Linking, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
 import { router } from 'expo-router'
-import { handleTarget, linkBotNames, linkHandles, type Network } from '@shared/lib/mentions'
+import { handleTarget, linkBotTags, linkHandles, splitBotTags, type Network } from '@shared/lib/mentions'
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { openLink, SiteIcon } from './Links'
 import { Avatar } from './Avatar'
@@ -98,12 +98,12 @@ function parse(src: string): Block[] {
 }
 
 /** A bot tag: the name in the bot's color; tap opens its chat. */
-function BotTag({ profile, label, size }: { profile: string; label: string; size?: number }) {
+function BotTag({ profile, label, size, tint }: { profile: string; label: string; size?: number; tint?: string }) {
   const colors = useColors()
   const s = useStyles()
   const bot = useGroove((st) => st.bots.find((b) => b.profile === profile))
   const lum = (hex: string) => { const n = parseInt(hex.replace('#', ''), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) }
-  const color = bot?.color && /^#[0-9a-f]{6}$/i.test(bot.color) ? (colors.scheme === 'light' ? darken(bot.color, 0.42) : lum(bot.color) >= 90 ? bot.color : colors.text) : colors.text
+  const color = tint ?? (bot?.color && /^#[0-9a-f]{6}$/i.test(bot.color) ? (colors.scheme === 'light' ? darken(bot.color, 0.42) : lum(bot.color) >= 90 ? bot.color : colors.text) : colors.text)
   return (
     <Text style={[s.bold, { color }]} accessibilityRole="link" accessibilityLabel={`Open ${bot?.name ?? label.replace(/^@/, '')}`}
       onPress={() => { useGroove.getState().openChat(profile); router.push({ pathname: '/chat/[profile]', params: { profile } }) }}>
@@ -206,20 +206,27 @@ function inline(s: ReturnType<typeof useStyles>, text: string, keyBase: string, 
   return out
 }
 
-/** @handles and plain bot names become `[label](bot:profile)` links, drawn as tags (icon + name in the bot's colour). */
+/** An explicit "@bot" (its name or profile id, exact) becomes `[@bot](bot:profile)`, drawn as a tag (icon + name in the bot's colour).
+ *  Plain words never do: "Ghost Bot" is the app, "@Ghost" is the bot. */
 function tagBots(text: string, bots: Bot[]): string {
-  const handles = new Map(bots.flatMap((b) => [[b.profile.toLowerCase(), b.profile], [b.name.toLowerCase(), b.profile]] as [string, string][]))
-  const tagged = text.replace(/(^|[\s(])@([A-Za-zÀ-ÿ][\wÀ-ÿ.-]{0,31})/g, (m, pre, name) => {
-    const at = String(name).replace(/[.'’-]+$/, '')
-    const profile = handles.get(at.toLowerCase()) ?? (at.toLowerCase() === 'hermes' ? 'default' : undefined)
-    return profile ? `${pre}[@${at}](bot:${profile})${String(name).slice(at.length)}` : m
-  })
-  return linkBotNames(tagged, bots)
+  return linkBotTags(text, bots)
+}
+
+/** Your own message: plain text, with each "@bot" drawn as the bot's tag. */
+export function MineText({ text, style }: { text: string; style?: StyleProp<TextStyle> }) {
+  const colors = useColors()
+  const bots = useGroove((st) => st.bots)
+  const parts = useMemo(() => splitBotTags(text, bots), [text, bots])
+  return (
+    <Text style={style}>
+      {parts.map((p, i) => typeof p === 'string' ? p : <BotTag key={i} profile={p.profile} label={p.label} tint={colors.text} />)}
+    </Text>
+  )
 }
 
 /**
- * One plain line (or a few) with bot tags, for places that aren't a chat bubble (the Canvas): @ghost and "Ghost"
- * show as Ghost's icon and name in its colour, like in chats. Other markdown marks are dropped.
+ * One plain line (or a few) with bot tags, for places that aren't a chat bubble (the Canvas): @ghost
+ * shows as Ghost's icon and name in its colour, like in chats. Other markdown marks are dropped.
  */
 export function TaggedText({ text, style, numberOfLines, size = 15, selectable, before }: {
   text: string; style?: StyleProp<TextStyle>; numberOfLines?: number; size?: number; selectable?: boolean; before?: ReactNode
