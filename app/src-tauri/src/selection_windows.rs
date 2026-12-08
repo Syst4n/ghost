@@ -7,16 +7,22 @@
 //! the whole line): see quick_ask_extras::copy_is_risky. Nothing needs to be allowed first.
 //!
 //! What the app copied may still show in Windows' clipboard history (Win+V): that list is Windows' own.
+//!
+//! Why it used to work only every other time (8 Dec 2026): putting the clipboard back makes Ghost Bot's hidden
+//! window its owner, and the next app that copies must first tell that owner (Windows sends WM_DESTROYCLIPBOARD
+//! and waits for the answer). The window lived on the app's main thread, which is the thread that waits here for
+//! the copy, so the browser's Ctrl+C stalled until the wait ran out: no quote, and the selection was left on the
+//! clipboard. The owner now has a thread of its own that always answers, opening the clipboard is tried again
+//! while a clipboard watcher (Win+V history) has it open, and the copied text is read again until it is there.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use crate::quick_ask::platform::{clipboard_count, clipboard_text, foreground_pid, foreground_program};
+use crate::quick_ask::platform::{clipboard_count, clipboard_text, foreground_pid, foreground_program, open_clipboard};
 
 #[link(name = "user32")]
 extern "system" {
-    fn OpenClipboard(owner: *mut c_void) -> i32;
     fn CloseClipboard() -> i32;
     fn EmptyClipboard() -> i32;
     fn EnumClipboardFormats(format: u32) -> u32;
@@ -39,6 +45,9 @@ extern "system" {
         instance: *mut c_void,
         param: *mut c_void,
     ) -> *mut c_void;
+    fn GetMessageW(message: *mut c_void, window: *mut c_void, first: u32, last: u32) -> i32;
+    fn TranslateMessage(message: *const c_void) -> i32;
+    fn DispatchMessageW(message: *const c_void) -> isize;
 }
 
 #[link(name = "kernel32")]
@@ -81,9 +90,13 @@ const VK_UNASSIGNED: u16 = 0xE8;
 const GMEM_MOVEABLE: u32 = 0x0002;
 /// HWND_MESSAGE: a window that is never shown, only there to own the clipboard while it is put back.
 const MESSAGE_ONLY: isize = -3;
-/// How long a Ctrl+C may take to reach the clipboard, and how often to look.
-const COPY_WAIT: Duration = Duration::from_millis(300);
+/// How long a Ctrl+C may take to reach the clipboard, and how often to look. With nothing selected the app copies
+/// nothing, so this is also how long the box waits before it opens then.
+const COPY_WAIT: Duration = Duration::from_millis(400);
 const COPY_POLL: Duration = Duration::from_millis(10);
+/// After the clipboard changed: how long the copied text may take to be readable (the app that copied, or a
+/// clipboard watcher, can still have the clipboard open).
+const READ_WAIT: Duration = Duration::from_millis(250);
 
 /// Clipboard formats held as GDI or other handles rather than memory: they can't be copied as bytes (CF_BITMAP is
 /// made again by Windows from CF_DIB, which is kept).
@@ -106,7 +119,12 @@ pub fn selected_text() -> Option<String> {
     if clipboard_count() == before {
         return None;
     }
-    let text = clipboard_text();
+    let changed = Instant::now();
+    let mut text = clipboard_text();
+    while text.is_none() && changed.elapsed() < READ_WAIT {
+        std::thread::sleep(COPY_POLL);
+        text = clipboard_text();
+    }
     restore(&saved);
     crate::quick_ask_extras::own_clipboard_changes(clipboard_count());
     text.and_then(|text| crate::quick_ask_extras::usable_selection(&text))
@@ -131,7 +149,7 @@ fn press_copy() {
 /// Every format on the clipboard with its bytes; nothing when another app holds the clipboard open.
 fn snapshot() -> Option<Vec<(u32, Vec<u8>)>> {
     unsafe {
-        if OpenClipboard(std::ptr::null_mut()) == 0 {
+        if !open_clipboard(std::ptr::null_mut()) {
             return None;
         }
         let mut saved = Vec::new();
@@ -155,7 +173,7 @@ fn snapshot() -> Option<Vec<(u32, Vec<u8>)>> {
 /// Put the saved formats back. Kept out of clipboard history and cloud clipboard: they are already there.
 fn restore(saved: &[(u32, Vec<u8>)]) {
     unsafe {
-        if OpenClipboard(owner()) == 0 {
+        if !open_clipboard(owner()) {
             return;
         }
         EmptyClipboard();
@@ -194,27 +212,51 @@ fn named_format(name: &str) -> u32 {
 }
 
 /// A hidden window of Ghost Bot's to own the clipboard while it is put back (with no owner, Windows refuses the
-/// data after EmptyClipboard).
+/// data after EmptyClipboard). It stays the owner until something else is copied, and the app that copies waits
+/// for it to answer, so it runs on a thread of its own that does nothing but answer (see the top of this file).
 fn owner() -> *mut c_void {
     static OWNER: OnceLock<usize> = OnceLock::new();
     *OWNER.get_or_init(|| {
-        let class: Vec<u16> = "STATIC".encode_utf16().chain(std::iter::once(0)).collect();
-        let hwnd = unsafe {
-            CreateWindowExW(
-                0,
-                class.as_ptr(),
-                std::ptr::null(),
-                0,
-                0,
-                0,
-                0,
-                0,
-                MESSAGE_ONLY as *mut c_void,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        hwnd as usize
+        let (made, hwnd) = std::sync::mpsc::channel::<usize>();
+        let started = std::thread::Builder::new().name("clipboard-owner".into()).spawn(move || {
+            let hwnd = message_window();
+            let _ = made.send(hwnd as usize);
+            if hwnd.is_null() {
+                return;
+            }
+            // MSG is 48 bytes on 64-bit Windows; this buffer is larger and suitably aligned.
+            let mut message = [0usize; 8];
+            unsafe {
+                while GetMessageW(message.as_mut_ptr().cast(), std::ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(message.as_ptr().cast());
+                    DispatchMessageW(message.as_ptr().cast());
+                }
+            }
+        });
+        if started.is_err() {
+            return 0;
+        }
+        hwnd.recv_timeout(Duration::from_secs(2)).unwrap_or(0)
     }) as *mut c_void
+}
+
+/// A message-only window of the system's STATIC class (its default handling answers the clipboard's messages).
+fn message_window() -> *mut c_void {
+    let class: Vec<u16> = "STATIC".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            std::ptr::null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            MESSAGE_ONLY as *mut c_void,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    }
 }
