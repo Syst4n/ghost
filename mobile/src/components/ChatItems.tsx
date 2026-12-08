@@ -28,6 +28,8 @@ import { MessageMenu } from './MessageMenu'
 import { standaloneLink } from '@shared/lib/links'
 import { agentBot, findBot } from '@shared/lib/agents'
 import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, shortPaths, withoutFileLines } from '@shared/lib/files'
+import { revealDrag, revealEnd, useReveal } from './Reveal'
+import { usePageSwipe } from '../lib/pageSwipe'
 
 /** New messages rise a little and fade in with a soft spring; history and Reduce Motion skip it. */
 
@@ -110,8 +112,9 @@ function Clamp({ max, fade, text, children }: { max: number; fade: string; text?
 }
 
 /**
- * Swipe a message to the right to reply to it. The pan lives on the message only: it starts after a clear
- * rightward drag on the bubble, a vertical move leaves the list scrolling, and the rest of the chat ignores it.
+ * Swipe a message to the right to reply to it, or to the left to read the times of the messages. The pan lives on
+ * the message only: it starts after a clear sideways drag on the bubble, a vertical move leaves the list scrolling,
+ * and a swipe beside the messages moves between pages or closes the chat instead (Owner, 8 Dec 2026).
  */
 const REPLY_AT = 60
 function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onReply: () => void; inline?: boolean; children: ReactNode }) {
@@ -119,12 +122,22 @@ function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onRe
   const s = useStyles()
   const x = useSharedValue(0)
   const armed = useSharedValue(false)
+  // Which way this drag goes, set by its first move: 1 reply, -1 times.
+  const dir = useSharedValue(0)
+  const reveal = useReveal()
+  const page = usePageSwipe()
   const tick = () => haptic('light')
   const pan = usePanGesture({
-    activeOffsetX: [-10000, 16],
+    activeOffsetX: reveal ? [-16, 16] : [-10000, 16],
     failOffsetY: [-10, 10],
+    block: page ?? undefined,
     onUpdate: (e) => {
       'worklet'
+      if (dir.value === 0) dir.value = e.translationX < 0 ? -1 : 1
+      if (dir.value < 0) {
+        if (reveal) revealDrag(reveal, e.translationX)
+        return
+      }
       const t = Math.max(0, e.translationX)
       x.value = t < REPLY_AT ? t : REPLY_AT + (t - REPLY_AT) * 0.2
       const over = t >= REPLY_AT
@@ -137,6 +150,8 @@ function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onRe
       'worklet'
       if (armed.value) scheduleOnRN(onReply)
       armed.value = false
+      if (dir.value < 0 && reveal) revealEnd(reveal)
+      dir.value = 0
       // Glides straight back to its place, no bounce (Owner, 2026-11-18).
       x.value = withTiming(0, { duration: 240, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System })
     },

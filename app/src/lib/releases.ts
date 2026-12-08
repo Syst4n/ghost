@@ -3,13 +3,49 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.2.9'
+export const APP_VERSION = '0.3.2'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.2', date: '8 Dec 2026', notes: [
+      'iPhone: the dock and the message box share one dark glass background that reaches down to the bottom of the screen.',
+      'The message box has a plain + and mic, like ChatGPT\'s; the dock icons are spaced out and sit lower.',
+      'Starting a voice recording keeps the keyboard up.',
+      'Scrolling up in a chat no longer jumps or flickers while older messages come in.',
+    ],
+  },
+  {
+    version: '0.3.1', date: '8 Dec 2026', notes: [
+      'iPhone opens on Home: the main bot\'s picture, a new greeting each visit, and only this visit\'s messages until you load the old ones.',
+      'Swipe left to go from Home to Bots to Canvas; Search opens from Home\'s search button.',
+      'A bot\'s chat from the Bots page opens over the pages with the dock below it; swipe right or tap a dock button to close it.',
+      'Swipe a message left to see the times; swipe anywhere else to change page.',
+      'The dock looks like ChatGPT\'s bar, on black, with a glass pill behind the current page.',
+      'The model button stays in place while typing; the model and mic buttons have no background.',
+      'The typing dots sit right above the message box, the greeting rises with the keyboard, and the keyboard comes up sooner.',
+      'A message is no longer shown or sent twice after an answer fails (for example when usage runs out).',
+      'Sheet titles sit a little lower, clear of the top edge.',
+      'Canvas on the PC, Mac and web; Library > Tools lists each bot\'s interactive pages.',
+      'Messages send faster; the Add to your Vault card closes only once the PC has saved or skipped.',
+    ],
+  },
+  {
+    version: '0.3.0', date: '8 Dec 2026', notes: [
+      'Chat opens at the newest message without jumping, with the keyboard up; pulling down to read closes it at once.',
+      'The mic sits where Send goes until you type; the model button opens a model menu.',
+      'Swiping a chat left uncovers Pin and Hide; no alert when nothing was heard while dictating.',
+      'The "can\'t reach your PC" note shows only when the link is really down.',
+      'Pure black background, Settings in one list with coloured icons, 11 more bot colours including aqua.',
+      'Vault: cards look like real cards; bots ask for a missing login or card with an Add to your Vault card.',
+      'Canvas: black, solid rounded lines with a pulse, each bot\'s actions and results.',
+      'Top meter: this week\'s API spend next to a smaller ChatGPT meter.',
+      'ChatGPT models made only for your account, like GPT 6.2 Sol, stay in the model list.',
+    ],
+  },
   {
     version: '0.2.9', date: '7 Dec 2026', notes: [
       'Canvas: bots working on the same thing share one task; a follow-up to the same bot joins its task.',

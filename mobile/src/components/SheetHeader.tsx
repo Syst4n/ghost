@@ -21,8 +21,11 @@ import { GlassButton } from './GlassButton'
 import { PressScale } from './Motion'
 import { size, useColors, themedStyles } from '../theme'
 
+/** Room above the header row. 8 more than the side margin, so the X and the title sit clear of the sheet's top
+ *  edge and its shade (Owner asked several times, last on 8 Dec 2026). */
+const TOP = size.edge + 8
 /** Header height before it is measured: top padding, a 44 button, bottom padding. */
-export const SHEET_HEAD = size.edge + size.button + 10
+export const SHEET_HEAD = TOP + size.button + 10
 const HEAD_GUESS = SHEET_HEAD
 
 /** The header row on its own: X on the left, centered title, optional right button. */
@@ -134,10 +137,10 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   content: { paddingHorizontal: 16, gap: 10 },
   head: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 10 },
   headFade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -14 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingTop: size.edge, minHeight: size.edge + size.button },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingTop: TOP, minHeight: TOP + size.button },
   side: { minWidth: size.button, minHeight: size.button, justifyContent: 'center', zIndex: 1 },
   right: { alignItems: 'flex-end' },
-  title: { position: 'absolute', top: size.edge, height: size.button, lineHeight: size.button, textAlign: 'center', color: colors.text, fontSize: 17, fontWeight: '600' },
+  title: { position: 'absolute', top: TOP, height: size.button, lineHeight: size.button, textAlign: 'center', color: colors.text, fontSize: 17, fontWeight: '600' },
   below: { paddingTop: 10 },
   halfHead: { paddingBottom: 10, backgroundColor: colors.sheet },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },

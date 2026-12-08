@@ -27,7 +27,7 @@ export type RichCard =
   // Focus mode. `input` is handed to the shortcut as text. iOS never lets an app run a shortcut without a tap.
   | { kind: 'shortcut'; name: string; input?: string; note?: string }
 
-const BLOCK = /\n?```(map|place|location|route|directions|drive|music|song|track|playlist|product|shortcut)[^\n]*\n([\s\S]*?)(?:```|$)/gi
+const BLOCK = /\n?```(map|place|location|route|directions|drive|music|song|track|playlist|product|shortcut|canvas)[^\n]*\n([\s\S]*?)(?:```|$)/gi
 
 function fields(body: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -79,12 +79,15 @@ function toCard(kind: string, f: Record<string, string>): RichCard | null {
 export function splitCards(text: string): { body: string; cards: RichCard[] } {
   if (!text.includes('```')) return { body: text, cards: [] }
   const cards: RichCard[] = []
+  let canvas = false
   const body = text.replace(BLOCK, (_whole, kind: string, inner: string) => {
+    // A ```canvas block is for the Canvas page only (canvasStory.ts): never shown in the chat.
+    if (kind.toLowerCase() === 'canvas') { canvas = true; return '\n' }
     const card = toCard(kind, fields(inner))
     if (card) cards.push(card)
     return '\n'
   })
-  return cards.length ? { body: body.replace(/\n{3,}/g, '\n\n').trim(), cards } : { body: text, cards: [] }
+  return cards.length || canvas ? { body: body.replace(/\n{3,}/g, '\n\n').trim(), cards } : { body: text, cards: [] }
 }
 
 /** What a reply to a card quotes: "📍 Zuma Dubai", "🎵 Good News · Mac Miller", "🛍 Sony WH-1000XM6". */

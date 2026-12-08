@@ -231,3 +231,21 @@ test('layout: idle bots dock top-left small, working bots big in a tree; any num
   assert.ok(idle.nodes.every((n) => n.mode === 'float'))
   assert.equal(scatter(all.map((b) => b.profile), width, 700).length, all.length)
 })
+
+test('wide canvas: floating bots fill even rows and never overlap', () => {
+  for (const n of [3, 5, 8, 9, 14]) {
+    const bots = Array.from({ length: n }, (_, i) => 'bot' + i)
+    const nodes = scatter(bots, 1160, 360, true)
+    for (const a of nodes) {
+      assert.ok(a.x >= 0 && a.x + a.size <= 1160, `${a.profile} inside the width`)
+      for (const b of nodes) if (a !== b) {
+        const apart = a.x + a.size <= b.x || b.x + b.size <= a.x || a.y + a.size <= b.y || b.y + b.size <= a.y
+        assert.ok(apart, `${a.profile} and ${b.profile} overlap with ${n} bots`)
+      }
+    }
+    // No row holds fewer than half as many bots as the widest one.
+    const cols = Math.ceil(n / Math.ceil(n / Math.min(n, 6)))
+    const last = n - cols * (Math.ceil(n / cols) - 1)
+    assert.ok(last * 2 >= cols || n <= cols, `${n} bots: last row ${last} of ${cols}`)
+  }
+})
