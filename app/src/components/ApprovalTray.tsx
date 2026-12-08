@@ -1,6 +1,7 @@
 /**
- * "Needs your OK": every bot's action waiting for Owner (send, post, pay, buy, delete), on every screen of the PC and
- * web app. One tap answers: Approve lets it run this once, Deny stops it. "Always allow" lives in Approval rules.
+ * "Needs your OK": every bot's action waiting for Owner (send, post, pay, buy, delete). In that bot's chat the card
+ * sits at the end of the conversation; on every other screen of the PC and web app it floats top right. One tap
+ * answers: Approve lets it run this once, Deny stops it. "Always allow" lives in Approval rules.
  */
 import { useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -12,8 +13,14 @@ import { approvalAge, approvalBadge, approvalHeadline, type PendingApproval } fr
 
 const SHOWN = 3
 
+/** The bot whose chat is on screen ('' when none), so its cards show in the chat instead of floating. */
+const chatOnScreen = (s: ReturnType<typeof useGroove.getState>) =>
+  s.page === 'chat' && !s.relay && (s.mobileView === 'chat' || !window.matchMedia('(max-width: 720px)').matches) ? s.active : ''
+
 export function ApprovalTray() {
-  const list = useApprovals((s) => s.list)
+  const all = useApprovals((s) => s.list)
+  const inChat = useGroove(chatOnScreen)
+  const list = all.filter((a) => a.profile !== inChat)
   const reduce = useReducedMotion()
   const shown = list.slice(0, SHOWN)
   return (
@@ -30,6 +37,18 @@ export function ApprovalTray() {
         ))}
       </AnimatePresence>
       {list.length > SHOWN && <div className="approval-more">{list.length - SHOWN} more waiting</div>}
+    </div>
+  )
+}
+
+/** This bot's waiting actions, at the end of its chat. */
+export function ChatApprovals({ profile }: { profile: string }) {
+  const all = useApprovals((s) => s.list)
+  const list = all.filter((a) => a.profile === profile)
+  if (!list.length) return null
+  return (
+    <div className="chat-approvals">
+      {list.map((item) => <ApprovalCardView key={item.id} item={item} />)}
     </div>
   )
 }

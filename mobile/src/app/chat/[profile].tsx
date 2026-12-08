@@ -3,6 +3,8 @@ import { placeSignIns, type SignInRow } from '@shared/lib/secure'
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps } from 'react-native'
 import { SecureAsks, SignIn, useSignIns } from '../../components/SecureAsk'
+import { ChatApprovals } from '../../components/ApprovalTray'
+import { useApprovals } from '../../lib/approvals'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -60,6 +62,7 @@ export default function Chat() {
   const [composerH, setComposerH] = useState(72)
   const list = useRef<FlashListRef<Row>>(null)
   const asksOpen = useGroove((st) => st.asks.filter((a) => a.profile === profile && a.status === 'open').length)
+  const approvalsHere = useApprovals((st) => st.list.filter((a) => a.profile === profile).length)
   // When the composer grows (a photo in the tray, a longer message), keep the last message in view above it, but
   // only when you are at the newest message: a swipe down that closes the keyboard also makes the composer taller
   // (it takes back the home bar's space), and that pulled a reader who was scrolling up back to the bottom (25 Nov).
@@ -336,8 +339,8 @@ export default function Chat() {
             </View>
           ) : null}
           ListHeaderComponent={<OlderLoader busy={fetchingOlder} />}
-          ListFooterComponent={<SecureAsks profile={profile} />}
-          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}`}
+          ListFooterComponent={<><SecureAsks profile={profile} /><ChatApprovals profile={profile} /></>}
+          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}|${approvalsHere}`}
         />
         </ClampAnchor.Provider>
         </LatestPages.Provider>

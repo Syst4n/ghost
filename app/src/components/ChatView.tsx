@@ -19,6 +19,7 @@ import { ProductCarousel, RichCards } from './RichCards'
 import { FileGroup } from './FileCard'
 import { Avatar, accentVars } from './Avatar'
 import { SecureAsks, SignInCardView, useSignIns } from './SecureAsk'
+import { ChatApprovals } from './ApprovalTray'
 import { ApprovalCard, BotAvatarById, ComputerCard, MetaLine, SharedLink, standaloneLink, ToolRow } from './Cards'
 import { Composer } from './Composer'
 import { BotEditApproval } from './BotAbilities'
@@ -798,6 +799,7 @@ function Transcript({ bot }: { bot: Bot }) {
           </LatestPages.Provider>
           {showThinking && <StatusLine text={chat?.activity ?? 'Thinking'} todos={chat?.todos} />}
           <SecureAsks profile={bot.profile} />
+          <ChatApprovals profile={bot.profile} />
         </div>
       </div>
       {phone && <Scrubber scroller={scroller} />}

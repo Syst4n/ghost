@@ -1,6 +1,7 @@
 /**
- * "Needs your OK" on the iPhone: every bot's action waiting for Owner (send, post, pay, buy, delete), above every
- * screen. Approve lets it run this once, Deny stops it. "Always allow" lives in Settings › Approval Rules.
+ * "Needs your OK" on the iPhone: every bot's action waiting for Owner (send, post, pay, buy, delete). In that bot's
+ * chat the card sits at the end of the conversation; on every other screen it floats at the top. Approve lets it run
+ * this once, Deny stops it. "Always allow" lives in Settings › Approval Rules.
  */
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
@@ -18,7 +19,9 @@ import { Icon } from './Icon'
 const SHOWN = 2
 
 export function ApprovalTray() {
-  const list = useApprovals((st) => st.list)
+  const all = useApprovals((st) => st.list)
+  const open = useGroove((st) => st.open)
+  const list = all.filter((a) => a.profile !== open)
   const insets = useSafeAreaInsets()
   const s = useStyles()
   if (!list.length) return null
@@ -30,6 +33,19 @@ export function ApprovalTray() {
         </Animated.View>
       ))}
       {list.length > SHOWN && <Text style={s.more}>{list.length - SHOWN} more waiting</Text>}
+    </View>
+  )
+}
+
+/** This bot's waiting actions, at the end of its chat. */
+export function ChatApprovals({ profile }: { profile: string }) {
+  const all = useApprovals((st) => st.list)
+  const s = useStyles()
+  const list = all.filter((a) => a.profile === profile)
+  if (!list.length) return null
+  return (
+    <View style={s.inChat}>
+      {list.map((item) => <ApprovalCard key={item.id} item={item} />)}
     </View>
   )
 }
@@ -85,6 +101,7 @@ function ApprovalCard({ item }: { item: PendingApproval }) {
 
 const useStyles = themedStyles((colors) => StyleSheet.create({
   tray: { position: 'absolute', left: 10, right: 10, gap: 8, zIndex: 50 },
+  inChat: { gap: 8, paddingHorizontal: 12, paddingVertical: 6 },
   card: {
     padding: 12, borderRadius: 22, backgroundColor: colors.glass, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassLine,
     shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 18, shadowOffset: { width: 0, height: 8 },
