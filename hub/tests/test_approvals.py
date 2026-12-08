@@ -146,3 +146,39 @@ def test_alert_stays_quiet_while_a_device_is_in_use():
             await notifier.alert_approval("chef", "Chef", entry)
             shown.assert_not_awaited()
     asyncio.run(run())
+
+
+PROMPT_EVENT = {"type": "approval.request", "session_id": "sess-9", "payload": {
+    "kind": "approval", "prompt_id": "p-77", "execution_generation": 3,
+    "command": "<terminal> (plugin approval rule)",
+    "description": 'Ghost Bot: default wants to delete files (matched "rm").', "choices": ["once", "deny"]}}
+
+
+def test_gateway_prompt_event_becomes_card_and_answer_uses_approval_respond():
+    async def run():
+        box, hub, bot, audit = make()
+        bot.call = AsyncMock(return_value={"status": "resolved"})
+        box.on_event("default", PROMPT_EVENT)
+        box.on_event("default", PROMPT_EVENT)  # snapshot replay: still one card
+        await asyncio.sleep(0)
+        [entry] = box.listing()
+        assert entry["action"] == "delete files" and entry["kind"] == "delete" and entry["tool"] == "terminal"
+        assert entry["detail"] == 'It matched "rm".' and entry["inChat"] is True
+        await box.answer(entry["id"], "once")
+        bot.call.assert_awaited_once_with("approval.respond", {
+            "session_id": "sess-9", "prompt_id": "p-77", "execution_generation": 3, "choice": "once"}, timeout=30)
+        bot.reply.assert_not_awaited()
+        assert box.listing() == []
+    asyncio.run(run())
+
+
+def test_gateway_prompt_settled_in_chat_closes_card():
+    async def run():
+        box, hub, *_ = make()
+        box.on_event("default", PROMPT_EVENT)
+        [entry] = box.listing()
+        box.on_event("default", {"type": "approval.settled", "payload": {"prompt_id": "p-77"}})
+        await asyncio.sleep(0)
+        assert box.listing() == []
+        hub.send.assert_any_await({"type": "approval-done", "id": entry["id"], "profile": "default", "status": "settled"})
+    asyncio.run(run())

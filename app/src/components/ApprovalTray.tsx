@@ -59,7 +59,7 @@ export function ApprovalTray() {
 /** This bot's waiting actions, at the end of its chat. */
 export function ChatApprovals({ profile }: { profile: string }) {
   const all = useApprovals((s) => s.list)
-  const list = all.filter((a) => a.profile === profile)
+  const list = all.filter((a) => a.profile === profile && !a.inChat)
   if (!list.length) return null
   return (
     <div className="chat-approvals">
