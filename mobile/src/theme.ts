@@ -39,7 +39,7 @@ export const darkColors = {
   dangerSoft: '#5a1a1d',
   dangerText: '#f26d6d',
   /** The cloud behind "Release to send" (HoldHint). */
-  hintCloud: '#0b0b0c',
+  hintCloud: '#0a0a0b',
   selected: 'rgba(255,255,255,0.22)',
   link: '#7fb2ff',
   email: '#4da3ff',

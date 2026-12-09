@@ -39,16 +39,21 @@ export function HoldHint({ hint, center, half }: { hint: HoldHintState; center: 
     color: interpolateColor(cancel.value, [0, 1], [colors.text2, colors.dangerText]),
     transform: [{ translateY: (1 - shown.value) * 10 }],
   }))
-  // A glow that is darkest at the box and fades out in every direction, so the chat dims behind it rather than
+  // A glow that is darkest at the box and eases out to nothing in every direction (no edge to see, 9 Dec 2026), so the chat dims behind it rather than
   // being covered by a shape (the solid cloud looked cheap, 9 Dec 2026).
   return (
     <Animated.View pointerEvents="none" style={[s.wrap, { bottom: center, height: GLOW }, cloud]}>
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
         <Defs>
-          <RadialGradient id="holdGlow" cx="50%" cy="100%" rx="72%" ry="100%" fx="50%" fy="100%">
-            <Stop offset="0" stopColor={colors.hintCloud} stopOpacity={0.96} />
-            <Stop offset="0.45" stopColor={colors.hintCloud} stopOpacity={0.9} />
-            <Stop offset="0.75" stopColor={colors.hintCloud} stopOpacity={0.55} />
+          <RadialGradient id="holdGlow" cx="50%" cy="100%" rx="50%" ry="100%" fx="50%" fy="100%">
+            <Stop offset="0" stopColor={colors.hintCloud} stopOpacity={0.94} />
+            <Stop offset="0.25" stopColor={colors.hintCloud} stopOpacity={0.9} />
+            <Stop offset="0.45" stopColor={colors.hintCloud} stopOpacity={0.78} />
+            <Stop offset="0.6" stopColor={colors.hintCloud} stopOpacity={0.6} />
+            <Stop offset="0.72" stopColor={colors.hintCloud} stopOpacity={0.42} />
+            <Stop offset="0.82" stopColor={colors.hintCloud} stopOpacity={0.24} />
+            <Stop offset="0.9" stopColor={colors.hintCloud} stopOpacity={0.11} />
+            <Stop offset="0.96" stopColor={colors.hintCloud} stopOpacity={0.03} />
             <Stop offset="1" stopColor={colors.hintCloud} stopOpacity={0} />
           </RadialGradient>
         </Defs>
