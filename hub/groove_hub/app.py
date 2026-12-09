@@ -4297,6 +4297,23 @@ async def _login_port(actor: str) -> int | None:
     return await asyncio.to_thread(takeover.browser_port, actor) or await asyncio.to_thread(takeover.shared_browser_port, actor)
 
 
+async def _card_route(actor: str, rows: list[dict], browser: bool = True) -> tuple[str, str]:
+    """(bot whose page the card works on, chat it is also shown in) for a sign-in, code or vault card (KHA-63).
+
+    During a hand-off Owner watches the asking bot's chat, so the card shows there too. The login is typed into the
+    browser of the bot doing the work: when the asking bot itself sends the card for its teammate, that is the
+    teammate's browser, not its own (which has no sign-in page, so the fill waited and failed)."""
+    asker, worker = await asyncio.to_thread(action_guard.handoff_pair, actor, LOGIN_CARD_S)
+    names = {r["name"] for r in rows}
+    if not asker or asker not in names or worker not in names:
+        return actor, ""
+    if actor == worker:
+        return actor, asker
+    if browser and await _login_port(worker):
+        return worker, asker
+    return actor, ""
+
+
 async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict]) -> Response:
     """A bot reached a sign-in page. Driving the page and handing Owner the browser was slow (Owner, 4 Dec 2026: "the
     bot is taking so much time to control the browser for logins"). Like Grok's Secure Form, the bot asks here:
@@ -4308,9 +4325,10 @@ async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict]) ->
         origin = vault.origin(site)
     except vault.VaultError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    port = await _login_port(actor)
+    owner_of_page, shown_in = await _card_route(actor, rows)
+    port = await _login_port(owner_of_page)
     if not port:
-        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, owner_of_page)}, status_code=409)
     try:
         listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
     except Exception:  # noqa: BLE001 - the card still works
@@ -4336,8 +4354,8 @@ async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict]) ->
                 "For a robot check or an approval in an app, send a take-over card. If the login was wrong, tell Owner "
                 "in one line; don't retry it.")})
         log.info("saved login on %s for %s did not fill: %s", origin, actor, out.get("error") or out.get("filled"))
-    card = {"id": secrets.token_hex(6), "kind": "login", "profile": actor, "slug": "", "url": "", "operation": None,
-            "site": origin, "reason": reason.strip()[:200], "at": time.time()}
+    card = {"id": secrets.token_hex(6), "kind": "login", "profile": owner_of_page, "slug": "", "url": "", "operation": None,
+            "site": origin, "reason": reason.strip()[:200], "at": time.time(), **({"shownIn": shown_in} if shown_in else {})}
     SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
     await HUB.send({"type": "signin", **card})
     return JSONResponse({"ok": True, "note": (
@@ -4356,10 +4374,11 @@ async def _botctl_code(actor: str, site: str, reason: str, rows: list[dict]) -> 
         origin = vault.origin(site)
     except vault.VaultError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    if not await _login_port(actor):
-        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
-    card = {"id": secrets.token_hex(6), "kind": "code", "profile": actor, "slug": "", "url": "", "operation": None,
-            "site": origin, "reason": reason.strip()[:200], "at": time.time()}
+    owner_of_page, shown_in = await _card_route(actor, rows)
+    if not await _login_port(owner_of_page):
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, owner_of_page)}, status_code=409)
+    card = {"id": secrets.token_hex(6), "kind": "code", "profile": owner_of_page, "slug": "", "url": "", "operation": None,
+            "site": origin, "reason": reason.strip()[:200], "at": time.time(), **({"shownIn": shown_in} if shown_in else {})}
     SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
     await HUB.send({"type": "signin", **card})
     return JSONResponse({"ok": True, "note": (
@@ -4383,8 +4402,10 @@ async def _botctl_vault_ask(actor: str, want: str, site: str, reason: str, rows:
             origin = vault.origin(site)
         except vault.VaultError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+    _, shown_in = await _card_route(actor, rows, browser=False)
     card = {"id": secrets.token_hex(6), "kind": "vault-add", "want": want, "profile": actor, "slug": "", "url": "",
-            "operation": None, "site": origin, "reason": reason.strip()[:200], "at": time.time()}
+            "operation": None, "site": origin, "reason": reason.strip()[:200], "at": time.time(),
+            **({"shownIn": shown_in} if shown_in else {})}
     SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
     await HUB.send({"type": "signin", **card})
     what = f"his login for {origin}" if want == "login" else "a payment card"
@@ -4677,7 +4698,8 @@ async def takeover_ws(ws: WebSocket) -> None:
 @guard
 async def signins_view(request: Request) -> Response:
     profile = request.query_params.get("profile") or ""
-    return JSONResponse({"signins": [c for c in SIGNINS if (not profile or c["profile"] == profile) and time.time() - c["at"] < CARD_KEEP_S]})
+    return JSONResponse({"signins": [c for c in SIGNINS if (not profile or profile in (c["profile"], c.get("shownIn")))
+                                     and time.time() - c["at"] < CARD_KEEP_S]})
 
 
 @guard

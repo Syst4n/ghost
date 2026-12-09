@@ -76,6 +76,8 @@ export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { co
 export interface SignInCard {
   id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login' | 'code' | 'vault-add'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
   site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped'
+  /** During a hand-off: the asking bot's chat, where Owner is looking, shows the card too (KHA-63). */
+  shownIn?: string
   /** kind "pay" (botctl pay): the saved card's label, and the vault handle the bot got after Allow. */
   label?: string; handle?: string
   /** Under Owner's automatic limit (AED 200 / USD 50): allowed without a tap. */
@@ -148,7 +150,7 @@ export function placeSignIns<T extends { kind: string }>(
 ): (T | SignInRow)[] {
   const timeline: (T | SignInRow)[] = rows.slice()
   const now = Date.now()
-  const inChat = cards.filter((card) => card.profile === profile && now - card.at < 86_400_000)
+  const inChat = cards.filter((card) => (card.profile === profile || card.shownIn === profile) && now - card.at < 86_400_000)
   for (const card of inChat.sort((a, b) => a.at - b.at)) {
     const ts = card.at / 1000
     const next = timeline.findIndex((row) => {
