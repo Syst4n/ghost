@@ -8,7 +8,8 @@ import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import * as Clipboard from 'expo-clipboard'
 import { hub } from '../lib/hub'
-import { activityFor, DRAFT_SEND, messageKey, plain, splitBubbles, splitChoices, splitDraft, type Draft } from '@shared/lib/chat'
+import { activityFor, DRAFT_SEND, messageKey, plain, splitBubbles, splitChoices, splitDraft, timeLabel, type Draft } from '@shared/lib/chat'
+import { useDayTick } from '../lib/dayTick'
 import type { ApprovalItem, AssistantItem, Bot, IncomingItem, MetaItem, ToolItem, UserItem } from '@shared/types'
 import { router } from 'expo-router'
 import { useGroove } from '../lib/store'
@@ -449,7 +450,7 @@ export function MetaLine({ item }: { item: MetaItem }) {
   const colors = useColors()
   const s = useStyles()
   const bots = useGroove((s) => s.bots)
-  if (item.variant === 'time') return <Text style={s.time}>{item.text}</Text>
+  if (item.variant === 'time') return <TimeLabel ts={item.ts} text={item.text ?? ''} />
   if (item.variant === 'notice') return <Text style={s.notice}>{item.text}</Text>
   if (item.variant === 'route') return null
   if (item.variant === 'routine') {
@@ -765,3 +766,10 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   stepActive: { borderColor: colors.text },
   stepText: { color: colors.text2, fontSize: 13, flexShrink: 1 },
 }))
+
+/** The label is worked out again when the day changes, not kept from when the chat loaded (KHA-62). */
+function TimeLabel({ ts, text }: { ts?: number; text: string }) {
+  const s = useStyles()
+  useDayTick()
+  return <Text style={s.time}>{ts ? timeLabel(ts) : text}</Text>
+}

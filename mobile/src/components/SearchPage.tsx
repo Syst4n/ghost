@@ -110,6 +110,18 @@ function around(text: string, q: string) {
   return at > 40 ? `…${text.slice(at - 30)}` : text
 }
 
+/** The snippet with each match of the search in the normal text colour and bold, so you see why it matched (KHA-62). */
+function Marked({ text, query, style, mark }: { text: string; query: string; style: object; mark: object }) {
+  const q = query.trim()
+  if (!q) return <Text style={style} numberOfLines={2}>{text}</Text>
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig'))
+  return (
+    <Text style={style} numberOfLines={2}>
+      {parts.map((p, i) => (i % 2 ? <Text key={i} style={mark}>{p}</Text> : p))}
+    </Text>
+  )
+}
+
 function SearchResults({ query, filter, onFilter, bottom, open }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number; open: (profile: string, find?: string) => void }) {
   const colors = useColors()
   const s = useStyles()
@@ -159,7 +171,7 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
             <Avatar bot={h.bot} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={s.hitName} numberOfLines={1}>{h.mine ? `You to ${h.bot.name}` : h.bot.name}</Text>
-              <Text style={s.hitText} numberOfLines={2}>{around(h.text, query)}</Text>
+              <Marked text={around(h.text, query)} query={query} style={s.hitText} mark={s.hitMark} />
             </View>
           </PressScale>
         ))}
@@ -193,6 +205,7 @@ export function SearchPage({ active, focusKey, onOpen, onClose }: { active: bool
       {/* Over the pages, Search shares the dock's black glass background up to its field. */}
       {onClose && <DockBackdrop height={above + size.dock} />}
       <KeyboardStickyView offset={{ closed: 0, opened: above - 8 }} style={[s.fieldWrap, { bottom: above }]}>
+        <LinearGradient colors={[colors.bg + '00', colors.bg + 'f2', colors.bg]} locations={[0, 0.45, 1]} style={s.fieldShade} pointerEvents="none" />
         <Glass style={s.searchPill} interactive>
           <Icon name="magnifyingglass" size={17} color={colors.text2} />
           <TextInput
@@ -230,4 +243,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   hitName: { color: colors.text, fontSize: 16, flexShrink: 1, flex: 1 },
   hitKind: { color: colors.text4, fontSize: 14 },
   hitText: { color: colors.text3, fontSize: 14, marginTop: 2 },
+  hitMark: { color: colors.text, fontWeight: '600' },
+  // Behind the field, so results scrolling under it don't show through the glass (KHA-62).
+  fieldShade: { position: 'absolute', left: -size.edge, right: -size.edge, top: -28, bottom: -10 },
 }))

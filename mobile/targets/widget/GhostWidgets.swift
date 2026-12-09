@@ -79,7 +79,7 @@ struct AskWidgetView: View {
         HStack(spacing: 8) {
           GhostAvatar(bot: bot, side: 30).widgetAccentable()
           VStack(alignment: .leading, spacing: 1) {
-            Text(bot.name).font(.headline).lineLimit(1)
+            Text(bot.name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
             Text("Tap to ask").font(.caption).lineLimit(1)
           }
           Spacer(minLength: 0)
@@ -89,7 +89,7 @@ struct AskWidgetView: View {
           VStack(alignment: .leading, spacing: 6) {
             GhostAvatar(bot: bot, side: 52)
             Spacer(minLength: 0)
-            Text(bot.name).font(.headline).lineLimit(1)
+            Text(bot.name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
             if !bot.role.isEmpty {
               Text(bot.role).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -111,7 +111,7 @@ struct AskWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
           HStack(spacing: 8) {
             GhostAvatar(bot: bot, side: 32)
-            Text(bot.name).font(.headline).lineLimit(1)
+            Text(bot.name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
           }
           Spacer(minLength: 0)
           Button(intent: ComposeIntent(profile: bot.profile, mode: .type)) {
@@ -211,7 +211,7 @@ struct BotsWidgetView: View {
             Button(intent: ComposeIntent(profile: bot.profile, mode: .type)) {
               VStack(spacing: 6) {
                 GhostAvatar(bot: bot, side: 50)
-                Text(bot.name).font(.caption).lineLimit(1)
+                Text(bot.name).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
               }
             }
             .buttonStyle(.plain)
