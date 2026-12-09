@@ -184,28 +184,31 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
 
   // Replies that come in while you're scrolled up: a "1 new message" pill, as on the PC.
   // (atBottom and touching are declared near the top so the composer effect can read them.)
-  // Follow new content only while you're at the bottom. Before, the list's autoscroll also fired when you were a
-  // little way up reading, and pulled you down whenever a row grew (Owner, 22 Nov: 'taking me down and up by itself').
-  const [follow, setFollow] = useState(true)
-  // Show more / Show less: hold the message still (see ClampAnchor). The list's own "stick to the bottom" is
-  // paused for a moment so it doesn't scroll away while a long message grows.
-  const [holding, setHolding] = useState(false)
-  // FlashList re-reads this option when its object changes, so keep one object per state. While you scroll (finger
-  // down or the list still gliding) it never follows the bottom: a fast flick up used to reach older rows as they
-  // were added or measured, the list saw new content while it still counted as "near the bottom", and it scrolled
-  // you back down by itself (Owner, 25 Nov).
-  const anchor = useMemo(() => (holding || !follow
-    ? { startRenderingFromBottom: true }
-    : { startRenderingFromBottom: true, autoscrollToBottomThreshold: 0.2, animateAutoScrollToBottom: true }), [holding, follow])
+  // Show more / Show less: hold the message still (see ClampAnchor); the chat doesn't follow the bottom meanwhile.
+  const holding = useRef(false)
   const settle = useCallback(() => {
     touching.current = false
-    if (atBottom.current) setFollow(true)
     // Rows waiting while the list moved (see loadOlder) go in now that it is still.
     requestAnimationFrame(() => loadOlderRef.current(lastPos.current.y, lastPos.current.screen))
   }, [])
+  // The chat follows new content only while you are at the newest message and not touching it (see onContentSize).
+  // FlashList's own "autoscroll to bottom" is not used any more: it remembered "near the bottom" from the moment you
+  // started to scroll up, and since the option was switched off while you scrolled (to stop it pulling you down) it
+  // never updated that note again. The next change to the list (older messages going in above you, a reply arriving,
+  // the reply quote making the box taller) then scrolled you to the bottom by itself (Owner, 8 Dec 2026, reported
+  // again after 0.3.2 and 0.3.3).
+  const lastContentH = useRef(0)
+  const onContentSize = useCallback((_w: number, h: number) => {
+    const grew = h > lastContentH.current + 1
+    lastContentH.current = h
+    if (!grew || !mounted.current || !atBottom.current || touching.current || holding.current) return
+    requestAnimationFrame(() => {
+      if (atBottom.current && !touching.current && !holding.current) list.current?.scrollToEnd({ animated: true })
+    })
+  }, [])
   const keepInPlace = useCallback<KeepInPlace>((view, open, toggle) => {
     view.measureInWindow((_x, y0, _w, h0) => {
-      setHolding(true)
+      holding.current = true
       toggle()
       const settle = (tries: number) => requestAnimationFrame(() => view.measureInWindow((_x1, y1, _w1, h1) => {
         const delta = open ? y1 - y0 : (y1 + h1) - (y0 + h0)
@@ -214,7 +217,7 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
           list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: false })
         }
         if (tries > 0) settle(tries - 1)
-        else setTimeout(() => setHolding(false), 300)
+        else setTimeout(() => { holding.current = false }, 300)
       }))
       requestAnimationFrame(() => settle(3))
     })
@@ -406,7 +409,7 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
           ref={list}
           data={shownRows}
           onLoad={showList}
-          onScrollBeginDrag={(e) => { dragged.current = true; touching.current = true; dragFrom.current = e.nativeEvent.contentOffset.y; setFollow(false) }}
+          onScrollBeginDrag={(e) => { dragged.current = true; touching.current = true; dragFrom.current = e.nativeEvent.contentOffset.y }}
           onScrollEndDrag={(e) => {
             dragFrom.current = null
             // no glide after the finger lifts: the scroll is over now; otherwise wait for the glide to end
@@ -428,14 +431,14 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
             }
             const gap = contentSize.height - contentOffset.y - layoutMeasurement.height
             atBottom.current = gap < 140
-            if (!touching.current && atBottom.current !== follow) setFollow(atBottom.current)
             if (atBottom.current && unseen) setUnseen(0)
             const far = gap > layoutMeasurement.height * 0.75
             if (far !== away) setAway(far)
             loadOlder(contentOffset.y, layoutMeasurement.height)
           }}
           scrollEventThrottle={48}
-          maintainVisibleContentPosition={anchor}
+          onContentSizeChange={onContentSize}
+          maintainVisibleContentPosition={FROM_BOTTOM}
           drawDistance={drawAhead}
           contentContainerStyle={listPad}
           // The scroll bar runs between the header and the message box, not the whole phone (Owner, 8 Dec 2026).
@@ -536,6 +539,10 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
 }
 
 const Gap = () => <View style={{ height: 10 }} />
+
+/** Opens at the newest message and keeps the message you read in place when rows go in above it. One object for
+ *  the life of the app, and no autoscrollToBottomThreshold: following the bottom is the chat's own (onContentSize). */
+const FROM_BOTTOM = { startRenderingFromBottom: true }
 
 /** A fixed-height slot at the top of the chat with a small spinner while older messages come from the PC.
  *  Always there, so nothing above the reader changes height when it shows or hides. */

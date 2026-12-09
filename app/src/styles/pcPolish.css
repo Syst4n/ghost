@@ -1,0 +1,196 @@
+/* feat/pc-polish (8 Dec 2026, Owner's PC screenshots): focus rings, pointer cursors, the top bar, dialogs, the New bot
+   form, the Forward list, error boxes, Settings > Claude and Codex, and a bot's shape and colour on its panel.
+   Loaded after every other sheet (main.tsx), so these rules win over the older ones they replace. */
+
+/* ───────────── focus rings: only after keyboard navigation ─────────────
+   lib/focusRing.ts sets data-keys on <html> after Tab or an arrow key and clears it on any click or tap. Without it no
+   ring is drawn, whatever the browser decides (dialogs focusing their first button, the window getting focus back,
+   a click right after typing). Text fields never draw the ring: their own border shows the focus. */
+:root { --focus-ring: #8a8a8a; accent-color: #d8d8d8; }
+:root[data-theme="light"] { --focus-ring: #8f8f8f; accent-color: #3a3a3a; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:root:not([data-keys]) :focus-visible,
+:is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable]):focus-visible { outline: none; }
+::-moz-focus-inner { border: 0; }
+
+/* ───────────── pointer (hand) cursor on everything you can click ───────────── */
+:is(button, select, summary, a[href], label:has(> input[type='checkbox']), [role='button'], [role='switch'], [role='tab'],
+  [role='option'], [role='menuitem'], input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])):not(:disabled) {
+  cursor: pointer;
+}
+/* .field gives inputs the text cursor; a dropdown is a control, not a text box ("Choose a model…"). */
+select.field { cursor: pointer; }
+:is(button, select):disabled { cursor: default; }
+
+/* ───────────── dropdowns drawn like the app's menus ─────────────
+   Chromium 135+ (the Windows app's WebView2) can style the list itself, so it no longer opens as the system's white or
+   blue-highlighted list. Older browsers and Safari keep the system dropdown. */
+@supports (appearance: base-select) {
+  select.field, select.field::picker(select) { appearance: base-select; }
+  select.field { display: flex; align-items: center; gap: 8px; padding-inline: 12px 10px; }
+  select.field::picker-icon {
+    content: '';
+    width: 14px;
+    height: 14px;
+    background: var(--text-3);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate var(--t-fast) var(--ease-out);
+  }
+  select.field:open::picker-icon { rotate: 180deg; }
+  select.field::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    max-height: min(360px, 60vh);
+    border: 1px solid var(--popover-border);
+    border-radius: var(--r-lg);
+    background: var(--popover);
+    color: var(--text);
+    box-shadow: var(--shadow-pop);
+    scrollbar-width: thin;
+  }
+  select.field option { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-md); font-size: var(--fs-base); }
+  select.field option:hover, select.field option:focus-visible { background: var(--surface-hover); outline: none; }
+  select.field option:disabled { color: var(--text-4); }
+  select.field option::checkmark { order: 1; margin-inline-start: auto; color: var(--text-2); }
+  /* Group names small and grey above their models, like the model menu in the message box. */
+  select.field optgroup { padding: 6px 0 0 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); }
+  select.field optgroup option { margin-inline-start: -10px; font-weight: 400; color: var(--text); }
+}
+
+/* ───────────── top of the sidebar: plan meter, Canvas, Search, New bot (image 1) ─────────────
+   One height (36) and one gap (8) for the meter and the three round buttons; both numbers in the meter use the same
+   size; the meter shrinks before the buttons do, and hides its bars when the sidebar is narrow. */
+/* Desktop widths only: the phone-width web keeps its own capsule (mobile.css). */
+@media (min-width: 721px) {
+  .sidebar-top { gap: 8px; padding: 0 12px; container-type: inline-size; }
+  .sidebar-actions { gap: 8px; flex: none; }
+  .sidebar-top .usage-meter {
+    flex: none;
+    height: var(--control);
+    padding: 0 12px;
+    gap: 8px;
+    overflow: visible; /* the hover card hangs below it */
+    white-space: nowrap;
+  }
+  .sidebar-top .usage-meter-plan { gap: 7px; font-size: 12px; }
+  .sidebar-top .usage-meter-bars { width: 20px; gap: 3px; }
+  .sidebar-top .usage-meter-plan .usage-meter-bar { height: 3px; background: color-mix(in srgb, var(--text-2) 26%, transparent); }
+  .sidebar-top :is(.usage-meter-num, .usage-meter-spend) { font-size: 12px; font-weight: 600; line-height: 1; }
+  .sidebar-top .usage-meter-plan + .usage-meter-spend { padding-inline-start: 8px; border-inline-start-color: color-mix(in srgb, var(--text-2) 22%, transparent); }
+  /* A narrow sidebar (it can be dragged down to 220): smaller round buttons first, then no bars, then the plan's
+     percent alone (the week's spend stays in the hover card and Settings). Nothing gets cut in half. */
+  @container (max-width: 268px) {
+    .sidebar-top .usage-meter-bars { display: none; }
+    .sidebar-top .icon-btn { width: 32px; height: 32px; }
+    .sidebar-top .usage-meter { height: 32px; padding: 0 10px; }
+    .sidebar-top, .sidebar-actions { gap: 6px; }
+  }
+  @container (max-width: 225px) {
+    .sidebar-top .usage-meter-plan + .usage-meter-spend { display: none; }
+  }
+}
+
+/* ───────────── dialogs: scroll inside, title and buttons stay put (images 2 and 3) ───────────── */
+.dialog:not(.phone-sheet):not(.floating-card) {
+  --dialog-bg: light-dark(var(--popover), #161616);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px 0 0;
+  background: var(--dialog-bg);
+  max-height: min(860px, calc(100dvh - 48px));
+}
+.dialog:not(.phone-sheet):not(.floating-card) > .dialog-head { flex: none; padding: 0 14px 0 20px; margin-bottom: 4px; }
+.dialog-body { flex: 1 1 auto; min-height: 0; padding: 4px 20px 0; }
+/* The buttons stick to the bottom of the card while the body scrolls under them. */
+.dialog-body .dialog-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 8px -20px 0;
+  padding: 12px 20px 18px;
+  background: var(--dialog-bg, var(--popover));
+}
+.dialog-body > :last-child:not(:has(.dialog-foot)):not(.dialog-foot) { margin-bottom: 18px; }
+/* Take-over draws its own screen; keep its old layout. */
+.dialog:has(.takeover) > .dialog-body { display: contents; }
+
+/* ───────────── New bot on the PC: fields left, the bot's look right ───────────── */
+.dialog:has(.newbot-cols) { width: min(720px, 100%); }
+.newbot-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.newbot-main, .newbot-look { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.newbot-look .newbot-preview { padding: 4px 0 2px; }
+.newbot-main textarea.field { min-height: 84px; resize: none; }
+.newbot-main .newbot-hint { margin: -8px 0 0; }
+/* Even rows: the 14 shapes in two rows of 7, the 22 colours 8 to a row. */
+.newbot-cols .newbot-shapes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.newbot-cols .newbot-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px 6px; justify-items: center; }
+.newbot-cols .shape-pick { width: 100%; height: 44px; }
+.newbot-cols .color-pick { width: 26px; height: 26px; }
+/* Selected shape, colour and group: a quiet grey ring, the same in every picker. */
+.shape-pick.on { background: var(--surface); border-color: color-mix(in srgb, var(--text) 32%, transparent); }
+.seg-item.on { border-color: color-mix(in srgb, var(--text) 32%, transparent); background: var(--surface-hover); }
+.color-pick.on { border-color: var(--dialog-bg, var(--bg)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 70%, transparent); }
+@media (max-width: 760px) {
+  .newbot-cols { grid-template-columns: minmax(0, 1fr); }
+  .newbot-look { order: -1; }
+}
+
+/* ───────────── Forward to: one clean list (image 7) ───────────── */
+.dialog .card.card-row.message-forward-row {
+  height: 48px;
+  gap: 12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: transparent;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+}
+.dialog .card.card-row.message-forward-row:hover { background: var(--surface); }
+.dialog .card.card-row.message-forward-row + .message-forward-row { margin-top: 2px; }
+.dialog-body:has(> .message-forward-row) { padding-inline: 12px; }
+.dialog-body:has(> .message-forward-row) > .message-forward-row:last-child { margin-bottom: 12px; }
+
+/* ───────────── error boxes: a soft red fill, no red outline (images 5 and 6) ───────────── */
+.error-line, .md-error {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+}
+
+/* ───────────── Settings > Bots > Claude and Codex: quieter (last image) ───────────── */
+.agent-bridge { display: flex; flex-direction: column; gap: 12px; }
+.agent-intro { margin: 0; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.45; }
+.agent-list { border-radius: var(--r-lg); background: light-dark(var(--surface), #1b1b1b); overflow: hidden; }
+.agent-item + .agent-item { border-top: 1px solid light-dark(var(--line), #ffffff0d); }
+.agent-row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 14px; }
+.agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.agent-name { font-size: var(--fs-base); font-weight: 600; color: var(--text); }
+.agent-status { font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-setup { padding: 0 14px 14px 56px; }
+.agent-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 10px; }
+.agent-steps li { counter-increment: step; display: flex; flex-direction: column; gap: 5px; }
+.agent-step-label { font-size: var(--fs-sm); color: var(--text-2); }
+.agent-steps li:not(:only-child) .agent-step-label::before { content: counter(step) '. '; color: var(--text-3); }
+.agent-cmd { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: var(--r-md); background: light-dark(var(--surface-2), #111); }
+.agent-cmd code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--code); white-space: nowrap; overflow-x: auto; scrollbar-width: none; user-select: all; }
+.agent-cmd code::-webkit-scrollbar { display: none; }
+.agent-note { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--text-4); }
+.agent-actions { display: flex; gap: 8px; }
+.agent-briefing { max-height: 420px; overflow: auto; padding: 12px 14px; border-radius: var(--r-lg); background: light-dark(var(--surface), #1b1b1b); }
+.agent-subhead { margin-top: 4px; font-size: var(--fs-sm); color: var(--text-3); }
+.agent-tasks { border-radius: var(--r-lg); background: light-dark(var(--surface), #1b1b1b); }
+.agent-task { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; font-size: var(--fs-sm); }
+.agent-task + .agent-task { border-top: 1px solid light-dark(var(--line), #ffffff0d); }
+.agent-task-who { color: var(--text); }
+.agent-task-state { color: var(--text-3); white-space: nowrap; }
+
+/* ───────────── a bot's shape and colour on its panel (the phone's Edit Bot has the same) ───────────── */
+.bot-look-card { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.bot-look-note { margin: 0; font-size: var(--fs-sm); color: var(--text-3); }
+.bot-look-shapes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.bot-look-shapes .shape-pick { width: 100%; height: 38px; }
+.bot-look-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px 2px; justify-items: center; }
+.bot-look-card .color-pick { width: 24px; height: 24px; }
+.bot-look-card .color-pick.on { border-color: var(--surface); }

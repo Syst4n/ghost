@@ -1,6 +1,7 @@
+import type { CSSProperties } from 'react'
 import { hub } from '../lib/hub'
 import type { Bot } from '../types'
-import { PATHS, TILT, isLight, isPale, botTint, bubbleFor, eyeColor, SHAPES, COLORS } from '../lib/avatarShapes'
+import { PATHS, TILT, EYE_ROOM, gaze, isLight, isPale, botTint, bubbleFor, eyeColor, SHAPES, COLORS } from '../lib/avatarShapes'
 
 export { isLight, SHAPES, COLORS }
 
@@ -13,8 +14,11 @@ export function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 
   const d = PATHS[bot.shape] ?? PATHS.pebble
   const eye = eyeColor(bot.color)
   const tilt = TILT[bot.shape] ?? 0
+  // How far the eyes may move toward each side on this shape (polish.css turns --lx/--ly into a move).
+  const room = EYE_ROOM[bot.shape] ?? EYE_ROOM.pebble!
+  const eyes = { '--el': String(room.l), '--er': String(room.r), '--eu': String(room.u), '--ed': String(room.d) } as CSSProperties
   return (
-    <svg className={`avatar look-body${isPale(bot.color) ? ' pale' : ''}`} width={size} height={size} viewBox="0 0 100 100" aria-hidden>
+    <svg className={`avatar look-body${isPale(bot.color) ? ' pale' : ''}`} width={size} height={size} viewBox="0 0 100 100" style={eyes} aria-hidden>
       <g transform={tilt ? `rotate(${tilt} 50 50)` : undefined}>
         <path className="avatar-shape" d={d} fill={bot.color} />
         {/* Bigger eyes (Owner, 29 Nov 2026). */}
@@ -27,15 +31,15 @@ export function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 
   )
 }
 
-/** The avatar inside `el` follows the pointer: eyes look at it, the body leans toward it (desktop). */
+/**
+ * The avatar inside `el` follows the pointer: eyes look at it, the body leans toward it (desktop). `el` is the
+ * avatar's card: its edges are the far ends of the look (see gaze), up to `reach` pixels away.
+ */
 export function lookAt(el: HTMLElement, event: { clientX: number; clientY: number }, reach = 160) {
   const target = el.querySelector('.look-body') ?? el
-  const r = target.getBoundingClientRect()
-  const dx = (event.clientX - (r.left + r.width / 2)) / reach
-  const dy = (event.clientY - (r.top + r.height / 2)) / reach
-  const clamp = (v: number) => Math.max(-1, Math.min(1, v))
-  el.style.setProperty('--lx', clamp(dx).toFixed(3))
-  el.style.setProperty('--ly', clamp(dy).toFixed(3))
+  const { lx, ly } = gaze(target.getBoundingClientRect(), el.getBoundingClientRect(), event.clientX, event.clientY, reach)
+  el.style.setProperty('--lx', lx.toFixed(3))
+  el.style.setProperty('--ly', ly.toFixed(3))
 }
 
 export function lookAway(el: HTMLElement) {
@@ -89,7 +93,6 @@ export function followPointerInChat(): () => void {
     frame = 0
     if (!last) return
     const nodes = document.querySelectorAll<HTMLElement>(LOOK_SEL)
-    const clamp = (v: number) => Math.max(-1, Math.min(1, v))
     const target = last.target instanceof Element ? last.target : null
     for (const body of nodes) {
       const holder = body.parentElement
@@ -104,10 +107,10 @@ export function followPointerInChat(): () => void {
       }
       const r = body.getBoundingClientRect()
       if (!r.width) continue
-      const dx = last.clientX - (r.left + r.width / 2)
-      const dy = last.clientY - (r.top + r.height / 2)
-      holder.style.setProperty('--lx', clamp(dx / LOOK_NEAR).toFixed(3))
-      holder.style.setProperty('--ly', clamp(dy / LOOK_NEAR).toFixed(3))
+      // The card's edges are the far ends of the look: far left, right, up and down inside the card.
+      const { lx, ly } = gaze(r, card.getBoundingClientRect(), last.clientX, last.clientY, LOOK_NEAR)
+      holder.style.setProperty('--lx', lx.toFixed(3))
+      holder.style.setProperty('--ly', ly.toFixed(3))
     }
   }
   const move = (event: PointerEvent) => {
