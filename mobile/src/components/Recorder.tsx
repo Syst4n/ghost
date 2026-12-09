@@ -63,7 +63,9 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   useEffect(() => onActive(phase !== 'idle'), [phase, onActive])
   // The message box makes room for the recorder in the same frame the recorder appears: told only after it drew,
   // the box first held the field and the recorder together and grew for a moment (9 Dec 2026).
-  const enter = (next: Phase) => { onActive(next !== 'idle'); setPhase(next) }
+  const phaseNow = useRef<Phase>('idle')
+  const enter = (next: Phase) => { phaseNow.current = next; onActive(next !== 'idle'); setPhase(next) }
+  useEffect(() => { phaseNow.current = phase }, [phase])
 
   const level = useSharedValue(0)
 
@@ -132,20 +134,69 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     else if (up || held.current) sendSoon()
   }
   useEffect(() => { if (paused && phase === 'recording') void finishRef.current('stop') }, [paused, phase])
-  const holdStart = () => {
-    if (phase !== 'idle') return
-    held.current = true
-    void start().catch((e: Error) => { held.current = false; Alert.alert('Could not record', e.message) })
-  }
-  // The finger lifted from a held mic. If the swipe took the touch over, the swipe's end decides instead.
-  const holdEnd = () => {
-    if (!held.current) return
-    setTimeout(() => { if (held.current && !swiping.current) void finishRef.current('send') }, 80)
-  }
   // Swipe left to cancel, swipe up to send, as on the web app. A gesture-handler pan that wins over the page swipe:
   // the old touch responder lost to it, so a swipe left changed page instead of cancelling (Owner, 8 Dec 2026).
   const page = usePageSwipe()
   const drag = useSharedValue(0)
+  // The mic itself, like ChatGPT's: it takes the finger the moment it lands (a gesture-handler pan that activates on touch,
+  // so the page swipe and the box can't steal the touch; the old Pressable missed some presses, 9 Dec 2026).
+  // A quick tap starts recording and the same button then sends; a hold records until you let go, and sliding left
+  // while holding cancels.
+  const holding = useSharedValue(0)
+  const pressed = useSharedValue(0)
+  const moved = useSharedValue({ x: 0, y: 0 })
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const startRecording = () => void start().catch((e: Error) => { held.current = false; holding.value = 0; Alert.alert('Could not record', e.message) })
+  const micDown = () => {
+    if (phaseNow.current !== 'idle') return
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null
+      held.current = true
+      holding.value = 1
+      startRecording()
+    }, HOLD_MS)
+  }
+  const micUp = (dx: number, dy: number, canceled: boolean) => {
+    if (holdTimer.current) {
+      // Let go before the hold: a tap.
+      clearTimeout(holdTimer.current)
+      holdTimer.current = null
+      if (!canceled && Math.hypot(dx, dy) < TAP_SLOP) startRecording()
+      return
+    }
+    if (held.current) {
+      held.current = false
+      holding.value = 0
+      void finishRef.current(dx < -CANCEL_AT ? 'cancel' : 'send')
+      return
+    }
+    if (phaseNow.current === 'recording' && !canceled && Math.hypot(dx, dy) < TAP_SLOP) void finishRef.current('send')
+  }
+  useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
+  const micPan = usePanGesture({
+    // Active a moment after the finger lands, without waiting for it to move (a still tap or hold counts too).
+    activateAfterLongPress: 1,
+    block: page ?? undefined,
+    onActivate: () => {
+      'worklet'
+      pressed.value = withTiming(1, { duration: 90 })
+      scheduleOnRN(micDown)
+    },
+    onUpdate: (e) => {
+      'worklet'
+      moved.value = { x: e.translationX, y: e.translationY }
+      if (holding.value) drag.value = Math.min(0, e.translationX)
+    },
+    onFinalize: (e) => {
+      'worklet'
+      pressed.value = withTiming(0, { duration: 160 })
+      drag.value = withTiming(0, { duration: 200, reduceMotion: ReduceMotion.System })
+      const { x, y } = moved.value
+      moved.value = { x: 0, y: 0 }
+      scheduleOnRN(micUp, x, y, e.canceled)
+    },
+  })
+  const micScale = useAnimatedStyle(() => ({ transform: [{ scale: 1 - pressed.value * 0.08 }] }))
   // Always on (only acting while recording), so a recording started by holding the mic gets the same finger's
   // slide: a gesture switched on mid-touch never saw it. The page swipe waits for it (block), and the main screen
   // also stops paging while a recording runs (the page still moved on the real phone, KHA-52).
@@ -155,15 +206,15 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     block: page ?? undefined,
     onActivate: () => {
       'worklet'
-      if (rec.value) scheduleOnRN(swipeStarted)
+      if (rec.value && !holding.value) scheduleOnRN(swipeStarted)
     },
     onUpdate: (e) => {
       'worklet'
-      if (rec.value) drag.value = Math.min(0, e.translationX)
+      if (rec.value && !holding.value) drag.value = Math.min(0, e.translationX)
     },
     onDeactivate: (e) => {
       'worklet'
-      if (!rec.value) return
+      if (!rec.value || holding.value) return
       const cancelled = e.translationX < -CANCEL_AT && Math.abs(e.translationX) > Math.abs(e.translationY)
       const up = e.translationY < -48 && Math.abs(e.translationY) > Math.abs(e.translationX)
       scheduleOnRN(swipeEnded, cancelled, up)
@@ -184,15 +235,15 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   // The mic turns into Send in the same place when recording starts, instead of leaving (Owner, 8 Dec 2026); the
   // stop button, "Swipe left to cancel", the waveform and the time open to its left.
   const main = (
-    <Pressable key="main" disabled={writing} hitSlop={idle ? 8 : 6}
-      onPress={idle ? () => void start().catch((e: Error) => Alert.alert('Could not record', e.message)) : () => { if (!held.current) void finish('send') }}
-      onLongPress={idle ? holdStart : undefined} delayLongPress={HOLD_MS} onPressOut={holdEnd}
-      style={({ pressed }) => [s.round, idle ? s.gap : { backgroundColor: composerFill(accent) }, writing && { opacity: 0.5 }, pressed && s.pressed]}
-      accessibilityRole="button" accessibilityLabel={idle ? 'Dictate' : 'Send recording'}>
-      {idle
-        ? <Icon name="mic" size={18} color={colors.composerIcon} />
-        : <Animated.View entering={FadeIn.duration(140).reduceMotion(ReduceMotion.System)}><Icon name="arrow.up" size={16} color={colors.onMedia} /></Animated.View>}
-    </Pressable>
+    <GestureDetector key="main" gesture={micPan}>
+      <Animated.View hitSlop={idle ? 8 : 6} onAccessibilityTap={() => (idle ? startRecording() : void finish('send'))}
+        style={[s.round, idle ? s.gap : { backgroundColor: composerFill(accent) }, writing && { opacity: 0.5 }, micScale]}
+        accessible accessibilityRole="button" accessibilityLabel={idle ? 'Dictate' : 'Send recording'}>
+        {idle
+          ? <Icon name="mic" size={18} color={colors.composerIcon} />
+          : <Animated.View entering={FadeIn.duration(140).reduceMotion(ReduceMotion.System)}><Icon name="arrow.up" size={16} color={colors.onMedia} /></Animated.View>}
+      </Animated.View>
+    </GestureDetector>
   )
   return (
     <GestureDetector gesture={pan}>
@@ -227,6 +278,8 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
 const appear = FadeIn.duration(160).reduceMotion(ReduceMotion.System)
 /** How far left a swipe goes before letting go cancels the recording. */
 const CANCEL_AT = 58
+/** A tap may wander this far (points) and still count as a tap. */
+const TAP_SLOP = 24
 /** Holding the mic this long records until you let go. */
 const HOLD_MS = 280
 
