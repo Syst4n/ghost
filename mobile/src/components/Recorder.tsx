@@ -34,6 +34,18 @@ function Bar({ i, level }: { i: number; level: SharedValue<number> }) {
   return <Animated.View style={[s.bar, style]} />
 }
 
+/** The time and the waveform's level. Only mounted while recording, and on its own, so the recorder's 10-a-second
+ *  updates redraw this one line instead of the whole message box (the mic felt jerky, 9 Dec 2026). */
+function Live({ recorder, level }: { recorder: ReturnType<typeof useAudioRecorder>; level: SharedValue<number> }) {
+  const s = useStyles()
+  const state = useAudioRecorderState(recorder, 100)
+  useEffect(() => {
+    const db = state.metering ?? -60
+    level.value = withTiming(Math.max(0, Math.min(1, (db + 50) / 50)), { duration: 120 })
+  }, [state.metering, level])
+  return <Text style={s.time}>{clock(state.durationMillis)}</Text>
+}
+
 export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, paused = false }: {
   onText: (text: string) => void; onSend: (text: string) => void; onActive: (on: boolean) => void; accent: string
   /** Changing it starts recording, as a tap on the mic would (the widget's Speak button). */
@@ -45,35 +57,38 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   const colors = useColors()
   const s = useStyles()
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true })
-  const state = useAudioRecorderState(recorder, 100)
   const [phase, setPhase] = useState<Phase>('idle')
   const live = useRef(true)
   useEffect(() => () => { live.current = false; onActive(false) }, [onActive])
   useEffect(() => onActive(phase !== 'idle'), [phase, onActive])
 
   const level = useSharedValue(0)
-  useEffect(() => {
-    const db = state.metering ?? -60
-    level.value = withTiming(Math.max(0, Math.min(1, (db + 50) / 50)), { duration: 100 })
-  }, [state.metering, level])
 
   // Held: started by holding the mic, sent when the finger lifts. `rec` lets the swipe's worklets know.
   const held = useRef(false)
   const rec = useSharedValue(0)
   const swiping = useRef(false)
   useEffect(() => { rec.value = phase === 'recording' ? 1 : 0 }, [phase, rec])
+  // The recording look comes at once, with the haptic; the microphone gets ready behind it (it took a moment, so
+  // the mic seemed to lag). Back to the mic if it can't record.
   const start = async () => {
-    const perm = await requestRecordingPermissionsAsync()
-    if (!perm.granted) {
-      Alert.alert('Microphone is off', 'Allow the microphone for Ghost Bot in the iPhone Settings app.')
-      return
-    }
-    hub.warmSpeech()
-    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
-    await recorder.prepareToRecordAsync()
-    recorder.record()
     haptic('light')
     setPhase('recording')
+    try {
+      const perm = await requestRecordingPermissionsAsync()
+      if (!perm.granted) {
+        setPhase('idle')
+        Alert.alert('Microphone is off', 'Allow the microphone for Ghost Bot in the iPhone Settings app.')
+        return
+      }
+      hub.warmSpeech()
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
+      await recorder.prepareToRecordAsync()
+      recorder.record()
+    } catch (e) {
+      setPhase('idle')
+      throw e
+    }
   }
   useEffect(() => {
     if (!startSignal || phase !== 'idle') return
@@ -180,23 +195,23 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     <GestureDetector gesture={pan}>
       <View style={idle ? s.idle : s.row}>
         {!idle && (
-          <Pressable onPress={() => void finish('stop')} disabled={writing} hitSlop={6}
+          <Animated.View entering={appear}><Pressable onPress={() => void finish('stop')} disabled={writing} hitSlop={6}
             style={({ pressed }) => [s.round, s.plain, pressed && s.pressed]} accessibilityLabel="Stop recording">
             {writing ? <ActivityIndicator size="small" color={colors.composerIcon} /> : <Icon name="stop.fill" size={13} color={colors.composerIcon} />}
-          </Pressable>
+          </Pressable></Animated.View>
         )}
         {!idle && (writing ? <Text style={s.transcribing}>Transcribing…</Text> : (
           <>
-            <Animated.View style={slide}>
+            <Animated.View style={slide} entering={appear}>
               <Pressable onPress={() => void finish('cancel')} hitSlop={6} style={s.cancelWrap} accessibilityLabel="Cancel recording">
                 <Icon name="chevron.left" size={11} color={colors.text2} />
                 <Text style={s.cancel}>Swipe left to cancel</Text>
               </Pressable>
             </Animated.View>
-            <View style={s.wave} pointerEvents="none">
+            <Animated.View style={s.wave} pointerEvents="none" entering={appear}>
               {Array.from({ length: BARS }, (_, i) => <Bar key={i} i={i} level={level} />)}
-            </View>
-            <Text style={s.time}>{clock(state.durationMillis)}</Text>
+            </Animated.View>
+            <Live recorder={recorder} level={level} />
           </>
         ))}
         {main}
@@ -205,6 +220,8 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   )
 }
 
+/** The recording controls fade in instead of popping in. */
+const appear = FadeIn.duration(160).reduceMotion(ReduceMotion.System)
 /** How far left a swipe goes before letting go cancels the recording. */
 const CANCEL_AT = 58
 /** Holding the mic this long records until you let go. */

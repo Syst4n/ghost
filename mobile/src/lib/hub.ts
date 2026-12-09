@@ -63,7 +63,16 @@ export class HubClient {
   demo: DemoBackend | null = null
   state: ConnState = 'connecting'
 
-  async start(): Promise<void> {
+  /** Resolves once the saved pairing is read, so an upload made while the app is still opening (a photo from the
+   *  Share Sheet on a cold start) waits for the PC's address instead of failing at once (KHA-50). */
+  private loaded: Promise<void> | null = null
+
+  start(): Promise<void> {
+    this.loaded = this.load()
+    return this.loaded
+  }
+
+  private async load(): Promise<void> {
     if (!this.watching) {
       this.watching = true
       AppState.addEventListener('change', (next) => {
@@ -285,6 +294,7 @@ export class HubClient {
 
   /** Send a picked photo or file (a local file:// uri) to the hub; the reply is what /api/chat/send takes. */
   async upload(profile: string, pick: { uri: string; name: string; mime: string }): Promise<Attachment> {
+    if (!this.base && this.loaded) await this.loaded
     if (Platform.OS === 'web' || this.demo) {
       const blob = await (await fetch(pick.uri)).blob()
       if (this.demo) return this.demo.upload(blob, pick.name) as Promise<Attachment>

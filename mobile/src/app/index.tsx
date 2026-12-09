@@ -4,7 +4,7 @@
  * and groups that fold. A bot's chat and Search open over the pages, with the dock still below them.
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -18,7 +18,6 @@ import { Glass } from '../components/Glass'
 import { rowPreview } from '@shared/lib/chat'
 import type { Bot } from '@shared/types'
 import { setMainOpener } from '../lib/mainScreen'
-import { resumeVisit, saveVisit } from '../lib/homeVisit'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Avatar } from '../components/Avatar'
@@ -379,15 +378,9 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
   const main = useGroove((st) => homeBot(st.bots))
   const name = useGroove((st) => st.userName)
   const conn = useGroove((st) => st.conn)
-  const [visit] = useState(resumeVisit)
-  const started = visit.started
-  const [history, setHistory] = useState(visit.history)
-  // Kept while the app is away, so a relaunch from the app switcher comes back to the same Home (KHA-54).
-  useEffect(() => {
-    saveVisit({ started, history })
-    const sub = AppState.addEventListener('change', (next) => { if (next !== 'active') saveVisit({ started, history }) })
-    return () => sub.remove()
-  }, [started, history])
+  // Each launch is a new visit: Home starts empty, and older messages come only when you pull down (9 Dec 2026).
+  const [started] = useState(() => Date.now() / 1000)
+  const [history, setHistory] = useState(false)
   // One greeting per visit: picked when the app opens, kept while it stays open.
   const [pick] = useState(Math.random)
   const greeting = useMemo(() => homeGreeting(name, new Date(), pick), [name, pick])
@@ -485,10 +478,11 @@ export default function Main() {
     return () => { openOver = null }
   })
   // Links (Share Sheet, Siri, widgets, notifications): the main bot's chat is Home, others open over the pages.
-  useEffect(() => setMainOpener((profile) => {
-    if (profile === main?.profile) go(0)
+  // Registered once the bots are known, so a share that started the app tells the main bot (Home) from the others.
+  useEffect(() => (main ? setMainOpener((profile) => {
+    if (profile === main.profile) go(0)
     else showLayer({ kind: 'chat', profile })
-  }))
+  }) : undefined))
   const layerPan = usePanGesture({
     enabled: !recording,
     // Only a drag back the way it came closes it; anything else is the chat's own.
