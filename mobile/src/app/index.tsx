@@ -434,6 +434,7 @@ export default function Main() {
   useEffect(() => startFlows(), [])
   const newTasks = useUnseenTasks()
   const main = useGroove((st) => homeBot(st.bots))
+  const recording = useGroove((st) => st.recording)
   const pos = useSharedValue(0)
   const start = useSharedValue(0)
   const land = (tab: Page) => {
@@ -481,6 +482,7 @@ export default function Main() {
     else showLayer({ kind: 'chat', profile })
   }))
   const layerPan = usePanGesture({
+    enabled: !recording,
     // Only a drag back the way it came closes it; anything else is the chat's own.
     activeOffsetX: side > 0 ? [-10000, 14] : [-14, 10000],
     failOffsetY: [-12, 12],
@@ -507,6 +509,7 @@ export default function Main() {
   }
   const searchFromLeft = () => { haptic('selection'); showLayer({ kind: 'search' }, -1) }
   const pager = usePanGesture({
+    enabled: !recording,
     activeOffsetX: [-14, 14],
     failOffsetY: [-12, 12],
     onActivate: () => { 'worklet'; start.value = pos.value; cancelAnimation(pos) },

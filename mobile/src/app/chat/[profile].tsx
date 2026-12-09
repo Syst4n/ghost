@@ -544,7 +544,7 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
             <GlassButton icon="xmark" label="Done" size={size.dock} onPress={closeFind} />
           </Animated.View>
         </KeyboardStickyView>
-      ) : <Composer bot={bot} onHeight={setComposerH} lift={lift} home={!!home} />}
+      ) : <Composer bot={bot} onHeight={setComposerH} lift={lift} home={!!home} paused={!homeActive} />}
 
       {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
       {/* Messages fade out under the buttons instead of staying readable behind them (KHA-57): solid under the status

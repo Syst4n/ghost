@@ -129,13 +129,17 @@ async function chooseFiles(): Promise<Pick[]> {
 }
 
 /** `lift`: room under the composer for the dock on Home; the keyboard still meets the composer itself. */
-export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; onHeight: (h: number) => void; lift?: number; home?: boolean }) {
+export function Composer({ bot, onHeight, lift = 0, home = false, paused = false }: { bot: Bot; onHeight: (h: number) => void; lift?: number; home?: boolean; paused?: boolean }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Pending[]>([])
   const [recording, setRecording] = useState(false)
+  useEffect(() => {
+    useGroove.setState({ recording })
+    return () => { if (recording) useGroove.setState({ recording: false }) }
+  }, [recording])
   const uploading = files.some((f) => !f.done && !f.failed)
   // The @-mention list: a popup of bots, routines and plugins above the box (Owner, 29 Nov 2026).
   const allBots = useGroove((s) => s.bots)
@@ -376,7 +380,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
     />
   )
   const micButton = (!uploading || recording) && (Recorder
-    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal}
+    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal} paused={paused}
         onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
