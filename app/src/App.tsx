@@ -4,12 +4,16 @@ import { openWhenListed, useGroove } from './lib/store'
 import { menuOwnsKey, startMacShell } from './lib/macShell'
 import { installServiceWorker, syncNotificationIcons } from './lib/notifications'
 import { Sidebar } from './components/Sidebar'
+import { PageRail } from './components/PageRail'
 import { ApprovalTray } from './components/ApprovalTray'
+import { ContextMenu } from './components/ContextMenu'
+import './styles/contextMenu.css'
 import { ChatView } from './components/ChatView'
 import { InfoPanel } from './components/InfoPanel'
 import { Dialog, NewBotDialog } from './components/NewBotDialog'
 import { SettingsModal, SettingsPage, SkillsPage } from './components/Pages'
 import { ConnectorsModal, ConnectorsPage } from './components/ConnectorsPage'
+import { TasksPage } from './components/TasksPage'
 import { SearchPalette } from './components/SearchPalette'
 import { PageViewer } from './components/FileCard'
 import { hub, isTauri, computerWord } from './lib/hub'
@@ -26,6 +30,7 @@ import { downloadFile, nameFromUrl } from './lib/files'
 import { isOpenPicker } from './lib/focusRing'
 
 const WorkflowCanvas = lazy(() => import('./components/WorkflowCanvas'))
+const WorkflowsPage = lazy(() => import('./components/workflows/WorkflowsPage'))
 
 function PairScreen({ rejected }: { rejected: boolean }) {
   const [value, setValue] = useState('')
@@ -133,10 +138,10 @@ function NoticeBanner() {
           exit={reduce ? { opacity: 0 } : { y: -20, opacity: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
-          <button className="notice-main" onClick={() => (dismiss(), void useGroove.getState().openBot(bot.profile))}>
+          <button className="notice-main" onClick={() => (dismiss(), openWhenListed(notice.chat ?? bot.profile))}>
             <Avatar bot={bot} size={38} rest />
             <span className="notice-text">
-              <span className="notice-name">{bot.name}</span>
+              <span className="notice-name">{notice.title ?? bot.name}</span>
               <span className="notice-body">{notice.text}</span>
             </span>
           </button>
@@ -440,6 +445,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <div className={`app view-${mobileView}${stagePage !== 'chat' ? ' on-page' : ''}${searchOpen ? ' search-open' : ''}`}>
         <div ref={surfaces} className="app-surfaces" inert={searchOpen || settingsSheet || connectorsCard || newBotOpen}>
+        {!phone && <PageRail />}
         <Sidebar />
         <div className="stage">
           {stagePage === 'chat' ? (
@@ -466,6 +472,10 @@ export function App() {
                   )}
                 </AnimatePresence>
               </div>
+            ) : stagePage === 'tasks' ? (
+              <TasksPage key="tasks" />
+            ) : stagePage === 'workflows' ? (
+              <Suspense fallback={<div role="status" className="empty-note">Opening Workflows…</div>}><WorkflowsPage /></Suspense>
             ) : stagePage === 'canvas' ? (
               <Suspense fallback={<div role="status" className="empty-note">Opening Canvas…</div>}><WorkflowCanvas /></Suspense>
             ) : stagePage === 'skills' ? (
@@ -506,6 +516,7 @@ export function App() {
         <Lightbox />
         <NoticeBanner />
         <ApprovalTray />
+        <ContextMenu />
         <Toast />
         <DemoBadge />
       </div>

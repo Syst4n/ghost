@@ -24,6 +24,13 @@ const FILTERS: { id: VaultFilter; label: string; kinds: VaultKind[] }[] = [
   { id: 'card', label: 'Payments', kinds: ['card'] },
   { id: 'more', label: 'More', kinds: ['contact'] },
 ]
+/** A login's site icon, or the kind's symbol when there is no icon or it can't load (blank squares before, KHA-62). */
+function SiteIcon({ origin, style, fallback }: { origin?: string; style: object; fallback: React.ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  if (!origin || failed) return <>{fallback}</>
+  return <Image source={{ uri: faviconUrl(origin) }} style={style} contentFit="contain" transition={120} onError={() => setFailed(true)} />
+}
+
 const faviconUrl = (origin: string) => hub.media(`/api/site-icon?origin=${encodeURIComponent(/^https?:\/\//i.test(origin) ? origin : `https://${origin}`)}`)
 
 export default function Vault() {
@@ -214,9 +221,8 @@ export default function Vault() {
                   <View key={item.key}>
                     <PressScale onPress={() => toggle(item.key)} style={s.row} accessibilityRole="button" accessibilityLabel={item.label} accessibilityState={{ expanded }}>
                       <View style={s.ico}>
-                        {item.kind === 'login' && item.origin
-                          ? <Image source={{ uri: faviconUrl(item.origin) }} style={s.favicon} contentFit="contain" transition={120} />
-                          : <Icon name={ICONS[item.kind] ?? 'lock'} size={16} color={colors.text2} />}
+                        <SiteIcon origin={item.kind === 'login' ? item.origin : undefined} style={s.favicon}
+                          fallback={<Icon name={ICONS[item.kind] ?? 'lock'} size={16} color={colors.text2} />} />
                       </View>
                       <View style={s.rowText}>
                         <Text style={s.rowName} numberOfLines={1}>{item.label}</Text>

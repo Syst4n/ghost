@@ -100,6 +100,16 @@ export function usageMeter(subscription?: Subscription): UsageMeter | null {
   return { windows, percent, tone: tone(percent ?? 0), plan, label: parts.join('. '), spend }
 }
 
+const SHORT_WINDOW = /session|5.?h|hour/i
+const LONG_WINDOW = /week|7.?d/i
+
+/** The split ring (Owner, 9 Dec 2026): the top half is the 5-hour window, the bottom half the weekly one. A half
+ *  whose window isn't known stays empty. Matched by label, because the order the plan reports them in varies. */
+export function meterHalves(meter: UsageMeter | null): { top?: MeterWindow; bottom?: MeterWindow } {
+  const windows = meter?.windows ?? []
+  return { top: windows.find((w) => SHORT_WINDOW.test(w.label)), bottom: windows.find((w) => LONG_WINDOW.test(w.label)) }
+}
+
 /** "in the last 7 days" / "today": the words for a range, the same in the meter and Usage and costs. */
 export const rangeWords = (days: number) => (days === 1 ? 'today' : `in the last ${days} days`)
 
@@ -139,7 +149,7 @@ export function modelBars(u: Usage): UsageBar[] {
   return u.models.slice(0, 12).map((m) => ({
     key: `${m.provider}|${m.model}`,
     label: m.name || m.model,
-    detail: [m.subscription ? `${providerName(m.provider)} subscription` : providerName(m.provider), `${tokens(m.input + m.output)} tokens`, m.bots.join(', ')].filter(Boolean).join(' · '),
+    detail: [m.subscription ? `${planWho(m.provider)} plan` : providerName(m.provider), `${tokens(m.input + m.output)} tokens`, m.bots.join(', ')].filter(Boolean).join(' · '),
     value: cost ? m.cost : m.input + m.output,
     display: cost ? (m.subscription && !m.cost ? 'Included' : `${m.estimated ? '~' : ''}${money(m.cost)}`) : tokens(m.input + m.output),
   }))
@@ -192,7 +202,9 @@ export function keyUsedText(c: Pick<KeyCheck, 'usage' | 'limit'>): string {
 }
 
 export function creditLine(c: KeyCheck | null): string {
-  if (!c || c.valid === false || c.usage == null) return ''
+  // A saved key OpenRouter refuses used to vanish from the screen; say so, so it can be added again (KHA-61).
+  if (c?.valid === false) return 'OpenRouter refused the saved key, so its spend can\'t be read. Add the key again in Settings > Models.'
+  if (!c || c.usage == null) return ''
   return `OpenRouter key: ${keyUsedText(c)}`
 }
 
@@ -202,7 +214,8 @@ export function usageNote(u: Usage, where: string): string {
   const from = u.billed?.source === 'openrouter'
     ? `OpenRouter money is OpenRouter's own count for your key, split by model, bot and day from each bot's records on ${where}.`
     : `From each bot's own records on ${where}; OpenRouter's bill can differ a little.`
-  return `${from} Days start at midnight your time. "~" marks an estimate; a ChatGPT subscription is included in its monthly price.`
+  const plan = u.models.some((m) => m.subscription) ? ` A ${planWho('openai-codex')} plan is included in its monthly price.` : ''
+  return `${from} Days start at midnight your time.${u.total.estimated ? ' "~" marks an estimate.' : ''}${plan}`
 }
 
 /** "resets in 3h" / "resets Tue 14:00" for a subscription window's reset time (epoch seconds), or ''. */
@@ -219,7 +232,10 @@ export function resetLabel(resetAt: number | null | undefined): string {
 }
 
 /** The plan heading, e.g. "ChatGPT Plus plan" when known, else "ChatGPT subscription". */
+/** The plan's maker in one word everywhere ("ChatGPT", not Codex or ChatGPT subscription in other places). */
+export const planWho = (provider: string) => (provider === 'openai-codex' ? 'ChatGPT' : providerName(provider))
+
 export function subscriptionTitle(s: Subscription): string {
-  const who = s.provider === 'openai-codex' ? 'ChatGPT' : providerName(s.provider ?? '')
+  const who = planWho(s.provider ?? '')
   return s.plan ? `${who} ${s.plan} plan` : `${who} subscription`
 }

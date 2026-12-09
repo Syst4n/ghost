@@ -43,14 +43,17 @@ export type HubMessage =
   | { type: 'preview'; profile: string; preview: string; lastActive: number }
   | ({ type: 'signin' } & SignInCard)
   | { type: 'roster' }
+  | { type: 'threads' }
   | { type: 'bot-edits' }
   | { type: 'code-update' | 'phone-update' }
   | { type: 'reaction'; profile: string; key: string; emoji: string; actor: string; on: boolean }
   | { type: 'deleted'; profile: string; key: string }
-  | { type: 'notify'; profile: string; title: string; body: string; kind: string; ts?: number | null }
+  | { type: 'notify'; profile: string; title: string; body: string; kind: string; ts?: number | null; thread?: string }
   | { type: 'chat-read'; profile: string; through: number }
   | { type: 'notify-prefs' }
   | { type: 'open-bot'; profile: string }
+  | { type: 'workflow.run'; run: unknown }
+  | { type: 'workflows.changed'; id: string }
   | { type: 'result'; id: number; result?: unknown; error?: RpcError }
 
 export interface RpcError {

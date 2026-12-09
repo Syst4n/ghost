@@ -72,7 +72,9 @@ export function PhoneAlerts() {
       </Card>
       <View style={{ marginHorizontal: 16, marginTop: 6 }}>
         <Text style={{ color: colors.text4, fontSize: 13, lineHeight: 18 }}>
-          {note || 'Alerts come while this app is closed. Tapping one opens the bot’s chat here. Anyone who knows the topic could read the alerts, so keep it private.'}
+          {note || (on
+            ? 'Alerts come while this app is closed. Tapping one opens the bot’s chat here. Keep the topic private.'
+            : 'Turn on to get alerts while this app is closed.')}
         </Text>
       </View>
     </>
