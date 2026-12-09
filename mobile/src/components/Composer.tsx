@@ -81,6 +81,24 @@ async function takePhoto(): Promise<Pick[]> {
 }
 
 /** A text saved as a Markdown file on the phone, ready to upload like a picked file. */
+/** A photo sent while the phone's way to the PC is still waking up (just back from the background, or opened from
+ *  the Share Sheet) failed at once, and Try Again then worked (9 Dec 2026): a failed connection tries again by
+ *  itself a couple of times first. Only connection failures: the PC's own answers (too big, bad file) show at once. */
+const UPLOAD_RETRIES = [1200, 3000]
+
+async function uploadWithRetry(profile: string, pick: Pick): Promise<Attachment> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await hub.upload(profile, pick)
+    } catch (e) {
+      const wait = UPLOAD_RETRIES[attempt]
+      const connection = (e as { rpc?: { code?: number } }).rpc?.code === 0 && !/too long/.test((e as Error).message)
+      if (!connection || wait === undefined) throw e
+      await new Promise((r) => setTimeout(r, wait))
+    }
+  }
+}
+
 async function textFile(text: string): Promise<Pick> {
   const name = pastedTextName(text)
   if (Platform.OS === 'web') return { uri: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), name, mime: 'text/markdown' }
@@ -175,7 +193,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
     for (const pick of picks) {
       const key = `${Date.now()}-${Math.random()}`
       setFiles((list) => [...list, { key, pick }])
-      hub.upload(bot.profile, pick)
+      uploadWithRetry(bot.profile, pick)
         .then((done) => setFiles((list) => list.map((f) => (f.key === key ? { ...f, done } : f))))
         .catch((e: Error) => setFiles((list) => list.map((f) => (f.key === key ? { ...f, failed: e.message } : f))))
     }

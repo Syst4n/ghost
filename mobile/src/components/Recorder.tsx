@@ -61,6 +61,9 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   const live = useRef(true)
   useEffect(() => () => { live.current = false; onActive(false) }, [onActive])
   useEffect(() => onActive(phase !== 'idle'), [phase, onActive])
+  // The message box makes room for the recorder in the same frame the recorder appears: told only after it drew,
+  // the box first held the field and the recorder together and grew for a moment (9 Dec 2026).
+  const enter = (next: Phase) => { onActive(next !== 'idle'); setPhase(next) }
 
   const level = useSharedValue(0)
 
@@ -73,11 +76,11 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   // the mic seemed to lag). Back to the mic if it can't record.
   const start = async () => {
     haptic('light')
-    setPhase('recording')
+    enter('recording')
     try {
       const perm = await requestRecordingPermissionsAsync()
       if (!perm.granted) {
-        setPhase('idle')
+        enter('idle')
         Alert.alert('Microphone is off', 'Allow the microphone for Ghost Bot in the iPhone Settings app.')
         return
       }
@@ -86,7 +89,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
       await recorder.prepareToRecordAsync()
       recorder.record()
     } catch (e) {
-      setPhase('idle')
+      enter('idle')
       throw e
     }
   }
@@ -101,7 +104,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     await recorder.stop().catch(() => undefined)
     await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined)
     const uri = recorder.uri
-    if (how === 'cancel' || !uri) { haptic('selection'); setPhase('idle'); return }
+    if (how === 'cancel' || !uri) { haptic('selection'); enter('idle'); return }
     setPhase('writing')
     try {
       const { text } = await hub.transcribe(uri)
@@ -114,7 +117,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     } catch (e) {
       Alert.alert('Could not write it out', (e as Error).message)
     } finally {
-      if (live.current) setPhase('idle')
+      if (live.current) enter('idle')
     }
   }
   const finishRef = useRef(finish)
