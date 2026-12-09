@@ -641,6 +641,47 @@ SHARE_NOTE = ("[Groove sharing: To give the user a file, save it on this compute
               "with a file path or link, repeat it in your reply so the user can open it.]")
 
 
+# Owner, 9 Dec 2026: questions written into a reply go unseen; asked with the clarify tool they become a card in the
+# app (lettered choices, several picks, "Something else") and on the Mac's island at the top of the screen.
+ASK_NOTE = ("[Groove questions: When you need an answer or a choice from the user before you can go on, ask with the "
+            "clarify tool, not in your reply text: put all independent questions in one call, give choices whenever the "
+            "answer is one of a few options (recommended first), set multi_select when several can apply, and leave "
+            "choices out only for open answers like dates or budgets. Write each choice as a short name, a new line, "
+            "then a few words on what it means or costs (like \"Old Town walk\\nTwo hours, free, starts at the "
+            "cathedral\"). Then wait for the answers. Don't end a reply with questions the user has to spot in the "
+            "text.]")
+ASK_MIN_WORDS = 4
+
+# Owner, 9 Dec 2026, comparing with OpenBot: answers should lead with a bold summary, cite sources as links, and
+# leave out file paths and failed self-checks (the app shows pages and files as cards and the steps on their own).
+ANSWER_NOTE = ("[Groove answers: Start your final reply with one bold line that sums it up. After a fact you found "
+               "online, link the page you read, written as the site's name, like ([liveriga.com](https://...)). Never "
+               "write cite or turn markers, never paste file paths, and don't mention checks that failed unless the "
+               "user has to act. Don't narrate your steps in the reply: the app already shows them.]")
+
+
+def team_note(profile: str, text: str, bots: list[dict]) -> str:
+    """KHA-75: a thread has no Hermes roster in its prompt, so a bot guessed "connor" and the first hand-off failed.
+    When the request names a teammate, give the exact message_agent target for each one named."""
+    lowered = text.lower()
+    named = []
+    for b in bots:
+        slug, name = str(b.get("profile") or ""), str(b.get("name") or "")
+        if not slug or slug == profile:
+            continue
+        words = {w for w in (name.lower(), name.lower().split(" ")[0], slug.lower(), slug.lower().split("-")[0]) if len(w) > 2}
+        if any(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", lowered) for w in words):
+            named.append(f"{name or slug} = {HANDLES.get(slug, slug)}")
+    if not named:
+        return ""
+    return ("[Groove team: message_agent targets for the teammates named here: " + "; ".join(named) +
+            ". Several at once: one call with the targets comma-separated. Their answers wake you one by one: reply "
+            "[SILENT] until the last one is in, then give Owner one answer that covers them all.]")
+
+
+HANDLES = {"default": "hermes"}
+
+
 MEMORY_REQUEST = re.compile(r"^(?:please\s+)?(?:remember\b|save\b[^\n]{0,40}\bmemory\b)", re.I)
 
 
@@ -663,6 +704,9 @@ def turn_notes(profile: str, text: str, bots: list[dict], skills: list[dict], co
         notes.append(BROWSER_NOTE)
     if SHARE.search(text):
         notes.append(SHARE_NOTE)
+    if len(text.split()) >= ASK_MIN_WORDS:
+        notes.append(ASK_NOTE)
+        notes.append(ANSWER_NOTE)
     if conf.get("setup") == "read-only" and (MEMORY_REQUEST.match(text.strip()) or EDIT_BOT.search(text)):
         notes.append(READONLY_NOTE)
     return notes, files
