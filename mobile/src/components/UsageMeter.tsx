@@ -1,7 +1,5 @@
-/** The ChatGPT plan meter at the top of Home: a glass capsule with one slim bar per allowance window (Session,
- *  Weekly) and the fullest one's percent (smaller since 8 Dec 2026), then the paid API dollars of the last 7 days,
- *  the same number as Usage and costs' 7 days.
- *  Opens Usage and costs. Hidden when neither is known.
+/** The ChatGPT plan meter at the top of the Bots page: a small glass capsule with one slim bar per allowance window
+ *  (Session, Weekly), nothing else. Opens Usage and costs. Hidden while the plan's use isn't known.
  *  Same logic as the PC's sidebar meter (@shared/lib/usage usageMeter). */
 import { useEffect, useState } from 'react'
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
@@ -42,41 +40,29 @@ export function UsageMeter() {
   const meter = usageMeter(live ? subscription : undefined)
   if (!meter) return null
   const fill = (tone: UsageTone) => (tone === 'full' ? colors.danger : tone === 'high' ? colors.warn : colors.text)
+  // Only the bars (khalil, 9 Dec 2026: "only the lines, not the spending and percentages; keep it simple").
+  // The numbers are one tap away in Usage and costs.
+  if (meter.percent === null) return null
   return (
     <Pressable onPress={() => { haptic('selection'); router.push('/usage') }} accessibilityRole="button"
-      accessibilityLabel={`Usage and costs. ${meter.label}`} hitSlop={4}
+      accessibilityLabel={`Usage and costs. ${meter.label}`} hitSlop={8}
       style={({ pressed }) => pressed && { transform: [{ scale: 0.96 }] }}>
       <Glass interactive style={s.capsule}>
-        {meter.percent !== null && (
-          <View style={s.plan}>
-            <View style={s.bars}>
-              {meter.windows.map((w) => (
-                <View key={w.label} style={[s.track, { backgroundColor: colors.text2 + '38' }]}>
-                  <View style={[s.fill, { width: `${Math.max(w.percent, 4)}%`, backgroundColor: fill(w.tone) }]} />
-                </View>
-              ))}
+        <View style={s.bars}>
+          {meter.windows.map((w) => (
+            <View key={w.label} style={[s.track, { backgroundColor: colors.text2 + '38' }]}>
+              <View style={[s.fill, { width: `${Math.max(w.percent, 4)}%`, backgroundColor: fill(w.tone) }]} />
             </View>
-            <Text style={[s.num, { color: meter.tone === 'ok' ? colors.text2 : fill(meter.tone) }]}>{meter.percent}%</Text>
-          </View>
-        )}
-        {meter.percent !== null && meter.spend && <View style={[s.divider, { backgroundColor: colors.text2 + '48' }]} />}
-        {meter.spend && <Text style={[s.spend, { color: colors.text }]}>{meter.spend.display}</Text>}
+          ))}
+        </View>
       </Glass>
     </Pressable>
   )
 }
 
 const useStyles = themedStyles(() => StyleSheet.create({
-  capsule: {
-    height: size.button, borderRadius: size.button / 2, paddingLeft: 14, paddingRight: 16,
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-  },
-  // The plan part is smaller since 8 Dec 2026, with this week's API dollars beside it.
-  plan: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  bars: { width: 26, gap: 3 },
-  track: { height: 3, borderRadius: 1.5, overflow: 'hidden' },
-  fill: { height: 3, borderRadius: 1.5 },
-  num: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  divider: { width: StyleSheet.hairlineWidth * 2, height: 16, borderRadius: 1 },
-  spend: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  capsule: { height: size.inner, borderRadius: size.inner / 2, paddingHorizontal: 14, justifyContent: 'center' },
+  bars: { width: 44, gap: 4 },
+  track: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  fill: { height: 4, borderRadius: 2 },
 }))
