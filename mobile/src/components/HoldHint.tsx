@@ -4,7 +4,8 @@
  * red when the finger leaves the box upward, and it all sinks away when the finger lifts.
  */
 import { useEffect, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet } from 'react-native'
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import Animated, { Easing, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { useColors } from '../theme'
 
@@ -14,7 +15,11 @@ const IN = { duration: 260, easing: Easing.out(Easing.cubic), reduceMotion: Redu
 const OUT = { duration: 180, easing: Easing.in(Easing.quad), reduceMotion: ReduceMotion.System }
 const SWAP = { duration: 160 }
 
-export function HoldHint({ hint, bottom }: { hint: HoldHintState; bottom: number }) {
+/** Height of the glow above the middle of the box. */
+const GLOW = 330
+
+/** `center`: how far the middle of the message box is from the bottom of the dock; `half`: half the box's height. */
+export function HoldHint({ hint, center, half }: { hint: HoldHintState; center: number; half: number }) {
   const colors = useColors()
   // The last words stay while it sinks away.
   const [words, setWords] = useState<'send' | 'cancel'>('send')
@@ -34,20 +39,27 @@ export function HoldHint({ hint, bottom }: { hint: HoldHintState; bottom: number
     color: interpolateColor(cancel.value, [0, 1], [colors.text2, colors.dangerText]),
     transform: [{ translateY: (1 - shown.value) * 10 }],
   }))
+  // A glow that is darkest at the box and fades out in every direction, so the chat dims behind it rather than
+  // being covered by a shape (the solid cloud looked cheap, 9 Dec 2026).
   return (
-    <Animated.View pointerEvents="none" style={[s.wrap, { bottom }, cloud]}>
-      <View style={[s.cloud, { backgroundColor: colors.hintCloud, shadowColor: colors.hintCloud }]} />
-      <Animated.Text style={[s.text, text]}>{words === 'cancel' ? 'Release to cancel' : 'Release to send'}</Animated.Text>
+    <Animated.View pointerEvents="none" style={[s.wrap, { bottom: center, height: GLOW }, cloud]}>
+      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
+        <Defs>
+          <RadialGradient id="holdGlow" cx="50%" cy="100%" rx="72%" ry="100%" fx="50%" fy="100%">
+            <Stop offset="0" stopColor={colors.hintCloud} stopOpacity={0.96} />
+            <Stop offset="0.45" stopColor={colors.hintCloud} stopOpacity={0.9} />
+            <Stop offset="0.75" stopColor={colors.hintCloud} stopOpacity={0.55} />
+            <Stop offset="1" stopColor={colors.hintCloud} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#holdGlow)" />
+      </Svg>
+      <Animated.Text style={[s.text, { bottom: half + 36 }, text]}>{words === 'cancel' ? 'Release to cancel' : 'Release to send'}</Animated.Text>
     </Animated.View>
   )
 }
 
 const s = StyleSheet.create({
-  wrap: { position: 'absolute', left: 0, right: 0, height: 190, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 30 },
-  // Soft edges: a wide shadow of its own colour blurs the shape into the background.
-  cloud: {
-    position: 'absolute', left: 14, right: 14, top: 36, bottom: -70, borderRadius: 120,
-    shadowOpacity: 1, shadowRadius: 36, shadowOffset: { width: 0, height: 0 },
-  },
-  text: { fontSize: 17, fontWeight: '400' },
+  wrap: { position: 'absolute', left: -40, right: -40, alignItems: 'center' },
+  text: { position: 'absolute', fontSize: 17, fontWeight: '400', letterSpacing: -0.2 },
 })
