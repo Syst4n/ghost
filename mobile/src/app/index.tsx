@@ -26,6 +26,7 @@ import { GroupMenu } from '../components/GroupMenu'
 import { GlassButton } from '../components/GlassButton'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
+import { useDayTick } from '../lib/dayTick'
 import { Icon } from '../components/Icon'
 import { PressScale } from '../components/Motion'
 import { BAR_H, DOCK_GAP, DockBackdrop, TabBar, dockPad, dockTop } from '../components/TabBar'
@@ -77,6 +78,7 @@ let openRow: { current: { close: () => void } } | null = null
 function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }: {
   unread: boolean; pinned: boolean; onMark: () => void; onPin: () => void; onHide: () => void; onDrag: () => void; children: React.ReactNode
 }) {
+  useDayTick()
   const s = useStyles()
   const x = useSharedValue(0)
   const start = useSharedValue(0)
@@ -186,6 +188,7 @@ function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }
 
 // A row draws again only when its own bot, chat or unread mark changes, not whenever the list around it does.
 const Row = memo(function Row({ bot }: { bot: Bot }) {
+  useDayTick()
   const s = useStyles()
   const unread = useGroove((s) => s.unread[bot.profile])
   const chat = useGroove((s) => s.chats[bot.profile])
@@ -421,7 +424,7 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
 }
 
 /** What is open over the pages: a bot's chat (from Bots or Search) or Search itself. */
-type Layer = { kind: 'chat'; profile: string } | { kind: 'search' }
+type Layer = { kind: 'chat'; profile: string; find?: string } | { kind: 'search' }
 
 export default function Main() {
   const colors = useColors()
@@ -567,8 +570,8 @@ export default function Main() {
           <GestureDetector gesture={layerPan}>
             <Animated.View style={[StyleSheet.absoluteFill, s.layer, layerStyle]}>
               {layer.kind === 'chat'
-                ? <ChatView key={layer.profile} profile={layer.profile} dock={{ lift, onBack: closeLayer }} />
-                : <SearchPage active focusKey={focusSearch} onOpen={(profile) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile }) }} onClose={closeLayer} />}
+                ? <ChatView key={layer.profile} profile={layer.profile} find={layer.find} dock={{ lift, onBack: closeLayer }} />
+                : <SearchPage active focusKey={focusSearch} onOpen={(profile, find) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile, find }) }} onClose={closeLayer} />}
             </Animated.View>
           </GestureDetector>
         </PageSwipe.Provider>

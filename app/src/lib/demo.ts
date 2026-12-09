@@ -324,10 +324,16 @@ export class DemoBackend {
         }
         const days = q.get('summary') === 'subscription' ? 7 : Number(q.get('days') ?? 30)  // the meter: 7 days
         const { since, daily, cost } = range(days)
+        const allTokens = daily.reduce((n, d) => n + d.tokens, 0)
+        // Every split comes from the same days, so models, bots and the headline add up for any range (KHA-61).
+        const part = (share: number) => Math.round(cost * share * 100) / 100
+        const toks = (share: number) => Math.round(allTokens * share)
+        const io = (share: number) => ({ input: Math.round(toks(share) * 0.88), output: toks(share) - Math.round(toks(share) * 0.88) })
+        const chats = Math.max(1, Math.round(days * 1.5))
         const models = [
-          { model: 'moonshotai/kimi-k3', name: 'Kimi K3', provider: 'openrouter', cost: Math.round(cost * 60) / 100, input: 2.1e6, output: 3.2e5, sessions: days, bots: ['Pace'], estimated: false, subscription: false },
-          { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: Math.round(cost * 40) / 100, input: 1.4e6, output: 2.1e5, sessions: days, bots: ['Atlas', 'Sage'], estimated: false, subscription: false },
-          { model: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex', cost: 0, input: 3.3e6, output: 4e5, sessions: days, bots: ['Ghost'], estimated: false, subscription: true },
+          { model: 'moonshotai/kimi-k3', name: 'Kimi K3', provider: 'openrouter', cost: part(0.6), ...io(0.4), sessions: Math.round(chats * 0.4), bots: ['Maestro', 'Atlas'], estimated: false, subscription: false },
+          { model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', provider: 'openrouter', cost: Math.round((cost - part(0.6)) * 100) / 100, ...io(0.25), sessions: Math.round(chats * 0.3), bots: ['Sage'], estimated: false, subscription: false },
+          { model: 'gpt-5.5', name: 'GPT-5.5', provider: 'openai-codex', cost: 0, ...io(0.35), sessions: chats - Math.round(chats * 0.4) - Math.round(chats * 0.3), bots: ['Echo'], estimated: false, subscription: true },
         ]
         if (q.get('summary') === 'subscription') {
           return { ...subscription, spend: { days, cost, estimated: false, top: models.filter((m) => m.cost > 0).map((m) => ({ name: m.name, cost: m.cost })) } }
@@ -335,12 +341,13 @@ export class DemoBackend {
         const keyUsed = Math.round((range(90).cost + 0.4) * 100) / 100  // the key is a little older than 90 days
         return {
           days, since, daily, billed: { source: 'openrouter', exact: true },
-          total: { cost, tokens: daily.reduce((n, d) => n + d.tokens, 0), sessions: days * 3, estimated: false },
+          total: { cost, tokens: allTokens, sessions: chats, estimated: false },
           models,
           bots: [
-            { profile: 'pace', name: 'Pace', cost: Math.round(cost * 60) / 100, tokens: 2.4e6, sessions: days },
-            { profile: 'lyrics', name: 'Lyrics', cost: Math.round(cost * 30) / 100, tokens: 1.2e6, sessions: days },
-            { profile: 'sage', name: 'Sage', cost: Math.round(cost * 10) / 100, tokens: 4e5, sessions: days },
+            { profile: 'maestro', name: 'Maestro', cost: part(0.4), tokens: toks(0.25), sessions: Math.round(chats * 0.25) },
+            { profile: 'atlas', name: 'Atlas', cost: Math.round((part(0.6) - part(0.4)) * 100) / 100, tokens: toks(0.4) - toks(0.25), sessions: Math.round(chats * 0.4) - Math.round(chats * 0.25) },
+            { profile: 'sage', name: 'Sage', cost: models[1]!.cost, tokens: toks(0.25), sessions: Math.round(chats * 0.3) },
+            { profile: 'echo', name: 'Echo', cost: 0, tokens: allTokens - toks(0.4) - toks(0.25), sessions: models[2]!.sessions },
           ],
           openrouter: { valid: true, usage: keyUsed, limit: 50, remaining: Math.round((50 - keyUsed) * 100) / 100 },
           subscription,

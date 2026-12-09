@@ -3,9 +3,10 @@
  * Event shapes are the ones Hermes' canonical gateway sends (message.start / message.delta /
  * tool.start / tool.complete / message.complete / approval.request / clarify.request ...).
  */
+import { withoutCiteTokens } from './citations'
 import type { HermesEvent } from './hub'
 import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem, RelayDelivery, ReplyRef, ToolItem, UserItem } from '../types'
-import { baseName, fileKind, mimeOf, uploadRef } from './files'
+import { baseName, fileKind, mimeOf, uploadRef, withoutFileLines } from './files'
 import { standaloneLink } from './links'
 import { approvalStep } from './approvals'
 
@@ -162,6 +163,11 @@ function relaySender(row: any): string | null {
 const RELAY_IN = /^Message from\s+(?:\S+\s+)?([^\n(]+?)\s*\(@([\w.-]+)\):\s*/s
 
 const handle = (h: string) => (h === 'hermes' ? 'default' : h)
+/** The bots one message_agent call went to: Hermes takes up to 8 comma-separated targets in one call. */
+export const targetsOf = (raw: unknown): string[] =>
+  [...new Set(String(raw ?? '').split(',').map((t) => handle(t.trim().replace(/^@/, ''))).filter(Boolean))]
+type FanEntry = { to?: string; delivery_id?: string; process_id?: string; error?: string; status?: string }
+const fanOut = (data: any): FanEntry[] => (Array.isArray(data?.fan_out) ? data.fan_out : [])
 const privateRelay = (text: string) =>
   /\b(?:don't|don’t|do not|never)\s+(?:message|notify|tell|contact|reply to)\s+(?:Owner|the user)\b/i.test(text)
 
@@ -170,9 +176,14 @@ function rememberDelivery(deliveries: ChatState['deliveries'], call: ToolItem | 
   const deliveryId = typeof parsed?.delivery_id === 'string' ? parsed.delivery_id : ''
   const processId = typeof parsed?.process_id === 'string' ? parsed.process_id : ''
   const args = call?.kind === 'tool' ? call.args : undefined
-  const target = handle(String(parsed?.to || args?.target || '').replace(/^@/, ''))
+  const secret = privateRelay(String(args?.message ?? ''))
+  for (const entry of fanOut(parsed)) {
+    const to = targetsOf(entry.to)[0]
+    if (to && typeof entry.delivery_id === 'string' && !entry.error) deliveries[`id:${entry.delivery_id}`] = { id: entry.delivery_id, target: to, private: secret }
+  }
+  const target = targetsOf(parsed?.to || args?.target)[0]
   if (!target || (!deliveryId && !processId)) return
-  const delivery = { id: deliveryId || processId, target, private: privateRelay(String(args?.message ?? '')) }
+  const delivery = { id: deliveryId || processId, target, private: secret }
   if (deliveryId) deliveries[`id:${deliveryId}`] = delivery
   if (processId) deliveries[`proc:${processId}`] = delivery
 }
@@ -185,6 +196,17 @@ function addRelayCompletion(items: Item[], deliveries: ChatState['deliveries'], 
     if (!line.trimStart().startsWith('{')) continue
     const parsed = parseJson(line.trim())
     if (!parsed) continue
+    // One message_agent call to several bots ends with every bot's reply in one report (KHA-76).
+    if (Array.isArray(parsed.replies)) {
+      for (const r of parsed.replies) {
+        const delivery = typeof r?.delivery_id === 'string' ? deliveries[`id:${r.delivery_id}`] : undefined
+        if (!delivery) continue
+        const reply = typeof r.reply === 'string' ? r.reply.trim() : ''
+        if (reply && !isSilent(reply)) addRelayAnswer(items, delivery, reply, ts, live)
+        else if (r.error || ['failed', 'cancelled', 'settled'].includes(r.status)) addRelayFailure(items, delivery, ts)
+      }
+      return true
+    }
     const delivery = typeof parsed.delivery_id === 'string'
       ? deliveries[`id:${parsed.delivery_id}`]
       : deliveries[`proc:${processId}`]
@@ -202,6 +224,44 @@ function addRelayCompletion(items: Item[], deliveries: ChatState['deliveries'], 
     addRelayFailure(items, delivery, ts)
   }
   return true
+}
+
+const WORKFLOW_REPORT = /\[\[ghost-workflow (\{.*?\})\]\]/
+const WORKFLOW_WORDS: Record<string, string> = { done: 'Ran', failed: 'Workflow failed:', declined: 'Workflow stopped:', stopped: 'Workflow stopped:' }
+
+/** A workflow's report to its lead bot (KHA-70): drawn like the lead ran it with its team, with a "Messaged" and a
+ *  "Message from" line for each teammate step, then the bot's own words. False for a step the lead did itself. */
+function addWorkflowReport(items: Item[], text: string, ts?: number): boolean {
+  const meta = parseJson(WORKFLOW_REPORT.exec(text)?.[1] ?? '')
+  if (!meta) return false
+  const steps: { bot?: string; state?: string; id?: string; reply?: string }[] = Array.isArray(meta.steps) ? meta.steps : []
+  const name = typeof meta.name === 'string' ? meta.name : 'workflow'
+  items.push({ id: uid('n'), kind: 'meta', variant: 'notice', workflowRun: typeof meta.run === 'string' ? meta.run : undefined, text: `${WORKFLOW_WORDS[meta.state] ?? 'Ran'} workflow \u201c${name}\u201d`.slice(0, 120), ts })
+  for (const step of steps) {
+    if (!step.bot) continue
+    const bot = handle(step.bot)
+    items.push({ id: uid('m'), kind: 'meta', variant: 'messaged', bots: [bot], ts })
+    const delivery = { id: step.id || uid('wf'), target: bot, private: true }
+    if (step.state === 'done' && step.reply) addRelayAnswer(items, delivery, step.reply, ts)
+    else if (step.state === 'failed') addRelayFailure(items, delivery, ts)
+  }
+  return true
+}
+
+/** A workflow the bot leads, while it runs: the same lines its report draws, as each teammate step starts and ends,
+ *  and nothing of the steps' answers (Owner, 9 Dec 2026: "as it's happening … only the final one"). */
+export function workflowLiveItems(run: { id: string; name: string; lead?: string; only?: string; started: number;
+  steps: Record<string, { state: string; bot?: string; started?: number }> }): Item[] {
+  const lead = run.lead || 'default'
+  const out: Item[] = [{ id: `wfl-${run.id}`, kind: 'meta', variant: 'notice', text: `Running workflow \u201c${run.name}\u201d`.slice(0, 120), ts: run.started }]
+  const steps = Object.entries(run.steps).sort(([, a], [, b]) => (a.started ?? 0) - (b.started ?? 0))
+  for (const [node, step] of steps) {
+    if (!step.bot || step.bot === lead) continue
+    const bot = handle(step.bot)
+    out.push({ id: `wfl-${run.id}-${node}-to`, kind: 'meta', variant: 'messaged', bots: [bot], ts: step.started })
+    if (step.state === 'done') out.push({ id: `wfl-${run.id}-${node}-from`, kind: 'meta', variant: 'message-from', bots: [bot], relay: 'answer', ts: step.started })
+  }
+  return out
 }
 
 function addRelayAnswer(items: Item[], delivery: RelayDelivery, reply: string, ts?: number, live = false) {
@@ -223,8 +283,14 @@ export function itemsFromHistory(messages: any[]): Item[] {
   const tools = new Map<string, ToolItem | ComputerItem>()
   const deliveries: ChatState['deliveries'] = {}
   let lastTs = 0
+  let workflowStep = false
   for (const row of messages ?? []) {
     const text = textOf(row)
+    // A workflow step the lead bot did itself: the run's report says what came of it, so the step stays out of the chat.
+    if (workflowStep) {
+      if (row.role !== 'user') continue
+      workflowStep = false
+    }
     if (row.display_kind === 'hidden' || (row.role === 'assistant' && !row.display_kind && isSilent(text) && !row.tool_calls?.length)) continue
     const ts = typeof row.timestamp === 'number' ? row.timestamp : undefined
     if (ts && ts - lastTs > TIME_GAP_S) items.push({ id: uid('t'), kind: 'meta', variant: 'time', text: timeLabel(ts), ts })
@@ -262,6 +328,10 @@ export function itemsFromHistory(messages: any[]): Item[] {
       const inbound = RELAY_IN.exec(text)
       if (inbound) {
         const from = handle(inbound[2]!)
+        if (from === 'workflow') {
+          workflowStep = !addWorkflowReport(items, text, ts)
+          continue
+        }
         items.push({ id: uid('m'), kind: 'meta', variant: 'message-from', bots: [from] })
         // A task from an outside agent (Claude, Codex) ends with the hub's note to the bot; people don't need to read it.
         const said = text.slice(inbound[0].length).replace(/\s*\[Groove bridge: [\s\S]*\]\s*$/, '')
@@ -439,8 +509,7 @@ function pushToolStart(items: Item[], tools: Map<string, ToolItem | ComputerItem
     return tool
   }
   if (name === 'message_agent') {
-    const target = handle(String(args?.target ?? '').replace(/^@/, ''))
-    const meta: MetaItem = { id: uid('m'), kind: 'meta', variant: 'messaged', bots: target ? [target] : [], text: typeof args?.message === 'string' ? args.message : undefined, ts }
+    const meta: MetaItem = { id: uid('m'), kind: 'meta', variant: 'messaged', bots: targetsOf(args?.target), text: typeof args?.message === 'string' ? args.message : undefined, ts }
     items.push(meta, tool)
     tools.set(callId, tool)
     return tool
@@ -470,8 +539,9 @@ function finishTool(items: Item[], tool: ToolItem | ComputerItem, result: unknow
   }
   if (tool.name === 'message_agent') {
     const data = parseJson(resultText)
+    if (fanOut(data).length) return finishFanOut(items, tool, fanOut(data), isError)
     const id = typeof data?.delivery_id === 'string' ? data.delivery_id : tool.callId
-    const target = handle(String(data?.to || tool.args?.target || '').replace(/^@/, ''))
+    const target = targetsOf(data?.to || tool.args?.target)[0]
     const reply = typeof data?.reply === 'string' ? data.reply.trim() : ''
     if (!target) return
     const delivery = { id, target, private: privateRelay(String(tool.args?.message ?? '')) }
@@ -479,11 +549,35 @@ function finishTool(items: Item[], tool: ToolItem | ComputerItem, result: unknow
       const i = items.indexOf(tool)
       const preceding = items[i - 1]
       if (preceding?.kind === 'meta' && preceding.variant === 'messaged') items.splice(i - 1, 1)
-      addRelayFailure(items, delivery, tool.ts)
+      // A name that isn't a teammate ("connor"): Hermes hands the bot the roster and it sends again, so nothing
+      // failed for Owner (KHA-76). The failed step stays in the steps list.
+      if (data?.reason !== 'unknown') addRelayFailure(items, delivery, tool.ts)
     } else if (reply && !isSilent(reply)) {
       addRelayAnswer(items, delivery, reply, tool.ts)
     }
   }
+}
+
+/** One message_agent call to several bots: a bot whose delivery failed leaves the "Messaged" line and gets the
+ *  failure line of its own; the others wait for the one combined answer. */
+function finishFanOut(items: Item[], tool: ToolItem | ComputerItem, entries: FanEntry[], isError: boolean) {
+  const at = items.indexOf(tool) - 1
+  const meta = items[at]?.kind === 'meta' && (items[at] as MetaItem).variant === 'messaged' ? items[at] as MetaItem : undefined
+  const secret = privateRelay(String(tool.kind === 'tool' ? tool.args?.message ?? '' : ''))
+  const failed = entries.filter((e) => isError || e.error || e.status === 'failed')
+    .map((e) => ({ to: targetsOf(e.to)[0], id: e.delivery_id })).filter((e) => e.to)
+  if (!failed.length) return
+  if (meta) {
+    const bots = (meta.bots ?? []).filter((b) => !failed.some((f) => f.to === b))
+    if (bots.length) items[at] = { ...meta, bots }
+    else items.splice(at, 1)
+  }
+  for (const f of failed) addRelayFailure(items, { id: String(f.id ?? `${tool.callId}:${f.to}`), target: f.to, private: secret }, tool.ts)
+}
+
+/** "Connor", "Connor and Charles", "Connor, Charles and Ghost". */
+export function joinNames(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
 /** A short present-tense line for what a tool call is doing, for the live status. */
@@ -492,8 +586,8 @@ const SUMMARIZING = 'Summarizing the older chat first (can take a few minutes)'
 export function activityFor(name: string, args: any, botName?: (profile: string) => string): string {
   const n = name.toLowerCase()
   if (n === 'message_agent') {
-    const target = handle(String(args?.target ?? '').replace(/^@/, ''))
-    return target ? `Messaging ${botName?.(target) ?? target}` : 'Messaging a teammate'
+    const names = targetsOf(args?.target).map((t) => botName?.(t) ?? t)
+    return names.length ? `Messaging ${joinNames(names)}` : 'Messaging a teammate'
   }
   // Say which page or search, so a long browsing run reads as steps, not one line repeated.
   const query = typeof args?.query === 'string' ? args.query.trim() : ''
@@ -514,11 +608,14 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
   if (/memory|recall|remember/.test(n)) return /save|write|add|store/.test(n) ? 'Saving to memory' : 'Checking memory'
   if (/session_search|history/.test(n)) return 'Looking through past chats'
   if (/cron|routine|schedule/.test(n)) return 'Setting up a routine'
-  if (/skill/.test(n)) return 'Using a skill'
-  if (/terminal|shell|exec|command|process/.test(n)) return 'Running a command'
+  if (/skill/.test(n)) return typeof args?.name === 'string' && args.name ? `Using the ${args.name.replace(/[-_]/g, ' ').slice(0, 40)} skill` : 'Using a skill'
+  // Name the program or file, so a run of steps says what each one did ("Running python3", "Writing riga.page.tsx").
+  const file = String(args?.path ?? args?.file_path ?? args?.filename ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? ''
+  const program = typeof args?.command === 'string' ? args.command.trim().split(/\s+/)[0]?.split('/').at(-1) ?? '' : ''
+  if (/terminal|shell|exec|command|process/.test(n)) return program && /^[\w.+-]{1,24}$/.test(program) ? `Running ${program}` : 'Running a command'
   if (/image|vision|photo/.test(n)) return /generate|create/.test(n) ? 'Making an image' : 'Looking at the image'
-  if (/read|view|open|list|glob|grep|find/.test(n)) return 'Reading files'
-  if (/write|edit|patch|create/.test(n)) return 'Writing files'
+  if (/read|view|open|list|glob|grep|find/.test(n)) return file ? `Reading ${file.slice(0, 60)}` : /grep|find|glob|search/.test(n) ? 'Searching files' : 'Reading files'
+  if (/write|edit|patch|create/.test(n)) return file ? `${/edit|patch/.test(n) ? 'Editing' : 'Writing'} ${file.slice(0, 60)}` : 'Writing files'
   if (/todo|plan/.test(n)) return 'Planning'
   if (/clarify|ask/.test(n)) return 'Preparing a question'
   if (/mail|gmail/.test(n)) return 'Checking email'
@@ -785,7 +882,7 @@ export function humanError(raw: unknown): string {
 }
 
 export function plain(text: string): string {
-  return text
+  return withoutFileLines(withoutCiteTokens(text))
     .replace(/^\s*\[SILENT\]\s*$/i, '')
     .replace(/```choices[\s\S]*?(```|$)/g, ' ')
     // a card block reads as what it shows: "Burj Khalifa", "Good News · Mac Miller"
@@ -1053,7 +1150,8 @@ export function relayTurn(items: Item[], start: number): { end: number; reply?: 
 function afterAnswer(items: Item[], at: number): 'wrote' | 'ended' | 'open' {
   for (let j = at + 1; j < items.length; j++) {
     const it = items[j]!
-    if (it.kind === 'user' || it.kind === 'incoming') return 'ended'
+    // Another teammate's answer to the same hand-off doesn't end it: the bot answers once all are in (KHA-76).
+    if (it.kind === 'user' || (it.kind === 'incoming' && it.relay !== 'answer')) return 'ended'
     if (it.kind === 'assistant' && it.text.trim() && !isSilent(it.text)) return 'wrote'
   }
   return 'open'
@@ -1063,9 +1161,14 @@ function afterAnswer(items: Item[], at: number): 'wrote' | 'ended' | 'open' {
  *  `busy`: the chat's bot is working right now, so an answer with nothing after it is still being handled. */
 export function foldRelays(items: Item[], busy = false): Item[] {
   const out: Item[] = []
+  // Bots asked together in one "Messaged A and B" line: that line opens their conversation, so their answers add
+  // no "Message from" line of their own (KHA-76, Owner 9 Dec 2026: the one Messaged line, then the bot's answer).
+  let together = new Set<string>()
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!
     const next = items[i + 1]
+    if (it.kind === 'user') together = new Set()
+    if (it.kind === 'meta' && it.variant === 'messaged') together = new Set((it.bots?.length ?? 0) > 1 ? it.bots : [])
     if (it.kind === 'meta' && it.variant === 'message-from' && next?.kind === 'incoming' &&
         next.relay && it.bots?.[0] === next.from) continue
     if (it.kind !== 'incoming' || !it.relay) {
@@ -1073,7 +1176,7 @@ export function foldRelays(items: Item[], busy = false): Item[] {
       continue
     }
     if (it.relay === 'answer') {
-      out.push({ id: `rl-${it.id}`, kind: 'meta', variant: 'message-from', bots: [it.from], relay: 'answer', ts: it.ts })
+      if (!together.has(it.from)) out.push({ id: `rl-${it.id}`, kind: 'meta', variant: 'message-from', bots: [it.from], relay: 'answer', ts: it.ts })
       // The bot that asked tells Owner the result in its own words ("Ghost found…", Owner 2026-11-21); the
       // teammate's own reply stays one tap away on the line above. Only when the asking bot's turn ended with no
       // summary (an older bot that answered [SILENT]) is the teammate's reply shown as it is, so nothing is lost.
@@ -1097,22 +1200,30 @@ export function foldRelays(items: Item[], busy = false): Item[] {
 /** A collapsed "N steps" row for consecutive tool calls. */
 export interface StepGroup { kind: 'tools'; id: string; tools: ToolItem[] }
 
-/** Keep progress and results in chat order, with tool-only groups between them. */
+/** A bot's "what I'm doing" line between steps. Like OpenBot (behaviour only), it goes inside the steps list
+ *  as a line of its own instead of a chat bubble (Owner 9 Dec 2026: "mine sends messages, it shouldn't"). */
+function noteOf(it: Item): ToolItem | undefined {
+  if (it.kind !== 'assistant' || !it.interim || it.image || !it.text.trim()) return undefined
+  return { id: it.id, kind: 'tool', callId: it.id, name: '__note', args: {}, label: it.text.trim(), status: 'done', ts: it.ts }
+}
+
+/** Keep the replies in chat order; each run of steps and the bot's lines between them becomes one steps row. */
 export function groupSteps<T extends Item>(items: T[]): (T | StepGroup)[] {
   const out: (T | StepGroup)[] = []
   let group: StepGroup | undefined
   for (const it of items) {
-    if (it.kind !== 'tool') {
+    const step: ToolItem | undefined = it.kind === 'tool' ? (it as Item as ToolItem) : noteOf(it)
+    if (!step) {
       out.push(it)
       group = undefined
       continue
     }
-    if (it.name === 'message_agent' || /cron/i.test(it.name)) continue
+    if (step.name === 'message_agent' || /cron/i.test(step.name)) continue
     if (!group) {
       group = { kind: 'tools', id: `g${it.id}`, tools: [] }
       out.push(group)
     }
-    group.tools.push(it)
+    group.tools.push(step)
   }
   return out
 }

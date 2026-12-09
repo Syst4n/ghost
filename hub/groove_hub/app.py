@@ -47,6 +47,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from . import agent_bridge, approvals, history_pages
+from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
                      load_seed, profile_home)
@@ -54,6 +55,7 @@ from .hermes import HUB, LINKS, account_usage, complete, link, profile_model, ru
 from .hermes import vault_worker as hermes_vault_worker
 from .vault_worker import same_site
 from . import mcp_repair
+from . import workflows as workflow_store, workflow_plugin, thread_plugin
 from .config import HERMES_AGENT
 
 log = logging.getLogger("groove.hub")
@@ -199,7 +201,8 @@ def _watch_interim(profile: str, event: dict) -> None:
     text = (event.get("payload") or {}).get("text")
     if isinstance(text, str) and text.strip():
         with contextlib.suppress(Exception):
-            store.add_interim(profile, text)
+            session = str(event.get("session_id") or "")
+            store.add_interim(profile, text, session=link(profile).stored_id(session) if session else "")
 
 
 # The page each bot was last on, from its own browser tool calls: a take-over opens there instead of whatever tab
@@ -334,6 +337,12 @@ def _own_reply(messages: list[dict]) -> dict | None:
     return found
 
 
+def in_thread(profile: str, session_id: str) -> bool:
+    """True when a session is one of the bot's task threads, not its "Bot Chat" (KHA-77: a thread's messages were set
+    as the bot's preview in the bot list). Events carry the live id, the thread list the stored one."""
+    return thread_of_session(profile, session_id) is not None
+
+
 async def _remember_if_own(profile: str, text: str) -> None:
     with contextlib.suppress(Exception):
         bot = link(profile)
@@ -349,7 +358,7 @@ def _watch_replies(profile: str, event: dict) -> None:
     if event.get("type") == "message.complete":
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else event
         text = str(payload.get("text") or payload.get("content") or "")
-        if text.strip():
+        if text.strip() and not in_thread(profile, str(event.get("session_id") or "")):
             with contextlib.suppress(RuntimeError):  # no running loop (tests)
                 task = asyncio.get_running_loop().create_task(_remember_if_own(profile, text))
                 _PREVIEW_SENDS.add(task)
@@ -700,7 +709,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 59
+NOTES_VERSION = 66
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -767,12 +776,24 @@ def operating_notes(profile: str) -> str:
 # Example paths in the bots' instructions, in this computer's own style (a Mac bot copied "C:\\..." literally).
 EXAMPLE_PHOTO = r"C:\path\to\sony.jpg" if os.name == "nt" else "/Users/you/Pictures/sony.jpg"
 
+# Only the main bot has the workflow tools for now (KHA-67, Owner 9 Dec 2026: "add that to dana white").
+WORKFLOW_NOTES = """### Workflows
+- When Owner asks for a workflow, an automation or "every day / every Monday, do X", build it as a Ghost Bot workflow with the `workflow_save` tool (find it with tool_search "workflow"), not a cron job. He sees it and edits it on the Workflows page of the app.
+- A workflow is steps joined by arrows: one trigger first (by hand, or a schedule), then prompt, asset (pictures, videos, files, folders or links for the next step), image and video (a picture or a clip from an image or video model; check `workflow_media_models` for the ones that are ready, since Owner adds keys over time), agent (one of his bots does a task with its tools), llm (one model answer), condition (yes or no branch), approval (waits for his OK) and output (a notification, or a folder with the result and every file made).
+- Use several agent steps for teamwork: each picks its own bot, and each passes its answer (and any file paths) to the next.
+- New workflows start paused. After saving, tell him its name, what it does in one line, and that he can open it in Workflows and switch it On. Offer to run it once now with `workflow_run`.
+- To change one, read it with `workflow_get` and save it again with its id. Use `workflow_list` to find his workflows.
+
+"""
+
+
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
     folder = workspace_dir(profile)
     botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
     tag_image = f'"{abilities.PYTHON}" "{abilities.TAG_IMAGE_FILE}"'
+    workflows = WORKFLOW_NOTES if profile == "default" else ""
     return f"""{NOTES_START}
 <!-- Written by Ghost Hub (v{NOTES_VERSION}). Changes inside this block are replaced; write your own rules above it. -->
 ## Ghost Bot operating notes
@@ -786,6 +807,7 @@ def _operating_notes(profile: str) -> str:
 - ALWAYS speak before you act. The moment a request needs any tool, browser, file or search, your FIRST output is one short plain line, on its own, saying what you're about to do: "On it — checking your calendar now." or "Sure, I'll pull up your roster." Send that line, THEN make your tool calls. Never open a turn with a silent tool call: Owner must see you start, not a blank "Steps" row. Skip this only for an instant one-line answer that needs no tools.
 - If the work runs long (past ~30 seconds or many steps), drop one short progress line ("Still going — comparing three options."). Finish with a short, direct result as its own message. Keep these as separate short bubbles, not one long block.
 - Research, comparing or shopping: work like a sharp personal shopper. Search SEVERAL sources, not one. Open with a short verdict in one line ("Namshi has the best price; H&M the closest fit."). Then list the real options as cards, each with its link, the facts that matter (price, size, discount, rating) and a photo. End with ONE clear next-step question and buttons ("Which one, and what size?"). Never a wall of text: a verdict, the cards, one question. Send the "On it" line first, as always.
+- Plans, itineraries, how-tos and research answers (Owner, 9 Dec 2026): the reply itself is the full answer, never a summary of it. Open with one bold line that sums it up, then one bullet per step or item that starts with its time or name in bold and gives the real specifics (place, address, price, opening hours, what to order). Add a "pick one" or backup line when it helps. Back each fact from the web with a link to the page you read, written as the site's name right after it, like ([liveriga.com](https://www.liveriga.com/en/...)); only pages you actually opened. A page or file is an extra copy, never a reason to leave details out, so never write "the plan includes times and prices" without giving them. Never write citation markers like cite or turn0search1, never paste a file path (pages and files show as cards by themselves), and don't mention a preview or check you couldn't run unless the user has to do something about it.
 - If Owner sends a new message while you work, read it first and follow it. It can change or stop the task.
 - If something changes your plan (a device is offline, a tool fails), say so in one short line and carry on another way.
 - Give one answer per turn. Never repeat yourself or add a second closing answer.
@@ -819,7 +841,7 @@ Via: <Gmail, Outlook, WhatsApp...>
 - One short line before the block is enough. If you also offer choices, the choices block goes after the draft.
 - When Owner taps Send you get "Send this draft now, exactly as shown." That is his OK for exactly that draft: send it as written, then confirm in one line. If he asks for changes, send a new draft block.
 
-### Your folder
+{workflows}### Your folder
 - Your own working folder is `{folder}`. Save files there and start file searches there.
 - Don't scan the whole user folder or drive unless Owner asks for it.
 
@@ -886,7 +908,8 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name as the roster shows it, never by a target or profile name such as "hermes" or "default". The bot on the default profile has the target hermes.
 - To pass a file to a teammate, put its full path in the `message_agent` message.
-- When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered"), always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Ghost Bot keeps the teammate's full reply one tap away.
+- When you asked several teammates, each answer wakes you on its own. While any of them has not answered yet, reply exactly [SILENT] and nothing else; when the last answer arrives, write Owner one answer that covers every teammate. Owner wants one answer from you, not one per teammate.
+- When the teammate's answer reaches you (a notice that a background process finished with "@ghost answered") and no other teammate you asked is still out, always write to Owner yourself, never [SILENT] and never a copy of their text: say who did it and what they found in your own words, short, then any card, file or link. "Ghost checked: the best in-stock RTX 5070 Ti is the Gigabyte Gaming OC at Godukkan for AED 6,789, delivered in 1-2 days." Ghost Bot keeps the teammate's full reply one tap away.
 - When a teammate hands you work, do it without chatting and reply once: the result, any file path, and what you could not do. That reply goes to the teammate; write it to them, not to Owner.
 - Only the bot that asked gives instructions. When a teammate asks you something, answer it: don't send them tasks, orders or questions back, and don't start messaging other teammates unless the request needs it.
 - Owner doesn't see your conversations with teammates in his chat. Don't greet or thank teammates; keep messages to the point.
@@ -2386,6 +2409,8 @@ async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list
     browser = await asyncio.to_thread(abilities.browser_state, profile) if abilities.WEB.search(text) else {}
     notes, _files = abilities.turn_notes(profile, text, team, skills, connectors,
                                          "own" if browser.get("ours") else "", force_plan)
+    if team_line := abilities.team_note(profile, text, team_rows):
+        notes.append(team_line)
     # Recall (24 Nov 2026): the saved lines that match this message go with it, so a bot answers from memory instead
     # of saying it doesn't know. Plain word matching on the pages, so it only ever hands back what is saved.
     # (Measured 04 Dec 2026: the scan is ~4 ms and returns only the few matching lines — e.g. the bulb IPs/presets a
@@ -2581,7 +2606,8 @@ async def chat_send(request: Request) -> Response:
         if FOLLOW_UP.search(text):
             final += "\n\n" + CONTINUITY_NOTE
     input_id = secrets.token_hex(16)
-    remember_reply(profile, text if text.strip() else ("Sent an attachment" if attachments else ""))
+    if not in_thread(profile, session_id):  # a thread's message is not the bot chat's latest (KHA-77)
+        remember_reply(profile, text if text.strip() else ("Sent an attachment" if attachments else ""))
 
     async def submit() -> None:
         try:
@@ -2641,7 +2667,10 @@ async def interim_view(request: Request) -> Response:
         since = float(request.query_params.get("since") or 0)
     except ValueError:
         since = 0
-    return JSONResponse({"interim": await asyncio.to_thread(store.interim, profile, since)})
+    session = request.query_params.get("session")
+    # The bot's own chat leaves out its threads' step lines: each thread shows its own (lib/threads.ts).
+    skip = frozenset(t["sessionId"] for t in THREADS.of(profile))
+    return JSONResponse({"interim": await asyncio.to_thread(store.interim, profile, since, session, skip)})
 
 
 @guard
@@ -2964,6 +2993,91 @@ async def chat_new(request: Request) -> Response:
     if not (snap.get("messages") or []):
         return JSONResponse({"ok": True, "note": "already empty"})
     return JSONResponse({"ok": True, "session": await _fresh_bot_chat(bot, snap, stored)})
+
+
+THREADS = Threads()
+
+
+async def _known_profile(profile: str) -> bool:
+    return any(r["name"] == profile for r in await roster_rows(include_sessions=False))
+
+
+async def threads_view(request: Request) -> Response:
+    """Every bot's task threads (KHA-71): {threads: {profile: [{id, sessionId, title, created, archived?}]}}."""
+    return JSONResponse({"threads": THREADS.all()})
+
+
+async def threads_new(request: Request) -> Response:
+    """Open a new thread with a bot: its own Hermes session, so it runs beside the bot's chat and other threads."""
+    body = await request.json()
+    profile, title = str(body.get("profile") or ""), str(body.get("title") or "")
+    if not await _known_profile(profile):
+        return JSONResponse({"error": "unknown bot"}, status_code=404)
+    made = await link(profile).call("session.create", {"title": SESSION_PREFIX + secrets.token_hex(4), "hidden": True,
+                                                       "follow_profile_config": True}, timeout=60)
+    session_id = made.get("stored_session_id") or made.get("session_id")
+    if not session_id:
+        return JSONResponse({"error": "Hermes did not open a session"}, status_code=502)
+    row = THREADS.add(profile, session_id, title)
+    await HUB.send({"type": "threads"})
+    _name_later(profile, row, title)
+    return JSONResponse({"ok": True, "thread": row})
+
+
+async def _name_thread(profile: str, thread_id: str, request_text: str) -> None:
+    """KHA-75: Hermes' small title model gives a thread a short name from its first message. A name Owner set in the
+    meantime is kept."""
+    placeholder = clean_title(request_text)
+    try:
+        raw = await asyncio.to_thread(complete, profile, SHORT_TITLE_SYSTEM, request_text[:2000], 60, 40, "title_generation")
+    except Exception as error:  # noqa: BLE001 - the first line stays the name
+        log.info("thread %s: no short name (%s)", thread_id, error)
+        return
+    title = short_title(raw)
+    row = THREADS.find(profile, thread_id)
+    if not title or row is None or row.get("title") != placeholder:
+        return
+    THREADS.update(profile, thread_id, title=title)
+    await HUB.send({"type": "threads"})
+
+
+_NAMING: set[asyncio.Task] = set()  # keeps the naming tasks alive until they finish
+
+
+def _name_later(profile: str, row: dict | None, request_text: str) -> None:
+    if row and request_text.strip() and clean_title(request_text) not in ("New thread", "New task"):
+        task = asyncio.get_running_loop().create_task(_name_thread(profile, row["id"], request_text))
+        _NAMING.add(task)
+        task.add_done_callback(_NAMING.discard)
+
+
+async def threads_delete(request: Request) -> Response:
+    """Delete a thread (KHA-74): off the list for every app, and its Hermes session deleted when Hermes allows it
+    (a session still open in Hermes is refused; it then stays in Hermes, unlisted, like threads past KEEP_PER_BOT)."""
+    body = await request.json()
+    profile = str(body.get("profile") or "")
+    row = THREADS.remove(profile, str(body.get("id") or ""))
+    if row is None:
+        return JSONResponse({"error": "no such thread"}, status_code=404)
+    await HUB.send({"type": "threads"})
+    try:
+        await link(profile).call("session.delete", {"session_id": row["sessionId"]}, timeout=30)
+    except Exception as error:  # noqa: BLE001 - the thread is already gone from the list
+        log.info("thread %s: Hermes kept session %s (%s)", row["id"], row["sessionId"], error)
+    return JSONResponse({"ok": True})
+
+
+async def threads_update(request: Request) -> Response:
+    """Rename or archive a thread. The messages stay in Hermes either way."""
+    body = await request.json()
+    fields = {k: body[k] for k in ("title", "archived") if k in body}
+    row = THREADS.update(str(body.get("profile") or ""), str(body.get("id") or ""), **fields)
+    if row is None:
+        return JSONResponse({"error": "no such thread"}, status_code=404)
+    await HUB.send({"type": "threads"})
+    if body.get("auto") and "title" in fields:  # the first message of a "New task" thread: the bot names it
+        _name_later(str(body.get("profile") or ""), row, str(fields["title"]))
+    return JSONResponse({"ok": True, "thread": row})
 
 
 async def _archive_one(profile: str, folder: Path, clear: bool) -> dict:
@@ -5308,6 +5422,123 @@ async def _notify_roster() -> list[dict]:
 NOTIFIER = notify.Notifier(HUB, link, _notify_roster)
 
 
+def thread_of_session(profile: str, session_id: str) -> dict | None:
+    """The task thread a session belongs to, from the live id an event carries or the stored one."""
+    if not session_id:
+        return None
+    rows = THREADS.of(profile)
+    hit = next((t for t in rows if t["sessionId"] == session_id), None)
+    if hit is None:
+        with contextlib.suppress(Exception):
+            stored = link(profile).stored_id(session_id)
+            hit = next((t for t in rows if t["sessionId"] == stored), None)
+    return hit
+
+
+def _watch_notify(profile: str, event: dict) -> None:
+    """A finished turn may be news: the bot's chat is read by the notifier's watch, a thread's turn on its own
+    (KHA-77: threads gave no alerts)."""
+    if event.get("type") != "message.complete":
+        return
+    thread = thread_of_session(profile, str(event.get("session_id") or ""))
+    if thread is None:
+        NOTIFIER.nudge(profile)
+    elif not thread.get("archived"):
+        NOTIFIER.nudge_thread(profile, thread)
+
+
+async def _workflow_notify(title: str, body: str) -> None:
+    """A workflow's Output step or approval question: the same devices a bot's reply reaches."""
+    sent = []
+    if notify.DESKTOP and NOTIFIER.store.data.get("desktop", True):
+        with contextlib.suppress(Exception):
+            await notify.desktop_notify("default", title, body)
+            sent.append(notify.DESKTOP)
+    sent += await NOTIFIER.push_all({"title": title, "body": body, "profile": "default", "url": "/?page=workflows",
+                                     "tag": f"groove-wf-{secrets.token_hex(4)}"})
+    sent += await NOTIFIER.ntfy({"title": title, "body": body, "profile": "default"})
+    log.info("workflow note %s -> %s", title[:40], ", ".join(sent) or "none")
+
+
+async def _workflow_bot_name(profile: str) -> str:
+    """A bot's name as the app shows it, for the hand-off signature of a workflow step."""
+    seed = load_seed()
+    for row in await roster_rows(include_sessions=False):
+        if row["name"] == profile:
+            return str(_meta_for(row, seed).get("name") or row.get("display_name") or profile.title())
+    return profile.replace("-", " ").title()
+
+
+workflow_store.bot_name = _workflow_bot_name
+WORKFLOWS = workflow_store.Workflows(HUB.send, _workflow_notify)
+
+
+@guard
+async def workflows_list(request: Request) -> Response:
+    data = await asyncio.to_thread(workflow_store.listing)
+    return JSONResponse({**data, "live": list(WORKFLOWS.live.values())})
+
+
+@guard
+async def workflows_save(request: Request) -> Response:
+    try:
+        body = await request.json()
+        by = re.sub(r"[^\w .-]", "", str(body.get("by") or "you"))[:40] or "you"
+        saved = await asyncio.to_thread(workflow_store.save, body.get("workflow") or {}, by)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    await HUB.send({"type": "workflows.changed", "id": saved["id"]})  # a bot's save shows up on an open Workflows page
+    return JSONResponse({"workflow": saved})
+
+
+@guard
+async def workflows_media_models(request: Request) -> Response:
+    """The image and video models Hermes can reach, for the Image and Video steps' pickers (cached a minute)."""
+    try:
+        stale = not _cache.get("wf-media") or time.time() - _cache["wf-media"][0] > 60 or request.query_params.get("fresh")
+        data = await workflow_store.media_worker({"action": "list"}, 120) if stale else _cache["wf-media"][1]
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"Couldn't read the image and video models: {exc}"}, status_code=502)
+    if "error" not in data:
+        _cache["wf-media"] = (time.time(), data)
+    return JSONResponse(data)
+
+
+@guard
+async def workflows_versions(request: Request) -> Response:
+    """A workflow's earlier versions, newest first, for the History panel (restoring one is a save)."""
+    rows = await asyncio.to_thread(workflow_store.versions, request.query_params.get("id") or "")
+    return JSONResponse({"versions": rows})
+
+
+@guard
+async def workflows_delete(request: Request) -> Response:
+    gone = await asyncio.to_thread(workflow_store.delete, str((await request.json()).get("id") or ""))
+    return JSONResponse({"ok": gone})
+
+
+@guard
+async def workflows_run(request: Request) -> Response:
+    body = await request.json()
+    try:
+        WORKFLOWS.start_run(str(body.get("id") or ""), only=body.get("node") or None)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True})
+
+
+@guard
+async def workflows_answer(request: Request) -> Response:
+    body = await request.json()
+    ok = WORKFLOWS.runner.answer(str(body.get("run") or ""), str(body.get("node") or ""), bool(body.get("approve")))
+    return JSONResponse({"ok": ok})
+
+
+@guard
+async def workflows_stop(request: Request) -> Response:
+    return JSONResponse({"ok": WORKFLOWS.runner.stop(str((await request.json()).get("run") or ""))})
+
+
 async def _approval_alert(profile: str, entry: dict) -> None:
     team = await _notify_roster()
     name = next((r["name"] for r in team if r.get("profile") == profile), profile)
@@ -5865,8 +6096,13 @@ async def lifespan(_app):
     link("default")  # the roster comes from the default profile's connection
     with contextlib.suppress(Exception):
         abilities.refresh_hook_file()
-    HUB.watchers.append(lambda profile, event: event.get("type") == "message.complete" and NOTIFIER.nudge(profile))
+    HUB.watchers.append(_watch_notify)
     NOTIFIER.start()
+    WORKFLOWS.start()
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(workflow_plugin.install, run_hermes)
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(thread_plugin.install, run_hermes)
 
     HUB.request_watchers.append(APPROVALS.on_request)
     HUB.connect_watchers.append(APPROVALS.resync)
@@ -6076,6 +6312,18 @@ def create_app() -> Starlette:
             Route("/api/providers/key/save", provider_key_save, methods=["POST"]),
             Route("/api/browser-stealth", browser_stealth_view, methods=["GET", "POST"]),
             Route("/api/chat/send", chat_send, methods=["POST"]),
+            Route("/api/threads", threads_view),
+            Route("/api/threads/new", threads_new, methods=["POST"]),
+            Route("/api/threads/update", threads_update, methods=["POST"]),
+            Route("/api/threads/delete", threads_delete, methods=["POST"]),
+            Route("/api/workflows", workflows_list),
+            Route("/api/workflows/save", workflows_save, methods=["POST"]),
+            Route("/api/workflows/delete", workflows_delete, methods=["POST"]),
+            Route("/api/workflows/media-models", workflows_media_models),
+            Route("/api/workflows/versions", workflows_versions),
+            Route("/api/workflows/run", workflows_run, methods=["POST"]),
+            Route("/api/workflows/answer", workflows_answer, methods=["POST"]),
+            Route("/api/workflows/stop", workflows_stop, methods=["POST"]),
 Route("/api/interim", interim_view),
                         Route("/api/reactions", reactions_view),
             Route("/api/chat/reads", chat_reads, methods=["GET", "POST"]),

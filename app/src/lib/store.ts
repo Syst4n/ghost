@@ -1,6 +1,6 @@
 import { ChatReads, latestReply } from './chatReads'
 import { create } from 'zustand'
-import { hub, HubError, isTauri, type ConnState, type HubMessage } from './hub'
+import { hub, HubError, isTauri, type ConnState, type HermesEvent, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from './secure'
 import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from './historyPages'
 import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
@@ -10,6 +10,7 @@ import { homeBot } from './home'
 import { isPhoneLayout } from './phoneLayout'
 import { currentSubscription } from './notifications'
 import { useApprovals } from './approvalsLive'
+import { isThreadKey, profileOf, threadOf, useThreads } from './threads'
 import type {
   Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef,
   Routine, Skill,
@@ -17,7 +18,7 @@ import type {
 
 export type Panel = 'activity' | 'library' | 'abilities'
 export type PhoneDetail = 'home' | 'library' | 'routines' | 'abilities'
-export type Page = 'chat' | 'canvas' | 'skills' | 'connectors' | 'settings'
+export type Page = 'chat' | 'tasks' | 'workflows' | 'canvas' | 'skills' | 'connectors' | 'settings'
 type SendOptions = { tier?: 'fast' | 'deep'; attachments?: Attachment[] }
 type QueuedMessage = { text: string; opts: SendOptions; item?: Item }
 const queuedMessages = new Map<string, QueuedMessage[]>()
@@ -32,7 +33,11 @@ interface State {
   startupReady: boolean
   userName: string
   active: string
+  /** The tab open in each bot's chat: a task thread's key (lib/threads.ts), else the bot's own chat. */
+  chatTab: Record<string, string>
   chats: Record<string, ChatState>
+  /** Workflow runs as they go, by run id: the lead bot's chat draws their hand-off lines live (KHA-70). */
+  workflowRuns: Record<string, LiveWorkflowRun>
   unread: Record<string, boolean>
   markRead: (profile: string) => void
   newSince: Record<string, number | undefined>
@@ -67,7 +72,8 @@ interface State {
   homeHistory: boolean
   toast?: { id: number; text: string }
   /** A reply that arrived from a bot whose chat is not on screen (shown as a banner, per bot). */
-  notice?: { id: number; profile: string; text: string }
+  /** The in-app banner. `chat` is the chat key it opens (a thread's), `title` the name line ("Dana · Riga plan"). */
+  notice?: { id: number; profile: string; text: string; chat?: string; title?: string }
   /** Bots whose banners and system notifications are switched off. */
   muted: Record<string, boolean>
   /** Bot-to-bot conversation open over the chat (A is the open bot). */
@@ -97,7 +103,7 @@ interface State {
   createBot: (input: Record<string, unknown>) => Promise<string>
   setSections: (sections: string[]) => Promise<void>
   say: (text: string) => void
-  notify: (profile: string, text: string) => void
+  notify: (profile: string, text: string, thread?: { key: string; title: string }) => void
   setMuted: (profile: string, muted: boolean) => Promise<void>
   set: (patch: Partial<State>) => void
 }
@@ -136,7 +142,9 @@ export const useGroove = create<State>((set, get) => ({
   sections: [],
   userName: prefs.userName || '',
   active: prefs.active || '',
+  chatTab: {},
   chats: {},
+  workflowRuns: {},
   unread: prefs.unread || {},
   markRead: (profile) => {
     get().set({ unread: { ...get().unread, [profile]: false }, newSince: { ...get().newSince, [profile]: undefined } })
@@ -180,22 +188,22 @@ export const useGroove = create<State>((set, get) => ({
     savePrefs(get())
   },
 
-  notify: (profile, text) => {
+  notify: (profile, text, thread) => {
     const { bots, muted } = get()
     const bot = bots.find((b) => b.profile === profile)
     if (!bot || muted[profile]) return
     const body = text.trim() || 'Sent you a message'
     const id = ++toastId
-    set({ notice: { id, profile, text: body.slice(0, 180) } })
+    set({ notice: { id, profile, text: body.slice(0, 180), ...(thread ? { chat: thread.key, title: `${bot.name} · ${thread.title}` } : {}) } })
     setTimeout(() => get().notice?.id === id && set({ notice: undefined }), 5200)
     // A browser tab without Web Push still gets a system notification while hidden. The desktop app
     // and push-subscribed devices are notified by the hub instead.
     if (!isTauri() && !pushSubscribed && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
-        const n = new Notification(bot.name, { body: body.slice(0, 180), tag: `groove-${profile}`, icon: bot.avatar ? hub.media(bot.avatar) : '/icon.svg' })
+        const n = new Notification(thread ? `${bot.name} · ${thread.title}` : bot.name, { body: body.slice(0, 180), tag: `groove-${thread?.key ?? profile}`, icon: bot.avatar ? hub.media(bot.avatar) : '/icon.svg' })
         n.onclick = () => {
           window.focus()
-          void get().openBot(profile)
+          openWhenListed(thread?.key ?? profile)
           n.close()
         }
       } catch {
@@ -237,6 +245,7 @@ export const useGroove = create<State>((set, get) => ({
           void warmProfiles(ordered, loadChat)
           await Promise.all([firstChat, libraries])
         }).finally(() => set({ startupReady: true }))
+        void useThreads.getState().load()
         void get().loadModels()
         void get().loadHealth()
         void loadNotifyPrefs()
@@ -247,10 +256,12 @@ export const useGroove = create<State>((set, get) => ({
     hub.on(handleMessage)
     void hub.start()
     installPresence()
-    const wanted = new URLSearchParams(location.search).get('bot')
+    const query = new URLSearchParams(location.search)
+    const wanted = query.get('bot')
     if (wanted) {
       history.replaceState(history.state, '', location.pathname + location.hash)
-      openWhenListed(wanted)
+      const thread = query.get('thread')
+      openWhenListed(thread ? `${wanted}~${thread}` : wanted)
     }
     window.setInterval(() => {
       if (hub.isOpen && !hub.demo) {
@@ -309,7 +320,7 @@ export const useGroove = create<State>((set, get) => ({
     const trimmed = text.trim()
     const files = opts.attachments ?? []
     if (!trimmed && !files.length) return
-    if (!files.length && /^\/(new|reset)$/i.test(trimmed)) {
+    if (!files.length && !isThreadKey(profile) && /^\/(new|reset)$/i.test(trimmed)) {
       set({ resetPending: profile })
       return
     }
@@ -329,7 +340,7 @@ export const useGroove = create<State>((set, get) => ({
     }
     if (!files.length && /^\/(approve|deny)$/i.test(trimmed)) {
       try {
-        const result = await hub.call(profile, 'slash.exec', { session_id: chat.sessionId, command: trimmed.toLowerCase() })
+        const result = await hub.call(profileOf(profile), 'slash.exec', { session_id: chat.sessionId, command: trimmed.toLowerCase() })
         if (result?.output) get().say(result.output)
       } catch (e) {
         get().say(explain(e, profile))
@@ -340,7 +351,7 @@ export const useGroove = create<State>((set, get) => ({
       const item: Item = { id: uid('u'), kind: 'user', text: trimmed, pending: true, ts: Date.now() / 1000 }
       patch(profile, (c) => ({ ...c, items: [...c.items, item] }))
       // While the bot is answering, the message joins that answer right away (steering).
-      const steered = canSteer(chat) ? await steerTurn((m, p, t) => hub.call(profile, m, p, t), get().chats[profile] ?? chat, trimmed) : null
+      const steered = canSteer(chat) ? await steerTurn((m, p, t) => hub.call(profileOf(profile), m, p, t), get().chats[profile] ?? chat, trimmed) : null
       if (steered) {
         patch(profile, (c) => {
           const base = steered === 'redirected' ? endLiveBubble(c) : c
@@ -352,6 +363,10 @@ export const useGroove = create<State>((set, get) => ({
       scheduleSend(profile)
       return
     }
+    const thread = isThreadKey(profile) ? threadOf(profile) : undefined
+    if (thread && (thread.title === 'New thread' || thread.title === 'New task') && trimmed && chat.items.filter((i) => i.kind === 'user').length <= 1) {
+      void useThreads.getState().update(profileOf(profile), thread.id, { title: trimmed, auto: true }).catch(() => {})
+    }
     const reply = get().replyTo[profile]
     const item: Item = {
       id: uid('u'), kind: 'user', text: trimmed, pending: true, ts: Date.now() / 1000,
@@ -362,7 +377,7 @@ export const useGroove = create<State>((set, get) => ({
     get().set({ replyTo: { ...get().replyTo, [profile]: undefined }, drafts: { ...get().drafts, [profile]: '' } })
     try {
       const res = await hub.rest<{ tier: 'fast' | 'deep' | null; sessionId: string; model?: { provider: string; model: string }; thinking?: string; waitingFor?: string[] }>('/api/chat/send', {
-        profile, sessionId: chat.sessionId, text: trimmed, tier: opts.tier, messages: batch && batch.length > 1 ? batch.map((message) => message.text) : undefined,
+        profile: profileOf(profile), sessionId: chat.sessionId, text: trimmed, tier: opts.tier, messages: batch && batch.length > 1 ? batch.map((message) => message.text) : undefined,
         attachments: files.map((f) => f.id), replyTo: reply ? { name: reply.name, snippet: reply.snippet } : undefined,
       })
       patch(profile, (c) => ({ ...c, tier: res.tier, sessionId: res.sessionId || c.sessionId, turnThinking: res.thinking,
@@ -403,7 +418,7 @@ export const useGroove = create<State>((set, get) => ({
     if (!chat?.sessionId) return
     patch(profile, (c) => ({ ...c, status: 'stopping' }))
     try {
-      await hub.call(profile, 'session.interrupt', { session_id: chat.sessionId, execution_generation: chat.generation }, 30)
+      await hub.call(profileOf(profile), 'session.interrupt', { session_id: chat.sessionId, execution_generation: chat.generation }, 30)
     } catch (e) {
       patch(profile, (c) => ({ ...c, status: c.status === 'stopping' ? 'streaming' : c.status, banner: { kind: 'error', text: `Stop failed: ${explain(e, profile)}` } }))
     }
@@ -417,7 +432,7 @@ export const useGroove = create<State>((set, get) => ({
     const status = clarify ? 'answered' : choice === 'deny' ? 'denied' : 'allowed'
     patch(profile, (c) => ({ ...c, items: c.items.map((i) => (i.id === itemId ? { ...i, status, answer: choice } : i)) as Item[] }))
     try {
-      await hub.call(profile, clarify ? 'clarify.respond' : 'approval.respond', {
+      await hub.call(profileOf(profile), clarify ? 'clarify.respond' : 'approval.respond', {
         session_id: chat.sessionId, prompt_id: item.promptId, execution_generation: item.generation ?? chat.generation,
         ...(clarify ? { answer: choice } : { choice }),
       })
@@ -568,7 +583,7 @@ const loadLibrary = createLibraryLoader(
 )
 
 const chatLoads = new Map<string, Promise<void>>()
-function loadChat(profile: string, refresh = false): Promise<void> {
+export function loadChat(profile: string, refresh = false): Promise<void> {
   const active = chatLoads.get(profile)
   if (active) return active
   const loading = fetchChat(profile, refresh).finally(() => chatLoads.delete(profile))
@@ -576,33 +591,47 @@ function loadChat(profile: string, refresh = false): Promise<void> {
   return loading
 }
 
-async function fetchChat(profile: string, refresh = false): Promise<void> {
-  const existing = useGroove.getState().chats[profile]
-  if (!refresh && existing?.loaded) { readVisible(profile); return }
+async function fetchChat(key: string, refresh = false): Promise<void> {
+  // `key` is the profile for the bot's chat, or a thread's key (lib/threads.ts); Hermes is asked by profile.
+  const profile = profileOf(key)
+  const thread = isThreadKey(key) ? threadOf(key) : undefined
+  if (isThreadKey(key) && !thread) {
+    await useThreads.getState().load()
+    if (!threadOf(key)) return
+  }
+  return fetchSession(key, profile, thread ? thread.sessionId : threadOf(key)?.sessionId, refresh)
+}
+
+async function fetchSession(key: string, profile: string, threadSession: string | undefined, refresh: boolean): Promise<void> {
+  const existing = useGroove.getState().chats[key]
+  const own = !threadSession
+  if (!refresh && existing?.loaded) { if (own) readVisible(profile); return }
   if (existing?.status === 'opening') return
   // A quiet refresh keeps the transcript on screen; only a first load shows the spinner.
-  if (!existing?.items.length) patch(profile, (c) => ({ ...c, status: 'opening' }))
+  if (!existing?.items.length) patch(key, (c) => ({ ...c, status: 'opening' }))
   try {
-    const listed = await hub.call(profile, 'session.list', { title: 'Bot Chat', include_hidden: true }, 30)
-    let stored: string | undefined = listed?.sessions?.[0]?.id
+    let stored: string | undefined = threadSession
+    if (!stored) stored = (await hub.call(profile, 'session.list', { title: 'Bot Chat', include_hidden: true }, 30))?.sessions?.[0]?.id
     if (!stored) stored = (await hub.call(profile, 'session.create', { title: 'Bot Chat', hidden: true, follow_profile_config: true }, 60))?.stored_session_id
     // Only the newest turns come from the PC; older pages load as the reader scrolls up (lib/historyPages).
     const snap = await resumeTail((m, p, t) => hub.call(profile, m, p, t), stored!, existing?.loaded ? existing.rawRows : undefined)
     const history = itemsFromHistory(snap?.messages ?? [])
     const first = history.find((item) => item.ts !== undefined)?.ts
-    const steps = first === undefined ? [] : await hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${first - 5}`)
+    // A thread asks for its own step lines; the bot's chat gets every one but its threads' (hub interim_view).
+    const only = own ? '' : `&session=${encodeURIComponent(stored!)}`
+    const steps = first === undefined ? [] : await hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${first - 5}${only}`)
       .then((d) => d.interim ?? []).catch(() => [])
     const items = mergeInterim(history, steps)
     const latest = latestReply(history)
-    const previous = chatReads.snapshot(profile, latest)
-    if (previous !== undefined && latest > previous && !isChatVisible(useGroove.getState(), profile) &&
+    const previous = own ? chatReads.snapshot(profile, latest) : undefined
+    if (own && previous !== undefined && latest > previous && !isChatVisible(useGroove.getState(), profile) &&
         chatReads.received(profile, latest)) {
       const state = useGroove.getState()
       state.set({ unread: { ...state.unread, [profile]: true }, newSince: { ...state.newSince, [profile]: state.newSince[profile] ?? previous } })
     }
     const inflight = snap?.inflight
     if (inflight?.streaming && inflight.assistant) items.push({ id: uid('a'), kind: 'assistant', text: inflight.assistant, streaming: true })
-    patch(profile, (c) => {
+    patch(key, (c) => {
       const merged = reconcile(c.items, items)
       return restorePrompts({
         ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true, ...pagingOf(snap),
@@ -611,12 +640,12 @@ async function fetchChat(profile: string, refresh = false): Promise<void> {
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
       }, snap?.prompts)
     })
-    readVisible(profile)
-    scheduleSend(profile)
+    if (own) readVisible(profile)
+    scheduleSend(key)
   } catch (e) {
-    patch(profile, (c) => ({ ...c, status: 'idle', banner: { kind: 'offline', text: explain(e, profile) } }))
+    patch(key, (c) => ({ ...c, status: 'idle', banner: { kind: 'offline', text: explain(e, profile) } }))
   }
-  void useGroove.getState().loadReactions(profile)
+  if (own) void useGroove.getState().loadReactions(profile)
 }
 
 function patch(profile: string, fn: (c: ChatState) => ChatState) {
@@ -624,7 +653,8 @@ function patch(profile: string, fn: (c: ChatState) => ChatState) {
   useGroove.setState({ chats: { ...s.chats, [profile]: fn(s.chats[profile] ?? emptyChat(profile)) } })
 }
 
-function explain(e: unknown, profile: string): string {
+function explain(e: unknown, key: string): string {
+  const profile = profileOf(key)
   if (e instanceof HubError) {
     const m = e.rpc.message
     if (m === 'hub_offline' || m === 'hub_disconnected') return 'The Ghost Bot hub on this PC is not reachable.'
@@ -657,12 +687,28 @@ function readVisible(profile: string) {
   void chatReads.mark(profile)
 }
 
+const WORKFLOW_KEEP_S = 15 * 60
+
+export interface LiveWorkflowRun {
+  id: string; name: string; lead?: string; only?: string; state: string; started: number; finished?: number
+  steps: Record<string, { state: string; bot?: string; started?: number; finished?: number }>
+}
+
 function handleMessage(msg: HubMessage) {
   if (msg.type === 'chat-read') {
     chatReads.receipt(msg.profile, msg.through)
     return
   }
   const s = useGroove.getState()
+  if (msg.type === 'workflow.run') {
+    const run = msg.run as LiveWorkflowRun
+    if (!run?.id || run.only) return
+    const now = Date.now() / 1000
+    // Finished runs stay until the lead's report is in its chat (the chat drops them then), at most 15 minutes.
+    const kept = Object.fromEntries(Object.entries(s.workflowRuns).filter(([, r]) => !r.finished || now - r.finished < WORKFLOW_KEEP_S))
+    useGroove.setState({ workflowRuns: { ...kept, [run.id]: run } })
+    return
+  }
   if (msg.type === 'preview') {
     // The newest message in a bot's chat, sent by the hub as it happens, for the chat list row.
     const st = useGroove.getState()
@@ -675,6 +721,10 @@ function handleMessage(msg: HubMessage) {
     void s.loadRoster()
     return
   }
+  if (msg.type === 'threads') {
+    void useThreads.getState().load()
+    return
+  }
   if (msg.type === 'link') {
     if (msg.state === 'connected' && s.chats[msg.profile]?.banner?.kind === 'offline') {
       patch(msg.profile, (c) => ({ ...c, loaded: false, banner: undefined }))
@@ -684,6 +734,13 @@ function handleMessage(msg: HubMessage) {
     return
   }
   if (msg.type === 'notify') {
+    if (msg.thread) {
+      // A thread's answer (KHA-77): a banner unless that thread is on screen. The bot's own chat stays read.
+      const key = `${msg.profile}~${msg.thread}`
+      const thread = threadOf(key)
+      if (!(isChatVisible(s, msg.profile) && s.chatTab[msg.profile] === key)) s.notify(msg.profile, msg.body, { key, title: thread?.title ?? 'Thread' })
+      return
+    }
     if (!isChatVisible(s, msg.profile) && msg.profile !== boxShowing && (msg.ts == null || chatReads.received(msg.profile, msg.ts))) {
       s.set({ unread: { ...s.unread, [msg.profile]: true } })
       s.notify(msg.profile, msg.body)
@@ -751,6 +808,12 @@ function handleMessage(msg: HubMessage) {
   if (msg.type !== 'event') return
   const ev = msg.event
   const profile = msg.profile
+  // An event from one of the bot's task threads goes to that thread's chat (lib/threads.ts).
+  const threadKey = ev.session_id ? Object.keys(s.chats).find((k) => isThreadKey(k) && profileOf(k) === profile && s.chats[k]?.sessionId === ev.session_id) : undefined
+  if (threadKey) {
+    applyThreadEvent(threadKey, ev)
+    return
+  }
   const chat = s.chats[profile]
   const mine = chat?.sessionId && ev.session_id === chat.sessionId
   const visible = isChatVisible(s, profile)
@@ -777,14 +840,25 @@ function handleMessage(msg: HubMessage) {
   }
 }
 
+function applyThreadEvent(key: string, ev: HermesEvent) {
+  const chats = useGroove.getState().chats
+  useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
+  if (ev.type === 'message.complete') {
+    scheduleRefresh(key, 150)
+    scheduleSend(key)
+    checkSteers(key)
+    patch(key, (c) => ({ ...c, foreignTurn: false }))
+  }
+}
+
 /** The page of the chat before what is loaded, put on top. `all` loads everything left (search, reply jumps). */
 export async function loadOlderHistory(profile: string, all = false): Promise<void> {
   const chat = useGroove.getState().chats[profile]
   if (!chat?.loaded || !chat.older || chat.loadingOlder) return
   patch(profile, (c) => ({ ...c, loadingOlder: true }))
   try {
-    const steps = (since: number) => hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${since}`).then((d) => d.interim ?? [])
-    const got = await withOlderPage((m, p, t) => hub.call(profile, m, p, t), steps, chat, all ? 1_000_000 : undefined)
+    const steps = (since: number) => isThreadKey(profile) ? Promise.resolve([]) : hub.rest<{ interim?: { ts: number; text: string }[] }>(`/api/interim?profile=${encodeURIComponent(profile)}&since=${since}`).then((d) => d.interim ?? [])
+    const got = await withOlderPage((m, p, t) => hub.call(profileOf(profile), m, p, t), steps, chat, all ? 1_000_000 : undefined)
     patch(profile, (c) => (got ? applyOlderPage(c, got) : { ...c, loadingOlder: false }))
   } catch {
     patch(profile, (c) => ({ ...c, loadingOlder: false }))
@@ -822,10 +896,14 @@ function scheduleRefresh(profile: string, delay: number) {
   }, delay))
 }
 
-export function openWhenListed(profile: string, tries = 40) {
+/** Opens a bot's chat once the bot list has it. A thread's chat key ("profile~id") opens that thread (KHA-77). */
+export function openWhenListed(key: string, tries = 40) {
+  const profile = profileOf(key)
   const s = useGroove.getState()
-  if (s.bots.some((b) => b.profile === profile)) void s.openBot(profile)
-  else if (tries > 0) setTimeout(() => openWhenListed(profile, tries - 1), 300)
+  if (s.bots.some((b) => b.profile === profile)) {
+    if (key !== profile) s.set({ chatTab: { ...s.chatTab, [profile]: key } })
+    void s.openBot(profile)
+  } else if (tries > 0) setTimeout(() => openWhenListed(key, tries - 1), 300)
 }
 
 let pushSubscribed = false

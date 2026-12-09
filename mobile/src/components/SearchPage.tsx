@@ -25,10 +25,11 @@ import { DOCK_GAP, DockBackdrop, dockTop } from './TabBar'
 import { GlassButton } from './GlassButton'
 import { size, useColors, themedStyles } from '../theme'
 
-function open(profile: string) {
+/** `find`: a message result opens the chat at that message, with the word found (KHA-58). */
+function open(profile: string, find?: string) {
   haptic('selection')
   useGroove.getState().openChat(profile)
-  router.push({ pathname: '/chat/[profile]', params: { profile } })
+  router.push({ pathname: '/chat/[profile]', params: find ? { profile, find } : { profile } })
 }
 
 type Filter = 'all' | 'messages' | 'bots' | 'files' | 'routines'
@@ -109,7 +110,19 @@ function around(text: string, q: string) {
   return at > 40 ? `…${text.slice(at - 30)}` : text
 }
 
-function SearchResults({ query, filter, onFilter, bottom, open }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number; open: (profile: string) => void }) {
+/** The snippet with each match of the search in the normal text colour and bold, so you see why it matched (KHA-62). */
+function Marked({ text, query, style, mark }: { text: string; query: string; style: object; mark: object }) {
+  const q = query.trim()
+  if (!q) return <Text style={style} numberOfLines={2}>{text}</Text>
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig'))
+  return (
+    <Text style={style} numberOfLines={2}>
+      {parts.map((p, i) => (i % 2 ? <Text key={i} style={mark}>{p}</Text> : p))}
+    </Text>
+  )
+}
+
+function SearchResults({ query, filter, onFilter, bottom, open }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number; open: (profile: string, find?: string) => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -154,11 +167,11 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
             <Text style={s.hitKind}>Bot</Text>
           </PressScale>
         ) : (
-          <PressScale key={`m${h.id}`} onPress={() => open(h.bot.profile)} style={s.hit}>
+          <PressScale key={`m${h.id}`} onPress={() => open(h.bot.profile, query.trim())} style={s.hit}>
             <Avatar bot={h.bot} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={s.hitName} numberOfLines={1}>{h.mine ? `You to ${h.bot.name}` : h.bot.name}</Text>
-              <Text style={s.hitText} numberOfLines={2}>{around(h.text, query)}</Text>
+              <Marked text={around(h.text, query)} query={query} style={s.hitText} mark={s.hitMark} />
             </View>
           </PressScale>
         ))}
@@ -173,7 +186,7 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
  * Search, opened from Home's search button over the pages (Owner, 8 Dec 2026: no longer a page you swipe to).
  * `onOpen` opens a result's chat over the pages; `onClose` puts Search away (the X beside the field).
  */
-export function SearchPage({ active, focusKey, onOpen, onClose }: { active: boolean; focusKey: number; onOpen?: (profile: string) => void; onClose?: () => void }) {
+export function SearchPage({ active, focusKey, onOpen, onClose }: { active: boolean; focusKey: number; onOpen?: (profile: string, find?: string) => void; onClose?: () => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -192,6 +205,7 @@ export function SearchPage({ active, focusKey, onOpen, onClose }: { active: bool
       {/* Over the pages, Search shares the dock's black glass background up to its field. */}
       {onClose && <DockBackdrop height={above + size.dock} />}
       <KeyboardStickyView offset={{ closed: 0, opened: above - 8 }} style={[s.fieldWrap, { bottom: above }]}>
+        <LinearGradient colors={[colors.bg + '00', colors.bg + 'f2', colors.bg]} locations={[0, 0.45, 1]} style={s.fieldShade} pointerEvents="none" />
         <Glass style={s.searchPill} interactive>
           <Icon name="magnifyingglass" size={17} color={colors.text2} />
           <TextInput
@@ -229,4 +243,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   hitName: { color: colors.text, fontSize: 16, flexShrink: 1, flex: 1 },
   hitKind: { color: colors.text4, fontSize: 14 },
   hitText: { color: colors.text3, fontSize: 14, marginTop: 2 },
+  hitMark: { color: colors.text, fontWeight: '600' },
+  // Behind the field, so results scrolling under it don't show through the glass (KHA-62).
+  fieldShade: { position: 'absolute', left: -size.edge, right: -size.edge, top: -28, bottom: -10 },
 }))

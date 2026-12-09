@@ -21,7 +21,7 @@ import { Icon } from './Icon'
 import { GlassMenu } from './GlassMenu'
 import { DocIcon } from './DocIcon'
 import { Avatar } from './Avatar'
-import { router, useNavigation } from 'expo-router'
+import { router } from 'expo-router'
 import { shortModel } from '@shared/lib/models'
 import { hub } from '../lib/hub'
 import { requireOptionalNativeModule } from 'expo'
@@ -264,13 +264,11 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
   useEffect(() => { if (!home && reply) input.current?.focus() }, [home, reply])
   // A widget button or Control Center control opened this chat to type, talk, or send a picture.
   const [micSignal, setMicSignal] = useState(0)
-  const composeAsked = useRef(false)
   useEffect(() => {
     if (home) return // Widget and share-sheet shortcuts open the standalone chat.
     const run = (profile: string) => {
       if (profile !== bot.profile) return
       const mode = takeCompose(profile)
-      if (mode) composeAsked.current = true
       // After the chat's slide-in, so the keyboard, mic or picker isn't cut off by the animation.
       if (mode) setTimeout(() => runCompose(mode), COMPOSE_DELAY_MS)
     }
@@ -283,24 +281,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
     return onCompose(run)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bot.profile, home])
-  // Opening a chat brings the keyboard up at once, ready to type (Owner, 8 Dec 2026); pulling the chat down to read
-  // puts it away. It waits for the slide-in to end so the keyboard isn't cut by the animation, then for the next
-  // frame, so the list's first layout is done and the keyboard rises smoothly (the slide over the pages takes 320 ms;
-  // 600 ms made the keyboard feel late: Owner, 8 Dec 2026).
-  const navigation = useNavigation()
-  useEffect(() => {
-    if (home || Platform.OS === 'web') return
-    let done = false
-    const go = () => {
-      if (done) return
-      done = true
-      requestAnimationFrame(() => { if (!composeAsked.current && navigation.isFocused()) input.current?.focus() })
-    }
-    const off = navigation.addListener('transitionEnd' as never, ((e: { data?: { closing?: boolean } }) => { if (!e.data?.closing) go() }) as never)
-    const t = setTimeout(go, 380)
-    return () => { done = true; off(); clearTimeout(t) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // Opening a chat shows the history; the keyboard comes up only when you tap the box (khalil, 9 Dec 2026, KHA-58).
   const stop = useGroove((s) => s.stop)
   const status = useGroove((s) => s.chats[bot.profile]?.status ?? 'idle')
   const busy = status === 'sending' || status === 'thinking' || status === 'streaming'

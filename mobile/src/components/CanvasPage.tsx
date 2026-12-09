@@ -169,7 +169,7 @@ const BotNode = memo(function BotNode({ spot, bot, rings, node, unread, moving, 
         <Animated.View style={[s.label, { width: labelW }, label]} pointerEvents="none">
           {/* The label has the page's own colour behind it, so a line from this bot runs behind its name. */}
           <View style={[s.labelPill, { backgroundColor: bg }]}>
-            <Text style={s.name} numberOfLines={1}>{bot.name}</Text>
+            <Text style={s.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{bot.name}</Text>
             {spot.mode === 'tree' && !!node && (
               <View style={s.nowRow}>
                 <Icon name={nowIcon(node)} size={10} color={tint} />

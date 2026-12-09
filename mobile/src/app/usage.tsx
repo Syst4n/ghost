@@ -1,7 +1,8 @@
 /** Settings → Usage and costs on the iPhone: spend by day, by model and by bot as bars, for 7, 30 or 90 days.
  *  Twin of UsageSettings on the PC; both read `/api/usage` and shape it with @shared/lib/usage. */
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { haptic } from '../lib/haptics'
 import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
@@ -88,6 +89,10 @@ export default function UsageScreen() {
   const top = Math.max(...columns.map((c) => c.value), 0) || 1
   const credit = usage ? creditLine(usage.openrouter) : ''
   const marks = new Set([0, Math.floor(columns.length / 2), columns.length - 1])
+  // Tap a day to read its number; the newest day shows until then (KHA-61: the chart had no values).
+  const [picked, setPicked] = useState<number | null>(null)
+  useEffect(() => setPicked(null), [days])
+  const shown = columns.length ? columns[picked ?? columns.length - 1] : undefined
   return (
     <Sheet title="Usage and costs" contentStyle={s.content}>
       <View style={s.chips}>
@@ -103,11 +108,13 @@ export default function UsageScreen() {
         {usage.subscription ? <SubscriptionUsage sub={usage.subscription} /> : null}
         <Label>By day</Label>
         <View style={s.box}>
+          {shown ? <Text style={s.dayValue}>{shown.label} · <Text style={s.dayValueNum}>{shown.display}</Text></Text> : null}
           <View style={s.days}>
             {columns.map((c, i) => (
-              <View key={i} style={s.day}>
-                <View style={s.col}><View style={[s.colFill, { height: `${c.value ? Math.max(3, (c.value / top) * 100) : 0}%` }]} /></View>
-              </View>
+              <Pressable key={i} style={s.day} onPress={() => { haptic('selection'); setPicked(i) }}
+                accessibilityRole="button" accessibilityLabel={`${c.label}: ${c.display}`}>
+                <View style={s.col}><View style={[s.colFill, (picked ?? columns.length - 1) === i && s.colPicked, { height: `${c.value ? Math.max(3, (c.value / top) * 100) : 0}%` }]} /></View>
+              </Pressable>
             ))}
           </View>
           <View style={s.dayLabels}>
@@ -136,7 +143,10 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   days: { flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 120 },
   day: { flex: 1, height: '100%' },
   col: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.control, borderRadius: 3, overflow: 'hidden' },
-  colFill: { width: '100%', backgroundColor: colors.text2, borderRadius: 3 },
+  colFill: { width: '100%', backgroundColor: colors.text3, borderRadius: 3 },
+  colPicked: { backgroundColor: colors.text },
+  dayValue: { color: colors.text3, fontFamily: font.text, fontSize: 14 },
+  dayValueNum: { color: colors.text, fontFamily: font.semibold, fontWeight: '600' },
   dayLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
   dayLabel: { color: colors.text4, fontSize: 11, fontFamily: font.text },
   hidden: { display: 'none' },
