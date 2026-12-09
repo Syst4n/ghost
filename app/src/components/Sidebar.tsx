@@ -306,7 +306,7 @@ export function Sidebar() {
         <button className="mobile-profile me-badge no-drag" onClick={() => set({ page: 'settings' })} aria-label="Profile settings">
           {initials(userName || 'Me')}
         </button>
-        <UsageMeter />
+        {phone && <UsageMeter />}
         <div className="sidebar-actions no-drag">
           <button className="icon-btn" onClick={() => set({ page: 'canvas' })} aria-label="Canvas" title="Canvas">
             <Network size={17} strokeWidth={2.2} />
@@ -343,6 +343,7 @@ export function Sidebar() {
         )}
       </div>
 
+      {!phone && <div className="sidebar-usage"><UsageMeter /></div>}
       <div className="sidebar-foot">
         <button className="me" onClick={() => set({ page: 'settings' })} aria-label="Settings">
           <span className="me-badge">{initials(userName || 'Me')}</span>
