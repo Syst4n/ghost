@@ -11,6 +11,9 @@ The hub does it on start when mobile/ or app/src changed since the last update, 
 Only Owner decides what his phone runs (2026-11-18): a new update is built by itself, but the phone gets it only
 after he taps Update in the app, which "releases" it (/api/phone-update/release, with his token). Until then the
 manifest keeps offering the last released one, so nobody's push to GitHub changes his app on its own.
+Since 0.3.6 he can also send it from the PC (Settings > About > Send to iPhone, send()): the same release, then the
+phone shows "Version x.y.z is ready" and installs it on his tap. Each update carries the app version it was built
+from, and the hub remembers which update the phone last said it runs (seen()), so both apps show versions.
 
 The runtime version is mobile/app.json "runtimeVersion" when it is a fixed string (0.1.4 since 0.1.5, so the
 installed build keeps getting updates), else its "version". Native changes (a new native package, app.json
@@ -18,6 +21,7 @@ plugins, permissions) can't go through this: change the runtime version and rebu
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import json
@@ -43,7 +47,7 @@ MOBILE = ROOT / "mobile"
 UPDATES = STATE_DIR / "phone-updates"
 KEEP = 3  # updates kept per app version
 _LOCK = threading.Lock()
-STATUS: dict = {"state": "idle"}  # idle | publishing | failed, with message and time
+STATUS: dict = {"state": "idle"}  # idle | publishing | sending | sent | failed, with message and time
 
 
 def runtime_version() -> str:
@@ -65,14 +69,54 @@ def released(runtime: str) -> Path | None:
     return next((p for p in _updates(runtime) if info(p).get("id") == wanted), None)
 
 
-def release(update_id: str) -> dict | None:
-    """Owner tapped Update: from now on the phone may download this update."""
+def release(update_id: str, by: str = "phone") -> dict | None:
+    """Owner tapped Update on the phone, or Send to iPhone on the PC: from now on the phone may download this update."""
     runtime = runtime_version()
     row = next((p for p in _updates(runtime) if info(p).get("id") == update_id), None)
     if row is None:
         return None
-    _released_file(runtime).write_text(json.dumps({"id": update_id, "at": time.time()}), encoding="utf-8")
+    _released_file(runtime).write_text(json.dumps({"id": update_id, "at": time.time(), "by": by}), encoding="utf-8")
     return info(row)
+
+
+def _released_meta(runtime: str) -> dict:
+    try:
+        meta = json.loads(_released_file(runtime).read_text(encoding="utf-8"))
+        return meta if isinstance(meta, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def app_version() -> str:
+    """The version a phone update built from this checkout carries (mobile/app.json, the one version number)."""
+    try:
+        return str(json.loads((MOBILE / "app.json").read_text(encoding="utf-8"))["expo"].get("version") or "")
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+SEEN_FILE = UPDATES / "phone-seen.json"
+
+
+def seen(update_id: str) -> None:
+    """The phone said which update it runs (its update check and each launch's manifest request)."""
+    update_id = (update_id or "").strip()[:64]
+    if not update_id or not re.fullmatch(r"[\w-]+", update_id):
+        return
+    last = _seen()
+    if last.get("id") == update_id and time.time() - float(last.get("at") or 0) < 600:
+        return  # written at most every 10 minutes while nothing changes
+    with contextlib.suppress(OSError):
+        UPDATES.mkdir(parents=True, exist_ok=True)
+        SEEN_FILE.write_text(json.dumps({"id": update_id, "at": time.time()}), encoding="utf-8")
+
+
+def _seen() -> dict:
+    try:
+        got = json.loads(SEEN_FILE.read_text(encoding="utf-8"))
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _flags() -> int:
@@ -167,11 +211,43 @@ def info(path: Path) -> dict:
 
 def view() -> dict:
     runtime = runtime_version()
+    rows = {info(p).get("id"): info(p) for p in _updates(runtime)}
     current = latest(runtime)
     given = released(runtime)
-    return {"runtimeVersion": runtime, "latest": info(current) if current else None, "status": STATUS,
-            "released": info(given) if given else None, "approval": True,
+    sent = _released_meta(runtime) if given else {}
+    phone = _seen()
+    runs = rows.get(phone.get("id")) if phone else None
+    return {"runtimeVersion": runtime, "version": app_version(), "latest": info(current) if current else None,
+            "status": STATUS, "released": info(given) if given else None, "approval": True,
+            "sent": {"at": sent.get("at"), "by": sent.get("by") or "phone"} if sent else None,
+            # What the phone last said it runs: an update from this PC (with its version), or its installed build.
+            "phone": {"at": phone.get("at"), "id": phone.get("id"), "version": runs.get("version") if runs else None,
+                      "commit": runs.get("commit") if runs else None, "known": runs is not None} if phone else None,
             "upToDate": bool(current) and info(current).get("source") == source_hash()}
+
+
+def send() -> dict:
+    """Send to iPhone (the PC's button): build the phone update for this code when it isn't built yet, then release
+    it, the same OK as tapping Update on the phone. Runs in a thread; Settings polls STATUS."""
+    deadline = time.time() + 1200
+    while _LOCK.locked() and time.time() < deadline:  # a build that started by itself: wait for it, don't start another
+        time.sleep(2)
+    runtime = runtime_version()
+    current = latest(runtime)
+    if current is None or info(current).get("source") != source_hash():
+        STATUS.update(state="publishing", message="Building the iPhone update (a minute or two)", at=time.time())
+        built = publish()
+        if not built.get("ok"):
+            return built  # publish() put the failure in STATUS
+        current = latest(runtime)
+    if current is None:
+        STATUS.update(state="failed", message="The iPhone update could not be built.", at=time.time())
+        return {"ok": False, "error": STATUS["message"]}
+    row = release(info(current)["id"], by="pc")
+    label = (row or {}).get("version") or (row or {}).get("commit") or "the new version"
+    STATUS.update(state="sent", message=f"Sent {label} to your iPhone. Open Ghost Bot there and tap Update.", at=time.time())
+    log.info("phone update %s sent from the PC", (row or {}).get("id"))
+    return {"ok": True, "update": row}
 
 
 def _deps_ready() -> None:
@@ -209,7 +285,7 @@ def publish(force: bool = False) -> dict:
         meta = json.loads((work / "metadata.json").read_text(encoding="utf-8"))
         update = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"groove-phone:{runtime}:{stamp}:{source}")),
                   "createdAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                  "runtimeVersion": runtime, "commit": _commit(), "source": source,
+                  "runtimeVersion": runtime, "version": app_version(), "commit": _commit(), "source": source,
                   "notes": _notes_for(current),
                   "bundle": meta["fileMetadata"]["ios"]["bundle"]}
         (work / "update.json").write_text(json.dumps(update, indent=2), encoding="utf-8")
@@ -218,7 +294,7 @@ def publish(force: bool = False) -> dict:
         for old in _updates(runtime)[:-KEEP]:
             if old != keep:  # never the one Owner's phone runs
                 shutil.rmtree(old, ignore_errors=True)  # only our own exported copies
-        STATUS.update(state="idle", message=f"Update {update['commit'] or stamp} is ready for the phone", at=time.time())
+        STATUS.update(state="idle", message=f"Update {update['version'] or update['commit'] or stamp} is ready for the phone", at=time.time())
         log.info("phone update %s published for app version %s", update["id"], runtime)
         return {"ok": True, "update": update}
     except Exception as exc:  # noqa: BLE001 - shown in Settings
@@ -256,7 +332,7 @@ def manifest(update: Path, base: str) -> dict:
             "launchAsset": _asset(update, meta["bundle"], base, None, launch=True),
             "assets": [_asset(update, a["path"], base, a.get("ext")) for a in meta.get("assets", [])],
             "metadata": {"commit": about.get("commit", "")},
-            "extra": {"expoClient": config, "groove": {"notes": about.get("notes", [])}}}
+            "extra": {"expoClient": config, "groove": {"notes": about.get("notes", []), "version": about.get("version")}}}
 
 
 def multipart(parts: list[tuple[str, dict]]) -> tuple[bytes, str]:

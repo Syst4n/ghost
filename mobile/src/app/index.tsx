@@ -355,6 +355,8 @@ function BotsPage({ search }: { search: () => void }) {
   )
 }
 
+/** Home's Load / Hide old messages button: smaller than the round header buttons (Owner, 8 Dec 2026). */
+const HISTORY_BUTTON = size.inner
 /** How far the Bots list is pulled down before letting go opens Search. */
 const PULL_SEARCH = 76
 /** How far Home is pulled to the right before letting go opens Search. */
@@ -382,6 +384,9 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
   // One greeting per visit: picked when the app opens, kept while it stays open.
   const [pick] = useState(Math.random)
   const greeting = useMemo(() => homeGreeting(name, new Date(), pick), [name, pick])
+  // The bot's name stays clear of the buttons on both sides (it sits in the middle of the screen, as in a chat).
+  const { width } = useWindowDimensions()
+  const pillMax = Math.min(220, width - 2 * (size.edge + HISTORY_BUTTON + 8 + size.button + 8))
   if (!main) return <View style={s.homeWelcome}>
     <Text style={s.greeting}>{conn === 'connecting' ? 'Connecting…' : 'Welcome to Ghost Bot'}</Text>
     <PressScale style={s.homeAction} onPress={showBots}><Text style={s.homeLabel}>Open Bots</Text></PressScale>
@@ -389,15 +394,24 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
   </View>
   return <ChatView key={main.profile} profile={main.profile} home={{
     active, lift, since: history ? null : started,
+    // Laid out like a chat opened from Bots (Owner, 8 Dec 2026): the main bot in the middle, and tapping it opens
+    // its page and settings. Load / Hide old messages is a small round button beside Search instead of a wide pill.
     header: <>
       <GlassButton text={initials(name || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
-      <PressScale onPress={() => setHistory((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: history }}>
-        <Glass interactive style={s.history}>
-          <Icon name="clock.arrow.circlepath" size={16} />
-          <Text style={s.homeLabel}>{history ? 'Hide old messages' : 'Load old messages'}</Text>
-        </Glass>
-      </PressScale>
-      <GlassButton icon="magnifyingglass" label="Search" onPress={search} />
+      <View style={s.homeHeadCenter} pointerEvents="box-none">
+        <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile: main.profile } }) }}
+          accessibilityRole="button" accessibilityLabel={`${main.name}, view profile`}>
+          <Glass interactive style={[s.homeBotPill, { maxWidth: pillMax }]}>
+            <Avatar bot={main} size={30} />
+            <Text style={s.homeBotName} numberOfLines={1}>{main.name}</Text>
+          </Glass>
+        </Pressable>
+      </View>
+      <View style={s.homeHeadRight}>
+        <GlassButton icon={history ? 'clock.badge.xmark' : 'clock.arrow.circlepath'} label={history ? 'Hide old messages' : 'Load old messages'}
+          size={HISTORY_BUTTON} onPress={() => setHistory((v) => !v)} />
+        <GlassButton icon="magnifyingglass" label="Search" onPress={search} />
+      </View>
     </>,
     empty: <View style={s.homeWelcome}>
       <View style={s.avatarCircle}><Avatar bot={main} size={64} /></View>
@@ -564,7 +578,10 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   avatarCircle: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   greeting: { color: colors.text, fontSize: 23, textAlign: 'center', fontWeight: '600' },
   greetingBy: { color: colors.text2, fontSize: 17, textAlign: 'center' },
-  history: { minHeight: 44, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14 },
+  homeHeadCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
+  homeBotPill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: size.pill, borderRadius: size.pill / 2, paddingLeft: 7, paddingRight: 16 },
+  homeBotName: { color: colors.text, fontSize: 17, fontWeight: '600', flexShrink: 1 },
+  homeHeadRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   homeAction: { padding: 12 },
   homeLabel: { color: colors.text, fontSize: 14, fontWeight: '500' },
   screen: { flex: 1, backgroundColor: colors.bg },

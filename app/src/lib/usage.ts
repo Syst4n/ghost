@@ -21,6 +21,11 @@ export interface Subscription {
 export interface WeekSpend { days: number; cost: number; estimated: boolean; top?: { name: string; cost: number }[] }
 export interface Usage {
   days: number
+  /** Start of the range (epoch seconds): local midnight `days - 1` days ago, so the day columns add up to the total. */
+  since?: number
+  /** Where the dollars come from: "openrouter" = OpenRouter's own count for the key, split by each bot's records;
+   *  "records" = the bots' own records (estimates). `exact` = the range starts and ends where OpenRouter gave a total. */
+  billed?: { source: 'openrouter' | 'records'; exact: boolean }
   total: { cost: number; tokens: number; sessions: number; estimated: boolean }
   models: UsageModel[]
   bots: UsageBot[]
@@ -42,10 +47,31 @@ export const usagePath = (days: number) => `/api/usage?days=${days}&tz=${new Dat
 /** The last answer for each range, kept while the app runs, so Usage and costs opens and switches between 7, 30
  *  and 90 days at once and refreshes underneath (Owner, 8 Dec 2026: slow to open and glitchy when switching). */
 const keptUsage = new Map<number, Usage>()
+const keptListeners = new Set<(days: number, usage: Usage) => void>()
 export const usageKept = (days: number): Usage | null => keptUsage.get(days) ?? null
-export const keepUsage = (days: number, usage: Usage) => { keptUsage.set(days, usage) }
-export const subscriptionPath = '/api/usage?summary=subscription'
+export const keepUsage = (days: number, usage: Usage) => {
+  keptUsage.set(days, usage)
+  for (const fn of keptListeners) fn(days, usage)
+}
+/** Told whenever a range's answer is kept, so the meter shows the very number Usage and costs just got. */
+export const onUsageKept = (fn: (days: number, usage: Usage) => void) => {
+  keptListeners.add(fn)
+  return () => { keptListeners.delete(fn) }
+}
+/** The meter's range: the same 7 days (from local midnight 6 days ago) as Usage and costs' 7 days. */
+export const METER_DAYS = 7
+/** The plan's windows plus the meter's dollars; `tz` makes the hub answer with the same 7 days as Usage and costs
+ *  (8 Dec 2026, Owner: the meter, Usage and the OpenRouter key showed three different numbers). */
+export const subscriptionPath = () => `/api/usage?summary=subscription&tz=${new Date().getTimezoneOffset()}`
 export const USAGE_REFRESH_MS = 60_000
+
+/** A kept range's dollars in the meter's shape. */
+export function spendOf(u: Usage): WeekSpend {
+  return {
+    days: u.days, cost: u.total.cost, estimated: u.total.estimated,
+    top: u.models.filter((m) => m.cost > 0).slice(0, 3).map((m) => ({ name: m.name, cost: m.cost })),
+  }
+}
 
 export type UsageTone = 'ok' | 'high' | 'full'
 export interface MeterWindow { label: string; percent: number; reset: string; tone: UsageTone }
@@ -74,15 +100,18 @@ export function usageMeter(subscription?: Subscription): UsageMeter | null {
   return { windows, percent, tone: tone(percent ?? 0), plan, label: parts.join('. '), spend }
 }
 
-/** Dollars beside the plan meter: what paid API models cost over the last week (8 Dec 2026, Owner: add API spend
- *  next to the Codex usage, weekly). A week without paid usage shows "$0" so the meter keeps its place. */
+/** "in the last 7 days" / "today": the words for a range, the same in the meter and Usage and costs. */
+export const rangeWords = (days: number) => (days === 1 ? 'today' : `in the last ${days} days`)
+
+/** Dollars beside the plan meter: what paid API models cost over the last 7 days, the same number and money format
+ *  as Usage and costs' 7 days (8 Dec 2026, Owner: add API spend next to the Codex usage; the numbers must agree). A
+ *  range without paid usage shows "$0" so the meter keeps its place. "~" = an estimate, as everywhere. */
 export function meterSpend(spend?: WeekSpend | null): MeterSpend | null {
   if (!spend || typeof spend.cost !== 'number' || !Number.isFinite(spend.cost)) return null
   const cost = spend.cost
-  const amount = cost <= 0 ? '$0' : cost < 0.01 ? '<$0.01' : cost >= 10 ? `$${Math.round(cost)}` : `$${cost.toFixed(2)}`
-  const when = spend.days === 7 ? 'this week' : `in ${spend.days} days`
+  const when = rangeWords(spend.days)
   return {
-    display: `${spend.estimated && cost > 0 ? '~' : ''}${amount}`,
+    display: `${spend.estimated && cost > 0 ? '~' : ''}${money(cost)}`,
     label: cost > 0 ? `API spend ${when}: ${spend.estimated ? 'about ' : ''}${money(cost)}` : `No paid API usage ${when}`,
     top: (spend.top ?? []).filter((m) => m.cost > 0).slice(0, 3).map((m) => ({ name: m.name, display: money(m.cost) })),
   }
@@ -142,14 +171,38 @@ export function dayColumns(u: Usage): { label: string; value: number; display: s
   return out
 }
 
+/** "~$1.50 spent since Tue 2 Dec · 120K tokens · 4 chats": the range's start is named, so "7 days" can't be read
+ *  as a calendar week or as OpenRouter's own week (which starts on Monday, UTC). */
 export function usageHeadline(u: Usage): string {
-  const spent = byCost(u) ? `${u.total.estimated ? 'About ' : ''}${money(u.total.cost)} spent` : 'No paid usage'
-  return `${spent} · ${tokens(u.total.tokens)} tokens · ${u.total.sessions} chat${u.total.sessions === 1 ? '' : 's'}`
+  const day = sinceDay(u)
+  const spent = byCost(u) ? `${u.total.estimated ? '~' : ''}${money(u.total.cost)} spent` : 'No paid usage'
+  return `${spent}${day ? ` since ${day}` : ''} · ${tokens(u.total.tokens)} tokens · ${u.total.sessions} chat${u.total.sessions === 1 ? '' : 's'}`
+}
+
+/** "Tue 2 Dec": the day the range starts (at midnight, your time), or '' from an older hub. */
+export function sinceDay(u: Usage): string {
+  if (typeof u.since !== 'number' || !Number.isFinite(u.since)) return ''
+  return new Date(u.since * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+/** What the OpenRouter key used over its whole life, in the same words in Settings > Models and Usage and costs. */
+export function keyUsedText(c: Pick<KeyCheck, 'usage' | 'limit'>): string {
+  if (c.usage == null) return ''
+  return c.limit != null ? `${money(c.usage)} of ${money(c.limit)} used in total` : `${money(c.usage)} used in total`
 }
 
 export function creditLine(c: KeyCheck | null): string {
   if (!c || c.valid === false || c.usage == null) return ''
-  return c.limit != null ? `OpenRouter key: ${money(c.usage)} of ${money(c.limit)} used` : `OpenRouter key: ${money(c.usage)} used in total`
+  return `OpenRouter key: ${keyUsedText(c)}`
+}
+
+/** The note under Usage and costs: where the numbers come from. `where` is "this PC" on the PC, "your PC" on
+ *  the iPhone. */
+export function usageNote(u: Usage, where: string): string {
+  const from = u.billed?.source === 'openrouter'
+    ? `OpenRouter money is OpenRouter's own count for your key, split by model, bot and day from each bot's records on ${where}.`
+    : `From each bot's own records on ${where}; OpenRouter's bill can differ a little.`
+  return `${from} Days start at midnight your time. "~" marks an estimate; a ChatGPT subscription is included in its monthly price.`
 }
 
 /** "resets in 3h" / "resets Tue 14:00" for a subscription window's reset time (epoch seconds), or ''. */

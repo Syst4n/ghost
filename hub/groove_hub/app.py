@@ -44,7 +44,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, store, stt, takeover, usage, vault
+from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from . import agent_bridge, approvals, history_pages
 from .avatar_color import avatar_color
@@ -439,6 +439,10 @@ async def roster_view(request: Request) -> Response:
         if override:
             model = {**model, **override, "baseUrl": LOCAL_ENDPOINTS.get(override.get("provider"), ""), "chatOnly": True}
         bots.append(_bot_view(row, meta, model))
+    home = STATE.get("homeBot") or ""
+    for bot in bots:
+        if bot["profile"] == home:
+            bot["home"] = True  # the bot the apps open first (Settings > General > Opens first)
     return JSONResponse({"sections": STATE.get("sections"), "bots": bots, "user": STATE.get("user") or {}})
 
 
@@ -649,6 +653,21 @@ async def update_user(request: Request) -> Response:
     STATE.set("user", user)
     _push_facts_soon()  # the bots' notes call the owner by this name
     return JSONResponse({"ok": True, "user": user})
+
+
+@guard
+async def set_home_bot(request: Request) -> Response:
+    """Settings > General > Opens first (Owner, 8 Dec 2026): the bot whose chat the PC and iPhone apps open when they
+    start, and the iPhone's Home. "" = automatic (the main bot, as before). Saved once in the hub, so both apps agree."""
+    body = await request.json()
+    profile = str((body if isinstance(body, dict) else {}).get("profile") or "").strip()
+    if profile:
+        rows = await roster_rows(include_sessions=False)
+        if not any(r["name"] == profile for r in rows):
+            return JSONResponse({"error": "That bot isn't on this PC any more."}, status_code=404)
+    STATE.set("homeBot", profile)
+    await HUB.send({"type": "roster"})
+    return JSONResponse({"ok": True, "profile": profile})
 
 
 def owner_first_name() -> str:
@@ -1390,8 +1409,11 @@ def _key_check(slug: str, key: str) -> dict:
         return {"valid": None, "error": type(exc).__name__}
     def money(value: Any) -> float | None:
         return round(float(value), 4) if isinstance(value, (int, float)) else None
+    # daily/weekly/monthly: this UTC day, week (from Monday) and month, as OpenRouter counts them (spend.py).
     return {"valid": True, "usage": money(data.get("usage")), "limit": money(data.get("limit")),
-            "remaining": money(data.get("limit_remaining")), "freeTier": bool(data.get("is_free_tier"))}
+            "remaining": money(data.get("limit_remaining")), "freeTier": bool(data.get("is_free_tier")),
+            "daily": money(data.get("usage_daily")), "weekly": money(data.get("usage_weekly")),
+            "monthly": money(data.get("usage_monthly"))}
 
 
 def _saved_key(slug: str) -> str:
@@ -1423,13 +1445,45 @@ async def _provider_connected(slug: str) -> bool | None:
     return any(p.get("slug") == slug and p.get("authenticated") for p in res.get("providers", []))
 
 
+# The spend ledger (spend.py): when the bots' money was spent, and OpenRouter's own count for the key over time.
+LEDGER = spend.Ledger(STATE_DIR / "spend.db")
+CREDIT_TTL_S = 120
+
+
+def _key_id(key: str) -> str:
+    """A short fingerprint that tells one saved key from the next (the billed points belong to one key)."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] if key else ""
+
+
+def _credit_now(slug: str = "openrouter") -> dict | None:
+    """The saved key's check, and OpenRouter's count kept in the ledger. Never returns the key."""
+    key = _saved_key(slug)
+    if not API_KEY_SHAPE.fullmatch(key or ""):
+        _cache[f"{slug}-key-id"] = (time.monotonic(), "")
+        return None
+    check = _key_check(slug, key)
+    _cache[f"{slug}-key-id"] = (time.monotonic(), _key_id(key))
+    if slug == "openrouter" and check.get("valid"):
+        try:
+            LEDGER.add_billed(_key_id(key), check)
+        except Exception as exc:  # noqa: BLE001 - the numbers still show, only the history misses a point
+            log.warning("spend ledger: billed point not kept: %s", type(exc).__name__)
+    return check
+
+
+def _credit(slug: str = "openrouter") -> dict | None:
+    """The same check for Usage and costs, the meter and Settings > Models and API keys, so all three show the same
+    dollars (Settings asked OpenRouter afresh and could show a newer amount than Usage). Kept CREDIT_TTL_S."""
+    return cached(f"{slug}-credit", CREDIT_TTL_S, lambda: _credit_now(slug))
+
+
 @guard
 async def provider_key_view(request: Request) -> Response:
     slug = request.query_params.get("slug") or "openrouter"
     if slug not in KEY_PROVIDERS:
         return JSONResponse({"error": "Unknown provider."}, status_code=400)
     key = await asyncio.to_thread(_saved_key, slug)
-    usage = await asyncio.to_thread(_key_check, slug, key) if API_KEY_SHAPE.fullmatch(key or "") else None
+    usage = await asyncio.to_thread(_credit, slug) if API_KEY_SHAPE.fullmatch(key or "") else None
     return JSONResponse({"slug": slug, "name": KEY_PROVIDERS[slug]["name"], "saved": bool(key),
                          "connected": await _provider_connected(slug), "check": usage})
 
@@ -1450,25 +1504,22 @@ async def _subscription_usage() -> dict:
 SPEND_DAYS = 7
 
 
-async def _week_spend() -> dict | None:
+def _spend_of(summary: dict) -> dict:
+    """The meter's dollars: the same total and models as Usage and costs shows for 7 days."""
+    paid = [m for m in summary["models"] if m["cost"] > 0]
+    return {"days": summary["days"], "cost": summary["total"]["cost"], "estimated": bool(summary["total"]["estimated"]),
+            "top": [{"name": m["name"], "cost": m["cost"]} for m in paid[:3]]}
+
+
+async def _week_spend(tz: int = 0) -> dict | None:
     """Dollars the bots spent through paid APIs (OpenRouter, API keys) over the last 7 days, for the meter next to
-    the ChatGPT plan. A subscription costs nothing per chat, so it adds nothing here. Cached 2 minutes."""
-    hit = _cache.get("week-spend")
-    if hit and time.monotonic() - hit[0] < 120:
-        return hit[1]
+    the ChatGPT plan. The very same answer as Usage and costs' 7 days for this time zone (8 Dec 2026, Owner: the
+    meter said ~$2.11 while Usage said $2.66 and the key $2.34). A subscription adds nothing here."""
     try:
-        team = await _team()
-        if not any(t["profile"] == "default" for t in team):
-            team.insert(0, {"profile": "default", "name": "Main bot"})
-        out = await asyncio.to_thread(usage.summary, team, SPEND_DAYS, 0)
-        paid = [m for m in out["models"] if m["cost"] > 0]
-        spend = {"days": SPEND_DAYS, "cost": out["total"]["cost"], "estimated": bool(out["total"]["estimated"]),
-                 "top": [{"name": m["name"], "cost": m["cost"]} for m in paid[:3]]}
+        return _spend_of(await _usage_get(SPEND_DAYS, tz))
     except Exception as exc:  # noqa: BLE001 - the meter still shows the plan
         log.warning("week spend unavailable: %s", type(exc).__name__)
-        spend = None
-    _cache["week-spend"] = (time.monotonic(), spend)
-    return spend
+        return None
 
 
 # Usage and costs took seconds to open and to switch between 7, 30 and 90 days (Owner, 8 Dec 2026): every open read
@@ -1477,21 +1528,44 @@ async def _week_spend() -> dict | None:
 # ranges are read right after the first one, so switching is instant too.
 USAGE_RANGES = (7, 30, 90)
 USAGE_FRESH_S = 30
+RECORD_EVERY_S = 60
 _USAGE: dict[tuple[int, int], tuple[float, dict]] = {}
 _USAGE_BUSY: dict[tuple[int, int], asyncio.Task] = {}
+_record_lock = asyncio.Lock()
+_recorded_at = 0.0
 
 
-async def _usage_payload(days: int, tz: int) -> dict:
+async def _usage_team() -> list[dict]:
     team = await _team()
     if not any(t["profile"] == "default" for t in team):
         team.insert(0, {"profile": "default", "name": "Main bot"})
-    out = await asyncio.to_thread(usage.summary, team, days, tz)
+    return team
 
-    def credit() -> dict | None:
-        key = _saved_key("openrouter")
-        return _key_check("openrouter", key) if API_KEY_SHAPE.fullmatch(key or "") else None
-    out["openrouter"] = await asyncio.to_thread(cached, "openrouter-credit", 120, credit)
-    out["subscription"] = await _subscription_usage()
+
+async def _record_spend(team: list[dict] | None = None, force: bool = False) -> None:
+    """Bring the ledger up to date with the bots' records (at most once a minute unless forced)."""
+    global _recorded_at
+    async with _record_lock:
+        if not force and time.monotonic() - _recorded_at < RECORD_EVERY_S:
+            return
+        team = team if team is not None else await _usage_team()
+        await asyncio.to_thread(usage.record, team, LEDGER)
+        _recorded_at = time.monotonic()
+
+
+async def _usage_payload(days: int, tz: int) -> dict:
+    team = await _usage_team()
+    # The key check (it adds OpenRouter's count for now, so it goes before the summary) and the ChatGPT plan's child
+    # process run side by side instead of one after the other.
+    credit, subscription = await asyncio.gather(asyncio.to_thread(_credit, "openrouter"), _subscription_usage())
+    try:
+        await _record_spend(team)
+    except Exception as exc:  # noqa: BLE001 - show what the ledger already has
+        log.warning("spend ledger pass failed: %s", type(exc).__name__)
+    key_id = (_cache.get("openrouter-key-id") or (0, ""))[1]
+    out = await asyncio.to_thread(usage.summary, team, days, tz, ledger=LEDGER, billed_key=key_id)
+    out["openrouter"] = credit
+    out["subscription"] = subscription
     return out
 
 
@@ -1504,6 +1578,16 @@ async def _usage_fresh(days: int, tz: int) -> dict:
     data = await asyncio.shield(task)
     _USAGE[key] = (time.time(), data)
     return data
+
+
+async def _usage_get(days: int, tz: int, fresh: bool = False) -> dict:
+    """The kept answer for this range (refreshed underneath when older than USAGE_FRESH_S), else a new one."""
+    kept = _USAGE.get((days, tz))
+    if kept and not fresh:
+        if time.time() - kept[0] > USAGE_FRESH_S:
+            _usage_later(days, tz)
+        return kept[1]
+    return await _usage_fresh(days, tz)
 
 
 def _usage_later(days: int, tz: int) -> None:
@@ -1520,20 +1604,14 @@ async def usage_view(request: Request) -> Response:
     """GET ?days=30&tz=<minutes, as JS getTimezoneOffset>: models used, tokens and cost per model, bot and day (from
     each bot's Hermes records), plus the OpenRouter key's credit when one is saved. Settings > Usage."""
     try:
-        if request.query_params.get("summary") == "subscription":
-            # The top meter (8 Dec 2026, Owner): the plan's windows plus what the API models cost this week.
-            return JSONResponse({**await _subscription_usage(), "spend": await _week_spend()})
         days = min(max(int(request.query_params.get("days") or 30), 1), 365)
         tz = min(max(int(request.query_params.get("tz") or 0), -900), 900)
     except ValueError:
         return JSONResponse({"error": "days and tz are numbers"}, status_code=400)
-    kept = _USAGE.get((days, tz))
-    if kept and request.query_params.get("fresh") != "1":
-        if time.time() - kept[0] > USAGE_FRESH_S:
-            _usage_later(days, tz)
-        out = kept[1]
-    else:
-        out = await _usage_fresh(days, tz)
+    if request.query_params.get("summary") == "subscription":
+        # The top meter of apps from before 8 Dec 2026 (newer ones read days=7): plan windows plus 7 days' API spend.
+        return JSONResponse({**await _subscription_usage(), "spend": await _week_spend(tz)})
+    out = await _usage_get(days, tz, request.query_params.get("fresh") == "1")
     for other in USAGE_RANGES:
         busy = _USAGE_BUSY.get((other, tz))
         if other != days and (other, tz) not in _USAGE and (busy is None or busy.done()):
@@ -1578,6 +1656,8 @@ async def provider_key_save(request: Request) -> Response:
     failed = [p for p in await asyncio.gather(*(one(p) for p in profiles)) if p]
     key = ""
     _cache.pop("models", None)
+    _cache.pop(f"{slug}-credit", None)  # Usage and Settings read the new key next time
+    _USAGE.clear()
     return JSONResponse({"ok": not failed, "bots": len(profiles) - len(failed), "failed": failed, "check": check,
                          "reason": reasons[0] if reasons else None, "connected": await _provider_connected(slug)})
 
@@ -5324,6 +5404,8 @@ async def phone_update_manifest(request: Request) -> Response:
     if request.headers.get("expo-platform", "ios") != "ios":
         return JSONResponse({"error": "iOS only"}, status_code=400)
     runtime = request.headers.get("expo-runtime-version") or request.query_params.get("runtime-version") or ""
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(phone_updates.seen, request.headers.get("expo-current-update-id", ""))
     # Only what Owner released from the app; a newer build waits for his tap (phone_updates.release).
     update = await asyncio.to_thread(phone_updates.released, runtime) if runtime else None
     # Logged so "Update didn't finish" can be told apart: no line here means the phone never reached this PC.
@@ -5354,6 +5436,24 @@ async def phone_update_asset(request: Request) -> Response:
 
 @guard
 async def phone_update_view(request: Request) -> Response:
+    if request.query_params.get("running"):  # the phone's own check says which update it runs
+        await asyncio.to_thread(phone_updates.seen, request.query_params["running"])
+    return JSONResponse(await asyncio.to_thread(phone_updates.view))
+
+
+@guard
+async def phone_update_send(request: Request) -> Response:
+    """Send to iPhone on the PC: build the phone update for this code if needed, then let the phone have it (Owner's
+    own tap, token-checked, like Update on the phone). Settings polls the status."""
+    if phone_updates.STATUS.get("state") in ("publishing", "sending"):
+        return JSONResponse(await asyncio.to_thread(phone_updates.view))
+
+    async def run() -> None:
+        await asyncio.to_thread(phone_updates.send)
+        await HUB.send({"type": "phone-update"})
+    phone_updates.STATUS.update(state="sending", message="Getting the iPhone update ready", at=time.time())
+    _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
+    task.add_done_callback(_BACKGROUND.discard)
     return JSONResponse(await asyncio.to_thread(phone_updates.view))
 
 
@@ -5361,7 +5461,7 @@ async def phone_update_view(request: Request) -> Response:
 async def phone_update_release(request: Request) -> Response:
     """Owner tapped Update in the app: his phone may now download this update (token-checked, so only his devices)."""
     body = await request.json()
-    got = await asyncio.to_thread(phone_updates.release, str(body.get("id") or ""))
+    got = await asyncio.to_thread(phone_updates.release, str(body.get("id") or ""), "phone")
     if got is None:
         return JSONResponse({"error": "That update isn't on the PC any more. Check again."}, status_code=404)
     log.info("phone update %s released by Owner", got.get("id"))
@@ -5383,6 +5483,13 @@ async def phone_update_publish(request: Request) -> Response:
     return JSONResponse(await asyncio.to_thread(phone_updates.view))
 
 
+def _window(request: Request, body: dict | None = None) -> tuple[str, str]:
+    """Which desktop window asks: the commit and version its app was built from (code_updates.window)."""
+    source = body if body is not None else request.query_params
+    build = str(source.get("build") or "")
+    return (build if re.fullmatch(r"[0-9a-f]{7,40}", build) else ""), str(source.get("app") or "")[:20]
+
+
 @guard
 async def code_update_view(request: Request) -> Response:
     """Ghost Bot's own code: whether new code waits on GitHub for this install (code_updates.py)."""
@@ -5391,28 +5498,85 @@ async def code_update_view(request: Request) -> Response:
             await asyncio.to_thread(code_updates.check, True)
         except Exception as exc:  # noqa: BLE001 - shown in the updater
             return JSONResponse({"error": str(exc)[:400]}, status_code=502)
-    return JSONResponse(await asyncio.to_thread(code_updates.view))
+    return JSONResponse(await asyncio.to_thread(code_updates.view, *_window(request)))
+
+
+def _code_busy() -> bool:
+    return code_updates.STATUS.get("state") in ("downloading", "updating", "restarting")
+
+
+@guard
+async def code_update_download(request: Request) -> Response:
+    """Step 1 of an update: the new version comes onto the PC and is checked; nothing in the install changes."""
+    build, app_version = _window(request)
+    if not _code_busy():
+        async def run() -> None:
+            await asyncio.to_thread(code_updates.download)
+            await HUB.send({"type": "code-update"})
+        code_updates.STATUS.update(state="downloading", message="Downloading the new version", at=time.time())
+        _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
+        task.add_done_callback(_BACKGROUND.discard)
+    return JSONResponse(await asyncio.to_thread(code_updates.view, build, app_version))
+
+
+async def _restart_when_quiet(limit: float = 600) -> None:
+    """Restart the hub for its new code once no bot is mid-reply and no iPhone update is being built: a restart cuts
+    both off. Settings shows what it waits for. After `limit` seconds it leaves a Restart the hub button instead."""
+    deadline = time.monotonic() + limit
+    while True:
+        replying = len(RUNAWAY.turns)
+        building = phone_updates.STATUS.get("state") in ("publishing", "sending")
+        if not replying and not building:
+            break
+        if time.monotonic() > deadline:
+            code_updates.STATUS.update(state="done", restart=True, at=time.time(),
+                                       message="Updated. A bot was still busy, so the hub hasn't restarted yet.")
+            await HUB.send({"type": "code-update"})
+            return
+        what = (f"{replying} bot{'s' if replying != 1 else ''} to finish replying" if replying else
+                "the iPhone update to finish building")
+        code_updates.STATUS.update(state="restarting", message=f"Waiting for {what}, then the hub restarts", at=time.time())
+        await asyncio.sleep(3)
+    if code_updates.restart_soon(4.0):
+        code_updates.STATUS.update(state="restarting", restart=False, at=time.time(),
+                                   message="Restarting the hub. This page reconnects by itself.")
+    else:
+        code_updates.STATUS.update(state="done", restart=True, at=time.time(),
+                                   message="Updated. Restart the hub to use the new code.")
+    await HUB.send({"type": "code-update"})
 
 
 @guard
 async def code_update_apply(request: Request) -> Response:
-    """The owner tapped Update: new code in, their data and edits kept, then the hub restarts (Settings polls)."""
-    if code_updates.STATUS.get("state") == "updating":
-        return JSONResponse(await asyncio.to_thread(code_updates.view))
+    """Step 2: the owner tapped Install. New code in, their data and edits kept, the web app and this PC's own app
+    rebuilt, then the hub restarts once the bots are quiet (Settings polls)."""
+    body = await request.json() if int(request.headers.get("content-length") or 0) else {}
+    build, app_version = _window(request, body if isinstance(body, dict) else {})
+    if _code_busy():
+        return JSONResponse(await asyncio.to_thread(code_updates.view, build, app_version))
+    rebuild = bool(isinstance(body, dict) and body.get("rebuild"))
 
     async def run() -> None:
-        result = await asyncio.to_thread(code_updates.apply)
-        if result.get("ok") and not result.get("upToDate"):
-            if code_updates.restart_soon(4.0):
-                code_updates.STATUS["message"] = "Updated. The hub is restarting; this page reconnects by itself."
-            else:
-                code_updates.STATUS["message"] = "Updated. Restart the hub to use the new code."
-                code_updates.STATUS["restart"] = True
+        result = await asyncio.to_thread(code_updates.apply, build, app_version, rebuild)
+        if result.get("ok") and result.get("restart"):
+            await _restart_when_quiet()
         await HUB.send({"type": "code-update"})
-    code_updates.STATUS.update(state="updating", message="Getting the new code", at=time.time())
+    code_updates.STATUS.update(state="updating", message="Getting the new code", done=[], started=time.time(), at=time.time())
     _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
     task.add_done_callback(_BACKGROUND.discard)
-    return JSONResponse(await asyncio.to_thread(code_updates.view))
+    return JSONResponse(await asyncio.to_thread(code_updates.view, build, app_version))
+
+
+@guard
+async def code_update_restart(request: Request) -> Response:
+    """Restart the hub (Settings shows the button when the checkout holds newer hub code than the hub runs)."""
+    if not _code_busy():
+        async def run() -> None:
+            await _restart_when_quiet()
+        code_updates.STATUS.update(state="restarting", message="Restarting the hub", at=time.time())
+        _BACKGROUND.add(task := asyncio.get_running_loop().create_task(run()))
+        task.add_done_callback(_BACKGROUND.discard)
+    return JSONResponse(await asyncio.to_thread(code_updates.view, *_window(request)))
 
 
 async def pair_links(request: Request) -> Response:
@@ -5756,6 +5920,21 @@ async def lifespan(_app):
     asyncio.get_running_loop().create_task(connectors_warm())
     asyncio.get_running_loop().create_task(notes_later())
 
+    async def spend_loop() -> None:
+        # Usage and the meter: every 10 minutes the bots' records go into the spend ledger and OpenRouter's count for
+        # the key is kept, so a day's money is dated to the day it was spent (spend.py), with or without an app open.
+        await asyncio.sleep(45)
+        while True:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(_credit, "openrouter")
+            try:
+                await _record_spend(force=True)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("spend ledger pass failed: %s", type(exc).__name__)
+            await asyncio.sleep(600)
+    _BACKGROUND.add(spend_task := asyncio.get_running_loop().create_task(spend_loop()))
+    spend_task.add_done_callback(_BACKGROUND.discard)
+
     async def index_loop() -> None:
         # The knowledge map follows the pages: a bot writes a page, the index says what is on it within a minute.
         while True:
@@ -5851,8 +6030,11 @@ def create_app() -> Starlette:
             Route("/api/phone-update", phone_update_view),
             Route("/api/phone-update/publish", phone_update_publish, methods=["POST"]),
             Route("/api/phone-update/release", phone_update_release, methods=["POST"]),
+            Route("/api/phone-update/send", phone_update_send, methods=["POST"]),
             Route("/api/code-update", code_update_view),
+            Route("/api/code-update/download", code_update_download, methods=["POST"]),
             Route("/api/code-update/apply", code_update_apply, methods=["POST"]),
+            Route("/api/code-update/restart", code_update_restart, methods=["POST"]),
             Route("/api/pair", pair_check),
             Route("/api/roster", roster_view),
             Route("/api/bots", update_bot, methods=["POST"]),
@@ -5864,6 +6046,7 @@ def create_app() -> Starlette:
     Route("/api/sections/edit", edit_section, methods=["POST"]),
             Route("/api/roster/move", move_roster, methods=["POST"]),
             Route("/api/user", update_user, methods=["POST"]),
+            Route("/api/home-bot", set_home_bot, methods=["POST"]),
             Route("/api/models", models_view),
             Route("/api/usage", usage_view),
             Route("/api/providers/key", provider_key_view),
