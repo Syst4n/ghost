@@ -111,6 +111,26 @@ export function readInbox(id: string): InboxItem | null {
   }
 }
 
+/** Moves what the Share Sheet saved into the app's own cache and empties the inbox, so the composer can upload the
+ *  files at its own pace (with a thumbnail and a spinner) instead of the share screen waiting on the PC (KHA-50). */
+export function takeInbox(id: string): InboxItem | null {
+  const item = readInbox(id)
+  if (!item) return null
+  const files = item.files.map((f, i) => {
+    try {
+      const copy = new File(Paths.cache, `share-${id.slice(0, 8)}-${i}-${f.name.replace(/[^\w.-]+/g, '_')}`)
+      if (copy.exists) copy.delete()
+      new File(f.uri).copy(copy)
+      return { ...f, uri: copy.uri }
+    } catch (e) {
+      console.warn('Shared file kept in the inbox:', (e as Error).message)
+      return f
+    }
+  })
+  if (files.every((f, i) => f.uri !== item.files[i]!.uri)) clearInbox(id)
+  return { ...item, files }
+}
+
 export function clearInbox(id: string): void {
   const dir = container()
   if (!dir || !isInboxId(id)) return

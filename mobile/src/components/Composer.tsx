@@ -217,14 +217,17 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
     }
     setText(next)
   }
-  // Something sent here from the share sheet: it waits in the box, ready to send with a note.
+  // Something sent here from the share sheet: it waits in the box, ready to send with a note. What you were typing
+  // stays; the shared text goes after it (KHA-51). Files still on the phone upload here, with their thumbnail.
   const shared = useGroove((s) => s.shared[bot.profile])
   useEffect(() => {
-    if (home || !shared) return
+    if (!shared) return
     useGroove.setState({ shared: { ...useGroove.getState().shared, [bot.profile]: undefined } })
-    if (shared.text) setText((t) => (t ? `${t}\n${shared.text}` : shared.text))
+    if (shared.text) setText((t) => (t.trim() ? `${t}${/\s$/.test(t) ? '' : '\n'}${shared.text}` : shared.text))
     setFiles((list) => [...list, ...shared.files.map((f) => ({ key: `shared-${f.id}`, pick: { uri: hub.media(f.url), name: f.name, mime: f.mime }, done: f }))])
-  }, [home, shared, bot.profile])
+    if (shared.picks?.length) upload(shared.picks)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared, bot.profile])
   const send = useGroove((s) => s.send)
   // Reply (from the message menu or a swipe): a quote above the field; the keyboard comes up to answer.
   const reply = useGroove((s) => s.replyTo[bot.profile])
@@ -449,7 +452,10 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
                     <View style={[s.thumb, s.doc]}><DocIcon name={f.pick.name} mime={f.pick.mime} size={30} /><Text style={s.docName} numberOfLines={2}>{f.pick.name}</Text></View>
                   )}
                   {!f.done && !f.failed && <View style={s.veil}><ActivityIndicator color="#fff" /></View>}
-                  {f.failed && <Pressable style={s.veil} onPress={() => Alert.alert('Not uploaded', f.failed)}><Icon name="exclamationmark.triangle" size={18} color={colors.warn} /></Pressable>}
+                  {f.failed && <Pressable style={s.veil} onPress={() => Alert.alert('Not uploaded', f.failed, [
+                    { text: 'Remove', style: 'destructive', onPress: () => setFiles((list) => list.filter((x) => x.key !== f.key)) },
+                    { text: 'Try Again', onPress: () => { setFiles((list) => list.filter((x) => x.key !== f.key)); upload([f.pick]) } },
+                  ])}><Icon name="exclamationmark.triangle" size={18} color={colors.warn} /></Pressable>}
                   <Pressable style={s.remove} hitSlop={8} onPress={() => setFiles((list) => list.filter((x) => x.key !== f.key))} accessibilityLabel={`Remove ${f.pick.name}`}>
                     <Icon name="xmark" size={12} color="#151515" />
                   </Pressable>

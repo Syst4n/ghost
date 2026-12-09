@@ -295,10 +295,15 @@ export class HubClient {
       if (!res.ok) throw new HubError({ message: data?.error ?? `HTTP ${res.status}`, code: res.status })
       return data as Attachment
     }
-    // expo/fetch streams the file from disk, so a large video does not have to fit in JS memory.
+    // expo/fetch streams the file from disk, so a large video does not have to fit in JS memory. A stalled upload
+    // gives up after a while instead of spinning forever (KHA-50), so the composer shows it failed.
+    const stop = new AbortController()
+    const timer = setTimeout(() => stop.abort(), UPLOAD_TIMEOUT_MS)
     const res = await nativeFetch(`${this.base}/api/upload?profile=${encodeURIComponent(profile)}&name=${encodeURIComponent(pick.name)}`, {
       method: 'POST', headers: { 'X-Groove-Token': this.token, 'Content-Type': pick.mime || 'application/octet-stream' }, body: new File(pick.uri),
-    })
+      signal: stop.signal,
+    }).catch((e: Error) => { throw new HubError({ message: stop.signal.aborted ? 'The upload took too long. Check your PC is on and try again.' : e.message, code: 0 }) })
+      .finally(() => clearTimeout(timer))
     const data = await res.json().catch(() => ({})) as { error?: string }
     if (!res.ok) throw new HubError({ message: data?.error ?? `HTTP ${res.status}`, code: res.status })
     return data as unknown as Attachment
@@ -351,5 +356,8 @@ export class HubClient {
     return this.demo ? null : this.media(`/api/site-icon?origin=${encodeURIComponent(origin)}`)
   }
 }
+
+/** A shared photo or file that hasn't reached the PC in this long is reported as failed. */
+const UPLOAD_TIMEOUT_MS = 180_000
 
 export const hub = new HubClient()
