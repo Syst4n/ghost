@@ -422,7 +422,8 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
   return (
     <View style={s.screen}>
       {chat?.status === 'opening' && !chat.items.length ? (
-        <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
+        home ? <View style={[s.openingHome, { bottom: composerH + lift + 16 }]}><ActivityIndicator color={colors.text3} /></View>
+          : <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
       ) : (
         <LiftContext.Provider value={lift}>
         <RevealTimes>
@@ -494,7 +495,8 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
         </RevealTimes>
         </LiftContext.Provider>
       )}
-      {home && !asksOpen && !rows.length && chat?.status !== 'opening' && (
+      {/* Home shows its greeting and picture while the chat is still coming from the PC, not a bare spinner (KHA-55). */}
+      {home && !asksOpen && !rows.length && (
         <Animated.View style={[s.homeEmpty, { top: header, bottom: composerH + lift }, greetingRise]} pointerEvents="box-none">{home.empty}</Animated.View>
       )}
       {unseen > 0 && !finding && (
@@ -606,6 +608,7 @@ function rowType(r: Row): string {
 const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  openingHome: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   listWrap: { flex: 1 },
   listHidden: { opacity: 0 },
   fade: { position: 'absolute', top: 0, left: 0, right: 0 },
