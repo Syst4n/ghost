@@ -1,0 +1,198 @@
+/* "Needs your OK" cards (components/ApprovalTray.tsx): top right on a computer, top of the screen on a phone. */
+.approval-tray {
+  position: fixed;
+  top: calc(12px + var(--safe-top, 0px));
+  right: 14px;
+  z-index: 96;
+  width: min(380px, calc(100vw - 20px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.approval-tray > * {
+  pointer-events: auto;
+}
+.approval-card {
+  position: relative;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--popover-border);
+  background: light-dark(var(--popover), rgba(38, 38, 40, 0.96));
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+}
+.approval-top {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.approval-bot {
+  flex: none;
+  border-radius: 50%;
+}
+.approval-dot {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+.approval-text {
+  min-width: 0;
+  flex: 1;
+}
+.approval-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.approval-badge {
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  font-weight: 600;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.approval-card.kind-delete .approval-badge,
+.approval-card.kind-buy .approval-badge {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+.approval-headline {
+  margin-top: 3px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.approval-rule {
+  margin-top: 3px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.approval-more-btn {
+  margin: 8px 0 0 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.approval-more-btn svg {
+  transition: transform 0.15s;
+}
+.approval-more-btn.open svg {
+  transform: rotate(180deg);
+}
+.approval-detail {
+  margin: 6px 0 0 44px;
+  max-height: 140px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-actions {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.approval-btn {
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  transition: transform 0.1s, background 0.15s;
+}
+.approval-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.approval-btn:disabled {
+  opacity: 0.6;
+}
+.approval-btn.deny {
+  background: var(--surface-2);
+}
+.approval-btn.deny:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 30%, var(--surface-2));
+}
+.approval-btn.approve {
+  background: var(--text);
+  color: var(--on-primary);
+}
+.approval-btn.approve:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.approval-more {
+  align-self: flex-end;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  background: light-dark(var(--popover), rgba(38, 38, 40, 0.96));
+  border: 1px solid var(--popover-border);
+}
+@media (max-width: 720px) {
+  .approval-tray {
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+  }
+}
+/* In the bot's own chat: the same card, at the end of the conversation, like a message. */
+.chat-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, var(--bubble-max, 100%));
+  margin: 6px 0 4px;
+}
+.chat-approvals .approval-card {
+  background: linear-gradient(var(--bubble-top), var(--bubble-bottom));
+  border-color: var(--bubble-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.approval-tray .approval-card {
+  cursor: grab;
+}
+.approval-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+.approval-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.approval-tray .approval-text {
+  padding-right: 22px;
+}
+.approval-headline.as-link {
+  display: block;
+  text-align: left;
+  cursor: pointer;
+}
+.approval-headline.as-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

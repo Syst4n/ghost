@@ -2,7 +2,9 @@
 // native notification titled with the bot's name and picture, the way Windows shows a toast. Clicking it opens
 // groovebot://open/<profile>, which brings Ghost Bot forward on that bot's chat.
 //
-//   Ghost Bot --title T --body B --profile P [--image /path.png] [--silent]   show one (prints "shown")
+//   Ghost Bot --title T --body B --profile P [--image /path.png] [--silent] [--approve ID]
+//                                                                              show one (prints "shown"); --approve adds
+//                                                                              Approve / Deny buttons for a waiting action
 //   Ghost Bot --status                                                         print the permission state
 //   Ghost Bot --request                                                        ask for permission
 //   Ghost Bot --serve <socket> <token>                                         whole-Mac take-over (server.swift)
@@ -16,6 +18,9 @@ let ASK_TIMEOUT_S = 110.0  // the person answers macOS' permission prompt
 let CLICK_WAIT_S = 6.0
 let REPLY_CATEGORY = "groove-reply"
 let REPLY_ACTION = "reply"
+let APPROVE_CATEGORY = "groove-approve"
+let APPROVE_ACTION = "approve"
+let DENY_ACTION = "deny"
 
 /// Options as `--name value` pairs and lone `--flag`s, read left to right, so a value (a bot's message that happens
 /// to be "--status") is never taken for a flag.
@@ -24,7 +29,7 @@ struct Options {
     var flags: Set<String> = []
 
     init(_ args: [String]) {
-        let valued: Set<String> = ["title", "body", "profile", "image"]
+        let valued: Set<String> = ["title", "body", "profile", "image", "approve"]
         var i = 0
         while i < args.count {
             let name = args[i].hasPrefix("--") ? String(args[i].dropFirst(2)) : ""
@@ -64,8 +69,13 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         // delivers the reply (this helper, relaunched) for its categories.
         let reply = UNTextInputNotificationAction(identifier: REPLY_ACTION, title: "Reply", options: [],
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
-        center.setNotificationCategories([UNNotificationCategory(identifier: REPLY_CATEGORY, actions: [reply],
-                                                                 intentIdentifiers: [], options: [])])
+        // A bot waiting for Owner's OK: Approve (only on an unlocked Mac) and Deny right on the notification.
+        let approve = UNNotificationAction(identifier: APPROVE_ACTION, title: "Approve", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: DENY_ACTION, title: "Deny", options: [.destructive])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: REPLY_CATEGORY, actions: [reply], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: APPROVE_CATEGORY, actions: [approve, deny], intentIdentifiers: [], options: []),
+        ])
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -94,13 +104,20 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             content.title = title
             content.body = self.opts.values["body"] ?? ""
             let profile = self.opts.values["profile"] ?? ""
-            content.userInfo = ["profile": profile]
+            let approval = self.opts.values["approve"] ?? ""
+            content.userInfo = ["profile": profile, "approve": approval]
             content.threadIdentifier = profile  // Notification Center groups each bot's messages together
-            if !profile.isEmpty { content.categoryIdentifier = REPLY_CATEGORY }
+            if !approval.isEmpty {
+                content.categoryIdentifier = APPROVE_CATEGORY
+            } else if !profile.isEmpty {
+                content.categoryIdentifier = REPLY_CATEGORY
+            }
             if !self.opts.flags.contains("silent") { content.sound = .default }
             if let attachment = self.attachment() { content.attachments = [attachment] }
             // One notification per bot: a newer message replaces the older one, like the Windows toast tag.
-            let request = UNNotificationRequest(identifier: "groove-\(profile)", content: content, trigger: nil)
+            // An approval keeps its own notification, so a later message from the same bot doesn't replace it.
+            let id = approval.isEmpty ? "groove-\(profile)" : "groove-approve-\(approval)"
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
             self.center.add(request) { error in
                 if let error { finish("failed: \(error.localizedDescription)", code: 2) }
                 finish("shown", code: 0)
@@ -120,9 +137,18 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let profile = response.notification.request.content.userInfo["profile"] as? String ?? ""
         let allowed = profile.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || "_-.".unicodeScalars.contains($0) }
+        let approval = response.notification.request.content.userInfo["approve"] as? String ?? ""
+        let approvalValid = (8...64).contains(approval.count) && approval.unicodeScalars.allSatisfy {
+            ("A"..."Z").contains($0) || ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" || $0 == "_"
+        }
         var link: URL?
         var bringForward = true
-        if let typed = response as? UNTextInputNotificationResponse, response.actionIdentifier == REPLY_ACTION,
+        if approvalValid, response.actionIdentifier == APPROVE_ACTION || response.actionIdentifier == DENY_ACTION {
+            // The answer goes to Ghost Bot, which hands it to the hub; its window stays put.
+            let choice = response.actionIdentifier == APPROVE_ACTION ? "once" : "deny"
+            link = URL(string: "groovebot://approve/\(approval)?choice=\(choice)")
+            bringForward = false
+        } else if let typed = response as? UNTextInputNotificationResponse, response.actionIdentifier == REPLY_ACTION,
            allowed, !profile.isEmpty {
             // The reply goes to Ghost Bot, which sends it like a message typed in that chat; its window stays put.
             var parts = URLComponents()

@@ -438,6 +438,37 @@ def teammate_answered(ask: str) -> bool:
     return bool(outcome and re.search(r"\banswered\.", outcome.group(1)))  # "never answered: why" has no full stop
 
 
+def _handoff_target(path: Path, now: float, max_age_s: float) -> str:
+    """The teammate a saved hand-off went to, if it is recent; "" otherwise."""
+    try:
+        if now - path.stat().st_mtime >= max_age_s:
+            return ""
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(saved.get("to") or "").strip() if isinstance(saved, dict) else ""
+
+
+def handoff_pair(profile: str, max_age_s: float = 1800) -> tuple[str, str]:
+    """(asking bot, teammate doing the work) for a recent hand-off that ``profile`` takes part in, or ("", "").
+
+    A sign-in or code card belongs in the chat Owner is looking at (the asking bot's), while the login is typed into
+    the browser of the bot that is really on the page (KHA-63: the main bot showed a teammate's login card, the hub
+    typed into the main bot's own browser, and only Skip worked)."""
+    now = time.time()
+    to = _handoff_target(HANDOFF_DIR / f"{profile}.json", now, max_age_s)
+    if to and to != profile:
+        return profile, to
+    try:
+        paths = sorted(HANDOFF_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return "", ""
+    for path in paths:
+        if path.stem != profile and _handoff_target(path, now, max_age_s) == profile:
+            return path.stem, profile
+    return "", ""
+
+
 def handoff(profile: str, tool: str, args, session: str, turn: str) -> dict | None:
     """Remember a hand-off, and stop the bot doing (or redoing) the handed-off work itself."""
     low = (tool or "").lower()

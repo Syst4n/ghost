@@ -15,6 +15,7 @@ import { Image } from 'expo-image'
 import type { Attachment, Bot, ChatState, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef } from '@shared/types'
 import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
+import { useApprovals } from './approvals'
 
 type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef }
 const queued = new Map<string, QueuedMessage[]>()
@@ -46,8 +47,12 @@ interface State {
   answerAsk: (id: string, value: string | null) => void
   deleteMessage: (profile: string, key: string) => Promise<void>
   /** Files and text from the share sheet, waiting in a bot's composer until it opens. */
-  shared: Record<string, { files: Attachment[]; text: string } | undefined>
-  shareTo: (profile: string, files: Attachment[], text: string) => void
+  /** Something for a bot's composer: files already on the PC, files still on the phone (`picks`, uploaded by the
+   *  composer) and text added after what is already typed. */
+  /** A voice recording is running: the main screen doesn't page sideways meanwhile (KHA-52). */
+  recording: boolean
+  shared: Record<string, { files: Attachment[]; picks?: { uri: string; name: string; mime: string }[]; text: string } | undefined>
+  shareTo: (profile: string, files: Attachment[], text: string, picks?: { uri: string; name: string; mime: string }[]) => void
   react: (profile: string, key: string, emoji: string, snippet: string) => Promise<void>
   loadReactions: (profile: string) => Promise<void>
   /** The message the next one answers (from Reply or a swipe), shown above the composer. */
@@ -104,6 +109,7 @@ export const useGroove = create<State>()((set, get) => ({
     set({ asks: get().asks.map((a) => (a.id === id ? { ...a, status: value ? 'sent' : 'skipped' } : a)) })
   },
   shared: {},
+  recording: false,
   replyTo: {},
   models: [],
 
@@ -133,7 +139,7 @@ export const useGroove = create<State>()((set, get) => ({
     }
   },
 
-  shareTo: (profile, files, text) => set({ shared: { ...get().shared, [profile]: { files, text } } }),
+  shareTo: (profile, files, text, picks) => set({ shared: { ...get().shared, [profile]: { files, text, picks } } }),
 
   deleteMessage: async (profile, key) => {
     const before = get().deleted[profile] ?? {}
@@ -170,6 +176,7 @@ export const useGroove = create<State>()((set, get) => ({
       if (state === 'open') presence()
       set({ conn: state })
       if (state === 'open') syncReads()
+      if (state === 'open') void useApprovals.getState().load()
       if (state === 'open' || state === 'demo') {
         // A (re)connected hub has fresh Hermes connections: every chat re-attaches before it can send.
         set({ chats: Object.fromEntries(Object.entries(get().chats).map(([k, c]) => [k, { ...c, loaded: false, status: c.status === 'opening' ? 'idle' : c.status }])) })
@@ -580,7 +587,11 @@ function handleMessage(msg: HubMessage) {
     scheduleRefresh(msg.profile, 100)
     return
   }
+  if (useApprovals.getState().receive(msg)) return
   if (msg.type === 'request') {
+    // The hub answers approvals itself (Approve / Deny cards, approvals.py). An older hub still forwards them: leave
+    // those open rather than decline, which would make Hermes cancel the bot's action.
+    if (msg.frame.method === 'approval') return
     // A code, a login to save or a password for the vault: shown as a secure card in that bot's chat.
     const ask = secureAsk(msg.profile, msg.frame)
     if (!ask) {

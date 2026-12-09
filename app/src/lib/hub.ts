@@ -38,6 +38,8 @@ export type HubMessage =
   | { type: 'event'; profile: string; event: HermesEvent }
   | { type: 'request'; profile: string; frame: { id: string; method: string; params: Record<string, unknown> } }
   | { type: 'request-done'; profile: string; id: string }
+  | { type: 'approval'; approval: unknown }
+  | { type: 'approval-done'; id: string; profile: string; status: 'approved' | 'denied' | 'withdrawn' }
   | { type: 'preview'; profile: string; preview: string; lastActive: number }
   | ({ type: 'signin' } & SignInCard)
   | { type: 'roster' }

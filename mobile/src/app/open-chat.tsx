@@ -7,6 +7,7 @@ import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useGroove } from '../lib/store'
 import { firstTime } from '../lib/extensions'
+import { openOnMain } from '../lib/mainScreen'
 
 export default function OpenChat() {
   const { profile, id } = useLocalSearchParams<{ profile?: string; id?: string }>()
@@ -20,7 +21,7 @@ export default function OpenChat() {
     // removes this screen before the timer fires.
     setTimeout(() => {
       useGroove.getState().openChat(bot)
-      router.push({ pathname: '/chat/[profile]', params: { profile: bot } })
+      if (!openOnMain(bot)) router.push({ pathname: '/chat/[profile]', params: { profile: bot } })
     }, 350)
   }, [profile, id])
   return <View />

@@ -194,3 +194,12 @@ select.field { cursor: pointer; }
 .bot-look-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px 2px; justify-items: center; }
 .bot-look-card .color-pick { width: 24px; height: 24px; }
 .bot-look-card .color-pick.on { border-color: var(--surface); }
+
+/* The usage circle (9 Dec 2026): just a ring above your name at the bottom of the sidebar, the size of your badge;
+   details open upward on hover, a click opens Usage. */
+.sidebar-usage { flex: none; display: flex; padding: 6px 12px 0 16px; margin-bottom: -10px; }
+.sidebar-usage .usage-meter { width: 36px; height: 36px; padding: 0; gap: 0; justify-content: center; color: var(--text-2); }
+.sidebar-usage .usage-meter-pop { top: auto; bottom: calc(100% + 8px); transform: translateY(4px); }
+.usage-meter .usage-meter-ring { display: block; flex: none; }
+.usage-meter.tone-high { color: var(--warn); }
+.usage-meter.tone-full { color: var(--danger); }

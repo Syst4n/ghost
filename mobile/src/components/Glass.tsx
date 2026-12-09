@@ -1,6 +1,6 @@
 /** Liquid Glass on iOS 26, a dark system blur on older iOS, and a translucent fill in the web preview. */
 import type { ReactNode } from 'react'
-import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
 import { BlurView } from 'expo-blur'
 import { GlassContainer, GlassView, isLiquidGlassAvailable } from 'expo-glass-effect'
 import { Pressable } from 'react-native'
@@ -13,17 +13,17 @@ const liquid = Platform.OS === 'ios' && isLiquidGlassAvailable()
 
 /** `tint` colours the glass (the dock's shared background is glass tinted black, so it stays black but lets a
  *  colour under it glow through). */
-export function Glass({ style, children, interactive = false, tint }: { style?: StyleProp<ViewStyle>; children?: ReactNode; interactive?: boolean; tint?: string }) {
+export function Glass({ style, children, interactive = false, tint, onLayout }: { style?: StyleProp<ViewStyle>; children?: ReactNode; interactive?: boolean; tint?: string; onLayout?: (e: LayoutChangeEvent) => void }) {
   const colors = useColors()
   const s = useStyles()
-  if (liquid) return <GlassView style={style} glassEffectStyle="regular" colorScheme={colors.scheme} isInteractive={interactive} tintColor={tint}>{children}</GlassView>
+  if (liquid) return <GlassView style={style} onLayout={onLayout} glassEffectStyle="regular" colorScheme={colors.scheme} isInteractive={interactive} tintColor={tint}>{children}</GlassView>
   if (Platform.OS === 'ios') return (
-    <BlurView style={[style, s.clip]} tint={colors.scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'} intensity={80}>
+    <BlurView style={[style, s.clip]} onLayout={onLayout} tint={colors.scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'} intensity={80}>
       {tint ? <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} pointerEvents="none" /> : null}
       {children}
     </BlurView>
   )
-  return <View style={[style, s.clip, s.web, tint ? { backgroundColor: tint } : null]}>{children}</View>
+  return <View style={[style, s.clip, s.web, tint ? { backgroundColor: tint } : null]} onLayout={onLayout}>{children}</View>
 }
 
 /** Groups glass shapes so iOS 26 can blend them: a button that appears next to the search pill

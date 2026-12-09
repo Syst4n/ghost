@@ -59,4 +59,4 @@ After installing the web dependencies above, install Rust and the [Tauri prerequ
 
 ### Platform limits
 
-Whole-PC control and Windows system notifications require Windows. The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.
+Whole-computer control (take-over) and system notifications work on Windows and macOS; on a Mac, take-over needs Screen Recording and Accessibility for Ghost Bot (Settings asks for them). The Mac app also has a Quick Ask box (shortcut, voice and files), Services menu items, Dock-icon file drops and start at login (see [docs/MAC-SETUP.md](docs/MAC-SETUP.md)). The Windows app has the same Quick Ask box: press Alt+Space in any app (Settings › This PC to change or turn it off); hold it to talk, Ctrl+1–9 or `@name` picks the bot, and the camera button adds a snip. The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.

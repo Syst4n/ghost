@@ -1,7 +1,7 @@
 /**
  * What you get by holding a message, as on Grok Bot: a Liquid Glass sheet slides up over the dimmed chat
  * with a grabber, two rows of six reactions (the last one picks any emoji), then Reply / Mark as unread,
- * Copy / Select Text / Copy Request ID, and Report / Delete. Slide it down (or tap the chat) to close.
+ * Copy / Select Text, and Report / Delete. Slide it down (or tap the chat) to close.
  * It replaces the old Copy sheet, and bubbles are no longer natively selectable, so there is one menu.
  */
 import { useEffect, useState } from 'react'
@@ -106,8 +106,8 @@ export function MessageMenu({
   }
   const groups: Row[][] = [
     [{ id: 'reply', label: 'Reply', icon: 'arrowshape.turn.up.left' }, ...(mine ? [] : [{ id: 'unread', label: 'Mark as unread', icon: 'message.badge' as SFSymbol }])],
-    [{ id: 'copy', label: 'Copy', icon: 'doc.on.doc' }, { id: 'select', label: 'Select Text', icon: 'character.cursor.ibeam' },
-      { id: 'id', label: 'Copy Request ID', icon: 'number' }],
+    // No Copy Request ID: a developer item (KHA-62).
+    [{ id: 'copy', label: 'Copy', icon: 'doc.on.doc' }, { id: 'select', label: 'Select Text', icon: 'character.cursor.ibeam' }],
     [...(mine ? [] : [{ id: 'report', label: 'Report', icon: 'flag' as SFSymbol, danger: true }]),
       { id: 'delete', label: 'Delete', icon: 'trash' as SFSymbol, danger: true }],
   ]
@@ -117,7 +117,6 @@ export function MessageMenu({
     else if (id === 'unread') { close(); onUnread() }
     else if (id === 'copy') copy(text)
     else if (id === 'select') setSelecting(true)
-    else if (id === 'id') copy(requestId)
     else if (id === 'report') report()
     else if (id === 'delete') {
       close()

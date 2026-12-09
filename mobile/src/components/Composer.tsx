@@ -1,6 +1,6 @@
 /** The message box: grows with the text, sends with a light tap, turns into Stop while the bot works. */
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
@@ -16,6 +16,7 @@ import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { accentFor, composerFill, font, size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
+import { HoldHint } from './HoldHint'
 import { Icon } from './Icon'
 import { GlassMenu } from './GlassMenu'
 import { DocIcon } from './DocIcon'
@@ -81,6 +82,24 @@ async function takePhoto(): Promise<Pick[]> {
 }
 
 /** A text saved as a Markdown file on the phone, ready to upload like a picked file. */
+/** A photo sent while the phone's way to the PC is still waking up (just back from the background, or opened from
+ *  the Share Sheet) failed at once, and Try Again then worked (9 Dec 2026): a failed connection tries again by
+ *  itself a couple of times first. Only connection failures: the PC's own answers (too big, bad file) show at once. */
+const UPLOAD_RETRIES = [1200, 3000]
+
+async function uploadWithRetry(profile: string, pick: Pick): Promise<Attachment> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await hub.upload(profile, pick)
+    } catch (e) {
+      const wait = UPLOAD_RETRIES[attempt]
+      const connection = (e as { rpc?: { code?: number } }).rpc?.code === 0 && !/too long/.test((e as Error).message)
+      if (!connection || wait === undefined) throw e
+      await new Promise((r) => setTimeout(r, wait))
+    }
+  }
+}
+
 async function textFile(text: string): Promise<Pick> {
   const name = pastedTextName(text)
   if (Platform.OS === 'web') return { uri: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), name, mime: 'text/markdown' }
@@ -129,13 +148,23 @@ async function chooseFiles(): Promise<Pick[]> {
 }
 
 /** `lift`: room under the composer for the dock on Home; the keyboard still meets the composer itself. */
-export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; onHeight: (h: number) => void; lift?: number; home?: boolean }) {
+export function Composer({ bot, onHeight, lift = 0, home = false, paused = false }: { bot: Bot; onHeight: (h: number) => void; lift?: number; home?: boolean; paused?: boolean }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Pending[]>([])
   const [recording, setRecording] = useState(false)
+  // Held mic: what letting go will do, shown above the box.
+  const [holdHint, setHoldHint] = useState<'send' | 'cancel' | null>(null)
+  // Placed by the box's measured height: a percentage put it behind the box (9 Dec 2026).
+  const [dockHeight, setDockHeight] = useState(0)
+  const [box, setBox] = useState({ mid: 40, half: 26 })
+  useEffect(() => { if (!recording) setHoldHint(null) }, [recording])
+  useEffect(() => {
+    useGroove.setState({ recording })
+    return () => { if (recording) useGroove.setState({ recording: false }) }
+  }, [recording])
   const uploading = files.some((f) => !f.done && !f.failed)
   // The @-mention list: a popup of bots, routines and plugins above the box (Owner, 29 Nov 2026).
   const allBots = useGroove((s) => s.bots)
@@ -171,7 +200,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
     for (const pick of picks) {
       const key = `${Date.now()}-${Math.random()}`
       setFiles((list) => [...list, { key, pick }])
-      hub.upload(bot.profile, pick)
+      uploadWithRetry(bot.profile, pick)
         .then((done) => setFiles((list) => list.map((f) => (f.key === key ? { ...f, done } : f))))
         .catch((e: Error) => setFiles((list) => list.map((f) => (f.key === key ? { ...f, failed: e.message } : f))))
     }
@@ -217,14 +246,17 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
     }
     setText(next)
   }
-  // Something sent here from the share sheet: it waits in the box, ready to send with a note.
+  // Something sent here from the share sheet: it waits in the box, ready to send with a note. What you were typing
+  // stays; the shared text goes after it (KHA-51). Files still on the phone upload here, with their thumbnail.
   const shared = useGroove((s) => s.shared[bot.profile])
   useEffect(() => {
-    if (home || !shared) return
+    if (!shared) return
     useGroove.setState({ shared: { ...useGroove.getState().shared, [bot.profile]: undefined } })
-    if (shared.text) setText((t) => (t ? `${t}\n${shared.text}` : shared.text))
+    if (shared.text) setText((t) => (t.trim() ? `${t}${/\s$/.test(t) ? '' : '\n'}${shared.text}` : shared.text))
     setFiles((list) => [...list, ...shared.files.map((f) => ({ key: `shared-${f.id}`, pick: { uri: hub.media(f.url), name: f.name, mime: f.mime }, done: f }))])
-  }, [home, shared, bot.profile])
+    if (shared.picks?.length) upload(shared.picks)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared, bot.profile])
   const send = useGroove((s) => s.send)
   // Reply (from the message menu or a swipe): a quote above the field; the keyboard comes up to answer.
   const reply = useGroove((s) => s.replyTo[bot.profile])
@@ -373,7 +405,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
     />
   )
   const micButton = (!uploading || recording) && (Recorder
-    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal}
+    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal} paused={paused} onHint={setHoldHint}
         onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
@@ -404,7 +436,8 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
 
   return (
     <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
-      <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
+      {Recorder && <HoldHint hint={holdHint} center={dockHeight - box.mid} half={box.half} />}
+      <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => { onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
             <ScrollView keyboardShouldPersistTaps="always" showsVerticalScrollIndicator contentContainerStyle={{ paddingVertical: 4 }}>
@@ -429,7 +462,8 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
             </Pressable>
           </Pressable>
         )}
-        <Glass style={[s.field, (reply || tall) && s.fieldReply]} interactive>
+        <Glass style={[s.field, (reply || tall) && s.fieldReply]} interactive
+          onLayout={(e: LayoutChangeEvent) => { const { y, height } = e.nativeEvent.layout; setBox((b) => (b.mid === y + height / 2 ? b : { mid: y + height / 2, half: height / 2 })) }}>
           {/* The message you're answering: one line in a rounded outline inside the box, with an X (Grok style). */}
           {reply && (
             <View style={s.replyPill}>
@@ -449,7 +483,10 @@ export function Composer({ bot, onHeight, lift = 0, home = false }: { bot: Bot; 
                     <View style={[s.thumb, s.doc]}><DocIcon name={f.pick.name} mime={f.pick.mime} size={30} /><Text style={s.docName} numberOfLines={2}>{f.pick.name}</Text></View>
                   )}
                   {!f.done && !f.failed && <View style={s.veil}><ActivityIndicator color="#fff" /></View>}
-                  {f.failed && <Pressable style={s.veil} onPress={() => Alert.alert('Not uploaded', f.failed)}><Icon name="exclamationmark.triangle" size={18} color={colors.warn} /></Pressable>}
+                  {f.failed && <Pressable style={s.veil} onPress={() => Alert.alert('Not uploaded', f.failed, [
+                    { text: 'Remove', style: 'destructive', onPress: () => setFiles((list) => list.filter((x) => x.key !== f.key)) },
+                    { text: 'Try Again', onPress: () => { setFiles((list) => list.filter((x) => x.key !== f.key)); upload([f.pick]) } },
+                  ])}><Icon name="exclamationmark.triangle" size={18} color={colors.warn} /></Pressable>}
                   <Pressable style={s.remove} hitSlop={8} onPress={() => setFiles((list) => list.filter((x) => x.key !== f.key))} accessibilityLabel={`Remove ${f.pick.name}`}>
                     <Icon name="xmark" size={12} color="#151515" />
                   </Pressable>

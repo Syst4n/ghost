@@ -9,8 +9,10 @@ and the iPhone app all talk to it. The bots are Hermes Agent profiles. This page
 
 ## 1. Install what Ghost Bot needs
 
-1. **Hermes Agent** (the bots' engine). Follow its installer; it lives in `~/.hermes` with its own Python
+1. **Hermes Agent** (the bots' engine). Follow its installer; by default it lives in `~/.hermes` with its own Python
    (`~/.hermes/hermes-agent/venv`). Sign in to a model provider in Hermes (for example ChatGPT/Codex).
+   A Mac can have more than one Hermes install (for example a separate `~/GhostHermes` for Ghost Bot): set
+   `HERMES_HOME` to it before step 2, and everything after that follows the hub's service (see *Which Hermes* below).
 2. **Homebrew tools:** `brew install ffmpeg node pnpm` (ffmpeg is needed for voice).
 3. **Google Chrome** (the bots browse with it; sign-ins are shared by every bot).
 4. **Tailscale** (only if the iPhone app should reach the Mac away from home).
@@ -71,10 +73,39 @@ Each bot's Abilities → *Editing bots* decides whether those changes apply at o
 Sign in to websites once: any bot's Details → Abilities → **Open browser**, sign in, close the window. Every bot
 then uses that sign-in.
 
+## Mac app extras
+
+- **Quick Ask box:** press ⌥ Option + Space in any app. A slim bar opens over it: pick a bot (Settings › This Mac
+  › Opens on sets which one it starts on), then type or click the mic and speak, and press Return (⌘ Return also
+  opens the chat). Drop files on it or paste a screenshot with ⌘V to send them along. The answer arrives as a
+  notification. A click elsewhere puts it away, except a drag that brings files to it from Finder. Change or turn off the shortcut in Settings › This Mac. The box is also under
+  File › Ask Ghost Bot… and in the menu-bar icon's menu.
+  - **Hold to talk:** hold the shortcut, speak, let go: it sends what you said.
+  - **Screen:** the camera button lets you pick part of the screen and adds it (needs Screen Recording for Ghost Bot).
+  - **Copied:** something copied in the last minute shows as a chip; tap it to add it. Nothing is added otherwise,
+    and copies a password manager marks private are never offered.
+  - **Bots:** type `@name` at the start, or press ⌘1–9.
+  - **Answers in the box:** Settings › This Mac › Answers in the box shows the answer in the box as it is written,
+    with Open in chat. Off, it comes as a notification.
+- **From other apps:** select text, then right-click › Services › **Ask Ghost Bot** to open the box with it. Select
+  files in Finder, then Services › **Send to Ghost Bot**, or drop them on the Dock icon: they land in the open bot's
+  message box, as if dropped on the window. If the Services items don't show, turn them on in System Settings ›
+  Keyboard › Keyboard Shortcuts › Services.
+- **Start when you log in:** Settings › This Mac. Ghost Bot then opens at login without a window (menu-bar icon, Dock badge
+  and shortcut ready). The hub doesn't need it: its own service starts at login either way.
+
+## Which Hermes
+
+`scripts/mac/install-hub-agent.sh` writes the hub's launchd service (`~/Library/LaunchAgents/bot.groove.hub.plist`)
+with the `HERMES_HOME` it found: `$HERMES_HOME`, else the one the service already used, else `~/.hermes`. From then on
+the service decides. The app, opened from Finder with no hub answering, asks launchd to start that service; it never
+starts a hub on a guessed `~/.hermes`. Without the service it says so (Settings › This Mac › Hub service shows it too).
+Restart the hub with `launchctl kickstart -k gui/$(id -u)/bot.groove.hub`.
+
 ## Notes
 
-- Where things live on a Mac: hub state `~/Library/Application Support/GrooveBot`, bots `~/.hermes`,
-  shared bot browser and tools `~/.groovebot`.
+- Where things live on a Mac: hub state `~/Library/Application Support/GrooveBot`, bots in the Hermes install
+  (`~/.hermes` unless `HERMES_HOME` says otherwise), shared bot browser and tools `~/.groovebot`.
 - Voice runs on the CPU on a Mac (Whisper "small"); it takes about 2 s for 15 s of speech.
 - Nothing about the owner is in the repo: names, facts and the bot team live only on that computer.
 
