@@ -21,12 +21,12 @@ type Phase = 'idle' | 'recording' | 'writing'
 type Finish = 'stop' | 'send' | 'cancel'
 
 
-const BARS = 46
+const BARS = 44
 
 function Bar({ i, level }: { i: number; level: SharedValue<number> }) {
   const s = useStyles()
   // Same shape as the web waveform: each bar its own height, all moving with your voice.
-  const style = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + level.value * (0.35 + ((i * 7) % 13) / 14) }] }))
+  const style = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + level.value * (0.4 + ((i * 7) % 13) / 10) }] }))
   return <Animated.View style={[s.bar, style]} />
 }
 
@@ -319,5 +319,5 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
   idle: { flexDirection: 'row' },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 28, overflow: 'hidden', paddingHorizontal: 4 },
-  bar: { width: 2.5, height: 8, borderRadius: 1.25, backgroundColor: colors.text2 },
+  bar: { width: 2, height: 5, borderRadius: 1, backgroundColor: colors.text2 },
 }))
