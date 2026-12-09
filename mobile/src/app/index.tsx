@@ -355,8 +355,6 @@ function BotsPage({ search }: { search: () => void }) {
   )
 }
 
-/** Home's Load / Hide old messages button: smaller than the round header buttons (Owner, 8 Dec 2026). */
-const HISTORY_BUTTON = size.inner
 /** How far the Bots list is pulled down before letting go opens Search. */
 const PULL_SEARCH = 76
 /** How far Home is pulled to the right before letting go opens Search. */
@@ -386,7 +384,7 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
   const greeting = useMemo(() => homeGreeting(name, new Date(), pick), [name, pick])
   // The bot's name stays clear of the buttons on both sides (it sits in the middle of the screen, as in a chat).
   const { width } = useWindowDimensions()
-  const pillMax = Math.min(220, width - 2 * (size.edge + HISTORY_BUTTON + 8 + size.button + 8))
+  const pillMax = Math.min(220, width - 2 * (size.edge + size.button + 8))
   if (!main) return <View style={s.homeWelcome}>
     <Text style={s.greeting}>{conn === 'connecting' ? 'Connecting…' : 'Welcome to Ghost Bot'}</Text>
     <PressScale style={s.homeAction} onPress={showBots}><Text style={s.homeLabel}>Open Bots</Text></PressScale>
@@ -394,8 +392,9 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
   </View>
   return <ChatView key={main.profile} profile={main.profile} home={{
     active, lift, since: history ? null : started,
+    onPullOlder: history ? undefined : () => setHistory(true),
     // Laid out like a chat opened from Bots (Owner, 8 Dec 2026): the main bot in the middle, and tapping it opens
-    // its page and settings. Load / Hide old messages is a small round button beside Search instead of a wide pill.
+    // its page and settings. Older messages come in by pulling the chat down past its top (Owner, 9 Dec 2026), not a button.
     header: <>
       <GlassButton text={initials(name || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
       <View style={s.homeHeadCenter} pointerEvents="box-none">
@@ -408,8 +407,6 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
         </Pressable>
       </View>
       <View style={s.homeHeadRight}>
-        <GlassButton icon={history ? 'clock.badge.xmark' : 'clock.arrow.circlepath'} label={history ? 'Hide old messages' : 'Load old messages'}
-          size={HISTORY_BUTTON} onPress={() => setHistory((v) => !v)} />
         <GlassButton icon="magnifyingglass" label="Search" onPress={search} />
       </View>
     </>,
