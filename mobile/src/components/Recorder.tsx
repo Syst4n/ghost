@@ -1,6 +1,6 @@
 /**
  * Tap the mic to record: the same recorder as the Ghost Bot web app on a phone. While it listens the mic becomes the
- * send button, and the field shows a stop button, "Swipe left to cancel", a live waveform and the time.
+ * send button, and the field shows a stop button, "Slide left to cancel", a live waveform and the time.
  * Or hold the mic: it records while you hold, sends when you let go, and a slide to the left cancels (KHA-52).
  * Stop puts the words in the message box to check first; Send (or a swipe up) writes it out and sends it.
  * The PC writes the words out with Whisper. Only loaded when the app build has the audio module (see Composer).
@@ -145,6 +145,11 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   const holding = useSharedValue(0)
   const pressed = useSharedValue(0)
   const moved = useSharedValue({ x: 0, y: 0 })
+  // Slid far enough left: the label turns to "Release to cancel" (with a tick), and letting go there cancels. No
+  // quick swipe needed (Owner, 9 Dec 2026).
+  const [armed, setArmed] = useState(false)
+  const armedNow = useSharedValue(0)
+  const arm = (on: boolean) => { if (on) haptic('selection'); setArmed(on) }
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const startRecording = () => void start().catch((e: Error) => { held.current = false; holding.value = 0; Alert.alert('Could not record', e.message) })
   const micDown = () => {
@@ -185,7 +190,10 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     onUpdate: (e) => {
       'worklet'
       moved.value = { x: e.translationX, y: e.translationY }
-      if (holding.value) drag.value = Math.min(0, e.translationX)
+      if (!holding.value) return
+      drag.value = Math.min(0, e.translationX)
+      const past = e.translationX < -CANCEL_AT ? 1 : 0
+      if (past !== armedNow.value) { armedNow.value = past; scheduleOnRN(arm, past === 1) }
     },
     onFinalize: (e) => {
       'worklet'
@@ -193,6 +201,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
       drag.value = withTiming(0, { duration: 200, reduceMotion: ReduceMotion.System })
       const { x, y } = moved.value
       moved.value = { x: 0, y: 0 }
+      if (armedNow.value) { armedNow.value = 0; scheduleOnRN(arm, false) }
       scheduleOnRN(micUp, x, y, e.canceled)
     },
   })
@@ -210,7 +219,10 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     },
     onUpdate: (e) => {
       'worklet'
-      if (rec.value && !holding.value) drag.value = Math.min(0, e.translationX)
+      if (!rec.value || holding.value) return
+      drag.value = Math.min(0, e.translationX)
+      const past = e.translationX < -CANCEL_AT ? 1 : 0
+      if (past !== armedNow.value) { armedNow.value = past; scheduleOnRN(arm, past === 1) }
     },
     onDeactivate: (e) => {
       'worklet'
@@ -221,19 +233,20 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     },
     onFinalize: () => {
       'worklet'
+      if (armedNow.value && !holding.value) { armedNow.value = 0; scheduleOnRN(arm, false) }
       drag.value = withTiming(0, { duration: 200, reduceMotion: ReduceMotion.System })
     },
   })
-  // "Swipe left to cancel" follows the finger and fades as it nears the point where letting go cancels.
+  // "Slide left to cancel" follows the finger and fades as it nears the point where letting go cancels.
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateX: drag.value }],
-    opacity: interpolate(drag.value, [-CANCEL_AT, 0], [0.35, 1], 'clamp'),
+    opacity: drag.value < -CANCEL_AT ? 1 : interpolate(drag.value, [-CANCEL_AT, 0], [0.55, 1], 'clamp'),
   }))
 
   const idle = phase === 'idle'
   const writing = phase === 'writing'
   // The mic turns into Send in the same place when recording starts, instead of leaving (Owner, 8 Dec 2026); the
-  // stop button, "Swipe left to cancel", the waveform and the time open to its left.
+  // stop button, "Slide left to cancel", the waveform and the time open to its left.
   const main = (
     <GestureDetector key="main" gesture={micPan}>
       <Animated.View hitSlop={idle ? 8 : 6} onAccessibilityTap={() => (idle ? startRecording() : void finish('send'))}
@@ -258,8 +271,8 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
           <>
             <Animated.View style={slide} entering={appear}>
               <Pressable onPress={() => void finish('cancel')} hitSlop={6} style={s.cancelWrap} accessibilityLabel="Cancel recording">
-                <Icon name="chevron.left" size={11} color={colors.text2} />
-                <Text style={s.cancel}>Swipe left to cancel</Text>
+                {armed ? <Icon name="xmark" size={11} color={colors.danger} /> : <Icon name="chevron.left" size={11} color={colors.text2} />}
+                <Text style={[s.cancel, armed && { color: colors.danger }]}>{armed ? 'Release to cancel' : 'Slide left to cancel'}</Text>
               </Pressable>
             </Animated.View>
             <Animated.View style={s.wave} pointerEvents="none" entering={appear}>
@@ -277,7 +290,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
 /** The recording controls fade in instead of popping in. */
 const appear = FadeIn.duration(160).reduceMotion(ReduceMotion.System)
 /** How far left a swipe goes before letting go cancels the recording. */
-const CANCEL_AT = 58
+const CANCEL_AT = 50
 /** A tap may wander this far (points) and still count as a tap. */
 const TAP_SLOP = 24
 /** Holding the mic this long records until you let go. */
