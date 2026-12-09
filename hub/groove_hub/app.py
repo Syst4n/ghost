@@ -5147,6 +5147,7 @@ async def stt_view(request: Request) -> Response:
         return JSONResponse({"error": "empty recording or larger than 40 MB"}, status_code=400)
     language = request.query_params.get("lang") or None
     result = await asyncio.to_thread(stt.transcribe, data, None if language in (None, "", "auto") else language)
+    log.info("speech to text: %ss of speech written out in %ss", result.get("seconds"), result.get("took"))
     return JSONResponse(result)
 
 

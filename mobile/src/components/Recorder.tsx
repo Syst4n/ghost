@@ -68,6 +68,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
       Alert.alert('Microphone is off', 'Allow the microphone for Ghost Bot in the iPhone Settings app.')
       return
     }
+    hub.warmSpeech()
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
     await recorder.prepareToRecordAsync()
     recorder.record()

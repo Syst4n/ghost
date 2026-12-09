@@ -322,6 +322,13 @@ export class HubClient {
     if (!res.ok) throw new HubError({ message: data?.error ?? `HTTP ${res.status}`, code: res.status })
   }
 
+  /** Wake the way to the PC while you speak (Tailscale and TLS can take many seconds to come back after the phone
+   *  was idle), so the recording goes straight through when you stop (KHA-53: the first one waited ~21 s). */
+  warmSpeech(): void {
+    if (this.demo || !this.base) return
+    void nativeFetch(`${this.base}/api/stt`, { headers: { 'X-Groove-Token': this.token } }).catch(() => undefined)
+  }
+
   /** A voice recording on this phone -> text, transcribed by Whisper on the PC (the audio never leaves your network). */
   async transcribe(uri: string, mime = 'audio/mp4'): Promise<{ text: string }> {
     if (this.demo) return { text: 'This is what you said. Once the phone is paired, your PC writes it out.' }
