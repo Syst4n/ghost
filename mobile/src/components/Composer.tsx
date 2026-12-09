@@ -4,8 +4,7 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
-import { LinearGradient } from 'expo-linear-gradient'
+import Animated, { Easing, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import type { Attachment, Bot, ModelPolicy, ModelRef } from '@shared/types'
@@ -17,6 +16,7 @@ import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { accentFor, composerFill, font, size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
+import { HoldHint } from './HoldHint'
 import { Icon } from './Icon'
 import { GlassMenu } from './GlassMenu'
 import { DocIcon } from './DocIcon'
@@ -435,6 +435,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
 
   return (
     <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
+      {Recorder && <HoldHint hint={holdHint} bottom={dockHeight - 14} />}
       <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => { onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
@@ -516,14 +517,6 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
           )}
         </Glass>
       </View>
-        {holdHint && (
-          <Animated.View pointerEvents="none" style={[s.holdHint, { bottom: dockHeight - 6 }]} entering={FadeIn.duration(140)} exiting={FadeOut.duration(140)}>
-            <LinearGradient colors={[colors.bg + '00', colors.bg + 'cc']} style={StyleSheet.absoluteFill} />
-            <Text style={[s.holdHintText, holdHint === 'cancel' && { color: colors.danger }]}>
-              {holdHint === 'cancel' ? 'Release to cancel' : 'Release to send'}
-            </Text>
-          </Animated.View>
-        )}
     </KeyboardStickyView>
   )
 }
@@ -531,8 +524,6 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
 const useStyles = themedStyles(colors => StyleSheet.create({
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   wrap: { paddingHorizontal: sizes.edge, paddingTop: 8 },
-  holdHint: { position: 'absolute', left: 0, right: 0, height: 110, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 14 },
-  holdHintText: { color: colors.text2, fontSize: 17, fontWeight: '500' },
   pasteChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: colors.group, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   pasteChipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
   // @-mention popup above the box: a dark card, one row each (avatar/icon, name, grey type on the right).

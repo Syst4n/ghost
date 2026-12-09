@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio'
-import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
+import Animated, { FadeIn, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { usePageSwipe } from '../lib/pageSwipe'
@@ -153,32 +153,38 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   }
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const startRecording = () => void start().catch((e: Error) => { held.current = false; holding.value = 0; onHint?.(null); Alert.alert('Could not record', e.message) })
+  // As in the Claude and ChatGPT apps (Owner's recordings, 9 Dec 2026): recording starts the moment the finger lands.
+  // Let go quickly and it keeps recording hands-free (X, stop, send); keep holding and "Release to send" pops up
+  // above the box, lift the finger above the box and it turns to "Release to cancel".
+  const startedHere = useRef(false)
   const micDown = () => {
-    if (phaseNow.current !== 'idle') return
+    if (phaseNow.current !== 'idle') { startedHere.current = false; return }
+    startedHere.current = true
+    startRecording()
     holdTimer.current = setTimeout(() => {
       holdTimer.current = null
+      if (phaseNow.current === 'idle') return
       held.current = true
       holding.value = 1
       onHint?.('send')
-      startRecording()
     }, HOLD_MS)
   }
   const micUp = (dx: number, dy: number, canceled: boolean) => {
     if (holdTimer.current) {
-      // Let go before the hold: a tap.
+      // Let go before the hold: a tap. The recording just started goes on hands-free.
       clearTimeout(holdTimer.current)
       holdTimer.current = null
-      if (!canceled && Math.hypot(dx, dy) < TAP_SLOP) startRecording()
       return
     }
     if (held.current) {
       held.current = false
       holding.value = 0
       onHint?.(null)
-      void finishRef.current(dx < -CANCEL_AT ? 'cancel' : 'send')
+      void finishRef.current(dy < -CANCEL_UP ? 'cancel' : 'send')
       return
     }
-    if (phaseNow.current === 'recording' && !canceled && Math.hypot(dx, dy) < TAP_SLOP) void finishRef.current('send')
+    // A tap on Send while recording hands-free.
+    if (!startedHere.current && phaseNow.current === 'recording' && !canceled && Math.hypot(dx, dy) < TAP_SLOP) void finishRef.current('send')
   }
   useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
   const micPan = usePanGesture({
@@ -194,8 +200,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
       'worklet'
       moved.value = { x: e.translationX, y: e.translationY }
       if (!holding.value) return
-      drag.value = Math.min(0, e.translationX)
-      const past = e.translationX < -CANCEL_AT ? 1 : 0
+      const past = e.translationY < -CANCEL_UP ? 1 : 0
       if (past !== armedNow.value) { armedNow.value = past; scheduleOnRN(arm, past === 1) }
     },
     onFinalize: (e) => {
@@ -208,7 +213,17 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
       scheduleOnRN(micUp, x, y, e.canceled)
     },
   })
-  const micScale = useAnimatedStyle(() => ({ transform: [{ scale: 1 - pressed.value * 0.08 }] }))
+  // Send and cancel trade colours smoothly as the finger crosses the edge of the box.
+  const armedV = useSharedValue(0)
+  useEffect(() => { armedV.value = withTiming(armed ? 1 : 0, { duration: 160 }) }, [armed, armedV])
+  const sendFill = composerFill(accent)
+  const micScale = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - pressed.value * 0.08 }],
+    backgroundColor: rec.value ? interpolateColor(armedV.value, [0, 1], [sendFill, colors.subtleSolid]) : 'transparent',
+  }))
+  const cancelFill = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(armedV.value, [0, 1], [colors.subtleSolid, colors.dangerSoft]),
+  }))
   // Always on (only acting while recording), so a recording started by holding the mic gets the same finger's
   // slide: a gesture switched on mid-touch never saw it. The page swipe waits for it (block), and the main screen
   // also stops paging while a recording runs (the page still moved on the real phone, KHA-52).
@@ -248,11 +263,13 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
   const main = (
     <GestureDetector key="main" gesture={micPan}>
       <Animated.View hitSlop={idle ? 8 : 6} onAccessibilityTap={() => (idle ? startRecording() : void finish('send'))}
-        style={[s.round, idle ? s.gap : { backgroundColor: armed ? colors.subtle : composerFill(accent) }, writing && { opacity: 0.5 }, micScale]}
+        style={[s.round, idle && s.gap, micScale]}
         accessible accessibilityRole="button" accessibilityLabel={idle ? 'Dictate' : 'Send recording'}>
         {idle
           ? <Icon name="mic" size={18} color={colors.composerIcon} />
-          : <Animated.View entering={appear}><Icon name="arrow.up" size={16} color={armed ? colors.composerIcon : colors.onMedia} /></Animated.View>}
+          : writing
+            ? <ActivityIndicator size="small" color={colors.onMedia} />
+            : <Animated.View entering={appear}><Icon name="arrow.up" size={16} color={armed ? colors.composerIcon : colors.onMedia} /></Animated.View>}
       </Animated.View>
     </GestureDetector>
   )
@@ -260,23 +277,21 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
     <GestureDetector gesture={pan}>
       <View style={idle ? s.idle : s.row}>
         {!idle && (
-          <Animated.View entering={appear}><Pressable onPress={() => void finish('cancel')} disabled={writing} hitSlop={6}
-            style={({ pressed }) => [s.round, armed ? s.cancelArmed : s.plain, pressed && s.pressed]} accessibilityLabel="Cancel recording">
+          <Animated.View entering={appear} style={[s.round, cancelFill]}><Pressable onPress={() => void finish('cancel')} disabled={writing} hitSlop={6}
+            style={({ pressed }) => [s.round, pressed && s.pressed]} accessibilityLabel="Cancel recording">
             <Icon name="xmark" size={14} color={armed ? colors.danger : colors.composerIcon} />
           </Pressable></Animated.View>
         )}
-        {!idle && (writing
-          ? <Text style={s.transcribing}>Transcribing…</Text>
-          : (
-            <Animated.View style={s.wave} pointerEvents="none" entering={appear}>
-              {Array.from({ length: BARS }, (_, i) => <Bar key={i} i={i} level={level} />)}
-              <Live recorder={recorder} level={level} />
-            </Animated.View>
-          ))}
+        {!idle && (
+          <Animated.View style={[s.wave, writing && { opacity: 0.5 }]} pointerEvents="none" entering={appear} accessibilityLabel={writing ? 'Transcribing' : undefined}>
+            {Array.from({ length: BARS }, (_, i) => <Bar key={i} i={i} level={level} />)}
+            {!writing && <Live recorder={recorder} level={level} />}
+          </Animated.View>
+        )}
         {!idle && (
           <Animated.View entering={appear}><Pressable onPress={() => void finish('stop')} disabled={writing} hitSlop={6}
             style={({ pressed }) => [s.round, s.plain, pressed && s.pressed]} accessibilityLabel="Stop and edit the text">
-            {writing ? <ActivityIndicator size="small" color={colors.composerIcon} /> : <Icon name="stop.fill" size={12} color={colors.composerIcon} />}
+            <Icon name="stop.fill" size={12} color={colors.composerIcon} />
           </Pressable></Animated.View>
         )}
         {main}
@@ -289,20 +304,20 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, pa
 const appear = FadeIn.duration(160).reduceMotion(ReduceMotion.System)
 /** How far left a swipe goes before letting go cancels the recording. */
 const CANCEL_AT = 70
+/** Held: the finger this far above where it landed is out of the box, and letting go there cancels. */
+const CANCEL_UP = 44
 /** A tap may wander this far (points) and still count as a tap. */
 const TAP_SLOP = 24
 /** Holding the mic this long records until you let go. */
-const HOLD_MS = 280
+const HOLD_MS = 300
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   round: { width: sizes.inner, height: sizes.inner, borderRadius: sizes.inner / 2, alignItems: 'center', justifyContent: 'center' },
-  plain: { backgroundColor: colors.subtle },
+  plain: { backgroundColor: colors.subtleSolid },
   gap: { marginLeft: 8 },
   pressed: { transform: [{ scale: 0.94 }] },
   row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
   idle: { flexDirection: 'row' },
-  cancelArmed: { backgroundColor: colors.danger + '38' },
-  transcribing: { flex: 1, textAlign: 'center', color: colors.text2, fontSize: 13 },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 28, overflow: 'hidden', paddingHorizontal: 4 },
   bar: { width: 2.5, height: 14, borderRadius: 1.25, backgroundColor: colors.text2 },
 }))
