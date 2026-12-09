@@ -25,10 +25,11 @@ import { DOCK_GAP, DockBackdrop, dockTop } from './TabBar'
 import { GlassButton } from './GlassButton'
 import { size, useColors, themedStyles } from '../theme'
 
-function open(profile: string) {
+/** `find`: a message result opens the chat at that message, with the word found (KHA-58). */
+function open(profile: string, find?: string) {
   haptic('selection')
   useGroove.getState().openChat(profile)
-  router.push({ pathname: '/chat/[profile]', params: { profile } })
+  router.push({ pathname: '/chat/[profile]', params: find ? { profile, find } : { profile } })
 }
 
 type Filter = 'all' | 'messages' | 'bots' | 'files' | 'routines'
@@ -109,7 +110,7 @@ function around(text: string, q: string) {
   return at > 40 ? `…${text.slice(at - 30)}` : text
 }
 
-function SearchResults({ query, filter, onFilter, bottom, open }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number; open: (profile: string) => void }) {
+function SearchResults({ query, filter, onFilter, bottom, open }: { query: string; filter: Filter; onFilter: (f: Filter) => void; bottom: number; open: (profile: string, find?: string) => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -154,7 +155,7 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
             <Text style={s.hitKind}>Bot</Text>
           </PressScale>
         ) : (
-          <PressScale key={`m${h.id}`} onPress={() => open(h.bot.profile)} style={s.hit}>
+          <PressScale key={`m${h.id}`} onPress={() => open(h.bot.profile, query.trim())} style={s.hit}>
             <Avatar bot={h.bot} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={s.hitName} numberOfLines={1}>{h.mine ? `You to ${h.bot.name}` : h.bot.name}</Text>
@@ -173,7 +174,7 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
  * Search, opened from Home's search button over the pages (Owner, 8 Dec 2026: no longer a page you swipe to).
  * `onOpen` opens a result's chat over the pages; `onClose` puts Search away (the X beside the field).
  */
-export function SearchPage({ active, focusKey, onOpen, onClose }: { active: boolean; focusKey: number; onOpen?: (profile: string) => void; onClose?: () => void }) {
+export function SearchPage({ active, focusKey, onOpen, onClose }: { active: boolean; focusKey: number; onOpen?: (profile: string, find?: string) => void; onClose?: () => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()

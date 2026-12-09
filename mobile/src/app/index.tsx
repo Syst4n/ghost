@@ -421,7 +421,7 @@ function Home({ active, search, showBots }: { active: boolean; search: () => voi
 }
 
 /** What is open over the pages: a bot's chat (from Bots or Search) or Search itself. */
-type Layer = { kind: 'chat'; profile: string } | { kind: 'search' }
+type Layer = { kind: 'chat'; profile: string; find?: string } | { kind: 'search' }
 
 export default function Main() {
   const colors = useColors()
@@ -567,8 +567,8 @@ export default function Main() {
           <GestureDetector gesture={layerPan}>
             <Animated.View style={[StyleSheet.absoluteFill, s.layer, layerStyle]}>
               {layer.kind === 'chat'
-                ? <ChatView key={layer.profile} profile={layer.profile} dock={{ lift, onBack: closeLayer }} />
-                : <SearchPage active focusKey={focusSearch} onOpen={(profile) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile }) }} onClose={closeLayer} />}
+                ? <ChatView key={layer.profile} profile={layer.profile} find={layer.find} dock={{ lift, onBack: closeLayer }} />
+                : <SearchPage active focusKey={focusSearch} onOpen={(profile, find) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile, find }) }} onClose={closeLayer} />}
             </Animated.View>
           </GestureDetector>
         </PageSwipe.Provider>
