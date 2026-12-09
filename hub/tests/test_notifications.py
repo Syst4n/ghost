@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from groove_hub import notify  # noqa: E402
 
+notify.ALERT_GRACE_S = 0  # the wait for a fresh presence (KHA-59) is real time; not needed to check routing
+
 
 async def main() -> None:
     notifier = notify.Notifier.__new__(notify.Notifier)

@@ -353,6 +353,7 @@ def _write_log(entries: list[dict]) -> None:
         pass
 
 
+ALERT_GRACE_S = 2.5  # how long an alert waits for a device's fresh presence before going to the other devices
 PHONE_FRESH_S = 45  # the phone resends its presence every 20 s while on screen
 
 
@@ -507,6 +508,12 @@ class Notifier:
             # While the owner is actively using one device, the in-app banner there is enough: no Windows toast, push
             # or ntfy to any device (Owner, 28 Nov 2026: don't double-notify the devices he isn't on either).
             active = self._active_device()
+            if not active and self.presence:
+                # A device that just came back (the app opened from the alert's sound, a socket reconnecting) says
+                # where it is a moment later. Without this wait the phone got an alert for the chat it showed
+                # (KHA-59: the notify log had the phone on that chat 0.1 s after the alert went out).
+                await asyncio.sleep(ALERT_GRACE_S)
+                active = self._active_device()
             if self._in_ask_box(profile):
                 record["sent"].append("quiet (answer shown in the Ask box)")
             elif active:
