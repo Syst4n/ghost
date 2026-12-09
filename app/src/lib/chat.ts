@@ -7,6 +7,7 @@ import type { HermesEvent } from './hub'
 import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem, RelayDelivery, ReplyRef, ToolItem, UserItem } from '../types'
 import { baseName, fileKind, mimeOf, uploadRef } from './files'
 import { standaloneLink } from './links'
+import { approvalStep } from './approvals'
 
 let counter = 0
 export const uid = (p = 'i') => `${p}${Date.now().toString(36)}${(counter++).toString(36)}`
@@ -687,7 +688,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         promptId,
         generation: p.execution_generation ?? ev.execution_generation,
         title: isApproval ? 'Needs your approval' : String(p.question ?? 'Question'),
-        detail: isApproval ? String(p.command || p.description || 'Run a sensitive action') : '',
+        detail: isApproval ? approvalStep(p.command, p.description) : '',
         choices: Array.isArray(p.choices) ? p.choices.map(String) : isApproval ? ['once', 'always', 'deny'] : [],
         multi: Boolean(p.multi_select),
         status: 'open',

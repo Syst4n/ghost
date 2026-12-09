@@ -74,7 +74,7 @@ final class ShareModel: ObservableObject {
     var parts = URLComponents()
     parts.scheme = GhostGroup.scheme
     parts.host = "share"
-    parts.queryItems = [URLQueryItem(name: "inbox", value: inboxId)] + (profile.map { [URLQueryItem(name: "profile", value: $0)] } ?? [])
+    parts.queryItems = [URLQueryItem(name: "inbox", value: inboxId), URLQueryItem(name: "id", value: inboxId)] + (profile.map { [URLQueryItem(name: "profile", value: $0)] } ?? [])
     return parts.url
   }
 
@@ -90,21 +90,22 @@ final class ShareModel: ObservableObject {
     }
     guard let type = types.first(where: { $0.conforms(to: .image) || $0.conforms(to: .movie) })
       ?? types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) }) else { return nil }
-    let source: URL = try await withCheckedThrowingContinuation { done in
+    let (source, original): (URL, String) = try await withCheckedThrowingContinuation { done in
       // The URL is only valid inside the callback, so copy it out there.
       _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
         guard let url else { return done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
         do {
           try FileManager.default.copyItem(at: url, to: temp)
-          done.resume(returning: temp)
+          done.resume(returning: (temp, url.deletingPathExtension().lastPathComponent))
         } catch {
           done.resume(throwing: error)
         }
       }
     }
     let ext = source.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "bin") : source.pathExtension
-    let base = (provider.suggestedName ?? source.deletingPathExtension().lastPathComponent)
+    // The temporary copy carries a UUID in front: name the file after the original (IMG_1292.PNG, KHA-50).
+    let base = (provider.suggestedName ?? (original.isEmpty ? "Shared file" : original))
       .replacingOccurrences(of: "/", with: "-")
     let name = base.lowercased().hasSuffix(".\(ext.lowercased())") ? base : "\(base).\(ext)"
     let stored = "\(index)-\(name)"
@@ -136,8 +137,11 @@ final class ShareModel: ObservableObject {
   private static func describe(_ payload: SharedPayload) -> String {
     switch payload.files.count {
     case 0: return payload.text.count > 90 ? String(payload.text.prefix(90)) + "…" : payload.text
-    case 1: return payload.files[0].name
-    default: return "\(payload.files.count) files"
+    default:
+      let photos = payload.files.allSatisfy { $0.mime.hasPrefix("image/") }
+      let count = payload.files.count
+      if photos { return count == 1 ? "1 photo" : "\(count) photos" }
+      return count == 1 ? payload.files[0].name : "\(count) files"
     }
   }
 }
@@ -163,6 +167,8 @@ final class ShareViewController: UIViewController {
 
   private func send(to profile: String?) {
     guard let url = model.link(profile: profile) else { return cancel() }
+    // Also left in the App Group: if iOS doesn't open the app from here, it picks the share up when you open it.
+    GhostLinks.open(url)
     openApp(url)
     extensionContext?.completeRequest(returningItems: nil)
   }

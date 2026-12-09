@@ -111,6 +111,27 @@ export function readInbox(id: string): InboxItem | null {
   }
 }
 
+/** Moves what the Share Sheet saved into the app's own cache and empties the inbox, so the composer can upload the
+ *  files at its own pace (with a thumbnail and a spinner) instead of the share screen waiting on the PC (KHA-50). */
+export function takeInbox(id: string): InboxItem | null {
+  const item = readInbox(id)
+  if (!item) return null
+  const files = item.files.map((f, i) => {
+    try {
+      const copy = new File(Paths.cache, `share-${id.slice(0, 8)}-${i}-${f.name.replace(/[^\w.-]+/g, '_')}`)
+      if (copy.exists) copy.delete()
+      // copySync: the async copy() was not awaited, so the inbox was emptied mid-copy and the photo came out blank.
+      new File(f.uri).copySync(copy)
+      return { ...f, uri: copy.uri }
+    } catch (e) {
+      console.warn('Shared file kept in the inbox:', (e as Error).message)
+      return f
+    }
+  })
+  if (files.every((f, i) => f.uri !== item.files[i]!.uri)) clearInbox(id)
+  return { ...item, files }
+}
+
 export function clearInbox(id: string): void {
   const dir = container()
   if (!dir || !isInboxId(id)) return
@@ -134,13 +155,32 @@ export function firstTime(id: string | undefined): boolean {
   return true
 }
 
+/**
+ * A share the extension already sent to a bot (groovebot://share?inbox=<id>&profile=<bot>): its text and files go
+ * straight into that bot's composer and the chat opens, with no "Send to" sheet sliding in and out on the way
+ * (9 Dec 2026). Returns where to go instead, or null for any other link (the share screen then picks the bot).
+ */
+export function receiveShare(path: string): string | null {
+  const m = /(?:^|\/)share\/?\?(.*)$/.exec(path)
+  if (!m) return null
+  const q = new URLSearchParams(m[1])
+  const inbox = q.get('inbox') ?? ''
+  const profile = q.get('profile') ?? ''
+  if (!inbox || !profile || !isInboxId(inbox) || !/^[\w.-]{1,80}$/.test(profile)) return null
+  if (firstTime(inbox)) {
+    const taken = takeInbox(inbox)
+    if (taken) useGroove.getState().shareTo(profile, [], taken.text.slice(0, 8000), taken.files)
+  }
+  return `/open-chat?profile=${encodeURIComponent(profile)}`
+}
+
 function takePendingLink(): void {
   if (!storage) return
   const raw = storage.get('pendingLink')
   if (!raw) return
   storage.remove('pendingLink')
   const route = pendingRoute(raw, Date.now() / 1000, PENDING_MAX_AGE_S, handled)
-  if (route) router.push(route as never)
+  if (route) router.push((receiveShare(route) ?? route) as never)
 }
 
 let started = false

@@ -6,7 +6,9 @@
 import { create } from 'zustand'
 import { AppState } from 'react-native'
 import * as Updates from 'expo-updates'
+import { APP_VERSION } from '@shared/lib/releases'
 import { hub } from './hub'
+import { isNewerVersion } from './updateVersion'
 
 export type UpdateState = 'off' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'current' | 'error'
 
@@ -72,7 +74,8 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
         const running = Updates.updateId
         const runningAt = Updates.createdAt?.getTime() ?? 0
         const previous = waiting?.id
-        waiting = newest && newest.id !== running && Date.parse(newest.createdAt) > runningAt ? newest : null
+        // A fresh build already holds the release the PC offers (KHA-56): only a later version counts.
+        waiting = newest && newest.id !== running && Date.parse(newest.createdAt) > runningAt && isNewerVersion(newest.version, APP_VERSION) ? newest : null
         given = !!waiting && view.released?.id === waiting.id
         if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), version: waiting.version ?? '', fromPc: given && view.sent?.by === 'pc',
           checkedAt: Date.now(), dismissed: quiet && waiting.id === previous ? get().dismissed : false })
@@ -81,7 +84,7 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
       }
       waiting = null
       const found = await Updates.checkForUpdateAsync()
-      if (found.isAvailable) {
+      if (found.isAvailable && isNewerVersion(versionOf(found.manifest), APP_VERSION)) {
         set({ state: 'available', notes: notesOf(found.manifest), version: versionOf(found.manifest), fromPc: false, checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
       } else {
         set({ state: 'current', checkedAt: Date.now() })

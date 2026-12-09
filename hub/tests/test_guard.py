@@ -194,6 +194,36 @@ def handoff_cases() -> int:
     return failed
 
 
+def handoff_pair_cases() -> int:
+    """KHA-63: a teammate's sign-in card belongs to the bot doing the work and shows in the asking bot's chat."""
+    import json, os, tempfile, time
+    failed = 0
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        old = guard.HANDOFF_DIR
+        guard.HANDOFF_DIR = Path(tmp)
+        try:
+            def check(name, profile, want):
+                nonlocal failed
+                got = guard.handoff_pair(profile)
+                if got != want:
+                    failed += 1
+                    print(f"FAIL hand-off pair: {name}: {got}")
+
+            check("no hand-off", "lead", ("", ""))
+            (Path(tmp) / "lead.json").write_text(json.dumps({"session": "s", "turn": "t", "to": "ghost"}))
+            check("the asking bot", "lead", ("lead", "ghost"))
+            check("the teammate", "ghost", ("lead", "ghost"))
+            check("a bystander", "pace", ("", ""))
+            stale = time.time() - 3600
+            os.utime(Path(tmp) / "lead.json", (stale, stale))
+            check("an old hand-off", "lead", ("", ""))
+            check("an old hand-off, teammate side", "ghost", ("", ""))
+        finally:
+            guard.HANDOFF_DIR = old
+    print(f"hand-off pair checks: {'pass' if not failed else f'{failed} failed'}")
+    return failed
+
+
 def hermes_home_cases() -> int:
     """The guard reads bots' transcripts from the hub's Hermes install, not a guessed default (~/.hermes)."""
     import os
@@ -238,6 +268,7 @@ def main() -> int:
             print(f"FAIL {tool}: expected {expected}, got {got} for {str(args)[:80]}")
     failed += takeover_cases()
     failed += handoff_cases()
+    failed += handoff_pair_cases()
     failed += hermes_home_cases()
     assert "hunter2" not in guard.redact('type("#password", "x"); password = "hunter2"')
     print(f"{len(CASES) - failed}/{len(CASES)} guard cases pass")

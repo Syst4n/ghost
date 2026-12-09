@@ -34,6 +34,12 @@ export const darkColors = {
   glassLine: 'rgba(255,255,255,0.14)',
   pressed: 'rgba(255,255,255,0.10)',
   subtle: 'rgba(255,255,255,0.06)',
+  /** Round buttons in the recording bar (solid, so colours can blend into it). */
+  subtleSolid: '#3a3a3d',
+  dangerSoft: '#5a1a1d',
+  dangerText: '#f26d6d',
+  /** The cloud behind "Release to send" (HoldHint). */
+  hintCloud: '#0a0a0b',
   selected: 'rgba(255,255,255,0.22)',
   link: '#7fb2ff',
   email: '#4da3ff',
@@ -78,6 +84,10 @@ export const lightColors: Palette = {
   glassLine: 'rgba(0,0,0,0.07)',
   pressed: 'rgba(0,0,0,0.10)',
   subtle: 'rgba(0,0,0,0.06)',
+  subtleSolid: '#e4e4e8',
+  dangerSoft: '#f7d3d6',
+  dangerText: '#d23a3a',
+  hintCloud: '#f4f4f6',
   selected: 'rgba(0,0,0,0.20)',
   link: '#174f91',
   email: '#175c9e',

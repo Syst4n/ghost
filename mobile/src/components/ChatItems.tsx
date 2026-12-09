@@ -557,7 +557,7 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
   const s = useStyles()
   const answer = useGroove((st) => st.answer)
   const settled = item.status !== 'open'
-  const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c)
+  const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
   return (
     <Animated.View style={s.ask}>
       <Text style={s.askTitle}>{item.title}</Text>

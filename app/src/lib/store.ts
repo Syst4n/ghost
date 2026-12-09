@@ -9,6 +9,7 @@ import { warmProfiles } from './startup'
 import { homeBot } from './home'
 import { isPhoneLayout } from './phoneLayout'
 import { currentSubscription } from './notifications'
+import { useApprovals } from './approvalsLive'
 import type {
   Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef,
   Routine, Skill,
@@ -239,6 +240,7 @@ export const useGroove = create<State>((set, get) => ({
         void get().loadModels()
         void get().loadHealth()
         void loadNotifyPrefs()
+        void useApprovals.getState().load()
         sendPresence(true)
       }
     })
@@ -710,7 +712,11 @@ function handleMessage(msg: HubMessage) {
     useGroove.setState({ reactions: { ...s.reactions, [msg.profile]: map } })
     return
   }
+  if (useApprovals.getState().receive(msg)) return
   if (msg.type === 'request') {
+    // The hub answers approvals itself (Approve / Deny cards, approvals.py). An older hub still forwards them: leave
+    // those open rather than decline, which would make Hermes cancel the bot's action.
+    if (msg.frame.method === 'approval') return
     // A code, a login to save or a password for the vault: shown as a secure card in that bot's chat.
     const ask = secureAsk(msg.profile, msg.frame)
     if (!ask) {

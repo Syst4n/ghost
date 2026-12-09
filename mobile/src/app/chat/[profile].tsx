@@ -7,6 +7,8 @@ import { placeSignIns, type SignInRow } from '@shared/lib/secure'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewProps } from 'react-native'
 import { SecureAsks, SignIn, useSignIns } from '../../components/SecureAsk'
+import { ChatApprovals } from '../../components/ApprovalTray'
+import { useApprovals } from '../../lib/approvals'
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { KeyboardChatScrollView, KeyboardController, KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -61,6 +63,9 @@ export type HomeChat = {
   since: number | null
   /** Shown in the middle while nothing has been said since `since`. */
   empty: ReactNode
+  /** Pulling the chat down past its top shows the older messages (Owner, 9 Dec 2026: a swipe down instead of the
+   *  Load old messages button). Only while `since` hides them. */
+  onPullOlder?: () => void
 }
 
 /** A bot's chat opened from the Bots page: drawn over the pages, with the dock still below it (Owner, 8 Dec 2026). */
@@ -91,6 +96,8 @@ const LiftContext = createContext(0)
 let lastComposerHeight = 72
 /** How far your finger pulls the chat down (towards older messages) before the keyboard goes away. */
 const DISMISS_PULL = 6
+/** How far Home is pulled down past its top before letting go shows the older messages. */
+const PULL_OLDER = 64
 
 export function ChatView({ profile, home, dock }: { profile: string; home?: HomeChat; dock?: DockedChat }) {
   const colors = useColors()
@@ -103,6 +110,11 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
   const lift = home?.lift ?? dock?.lift ?? 0
   const since = home ? home.since : null
   const homeActive = home?.active ?? true
+  const pullOlder = home?.onPullOlder
+  // Something older than this visit to show: earlier messages on the phone, or a page still on the PC.
+  const olderExists = !!pullOlder && ((chat?.older ?? 0) > 0 || (chat?.items ?? []).some((it) => it.ts !== undefined && since !== null && it.ts < since))
+  // 0: not pulled, 1: pulled past the top, 2: far enough that letting go shows the older messages.
+  const [pull, setPull] = useState<0 | 1 | 2>(0)
   const [composerH, setComposerHeight] = useState(lastComposerHeight)
   const setComposerH = useCallback((h: number) => { lastComposerHeight = h; setComposerHeight(h) }, [])
   // The list stays hidden until it has drawn its newest rows at the bottom, so opening a chat doesn't show the
@@ -117,6 +129,7 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
   const dragFrom = useRef<number | null>(null)
   const list = useRef<FlashListRef<Row>>(null)
   const asksOpen = useGroove((st) => st.asks.filter((a) => a.profile === profile && a.status === 'open').length)
+  const approvalsHere = useApprovals((st) => st.list.filter((a) => a.profile === profile).length)
   // When the composer grows (a photo in the tray, a longer message), keep the last message in view above it, but
   // only when you are at the newest message: a swipe down that closes the keyboard also makes the composer taller
   // (it takes back the home bar's space), and that pulled a reader who was scrolling up back to the bottom (25 Nov).
@@ -228,6 +241,20 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
     lastCount.current = chat?.loaded ? bubbleCount : -1
   }, [bubbleCount, chat?.loaded])
   rowsRef.current = rows
+  // Sending while scrolled up jumps to your message, and the reply then follows it (KHA-57): before, the chat stayed
+  // where you were and only the down arrow showed.
+  const lastUserId = useMemo(() => { for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.kind === 'user') return rows[i]!.id; return '' }, [rows])
+  const prevUserId = useRef(lastUserId)
+  const seededUser = useRef(false)
+  useEffect(() => {
+    const sent = lastUserId && prevUserId.current !== lastUserId && mounted.current && seededUser.current
+    prevUserId.current = lastUserId
+    seededUser.current = true
+    if (!sent || atBottom.current) return
+    atBottom.current = true
+    setUnseen(0)
+    requestAnimationFrame(() => list.current?.scrollToEnd({ animated: true }))
+  }, [lastUserId])
   // A long chat opens with its newest few screens; older ones are added as you scroll up (shared lib/chatWindow).
   // FlashList keeps the message you are reading in place when rows go in above it.
   // The first drawn row is kept by its id, not its position: an older page from the PC or a refresh adds rows
@@ -395,13 +422,14 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
   return (
     <View style={s.screen}>
       {chat?.status === 'opening' && !chat.items.length ? (
-        <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
+        home ? <View style={[s.openingHome, { bottom: composerH + lift + 16 }]}><ActivityIndicator color={colors.text3} /></View>
+          : <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
       ) : (
         <LiftContext.Provider value={lift}>
         <RevealTimes>
         <LatestPages.Provider value={latestPages}>
         <ClampAnchor.Provider value={keepInPlace}>
-        <Animated.View key={since === null ? 'history' : 'visit'} entering={home ? FadeIn.duration(180).reduceMotion(ReduceMotion.System) : undefined} style={[s.listWrap, !drawn && s.listHidden]}>
+        <Animated.View entering={home ? FadeIn.duration(180).reduceMotion(ReduceMotion.System) : undefined} style={[s.listWrap, !drawn && s.listHidden]}>
         <FlashList
           ref={list}
           data={shownRows}
@@ -409,6 +437,8 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
           onScrollBeginDrag={(e) => { dragged.current = true; touching.current = true; dragFrom.current = e.nativeEvent.contentOffset.y }}
           onScrollEndDrag={(e) => {
             dragFrom.current = null
+            if (pull) setPull(0)
+            if (olderExists && e.nativeEvent.contentOffset.y < -PULL_OLDER) { haptic('success'); pullOlder?.() }
             // no glide after the finger lifts: the scroll is over now; otherwise wait for the glide to end
             const v = e.nativeEvent.velocity?.y ?? 0
             if (Math.abs(v) < 0.05) settle()
@@ -425,6 +455,10 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
             if (dragFrom.current !== null && contentOffset.y < dragFrom.current - DISMISS_PULL) {
               dragFrom.current = null
               if (Platform.OS !== 'web' && KeyboardController.isVisible()) void KeyboardController.dismiss()
+            }
+            if (olderExists) {
+              const next = !touching.current || contentOffset.y >= -8 ? 0 : contentOffset.y < -PULL_OLDER ? 2 : 1
+              if (next !== pull) { setPull(next); if (next === 2) haptic('selection') }
             }
             const gap = contentSize.height - contentOffset.y - layoutMeasurement.height
             atBottom.current = gap < 140
@@ -451,8 +485,9 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
             </View>
           ) : null}
           ListHeaderComponent={olderHeader}
-          ListFooterComponent={<SecureAsks profile={profile} />}
-          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}`}
+          alwaysBounceVertical
+          ListFooterComponent={<><SecureAsks profile={profile} /><ChatApprovals profile={profile} /></>}
+          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}|${approvalsHere}`}
         />
         </Animated.View>
         </ClampAnchor.Provider>
@@ -460,7 +495,8 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
         </RevealTimes>
         </LiftContext.Provider>
       )}
-      {home && !asksOpen && !rows.length && chat?.status !== 'opening' && (
+      {/* Home shows its greeting and picture while the chat is still coming from the PC, not a bare spinner (KHA-55). */}
+      {home && !asksOpen && !rows.length && (
         <Animated.View style={[s.homeEmpty, { top: header, bottom: composerH + lift }, greetingRise]} pointerEvents="box-none">{home.empty}</Animated.View>
       )}
       {unseen > 0 && !finding && (
@@ -510,13 +546,19 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
             <GlassButton icon="xmark" label="Done" size={size.dock} onPress={closeFind} />
           </Animated.View>
         </KeyboardStickyView>
-      ) : <Composer bot={bot} onHeight={setComposerH} lift={lift} home={!!home} />}
+      ) : <Composer bot={bot} onHeight={setComposerH} lift={lift} home={!!home} paused={!homeActive} />}
 
       {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
-      {/* A light shade behind the header: messages dim softly as they reach the top of the phone instead of
-          going under a dark band. Owner asked for it lighter (2026-11-18). */}
-      <LinearGradient colors={[colors.bg + 'cc', colors.bg + '8c', colors.bg + '40', colors.bg + '00']}
-        locations={[0, insets.top / (header + 40), header / (header + 40), 1]} style={[s.fade, { height: header + 40 }]} pointerEvents="none" />
+      {/* Messages fade out under the buttons instead of staying readable behind them (KHA-57): solid under the status
+          bar, mostly covered by the buttons' bottom edge, clear a little below them. */}
+      <LinearGradient colors={[colors.bg, colors.bg + 'f2', colors.bg + 'd9', colors.bg + '00']}
+        locations={[0, insets.top / (header + 36), (header - 6) / (header + 36), 1]} style={[s.fade, { height: header + 36 }]} pointerEvents="none" />
+      {olderExists && (pull > 0 || (home && !rows.length)) && (
+        <View style={[s.pullHint, { top: header + 6 }]} pointerEvents="none">
+          <Icon name={pull === 2 ? 'arrow.up' : 'arrow.down'} size={12} color={colors.text3} />
+          <Text style={s.pullHintText}>{pull === 2 ? 'Release for earlier messages' : 'Pull down for earlier messages'}</Text>
+        </View>
+      )}
       {home ? <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">{home.header}</View> : (
       <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <GlassButton icon="chevron.left" label="Back" onPress={() => (dock ? dock.onBack() : router.back())} />
@@ -566,9 +608,12 @@ function rowType(r: Row): string {
 const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  openingHome: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   listWrap: { flex: 1 },
   listHidden: { opacity: 0 },
   fade: { position: 'absolute', top: 0, left: 0, right: 0 },
+  pullHint: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pullHintText: { color: colors.text3, fontSize: 12, fontWeight: '500' },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
   headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: size.pill, borderRadius: size.pill / 2, paddingLeft: 7, paddingRight: 16, maxWidth: 220 },

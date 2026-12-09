@@ -13,6 +13,8 @@ import type { Attachment } from '../types'
 import { watchBoxAnswer } from './boxAnswer'
 import { fileTarget, isWorking } from './quickAsk'
 import { useGroove } from './store'
+import { useApprovals } from './approvalsLive'
+import type { ApprovalChoice } from './approvals'
 
 const UPDATE_DELAY_MS = 300
 
@@ -40,6 +42,13 @@ export function runMenuAction(action: string) {
 }
 
 interface NotificationReply { profile: string; text: string }
+
+/** Approve or Deny pressed on a Mac notification or a Windows toast (lib.rs `approval_from_link`). */
+interface NotificationApproval { id: string; choice: ApprovalChoice }
+
+function sendApproval(answer: NotificationApproval) {
+  void useApprovals.getState().decide(answer.id, answer.choice)
+}
 
 function sendReply(reply: NotificationReply) {
   const s = useGroove.getState()
@@ -124,6 +133,7 @@ export function startMacShell(): () => void {
   let offReply: (() => void) | undefined
   let offFiles: (() => void) | undefined
   let offBox: (() => void) | undefined
+  let offApprove: (() => void) | undefined
 
   const push = () => {
     timer = 0
@@ -156,6 +166,17 @@ export function startMacShell(): () => void {
     })
     .catch(() => {})
 
+  // Approve / Deny pressed on a notification; ones that launched the app waited in the shell.
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) => listen<NotificationApproval>('groove-approve', (e) => sendApproval(e.payload)))
+    .then((unlisten) => {
+      if (disposed) return unlisten()
+      offApprove = unlisten
+      return import('@tauri-apps/api/core').then(({ invoke }) => invoke<NotificationApproval[]>('pending_approvals'))
+        .then((waiting) => waiting?.forEach(sendApproval))
+    })
+    .catch(() => {})
+
   // Files from the Dock icon or Finder's Services menu; ones that launched the app waited in the shell.
   if (mac) void import('@tauri-apps/api/event')
     .then(({ listen }) => listen<HandedFile[]>('groove-files', (e) => void receiveFiles(e.payload)))
@@ -180,6 +201,7 @@ export function startMacShell(): () => void {
     offReply?.()
     offFiles?.()
     offBox?.()
+    offApprove?.()
     if (timer) window.clearTimeout(timer)
   }
 }

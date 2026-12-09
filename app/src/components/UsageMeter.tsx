@@ -1,6 +1,6 @@
-/** The ChatGPT plan meter at the top of the sidebar: one slim bar per allowance window (Session, Weekly) and the
- *  fullest one's percent, then what paid API models cost in the last 7 days: the same number as Usage and costs'
- *  7 days (8 Dec 2026). Opens Settings > Usage and costs. Hidden when neither is known. */
+/** The usage circle at the top of the sidebar: a ring filled to the fullest ChatGPT allowance window. Hover shows
+ *  each window and the API spend of the last 7 days; a click opens Settings > Usage and costs (9 Dec 2026).
+ *  Hidden when neither is known. */
 import { useEffect, useState } from 'react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
@@ -34,17 +34,11 @@ export function UsageMeter() {
   return (
     <button className={`usage-meter no-drag tone-${meter.tone}`} aria-label={`Usage and costs. ${meter.label}`}
       onClick={() => useGroove.getState().set({ page: 'settings', settingsStart: 'usage' })}>
-      {meter.percent !== null && (
-        <span className="usage-meter-plan">
-          <span className="usage-meter-bars" aria-hidden="true">
-            {meter.windows.map((w) => (
-              <span key={w.label} className={`usage-meter-bar tone-${w.tone}`}><i style={{ width: `${Math.max(w.percent, 4)}%` }} /></span>
-            ))}
-          </span>
-          <span className="usage-meter-num">{meter.percent}%</span>
-        </span>
-      )}
-      {meter.spend && <span className="usage-meter-spend">{meter.spend.display}</span>}
+      <svg className="usage-meter-ring" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" opacity=".25" strokeWidth="2.4" />
+        {!!meter.percent && <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2.4"
+          pathLength="100" strokeDasharray={`${Math.min(meter.percent, 100)} 100`} transform="rotate(-90 12 12)" strokeLinecap="round" />}
+      </svg>
       <span className="usage-meter-pop" aria-hidden="true">
         {meter.percent !== null && <b>{meter.plan}</b>}
         {meter.windows.map((w) => (
