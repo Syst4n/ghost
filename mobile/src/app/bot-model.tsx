@@ -20,6 +20,9 @@ import { seesPictures } from '@shared/lib/vision'
 import { rememberModel } from '../lib/recentModels'
 import type { ModelProvider } from '@shared/types'
 
+/** The hub names local engines "(this PC)"; on the phone that PC is yours, not this device (KHA-62). */
+const phoneName = (name: string) => name.replace('(this PC)', '(on your PC)')
+
 const MODES: { id: RouteMode; label: string; hint: string }[] = [
   { id: 'single', label: 'One model', hint: 'Every message uses the same model.' },
   { id: 'auto', label: 'Auto', hint: 'The fast model answers quick questions, the deep model hard ones.' },
@@ -30,7 +33,7 @@ const MODES: { id: RouteMode; label: string; hint: string }[] = [
 /** A provider's name as the lists show it; Stanly's own llama.cpp model is "custom" in Hermes. */
 function providerName(slug?: string): string {
   const p = useGroove.getState().models.find((m) => m.slug === slug)
-  if (p) return p.name
+  if (p) return phoneName(p.name)
   return slug === 'custom' || slug === 'llamacpp' ? 'This PC (llama.cpp)' : slug || 'Not set'
 }
 
@@ -164,7 +167,7 @@ export default function BotModel() {
         <View key={p.slug} style={s.group}>
           <Pressable style={s.groupHead} hitSlop={6} onPress={() => { haptic('selection'); toggleGroup(p.slug, shown); redraw((n) => n + 1) }}>
             <Icon name={shown ? 'chevron.down' : 'chevron.right'} size={13} color={colors.text3} />
-            <Text style={s.groupName} numberOfLines={1}>{p.authenticated ? p.name : `${p.name} (not signed in)`}</Text>
+            <Text style={s.groupName} numberOfLines={1}>{p.authenticated ? phoneName(p.name) : `${phoneName(p.name)} (not signed in)`}</Text>
             <Text style={s.groupCount}>{p.models.length}</Text>
           </Pressable>
           {shown ? <Card>

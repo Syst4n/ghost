@@ -35,9 +35,7 @@ export function BrowserStealth() {
       <div className="notify-device-text">
         <strong>Make the bots’ browser harder for shops to detect</strong>
         <small>
-          Shops like noon, namshi and zara block the plain automated browser the bots use. This runs their
-          Chrome in a quieter mode so those sites load normally. Take-over, screenshots and saved logins work
-          the same. It takes effect the next time a bot opens a page.
+          Lets shops like Noon, Namshi and Zara load for the bots. Starts with the next page a bot opens.
         </small>
       </div>
       <button className="switch" role="switch" aria-checked={on ?? false} aria-label="Stealth browsing" disabled={busy || on === null}

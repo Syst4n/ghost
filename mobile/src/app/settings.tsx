@@ -261,7 +261,7 @@ function PrivacyPage({ stealth, setStealth }: { stealth: { on: boolean } | null;
           <Label>Bots' browser</Label>
           <Card>
             <Row title="Harder for shops to detect" chevron={false}
-              subtitle="Shops like noon, namshi and zara block the plain automated browser the bots use. This runs their Chrome in a quieter mode so those sites load. Take-over, screenshots and logins stay the same."
+              subtitle="Lets shops like Noon, Namshi and Zara load for the bots."
               right={<Switch value={stealth.on} onValueChange={(on) => {
                 setStealth({ on })
                 hub.rest('/api/browser-stealth', { on }).then(() => haptic('selection'), () => setStealth({ on: !on }))
