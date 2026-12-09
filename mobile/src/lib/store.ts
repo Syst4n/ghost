@@ -47,8 +47,10 @@ interface State {
   answerAsk: (id: string, value: string | null) => void
   deleteMessage: (profile: string, key: string) => Promise<void>
   /** Files and text from the share sheet, waiting in a bot's composer until it opens. */
-  shared: Record<string, { files: Attachment[]; text: string } | undefined>
-  shareTo: (profile: string, files: Attachment[], text: string) => void
+  /** Something for a bot's composer: files already on the PC, files still on the phone (`picks`, uploaded by the
+   *  composer) and text added after what is already typed. */
+  shared: Record<string, { files: Attachment[]; picks?: { uri: string; name: string; mime: string }[]; text: string } | undefined>
+  shareTo: (profile: string, files: Attachment[], text: string, picks?: { uri: string; name: string; mime: string }[]) => void
   react: (profile: string, key: string, emoji: string, snippet: string) => Promise<void>
   loadReactions: (profile: string) => Promise<void>
   /** The message the next one answers (from Reply or a swipe), shown above the composer. */
@@ -134,7 +136,7 @@ export const useGroove = create<State>()((set, get) => ({
     }
   },
 
-  shareTo: (profile, files, text) => set({ shared: { ...get().shared, [profile]: { files, text } } }),
+  shareTo: (profile, files, text, picks) => set({ shared: { ...get().shared, [profile]: { files, text, picks } } }),
 
   deleteMessage: async (profile, key) => {
     const before = get().deleted[profile] ?? {}

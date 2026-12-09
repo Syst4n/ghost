@@ -17,6 +17,7 @@ import { PageSwipe, usePageSwipe } from '../lib/pageSwipe'
 import { Glass } from '../components/Glass'
 import { rowPreview } from '@shared/lib/chat'
 import type { Bot } from '@shared/types'
+import { setMainOpener } from '../lib/mainScreen'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Avatar } from '../components/Avatar'
@@ -474,6 +475,11 @@ export default function Main() {
     openOver = (profile) => showLayer({ kind: 'chat', profile })
     return () => { openOver = null }
   })
+  // Links (Share Sheet, Siri, widgets, notifications): the main bot's chat is Home, others open over the pages.
+  useEffect(() => setMainOpener((profile) => {
+    if (profile === main?.profile) go(0)
+    else showLayer({ kind: 'chat', profile })
+  }))
   const layerPan = usePanGesture({
     // Only a drag back the way it came closes it; anything else is the chat's own.
     activeOffsetX: side > 0 ? [-10000, 14] : [-14, 10000],

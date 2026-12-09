@@ -4,6 +4,7 @@
  */
 import { router } from 'expo-router'
 import { useGroove } from './store'
+import { openOnMain } from './mainScreen'
 
 /** Let the sheets finish closing before the chat slides in. */
 const AFTER_DISMISS_MS = 350
@@ -14,7 +15,7 @@ export function openChatFromLink(profile: string, then?: () => void): void {
   if (!profile) return
   setTimeout(() => {
     useGroove.getState().openChat(profile)
-    router.push({ pathname: '/chat/[profile]', params: { profile } })
+    if (!openOnMain(profile)) router.push({ pathname: '/chat/[profile]', params: { profile } })
     then?.()
   }, AFTER_DISMISS_MS)
 }
