@@ -157,6 +157,8 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
   const [recording, setRecording] = useState(false)
   // Held mic: what letting go will do, shown above the box.
   const [holdHint, setHoldHint] = useState<'send' | 'cancel' | null>(null)
+  // Placed by the box's measured height: a percentage put it behind the box (9 Dec 2026).
+  const [dockHeight, setDockHeight] = useState(0)
   useEffect(() => { if (!recording) setHoldHint(null) }, [recording])
   useEffect(() => {
     useGroove.setState({ recording })
@@ -433,15 +435,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
 
   return (
     <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
-      <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
-        {holdHint && (
-          <Animated.View pointerEvents="none" style={s.holdHint} entering={FadeIn.duration(140)} exiting={FadeOut.duration(140)}>
-            <LinearGradient colors={[colors.bg + '00', colors.bg + 'cc']} style={StyleSheet.absoluteFill} />
-            <Text style={[s.holdHintText, holdHint === 'cancel' && { color: colors.danger }]}>
-              {holdHint === 'cancel' ? 'Release to cancel' : 'Release to send'}
-            </Text>
-          </Animated.View>
-        )}
+      <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => { onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
             <ScrollView keyboardShouldPersistTaps="always" showsVerticalScrollIndicator contentContainerStyle={{ paddingVertical: 4 }}>
@@ -522,6 +516,14 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
           )}
         </Glass>
       </View>
+        {holdHint && (
+          <Animated.View pointerEvents="none" style={[s.holdHint, { bottom: dockHeight - 6 }]} entering={FadeIn.duration(140)} exiting={FadeOut.duration(140)}>
+            <LinearGradient colors={[colors.bg + '00', colors.bg + 'cc']} style={StyleSheet.absoluteFill} />
+            <Text style={[s.holdHintText, holdHint === 'cancel' && { color: colors.danger }]}>
+              {holdHint === 'cancel' ? 'Release to cancel' : 'Release to send'}
+            </Text>
+          </Animated.View>
+        )}
     </KeyboardStickyView>
   )
 }
@@ -529,7 +531,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
 const useStyles = themedStyles(colors => StyleSheet.create({
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   wrap: { paddingHorizontal: sizes.edge, paddingTop: 8 },
-  holdHint: { position: 'absolute', left: 0, right: 0, bottom: '100%', height: 110, marginBottom: -8, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 14 },
+  holdHint: { position: 'absolute', left: 0, right: 0, height: 110, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 14 },
   holdHintText: { color: colors.text2, fontSize: 17, fontWeight: '500' },
   pasteChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: colors.group, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   pasteChipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
