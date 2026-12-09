@@ -1,6 +1,7 @@
 /**
  * Tap the mic to record: the same recorder as the Ghost Bot web app on a phone. While it listens the mic becomes the
  * send button, and the field shows a stop button, "Swipe left to cancel", a live waveform and the time.
+ * Or hold the mic: it records while you hold, sends when you let go, and a slide to the left cancels (KHA-52).
  * Stop puts the words in the message box to check first; Send (or a swipe up) writes it out and sends it.
  * The PC writes the words out with Whisper. Only loaded when the app build has the audio module (see Composer).
  */
@@ -33,10 +34,13 @@ function Bar({ i, level }: { i: number; level: SharedValue<number> }) {
   return <Animated.View style={[s.bar, style]} />
 }
 
-export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: {
+export function Recorder({ onText, onSend, onActive, accent, startSignal = 0, paused = false }: {
   onText: (text: string) => void; onSend: (text: string) => void; onActive: (on: boolean) => void; accent: string
   /** Changing it starts recording, as a tap on the mic would (the widget's Speak button). */
   startSignal?: number
+  /** The chat went off screen (another page, the app in the background): a recording stops and its words wait in
+   *  the box, instead of recording on across pages (KHA-62). */
+  paused?: boolean
 }) {
   const colors = useColors()
   const s = useStyles()
@@ -53,6 +57,11 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
     level.value = withTiming(Math.max(0, Math.min(1, (db + 50) / 50)), { duration: 100 })
   }, [state.metering, level])
 
+  // Held: started by holding the mic, sent when the finger lifts. `rec` lets the swipe's worklets know.
+  const held = useRef(false)
+  const rec = useSharedValue(0)
+  const swiping = useRef(false)
+  useEffect(() => { rec.value = phase === 'recording' ? 1 : 0 }, [phase, rec])
   const start = async () => {
     const perm = await requestRecordingPermissionsAsync()
     if (!perm.granted) {
@@ -72,6 +81,7 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
   }, [startSignal])
   const finish = async (how: Finish) => {
     if (phase !== 'recording') return
+    held.current = false
     await recorder.stop().catch(() => undefined)
     await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined)
     const uri = recorder.uri
@@ -95,23 +105,49 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
   finishRef.current = finish
   const cancelSoon = () => void finishRef.current('cancel')
   const sendSoon = () => void finishRef.current('send')
+  const swipeStarted = () => { swiping.current = true }
+  // After a held recording's swipe: a slide left cancelled it; anything else sends it, as letting go does.
+  const swipeEnded = (cancelled: boolean, up: boolean) => {
+    swiping.current = false
+    if (cancelled) cancelSoon()
+    else if (up || held.current) sendSoon()
+  }
+  useEffect(() => { if (paused && phase === 'recording') void finishRef.current('stop') }, [paused, phase])
+  const holdStart = () => {
+    if (phase !== 'idle') return
+    held.current = true
+    void start().catch((e: Error) => { held.current = false; Alert.alert('Could not record', e.message) })
+  }
+  // The finger lifted from a held mic. If the swipe took the touch over, the swipe's end decides instead.
+  const holdEnd = () => {
+    if (!held.current) return
+    setTimeout(() => { if (held.current && !swiping.current) void finishRef.current('send') }, 80)
+  }
   // Swipe left to cancel, swipe up to send, as on the web app. A gesture-handler pan that wins over the page swipe:
   // the old touch responder lost to it, so a swipe left changed page instead of cancelling (Owner, 8 Dec 2026).
   const page = usePageSwipe()
   const drag = useSharedValue(0)
+  // Always on (only acting while recording), so a recording started by holding the mic gets the same finger's
+  // slide: a gesture switched on mid-touch never saw it. The page swipe waits for it (block), and the main screen
+  // also stops paging while a recording runs (the page still moved on the real phone, KHA-52).
   const pan = usePanGesture({
-    enabled: phase === 'recording',
-    activeOffsetX: [-10, 10],
+    activeOffsetX: [-8, 8],
     activeOffsetY: [-12, 12],
     block: page ?? undefined,
+    onActivate: () => {
+      'worklet'
+      if (rec.value) scheduleOnRN(swipeStarted)
+    },
     onUpdate: (e) => {
       'worklet'
-      drag.value = Math.min(0, e.translationX)
+      if (rec.value) drag.value = Math.min(0, e.translationX)
     },
     onDeactivate: (e) => {
       'worklet'
-      if (e.translationX < -CANCEL_AT && Math.abs(e.translationX) > Math.abs(e.translationY)) scheduleOnRN(cancelSoon)
-      else if (e.translationY < -48 && Math.abs(e.translationY) > Math.abs(e.translationX)) scheduleOnRN(sendSoon)
+      if (!rec.value) return
+      const cancelled = e.translationX < -CANCEL_AT && Math.abs(e.translationX) > Math.abs(e.translationY)
+      const up = e.translationY < -48 && Math.abs(e.translationY) > Math.abs(e.translationX)
+      scheduleOnRN(swipeEnded, cancelled, up)
     },
     onFinalize: () => {
       'worklet'
@@ -130,7 +166,8 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
   // stop button, "Swipe left to cancel", the waveform and the time open to its left.
   const main = (
     <Pressable key="main" disabled={writing} hitSlop={idle ? 8 : 6}
-      onPress={idle ? () => void start().catch((e: Error) => Alert.alert('Could not record', e.message)) : () => void finish('send')}
+      onPress={idle ? () => void start().catch((e: Error) => Alert.alert('Could not record', e.message)) : () => { if (!held.current) void finish('send') }}
+      onLongPress={idle ? holdStart : undefined} delayLongPress={HOLD_MS} onPressOut={holdEnd}
       style={({ pressed }) => [s.round, idle ? s.gap : { backgroundColor: composerFill(accent) }, writing && { opacity: 0.5 }, pressed && s.pressed]}
       accessibilityRole="button" accessibilityLabel={idle ? 'Dictate' : 'Send recording'}>
       {idle
@@ -169,6 +206,8 @@ export function Recorder({ onText, onSend, onActive, accent, startSignal = 0 }: 
 
 /** How far left a swipe goes before letting go cancels the recording. */
 const CANCEL_AT = 58
+/** Holding the mic this long records until you let go. */
+const HOLD_MS = 280
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   round: { width: sizes.inner, height: sizes.inner, borderRadius: sizes.inner / 2, alignItems: 'center', justifyContent: 'center' },

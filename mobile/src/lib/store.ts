@@ -49,6 +49,8 @@ interface State {
   /** Files and text from the share sheet, waiting in a bot's composer until it opens. */
   /** Something for a bot's composer: files already on the PC, files still on the phone (`picks`, uploaded by the
    *  composer) and text added after what is already typed. */
+  /** A voice recording is running: the main screen doesn't page sideways meanwhile (KHA-52). */
+  recording: boolean
   shared: Record<string, { files: Attachment[]; picks?: { uri: string; name: string; mime: string }[]; text: string } | undefined>
   shareTo: (profile: string, files: Attachment[], text: string, picks?: { uri: string; name: string; mime: string }[]) => void
   react: (profile: string, key: string, emoji: string, snippet: string) => Promise<void>
@@ -107,6 +109,7 @@ export const useGroove = create<State>()((set, get) => ({
     set({ asks: get().asks.map((a) => (a.id === id ? { ...a, status: value ? 'sent' : 'skipped' } : a)) })
   },
   shared: {},
+  recording: false,
   replyTo: {},
   models: [],
 
