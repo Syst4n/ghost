@@ -4,7 +4,8 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
-import Animated, { Easing, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
+import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import type { Attachment, Bot, ModelPolicy, ModelRef } from '@shared/types'
@@ -154,6 +155,9 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Pending[]>([])
   const [recording, setRecording] = useState(false)
+  // Held mic: what letting go will do, shown above the box.
+  const [holdHint, setHoldHint] = useState<'send' | 'cancel' | null>(null)
+  useEffect(() => { if (!recording) setHoldHint(null) }, [recording])
   useEffect(() => {
     useGroove.setState({ recording })
     return () => { if (recording) useGroove.setState({ recording: false }) }
@@ -398,7 +402,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
     />
   )
   const micButton = (!uploading || recording) && (Recorder
-    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal} paused={paused}
+    ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal} paused={paused} onHint={setHoldHint}
         onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
@@ -430,6 +434,14 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
   return (
     <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
       <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
+        {holdHint && (
+          <Animated.View pointerEvents="none" style={s.holdHint} entering={FadeIn.duration(140)} exiting={FadeOut.duration(140)}>
+            <LinearGradient colors={[colors.bg + '00', colors.bg + 'cc']} style={StyleSheet.absoluteFill} />
+            <Text style={[s.holdHintText, holdHint === 'cancel' && { color: colors.danger }]}>
+              {holdHint === 'cancel' ? 'Release to cancel' : 'Release to send'}
+            </Text>
+          </Animated.View>
+        )}
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
             <ScrollView keyboardShouldPersistTaps="always" showsVerticalScrollIndicator contentContainerStyle={{ paddingVertical: 4 }}>
@@ -517,6 +529,8 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
 const useStyles = themedStyles(colors => StyleSheet.create({
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   wrap: { paddingHorizontal: sizes.edge, paddingTop: 8 },
+  holdHint: { position: 'absolute', left: 0, right: 0, bottom: '100%', height: 110, marginBottom: -8, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 14 },
+  holdHintText: { color: colors.text2, fontSize: 17, fontWeight: '500' },
   pasteChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: colors.group, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   pasteChipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
   // @-mention popup above the box: a dark card, one row each (avatar/icon, name, grey type on the right).
