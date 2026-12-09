@@ -1,12 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronRight, Clock, Globe, Monitor, Wrench, Check, X } from 'lucide-react'
+import { ChevronRight, Clock, Globe, Monitor, Wrench, Check, X, Sparkles, Search, SquareTerminal, FilePen, FileText, Brain, Image as ImageIcon, MessageCircleQuestion, Users, ListChecks, Mail, Calendar, BookOpen, type LucideIcon } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { accentVars, Avatar } from './Avatar'
 import type { ApprovalItem, ComputerItem, MetaItem, ToolItem } from '../types'
 import { BotChip } from './Markdown'
 import { activityFor } from '../lib/chat'
+import { withoutCiteTokens } from '../lib/citations'
+import { choiceText } from '../lib/choiceText'
 import { webUrl } from '../lib/links'
 import { agentBot } from '../lib/agents'
 
@@ -60,6 +62,13 @@ export function SharedLink({ href, label }: { href: string; label?: string }) {
 }
 
 /** A link with its site icon. Hover (or focus) opens a preview card with title, summary and image. */
+/** A link written as just its site's name ("liveriga.com"): the bot citing where a fact came from. It shows as a
+ *  small pill with the site's icon after the sentence (Owner 9 Dec 2026, OpenBot's answers as the model). */
+function isSourceLink(children: ReactNode, host: string | undefined): boolean {
+  const text = (Array.isArray(children) ? children.join('') : String(children ?? '')).trim().toLowerCase().replace(/^www\./, '')
+  return !!host && !!text && (text === host || host.endsWith(`.${text}`) || text.endsWith(`.${host}`))
+}
+
 export function LinkCard({ href, children }: { href: string; children: ReactNode }) {
   const [data, setData] = useState<Preview | null>(null)
   const [open, setOpen] = useState(false)
@@ -73,7 +82,7 @@ export function LinkCard({ href, children }: { href: string; children: ReactNode
   }, [open, href])
   return (
     <span className="link-wrap" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}>
-      <a className="link" href={href} target="_blank" rel="noreferrer noopener">
+      <a className={isSourceLink(children, host) ? 'link source' : 'link'} href={href} target="_blank" rel="noreferrer noopener">
         {url && <SiteIcon key={url.origin} url={url} />}
         {children}
       </a>
@@ -94,7 +103,8 @@ export function LinkCard({ href, children }: { href: string; children: ReactNode
 }
 
 /** "Messaged @Ghost", "Message from @Ghost", routine and notice lines between bubbles. */
-export function MetaLine({ item }: { item: MetaItem }) {
+/** `from`: the bot whose work this line is in, when it isn't the open chat's bot (the Tasks panel, KHA-76). */
+export function MetaLine({ item, from }: { item: MetaItem; from?: string }) {
   if (item.variant === 'time') return <div className="meta-time">{item.text}</div>
   if (item.variant === 'notice') return <div className="meta-line muted">{item.text}</div>
   if (item.variant === 'routine')
@@ -110,7 +120,7 @@ export function MetaLine({ item }: { item: MetaItem }) {
     const count = Math.max(1, item.count ?? 1)
     return (
       <div className="meta-line relay">
-        <button className="relay-thread" onClick={() => openRelay(other)}>
+        <button className="relay-thread" onClick={() => openRelay(other, from)}>
           <span>{count} {count === 1 ? 'message' : 'messages'} with</span>
           <RelayBot profile={other} />
           <ChevronRight size={13} className="chev" />
@@ -123,10 +133,13 @@ export function MetaLine({ item }: { item: MetaItem }) {
   // The line itself opens the conversation between the two bots.
   return (
     <div className="meta-line relay">
-      <button className="relay-thread" onClick={() => openRelay(other)} disabled={!other}>
+      <button className="relay-thread" onClick={() => openRelay(other, from)} disabled={!other}>
         <span>{verb}</span>
-        {(item.bots ?? []).map((b) => (
-          <RelayName key={b} profile={b} />
+        {(item.bots ?? []).map((b, i, all) => (
+          <Fragment key={b}>
+            {i > 0 && <span className={i === all.length - 1 ? 'relay-and' : 'relay-and comma'}>{i === all.length - 1 ? 'and' : ','}</span>}
+            <RelayName profile={b} />
+          </Fragment>
         ))}
         <ChevronRight size={13} className="chev" />
       </button>
@@ -134,9 +147,15 @@ export function MetaLine({ item }: { item: MetaItem }) {
   )
 }
 
-/** Open (or close) the conversation between the open chat's bot and `profile`. */
-function openRelay(profile: string) {
-  const { active, relay, set } = useGroove.getState()
+/** Open (or close) the conversation between the open chat's bot and `profile`. From the Tasks panel (`from`), the
+ *  asking bot's chat opens with that conversation in it. */
+function openRelay(profile: string, from?: string) {
+  const { active, page, relay, set, openBot } = useGroove.getState()
+  if (from && from !== profile && (page !== 'chat' || active !== from)) {
+    void openBot(from)
+    useGroove.getState().set({ relay: { a: from, b: profile } })
+    return
+  }
   if (profile && active !== profile) set({ relay: relay?.a === active && relay.b === profile ? undefined : { a: active, b: profile } })
 }
 
@@ -165,30 +184,67 @@ function RelayName({ profile }: { profile: string }) {
   )
 }
 
+/** How long a run of steps took ("7s", "1m 26s"), from the first step's time to the last's; '' when unknown. */
+function stepsTook(tools: ToolItem[]): string {
+  const times = tools.map((t) => t.ts).filter((t): t is number => typeof t === 'number')
+  if (times.length < 2) return ''
+  const s = Math.round(Math.max(...times) - Math.min(...times))
+  if (s < 1) return ''
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
+/** A small picture of what a step does, beside its line (Owner 9 Dec 2026: "each has a little logo next to it"). */
+function stepIcon(name: string): LucideIcon {
+  const n = name.toLowerCase()
+  if (n === '__note') return Sparkles
+  if (/search/.test(n) && /web|google|brave|tavily|exa/.test(n)) return Search
+  if (/web|browser|fetch|url|crawl|scrape/.test(n)) return Globe
+  if (/computer|screen|mouse|keyboard/.test(n)) return Monitor
+  if (/memory|recall|remember/.test(n)) return Brain
+  if (/skill/.test(n)) return BookOpen
+  if (/terminal|shell|exec|command|process/.test(n)) return SquareTerminal
+  if (/image|vision|photo/.test(n)) return ImageIcon
+  if (/clarify|ask/.test(n)) return MessageCircleQuestion
+  if (/delegate|agent|subagent/.test(n)) return Users
+  if (/todo|plan/.test(n)) return ListChecks
+  if (/mail|gmail/.test(n)) return Mail
+  if (/calendar/.test(n)) return Calendar
+  if (/write|edit|patch|create/.test(n)) return FilePen
+  if (/read|view|open|list|glob|grep|find|file/.test(n)) return FileText
+  return Wrench
+}
+
+/** One row for a run of steps: "N steps · failed · time", opening to every step and the bot's lines between them,
+ *  each with its icon. Open while the bot is still working, so you can watch it. */
 export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
-  const [open, setOpen] = useState(false)
-  // The bot's in-between lines ride along inside the menu but don't count as steps.
-  const tools = all.filter((t) => t.name !== '__note')
-  const running = tools.some((t) => t.status === 'running')
-  if (!tools.length) return null
+  const running = all.some((t) => t.status === 'running')
+  const [open, setOpen] = useState(running)
+  useEffect(() => { if (running) setOpen(true) }, [running])
+  const failed = all.filter((t) => t.status === 'error').length
+  const took = stepsTook(all)
+  if (!all.length) return null
+  const current = [...all].reverse().find((t) => t.status === 'running')
+  const lineOf = (t: ToolItem) => t.name === '__note' ? withoutCiteTokens(t.label ?? '') : t.label || activityFor(t.name, t.args)
   return (
     <div className="tools">
       <button className="tools-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Wrench size={13} />
-        <span>{running ? (tools.at(-1)?.label || activityFor(tools.at(-1)!.name, tools.at(-1)!.args)) : `${tools.length} step${tools.length > 1 ? 's' : ''}${tools.some((t) => t.status === 'error') ? ` · ${tools.filter((t) => t.status === 'error').length} failed` : ''}`}</span>
+        <span>{current ? lineOf(current) : `${all.length} step${all.length > 1 ? 's' : ''}`}</span>
+        {!running && failed > 0 && <span className="tools-failed">{failed} failed</span>}
+        {!running && took && <span className="tools-took">{took}</span>}
         <ChevronRight size={13} className="chev" style={{ transform: open ? 'rotate(90deg)' : undefined }} />
       </button>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div className="tools-body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}>
-            {all.map((t) => t.name === '__note' ? (
-              <div key={t.id} className="tool-line note">{t.label}</div>
-            ) : (
-              <div key={t.id} className="tool-line" aria-label={t.name}>
-                <span className={`tool-state ${t.status}`}>{t.status === 'done' ? <Check size={12} /> : t.status === 'error' ? <X size={12} /> : <span className="spinner xs" />}</span>
-                <span className="tool-name">{t.label || activityFor(t.name, t.args)}</span>
-              </div>
-            ))}
+            {all.map((t) => {
+              const Icon = stepIcon(t.name)
+              return (
+                <div key={t.id} className={`tool-line ${t.name === '__note' ? 'note' : t.status}`} aria-label={t.name === '__note' ? undefined : t.name}>
+                  <span className="tool-icon">{t.status === 'running' ? <span className="spinner xs" /> : t.status === 'error' ? <X size={14} /> : <Icon size={14} />}</span>
+                  <span className="tool-name selectable">{lineOf(t)}</span>
+                </div>
+              )
+            })}
           </motion.div>
         )}
       </AnimatePresence>
@@ -230,15 +286,18 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
       {settled ? (
         <div className="ask-done">
           {item.status === 'denied' ? <X size={14} /> : <Check size={14} />}
-          <span>{item.answer ? label(item.answer) : item.status}</span>
+          <span>{item.answer ? (item.ask === 'clarify' ? choiceText(item.answer).label : label(item.answer)) : item.status}</span>
         </div>
       ) : (
         <div className="ask-choices">
-          {item.choices.map((c) => (
-            <button key={c} className={`ask-choice${c === 'deny' ? ' deny' : ''}`} onClick={() => void answer(profile, item.id, c)}>
-              {label(c)}
-            </button>
-          ))}
+          {item.choices.map((c) => {
+            const text = item.ask === 'clarify' ? choiceText(c) : undefined
+            return (
+              <button key={c} className={`ask-choice${c === 'deny' ? ' deny' : ''}${text?.note ? ' with-note' : ''}`} onClick={() => void answer(profile, item.id, c)}>
+                {text ? <><span className="ask-choice-label">{text.label}{text.recommended && <em> Recommended</em>}</span>{text.note && <small>{text.note}</small>}</> : label(c)}
+              </button>
+            )
+          })}
         </div>
       )}
     </motion.div>
