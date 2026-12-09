@@ -99,7 +99,8 @@ const DISMISS_PULL = 6
 /** How far Home is pulled down past its top before letting go shows the older messages. */
 const PULL_OLDER = 64
 
-export function ChatView({ profile, home, dock }: { profile: string; home?: HomeChat; dock?: DockedChat }) {
+/** `find`: opened from a Search result, so the chat starts on Find in Chat with that word, at the newest match. */
+export function ChatView({ profile, home, dock, find }: { profile: string; home?: HomeChat; dock?: DockedChat; find?: string }) {
   const colors = useColors()
   const s = useStyles()
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
@@ -143,8 +144,10 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
     lastComposerH.current = composerH
   }, [composerH])
   // Find in Chat: a glass field in place of the composer, with the match count and up/down.
-  const [finding, setFinding] = useState(false)
-  const [query, setQuery] = useState('')
+  const [finding, setFinding] = useState(!!find)
+  const [query, setQuery] = useState(find ?? '')
+  // From Search the field stays closed (no keyboard over the found message); from the menu it opens ready to type.
+  const [findTyping, setFindTyping] = useState(!find)
   const [hit, setHit] = useState(0)
   const mounted = useRef(false)
   const atBottom = useRef(true)
@@ -370,7 +373,7 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
 
   const menu = [
     { id: 'profile', label: 'View Profile', icon: 'person.crop.circle' as const, onPress: () => router.push({ pathname: '/bot/[profile]', params: { profile } }) },
-    { id: 'find', label: 'Find in Chat', icon: 'magnifyingglass' as const, onPress: () => { setHit(0); setFinding(true) } },
+    { id: 'find', label: 'Find in Chat', icon: 'magnifyingglass' as const, onPress: () => { setHit(0); setFindTyping(true); setFinding(true) } },
     { id: 'new', label: 'Start a New Chat', icon: 'square.and.pencil' as const, disabled: busy || !chat?.items.length, onPress: () => {
       const go = () => useGroove.getState().newChat(profile).then(() => haptic('success')).catch((e: Error) => Alert.alert('Not now', e.message))
       if (Platform.OS !== 'ios') { void go(); return }
@@ -537,7 +540,7 @@ export function ChatView({ profile, home, dock }: { profile: string; home?: Home
             style={[s.findRow, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => setComposerH(e.nativeEvent.layout.height)}>
             <Glass style={s.findField} interactive>
               <Icon name="magnifyingglass" size={16} color={colors.text2} />
-              <TextInput style={s.findInput} value={query} onChangeText={(t) => { setQuery(t); setHit(0) }} autoFocus placeholder="Find in Chat"
+              <TextInput style={s.findInput} value={query} onChangeText={(t) => { setQuery(t); setHit(0) }} autoFocus={findTyping} placeholder="Find in Chat"
                 placeholderTextColor={colors.text3} keyboardAppearance={colors.scheme} returnKeyType="search" autoCorrect={false}
                 onSubmitEditing={() => setHit((h) => h + 1)} submitBehavior="submit" />
               {query.trim().length > 1 && <Text style={s.findCount}>{matches.length ? `${(hit % matches.length) + 1} of ${matches.length}` : 'None'}</Text>}
@@ -641,6 +644,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
 
 /** The chat as its own page (from the Bots list, a notification or a link). */
 export default function Chat() {
-  const { profile } = useLocalSearchParams<{ profile: string }>()
-  return <ChatView profile={profile} />
+  const { profile, find } = useLocalSearchParams<{ profile: string; find?: string }>()
+  return <ChatView profile={profile} find={find} />
 }
