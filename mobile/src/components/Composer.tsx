@@ -1,6 +1,6 @@
 /** The message box: grows with the text, sends with a light tap, turns into Stop while the bot works. */
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
@@ -159,6 +159,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
   const [holdHint, setHoldHint] = useState<'send' | 'cancel' | null>(null)
   // Placed by the box's measured height: a percentage put it behind the box (9 Dec 2026).
   const [dockHeight, setDockHeight] = useState(0)
+  const [box, setBox] = useState({ mid: 40, half: 26 })
   useEffect(() => { if (!recording) setHoldHint(null) }, [recording])
   useEffect(() => {
     useGroove.setState({ recording })
@@ -435,7 +436,7 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
 
   return (
     <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
-      {Recorder && <HoldHint hint={holdHint} bottom={dockHeight - 14} />}
+      {Recorder && <HoldHint hint={holdHint} center={dockHeight - box.mid} half={box.half} />}
       <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => { onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
@@ -461,7 +462,8 @@ export function Composer({ bot, onHeight, lift = 0, home = false, paused = false
             </Pressable>
           </Pressable>
         )}
-        <Glass style={[s.field, (reply || tall) && s.fieldReply]} interactive>
+        <Glass style={[s.field, (reply || tall) && s.fieldReply]} interactive
+          onLayout={(e: LayoutChangeEvent) => { const { y, height } = e.nativeEvent.layout; setBox((b) => (b.mid === y + height / 2 ? b : { mid: y + height / 2, half: height / 2 })) }}>
           {/* The message you're answering: one line in a rounded outline inside the box, with an X (Grok style). */}
           {reply && (
             <View style={s.replyPill}>
