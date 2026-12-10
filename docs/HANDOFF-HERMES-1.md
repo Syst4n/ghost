@@ -3,7 +3,7 @@
 This is the running handoff for the Hermes 1.0 test copy and the redesign built on it. Read it first if you pick
 the work up from another account or machine. Update it with every change (Linear KHA-73).
 
-Last updated: 10 Dec 2026 (KHA-84).
+Last updated: 10 Dec 2026 (KHA-55, Linear clean-up).
 
 ## What this is
 
@@ -160,3 +160,14 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   `workflows.py`, `hermes.py`, `aux_worker.py`. Tests: `app/tests/kha84.test.mjs`,
   `hub/tests/test_workflow_board_kha84.py`. Checked in the demo build (menus, toolbar, duplicate, lock, model menu);
   a real per-step model run on the live hub is the thing to check next.
+- **iPhone first launch (KHA-55, 10 Dec 2026, branch `macbook`).** The phone keeps a small snapshot in AsyncStorage
+  (`mobile/src/lib/startupCache.ts`, key `ghost.startup.v1`): the bot list and the newest 40 messages of Home's chat
+  and of the chat open last. At launch it is drawn at once and the logo goes; the PC's own messages replace it
+  (`replaceCached`, no doubled bubbles; read/unread and alerts only follow the PC). Home's chat now loads together
+  with the bot list, and the first socket after launch gives up after 4 s instead of 9 s (later ones keep 9 s). The
+  snapshot is dropped on Forget, a new pairing and demo mode. Tests: `mobile/tests/startupCache.test.mjs`. Not yet
+  tried on a real iPhone: that and a fresh-install timing are the next check (needs khalil's phone).
+- **Linear clean-up (10 Dec 2026).** The redesign issues that shipped in Syst4n's 0.3.8 beta (KHA-65 to KHA-78,
+  KHA-80) and KHA-17 (the Hermes 1.0 decision) are Done. Still open and waiting on people: KHA-79 (voice and
+  thread approvals on a real iPhone, khalil), KHA-14 (approval card on a real Windows PC), KHA-83 (Syst4n's released
+  0.3.8 builds lack the updater settings), and Syst4n's own issues (KHA-21, 31, 38 to 47).
