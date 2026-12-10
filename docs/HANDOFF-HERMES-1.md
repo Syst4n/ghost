@@ -200,3 +200,8 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   KHA-89: "Don't answer" for a thread or chat that waits on you, never automatic: an X on the row and in the
   long-press / right-click menu of the Threads list. A thread skips its open questions and ends (Done everywhere); a
   bot's own chat just leaves the list on that device (`taskDismiss.ts` in app and mobile).
+- **Beta 0.3.8-beta.3 published (10 Dec 2026).** Tag `v0.3.8-beta.3` on `macbook` (a9d71db plus the release-notes commit),
+  built by `.github/workflows/release.yml` on Syst4n/ghost: Windows installer, Mac DMGs (Apple silicon and Intel), unsigned
+  iPhone IPA and web ZIP, all builds green, marked pre-release. Includes the updater-settings fix (KHA-83) and KHA-85 to
+  KHA-89. Versions in the package files stay 0.3.8; only the tag and `.github/release-notes.md` carry the beta number.
+  main and PR 9 were not touched and nothing was merged.
