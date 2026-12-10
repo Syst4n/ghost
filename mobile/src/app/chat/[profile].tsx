@@ -17,6 +17,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut, useAnimatedStyle } from 'react-native-reanimated'
 import { foldRelays, groupSteps, isDeleted, isSilent, messageKey, type DeletedKeys } from '@shared/lib/chat'
 import { visitRows } from '@shared/lib/home'
+import { placeThreads, type ThreadRow } from '@shared/lib/threadRows'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
 import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
@@ -25,6 +26,7 @@ import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
+import { ThreadCard } from '../../components/ThreadCard'
 import { RevealTimes, Timed } from '../../components/Reveal'
 import { Icon } from '../../components/Icon'
 import { Glass } from '../../components/Glass'
@@ -36,7 +38,7 @@ import { useHubDown } from '../../lib/hubDown'
 import { size, useColors, themedStyles } from '../../theme'
 import { confirmDeleteThread, endThread, isThreadKey, profileOf, reopenThread, threadIdOf, useThreads } from '../../lib/threads'
 
-type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
+type Row = Item | SignInRow | ThreadRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
 
 /** Same visibility rules as the PC transcript: silent replies hidden, replies shown whole, tool calls grouped. */
 function rowsFor(items: Item[], deleted?: DeletedKeys, working = false): Row[] {
@@ -183,12 +185,17 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const deleted = useGroove((st) => st.deleted[profile])
   const busy = chat?.status === 'sending' || chat?.status === 'thinking' || chat?.status === 'streaming'
   // The thinking dots are the last row (not a list footer) so the list scrolls them into view.
+  // The bot's own chat shows each of its threads where it began, as a card you open (KHA-85; the Mac and PC did
+  // already). On Home only threads from this visit, or still open, so old ones don't pile up at the top.
+  const botThreads = useThreads((st) => (isThreadKey(chatKey) ? undefined : st.byProfile[profile]))
   const rows = useMemo(() => {
     const items = visitRows(chat?.items ?? [], since)
     const cards = since === null ? signins : signins.filter((card) => card.at >= since * 1000)
     const shown = placeSignIns(rowsFor(items, deleted, !!chat && chat.status !== 'idle' && chat.status !== 'opening'), cards, profile)
-    return busy ? [...shown, { kind: 'status' as const, id: '~status' }] : shown
-  }, [chat?.items, chat?.status, busy, deleted, signins, profile, since])
+    const threads = (botThreads ?? []).filter((t) => !t.archived && (since === null || t.created >= since || !t.done))
+    const withThreads = threads.length ? placeThreads<Row>(shown, threads) as Row[] : shown
+    return busy ? [...withThreads, { kind: 'status' as const, id: '~status' }] : withThreads
+  }, [chat?.items, chat?.status, busy, deleted, signins, profile, since, botThreads])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()
@@ -427,6 +434,8 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         return <ToolRow key={item.id} tools={item.tools} />
       case 'approval':
         return <ApprovalCard key={item.id} item={item} profile={chatKey} />
+      case 'thread':
+        return <ThreadCard key={item.id} profile={profile} thread={item.thread} />
       case 'error':
         return <ErrorLine text={item.text} />
       case 'status':
@@ -436,7 +445,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       default:
         return null
     }
-  }, [bot, s, chatKey])
+  }, [bot, s, chatKey, profile])
 
   if (!bot) return <View style={s.screen} />
 
