@@ -4982,3 +4982,20 @@ button.card-face:hover { transform: translateY(-2px); }
   .chat-body > :is(.banner, .bot-edit-approval) { margin-bottom: calc(var(--composer-live, 64px) + 6px); }
   .chat-body .to-bottom { bottom: calc(var(--composer-live, 64px) + 10px); z-index: 5; }
 }
+
+/* KHA-88: a bot's question one at a time: "2/4", a typed answer, and answered ones folded to a line. */
+.ask-step { margin-bottom: 4px; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ask-type { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.ask-type input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 12px; border-radius: var(--r-full);
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: var(--fs-base);
+}
+.ask-type input:focus { outline: none; border-color: var(--link); }
+.ask-skip { height: 30px; padding: 0 10px; border-radius: 15px; color: var(--text-3); font-size: 13px; }
+.ask-skip:hover { background: var(--row-hover); color: var(--text); }
+.ask-send { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--bg); flex: none; }
+.ask-send:disabled { background: var(--text-4); opacity: .6; }
+.ask-folded { display: flex; align-items: baseline; gap: 6px; max-width: var(--bubble-max); color: var(--text-3); font-size: var(--fs-sm); }
+.ask-folded svg { flex: none; align-self: center; }
+.ask-folded-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ask-folded-a { color: var(--text-2); flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -574,8 +574,15 @@ export class DemoBackend {
         this.running[profile] = false
         return { ok: true }
       case 'clarify.respond':
-      case 'approval.respond':
+      case 'approval.respond': {
+        const next = this.askQueue[profile]?.shift()
+        if (next) {
+          setTimeout(() => this.event(profile, 'clarify.request', { prompt_id: `p${this.turn}${this.askQueue[profile]?.length}`, ...next }), 400)
+          return { ok: true }
+        }
         void this.afterChoice(profile, String(params.answer ?? params.choice))
+        return { ok: true }
+      }
         return { ok: true }
       default:
         return {}
@@ -616,6 +623,16 @@ export class DemoBackend {
       await wait(1100)
       this.event(profile, 'tool.complete', { tool_call_id: callId, result: JSON.stringify({ to: target.profile, reply: `Got it. ${target.name} here: this is handled, details are in my chat.`, status: 'settled' }) })
       answer = `@${target.profile} picked it up and confirmed. I will tell you when the result lands.`
+    } else if (/\b(trip|plan)\b/.test(lowered)) {
+      // A set of questions, sent one by one like Hermes' gateway does (KHA-88: "1/2", then "2/2").
+      const questions = [
+        { question: 'Where would you be flying from?', choices: ['Vilnius\nSearch flights from VNO', 'Riga\nSearch flights from RIX'] },
+        { question: 'When do you want to go, and for how many nights?' },
+      ]
+      this.event(profile, 'tool.start', { tool_name: 'clarify', tool_call_id: `call${this.turn}`, args: { questions } })
+      this.askQueue[profile] = questions.slice(1)
+      this.event(profile, 'clarify.request', { prompt_id: `p${this.turn}a`, ...questions[0] })
+      return
     } else if (/\b(choose|option|which)\b/.test(lowered)) {
       this.event(profile, 'clarify.request', { prompt_id: `p${this.turn}`, question: 'Which one should I go with?', choices: ['Local model', 'Codex', 'Decide for me'] })
       return
@@ -751,6 +768,9 @@ export class DemoBackend {
     this.running[lead] = false
     this.event(lead, 'message.complete', { status: 'complete' })
   }
+
+  /** Questions of a set still to ask, one at a time. */
+  private askQueue: Record<string, { question: string; choices?: string[] }[]> = {}
 
   private async afterChoice(profile: string, choice: string) {
     this.running[profile] = true

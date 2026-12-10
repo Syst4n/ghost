@@ -1,6 +1,6 @@
 /** The rows of a chat transcript: message bubbles, step rows, meta lines, question cards, errors. */
 import { createContext, memo, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type SharedValue } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -27,6 +27,8 @@ import { LinkCard } from './Links'
 import { openFile, saveFile } from './openFile'
 import { MessageMenu } from './MessageMenu'
 import { standaloneLink } from '@shared/lib/links'
+import { choiceText } from '@shared/lib/choiceText'
+import { askStep, foldedQuestion, stepLabel } from '@shared/lib/askSteps'
 import { agentBot, findBot } from '@shared/lib/agents'
 import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, shortPaths, withoutFileLines } from '@shared/lib/files'
 import { revealDrag, revealEnd, useReveal } from './Reveal'
@@ -556,30 +558,80 @@ export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
   )
 }
 
+/** A permission or a bot's question. A question takes a typed answer too, shows where it stands in its set ("2/4"),
+ *  and folds to one line once answered while the next one is open, so one question is in view (KHA-88). */
 export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: string }) {
   const colors = useColors()
   const s = useStyles()
   const answer = useGroove((st) => st.answer)
+  const clarify = item.ask === 'clarify'
+  const step = useGroove((st) => (clarify ? stepLabel(askStep(st.chats[profile]?.items ?? [], item.id)) : ''))
+  const folded = useGroove((st) => clarify && foldedQuestion(st.chats[profile]?.items ?? [], item.id))
+  const [typed, setTyped] = useState('')
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
+  const said = item.answer ? (clarify ? choiceText(item.answer).label : label(item.answer)) : clarify && item.status === 'answered' ? 'Skipped' : item.status
+  const reply = (value: string) => { haptic('selection'); void answer(profile, item.id, value) }
+  const sendTyped = () => {
+    const value = typed.trim()
+    if (!value) return
+    reply(value)
+    setTyped('')
+  }
+  if (folded) {
+    return (
+      <View style={s.askFolded}>
+        <Icon name="checkmark" size={11} color={colors.text3} />
+        <Text style={s.askFoldedQ} numberOfLines={1}>{item.title}</Text>
+        <Text style={s.askFoldedA} numberOfLines={1}>{said}</Text>
+      </View>
+    )
+  }
   return (
     <Animated.View style={s.ask}>
+      {!!step && <Text style={s.askStep} accessibilityLabel={`Question ${step.replace('/', ' of ')}`}>{step}</Text>}
       <Text style={s.askTitle}>{item.title}</Text>
       {!!item.detail && <Text style={s.askDetail} selectable>{item.detail}</Text>}
       {settled ? (
         <View style={s.askDone}>
           <Icon name={item.status === 'denied' ? 'xmark' : 'checkmark'} size={13} color={colors.text2} />
-          <Text style={s.askDoneText}>{item.answer ? label(item.answer) : item.status}</Text>
+          <Text style={s.askDoneText}>{said}</Text>
         </View>
       ) : (
-        <View style={s.askChoices}>
-          {item.choices.map((c) => (
-            <Pressable key={c} onPress={() => { haptic('selection'); void answer(profile, item.id, c) }}
-              style={({ pressed }) => [s.choice, c === 'deny' && s.choiceDeny, pressed && s.pressed]}>
-              <Text style={[s.choiceText, c === 'deny' && { color: colors.danger }]}>{label(c)}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <>
+          {item.choices.length > 0 && (
+            <View style={s.askChoices}>
+              {item.choices.map((c) => {
+                const text = clarify ? choiceText(c) : undefined
+                return (
+                  <Pressable key={c} onPress={() => reply(c)}
+                    style={({ pressed }) => [s.choice, !!text?.note && s.choiceTall, c === 'deny' && s.choiceDeny, pressed && s.pressed]}>
+                    <Text style={[s.choiceText, c === 'deny' && { color: colors.danger }]}>
+                      {text ? text.label : label(c)}{text?.recommended ? <Text style={s.choiceNote}>  Recommended</Text> : null}
+                    </Text>
+                    {!!text?.note && <Text style={s.choiceNote}>{text.note}</Text>}
+                  </Pressable>
+                )
+              })}
+            </View>
+          )}
+          {clarify && (
+            <View style={s.askType}>
+              <TextInput style={s.askInput} value={typed} onChangeText={setTyped} onSubmitEditing={sendTyped} returnKeyType="send"
+                placeholder={item.choices.length ? 'Or type your own answer' : 'Type your answer'} placeholderTextColor={colors.text4}
+                keyboardAppearance={colors.scheme} accessibilityLabel="Your answer" />
+              {typed.trim() ? (
+                <Pressable onPress={sendTyped} hitSlop={8} style={s.askSend} accessibilityRole="button" accessibilityLabel="Send answer">
+                  <Icon name="arrow.up" size={14} color={colors.bg} />
+                </Pressable>
+              ) : (
+                <Pressable onPress={() => reply('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Skip this question">
+                  <Text style={s.askSkip}>Skip</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+        </>
       )}
     </Animated.View>
   )
@@ -734,6 +786,17 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   askDetail: { color: colors.text2, fontSize: 14, lineHeight: 20 },
   askChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   choice: { backgroundColor: colors.surface2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  choiceTall: { borderRadius: 14, gap: 2, maxWidth: '100%' },
+  choiceNote: { color: colors.text3, fontSize: 12, fontWeight: '400' },
+  askStep: { color: colors.text3, fontSize: 12, fontVariant: ['tabular-nums'] },
+  askType: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  askInput: { flex: 1, minHeight: 36, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: colors.bg, color: colors.text, fontSize: 15,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
+  askSend: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
+  askSkip: { color: colors.text3, fontSize: 14, paddingHorizontal: 4 },
+  askFolded: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  askFoldedQ: { color: colors.text3, fontSize: 13, flexShrink: 1 },
+  askFoldedA: { color: colors.text2, fontSize: 13, maxWidth: '50%' },
   draft: { alignSelf: 'stretch', maxWidth: 460, marginTop: 2, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine, overflow: 'hidden' },
   draftHead: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.groupLine },
   draftKind: { color: colors.text3, fontSize: 12, fontWeight: '600' },

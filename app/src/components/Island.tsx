@@ -29,31 +29,38 @@ function Choices({ item, onPick }: { item: IslandItem; onPick: (key: string) => 
   )
 }
 
-/** Questions the bot wrote in its answer: a box each, with the choices it offered. */
+/** Questions the bot wrote in its answer, one at a time with "2/4" (KHA-88): the choices it offered and a box. */
 function Written({ item, onSend }: { item: IslandItem; onSend: (reply: string) => void }) {
   const questions = item.questions ?? []
   const [answers, setAnswers] = useState<string[]>([])
-  const setAt = (i: number, value: string) => setAnswers((list) => questions.map((_, j) => (j === i ? value : list[j] ?? '')))
+  const [index, setIndex] = useState(0)
+  const setAnswerAt = (i: number, value: string) => setAnswers((list) => questions.map((_, j) => (j === i ? value : list[j] ?? '')))
   const reply = replyToQuestions(questions, answers)
+  const i = Math.min(index, Math.max(questions.length - 1, 0))
+  const q = questions[i]
+  const last = i >= questions.length - 1
+  if (!q) return null
   return (
-    <form className="island-written" onSubmit={(e) => { e.preventDefault(); if (reply) onSend(reply) }}>
-      {questions.map((q, i) => (
-        <div className="island-question" key={q.text}>
-          <div className="island-question-text">{q.text}</div>
-          {q.choices.length > 0 && (
-            <div className="island-choices">
-              {q.choices.map((c) => (
-                <button key={c} type="button" className={`island-choice${answers[i] === c ? ' picked' : ''}`}
-                  onClick={() => setAt(i, answers[i] === c ? '' : c)}>{c}</button>
-              ))}
-            </div>
-          )}
-          <div className="island-answer">
-            <input value={answers[i] ?? ''} onChange={(e) => setAt(i, e.target.value)} placeholder="Type an answer" />
+    <form className="island-written" onSubmit={(e) => { e.preventDefault(); if (!last) setIndex(i + 1); else if (reply) onSend(reply) }}>
+      <div className="island-question" key={q.text}>
+        {questions.length > 1 && <div className="island-step">{i + 1}/{questions.length}</div>}
+        <div className="island-question-text">{q.text}</div>
+        {q.choices.length > 0 && (
+          <div className="island-choices">
+            {q.choices.map((c) => (
+              <button key={c} type="button" className={`island-choice${answers[i] === c ? ' picked' : ''}`}
+                onClick={() => setAnswerAt(i, answers[i] === c ? '' : c)}>{c}</button>
+            ))}
           </div>
+        )}
+        <div className="island-answer">
+          <input autoFocus value={answers[i] ?? ''} onChange={(e) => setAnswerAt(i, e.target.value)} placeholder="Type an answer" />
         </div>
-      ))}
-      <button type="submit" className="island-send" disabled={!reply}>Send answers</button>
+      </div>
+      <div className="island-written-foot">
+        {i > 0 && <button type="button" className="island-back" onClick={() => setIndex(i - 1)}>Back</button>}
+        <button type="submit" className="island-send" disabled={last && !reply}>{last ? 'Send answers' : 'Next'}</button>
+      </div>
     </form>
   )
 }

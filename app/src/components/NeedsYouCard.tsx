@@ -4,16 +4,17 @@
  * - a permission (a command, reading files): Allow once, Allow in this chat, Always allow, Deny;
  * - an action the hub holds (an email to send, a payment, a delete): worded for it ("Send it", "Don't send"),
  *   with the exact step to look at first;
- * - a question: lettered answers, picked with a click or the number keys, sent with Done or Enter; "Something
- *   else" and questions with no answers to pick go to the message box below.
+ * - a question: lettered answers, picked with a click or the number keys, sent with Done or Enter, or a typed
+ *   answer in its own field; a set of questions comes one at a time with "2/4" and Next (KHA-88).
  */
 import { useEffect, useState } from 'react'
-import { ChevronDown, Loader2 } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvalsLive'
 import { approvalHeadline, type PendingApproval } from '../lib/approvals'
 import { actionChoices, choiceAt, choiceLetter, permissionLabel } from '../lib/tasks'
 import { choiceText } from '../lib/choiceText'
+import { askStep, stepLabel } from '../lib/askSteps'
 import type { ApprovalItem } from '../types'
 
 interface Option { key: string; label: string; hint?: string; deny?: boolean }
@@ -35,11 +36,20 @@ function Letters({ options, picked, onPick }: { options: Option[]; picked: Reado
 }
 
 /** A Hermes permission or question of the chat. */
-function AskBody({ item, profile, name, active, step, onTypeAnswer }: {
-  item: ApprovalItem; profile: string; name: string; active: boolean; step?: string; onTypeAnswer: () => void
+function AskBody({ item, profile, active, step: command }: {
+  item: ApprovalItem; profile: string; active: boolean; step?: string
 }) {
   const answer = useGroove((s) => s.answer)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [typed, setTyped] = useState('')
+  // "2/4": where this question stands in the bot's set (KHA-88).
+  const step = useGroove((s) => (item.ask === 'clarify' ? stepLabel(askStep(s.chats[profile]?.items ?? [], item.id)) : ''))
+  const sendTyped = () => {
+    const value = typed.trim()
+    if (!value) return
+    void answer(profile, item.id, value)
+    setTyped('')
+  }
   const permission = item.ask === 'approval'
   const options: Option[] = permission
     ? item.choices.map((c) => ({ key: c, label: permissionLabel(c), deny: c === 'deny' }))
@@ -72,30 +82,25 @@ function AskBody({ item, profile, name, active, step, onTypeAnswer }: {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
-  if (!options.length) {
-    return (
-      <div className="needs-item">
-        <div className="needs-title">{name} waits for your answer</div>
-        {item.title && <div className="needs-detail selectable">{item.title}</div>}
-        <button type="button" className="needs-wide" onClick={onTypeAnswer}>Answer below</button>
-      </div>
-    )
-  }
   return (
     <div className="needs-item">
+      {step && <div className="needs-step" aria-label={`Question ${step.replace('/', ' of ')}`}>{step}</div>}
       <div className="needs-title selectable">{item.title}</div>
       {item.detail && <div className="needs-detail selectable">{item.detail}</div>}
-      {permission && step && step !== item.detail && <pre className="needs-code selectable">{step}</pre>}
-      <Letters options={options} picked={picked} onPick={pick} />
+      {permission && command && command !== item.detail && <pre className="needs-code selectable">{command}</pre>}
+      {options.length > 0 && <Letters options={options} picked={picked} onPick={pick} />}
       {!permission && (
         <>
-          <button type="button" className="needs-option other" onClick={onTypeAnswer}>
-            <span className="needs-letter" aria-hidden="true">{choiceLetter(options.length)}</span>
-            <span className="needs-option-text"><span>Something else</span></span>
-          </button>
+          {/* Every question takes a typed answer too (KHA-88), right here rather than in the box below. */}
+          <form className="needs-type" onSubmit={(e) => { e.preventDefault(); sendTyped() }}>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Your answer" autoFocus={active && !options.length}
+              placeholder={options.length ? 'Or type your own answer' : 'Type your answer'} />
+          </form>
           <div className="needs-foot">
-            <button type="button" className="needs-skip" onClick={() => void answer(profile, item.id, 'Skip this question')}>Skip</button>
-            <button type="button" className="needs-done" disabled={!picked.size} onClick={() => send(picked)}>Done</button>
+            <button type="button" className="needs-skip" onClick={() => void answer(profile, item.id, '')}>Skip</button>
+            <button type="button" className="needs-done" disabled={!picked.size && !typed.trim()} onClick={() => (typed.trim() ? sendTyped() : send(picked))}>
+              {step && step.split('/')[0] !== step.split('/')[1] ? 'Next' : 'Done'}
+            </button>
           </div>
         </>
       )}
@@ -126,20 +131,18 @@ function ActionBody({ item, name }: { item: PendingApproval; name: string }) {
   )
 }
 
-export function NeedsYouCard({ profile, name, asks, step, actionsOf, onTypeAnswer }: {
+export function NeedsYouCard({ profile, name, asks, step, actionsOf }: {
   /** The chat the questions are in (a profile, or a thread's key). */
   profile: string; name: string; asks: ApprovalItem[]
   /** The bot whose hub approvals ("send this email?") this task shows, if they belong to it. */
   actionsOf?: string
   /** The exact command or step a permission is for, when the chat knows it. */
   step?: string
-  onTypeAnswer: () => void
 }) {
   const all = useApprovals((s) => s.list)
   const actions = actionsOf ? all.filter((a) => a.profile === actionsOf && !a.inChat) : []
   const [folded, setFolded] = useState(false)
   if (!asks.length && !actions.length) return null
-  const freeOnly = !actions.length && asks.every((a) => a.ask === 'clarify' && !a.choices.length)
   return (
     <section className="needs-card" aria-label={`${name} needs you`}>
       <button type="button" className="needs-head" onClick={() => setFolded(!folded)} aria-expanded={!folded}>
@@ -151,9 +154,8 @@ export function NeedsYouCard({ profile, name, asks, step, actionsOf, onTypeAnswe
         <div className="needs-body">
           {actions.map((a) => <ActionBody key={a.id} item={a} name={name} />)}
           {asks.map((a, i) => (
-            <AskBody key={a.id} item={a} profile={profile} name={name} active={!actions.length && i === 0} step={step} onTypeAnswer={onTypeAnswer} />
+            <AskBody key={a.id} item={a} profile={profile} active={!actions.length && i === 0} step={step} />
           ))}
-          {freeOnly && <div className="needs-wait"><Loader2 size={12} className="spin" /> Waits for you</div>}
           {asks.some((a) => a.ask === 'clarify' && a.choices.length > 0) && (
             <div className="needs-keys">1–9 choose · Enter send · Esc close</div>
           )}

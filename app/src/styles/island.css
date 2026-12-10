@@ -154,3 +154,9 @@ html.island-window #root {
 /* KHA-77: a choice with the short line the bot wrote under its name. */
 .island-choice.with-note { display: grid; gap: 1px; text-align: left; }
 .island-choice.with-note small { font-size: 11px; line-height: 14px; color: rgba(255, 255, 255, 0.55); }
+/* KHA-88: one written question at a time. */
+.island-step { color: rgba(255, 255, 255, 0.5); font-size: 11px; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+.island-written-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; }
+.island-written-foot .island-send { margin: 0; }
+.island-back { border: 0; padding: 6px 10px; border-radius: 10px; background: transparent; color: rgba(255, 255, 255, 0.7); font: inherit; }
+.island-back:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
