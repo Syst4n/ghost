@@ -11,12 +11,14 @@ import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { homeBot } from '@shared/lib/home'
+import { warmProfiles } from '@shared/lib/startup'
 import { groupTasks, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask, type TaskSection } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
 import { loadChat, useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvals'
 import { confirmDeleteThread, endThread, reopenThread, threadKey, useThreads } from '../lib/threads'
 import { haptic } from '../lib/haptics'
+import { whenIdle } from '../lib/idle'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { useDayTick } from '../lib/dayTick'
@@ -29,6 +31,9 @@ import { UsageMeter } from './UsageMeter'
 import { DockBackdrop } from './TabBar'
 import { size, themedStyles, useColors } from '../theme'
 
+/** Thread chats waiting in the background queue, so a list change doesn't queue them twice. */
+const queuedThreads = new Set<string>()
+
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
 
 /** Every visible bot's tasks: the latest request in its chat, and each of its threads. Same rules as the Mac. */
@@ -38,11 +43,24 @@ export function useThreadTasks(): BotTask[] {
   const approvals = useApprovals((s) => s.list)
   const threads = useThreads((s) => s.byProfile)
   // Thread chats load in the background, so their state shows in the list (and on the dock's badge).
+  // Two at a time, once the first screen has settled: loading every thread at once at launch kept the phone busy
+  // for a moment, so the first taps and scrolls lagged (KHA-86, Owner, 10 Dec 2026: "kind of lags in the beginning").
   useEffect(() => {
-    for (const b of bots) for (const t of threads[b.profile] ?? []) {
-      const key = threadKey(b.profile, t.id)
+    const keys = bots.flatMap((b) => (threads[b.profile] ?? [])
       // Ended and archived threads load when you open them, so a long Done list costs nothing up front.
-      if (!t.archived && !t.done && !useGroove.getState().chats[key]) void loadChat(key)
+      .filter((t) => !t.archived && !t.done)
+      .map((t) => threadKey(b.profile, t.id)))
+      .filter((key) => !queuedThreads.has(key) && !useGroove.getState().chats[key])
+    if (!keys.length) return
+    keys.forEach((key) => queuedThreads.add(key))
+    let started = false
+    const cancel = whenIdle(() => {
+      started = true
+      void warmProfiles(keys, loadChat, 2).finally(() => keys.forEach((key) => queuedThreads.delete(key)))
+    })
+    return () => {
+      cancel()
+      if (!started) keys.forEach((key) => queuedThreads.delete(key))
     }
   }, [bots, threads])
   return useMemo(() => bots.filter((b) => !b.hidden).flatMap((b) => {

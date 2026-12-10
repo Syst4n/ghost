@@ -6,6 +6,7 @@ import { ChatReads, latestReply } from '@shared/lib/chatReads'
  */
 import { create } from 'zustand'
 import { AppState } from 'react-native'
+import { whenIdle } from './idle'
 import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from '@shared/lib/historyPages'
 import { applyEvent, canSteer, endLiveBubble, humanError, deletedKeys, type DeletedKeys, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
 import { createLibraryLoader } from '@shared/lib/library'
@@ -215,9 +216,13 @@ export const useGroove = create<State>()((set, get) => ({
           // every bot's picture. The other chats and the Libraries follow in the background.
           const first = [...new Set([get().open, homeBot(bots)?.profile].filter((p): p is string => !!p))]
           const ordered = [...first, ...bots.map((bot) => bot.profile).filter((p) => !first.includes(p))]
-          const chats = warmProfiles(ordered, loadChat)
-          void chats.then(() => warmProfiles(ordered, loadLibrary))
           await Promise.all([...first.map((p) => loadChat(p)), prefetchAvatars(bots)])
+          // The other chats and the Libraries wait until the first screen is drawn and the phone is idle: loading
+          // them all at once with it made the first taps lag (KHA-86, Owner, 10 Dec 2026).
+          whenIdle(() => {
+            const rest = ordered.filter((p) => !first.includes(p))
+            void warmProfiles(rest, loadChat, 2).then(() => warmProfiles(ordered, loadLibrary, 2))
+          })
         }).finally(() => set({ startupReady: true }))
         void get().loadModels().catch(() => {})
       }
