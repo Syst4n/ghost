@@ -470,6 +470,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hub_info,
             desktop_updates_supported,
+            restart_into_new_build,
             launch_target,
             pending_replies,
             pending_approvals,
@@ -601,6 +602,49 @@ fn update_mac_shell(
 #[tauri::command]
 fn desktop_updates_supported() -> bool {
     cfg!(desktop)
+}
+
+/// Windows, after an update rebuilt the app: open the new ghost-bot.exe once this window has gone. The update moved
+/// the running exe aside (ghost-bot.old-<time>.exe) and built the new one under the old name in the same folder.
+/// A helper waits for this process to end before starting it, so the single-instance check of the new window
+/// doesn't find this one still running and hand itself over to it (plugin-process's relaunch() starts the new
+/// process before the old one has gone).
+#[tauri::command]
+fn restart_into_new_build(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let current = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = current
+            .parent()
+            .ok_or("The app's folder couldn't be found.")?
+            .join("ghost-bot.exe");
+        if !exe.is_file() {
+            return Err("The new Ghost Bot app wasn't found. Open Ghost Bot from the Start menu.".into());
+        }
+        let script = format!(
+            "Wait-Process -Id {} -Timeout 30 -ErrorAction SilentlyContinue; Start-Process -FilePath '{}'",
+            std::process::id(),
+            exe.display().to_string().replace('\'', "''")
+        );
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+            .spawn()
+            .map_err(|e| format!("The new app couldn't be started ({e}). Open Ghost Bot from the Start menu."))?;
+        app.cleanup_before_exit();
+        std::process::exit(0);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Only the Windows app restarts this way.".into())
+    }
 }
 
 #[cfg(test)]
