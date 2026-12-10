@@ -175,4 +175,10 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   (`CANVAS_NOTES` in `hub/groove_hub/app.py`): what the page shows, and the optional ```canvas block (`doing:`,
   `result:`, and a small `chart:` bar/line/pie/progress) that `app/src/lib/canvasStory.ts` reads and the chat hides.
   Live hub restarted; all three live bots have v68. Test: `hub/tests/test_canvas_notes_kha40.py`.
-
+- **Native iPhone build installed (KHA-43, 10 Dec 2026, branch `macbook`).** A signed Release build (0.3.8,
+  runtime 0.1.4, team JH8L46ZC2Q, bundle `ai.ghostbot.u273e21fc`) with the App Group, the widget (`GhostWidget`)
+  and the Share Sheet (`GhostShare`) is on khalil's iPhone 17 Pro "Poatan", built with
+  `mobile/scripts/install-iphone.sh` steps (prebuild --clean, `expo run:ios --device --configuration Release`).
+  CocoaPods 1.17 under Ruby 4 crashes without a UTF-8 locale, so the script now sets `LANG`/`LC_ALL`.
+  Still to test on the phone (khalil, later): paste of files, black splash, widget, Share Sheet, Siri (KHA-43);
+  voice and thread approvals (KHA-79); fresh-launch speed with the snapshot (KHA-55).
