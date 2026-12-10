@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut, useAnimatedStyle } from 'react-native-reanimated'
-import { foldRelays, groupSteps, isSilent, messageKey } from '@shared/lib/chat'
+import { foldRelays, groupSteps, isDeleted, isSilent, messageKey, type DeletedKeys } from '@shared/lib/chat'
 import { visitRows } from '@shared/lib/home'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
@@ -23,7 +23,7 @@ import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
 import type { Item, ToolItem } from '@shared/types'
 import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
-import { ApprovalCard, Bubble, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
+import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
 import { RevealTimes, Timed } from '../../components/Reveal'
 import { Icon } from '../../components/Icon'
@@ -34,21 +34,22 @@ import { DockBackdrop } from '../../components/TabBar'
 import { haptic } from '../../lib/haptics'
 import { useHubDown } from '../../lib/hubDown'
 import { size, useColors, themedStyles } from '../../theme'
+import { confirmDeleteThread, endThread, isThreadKey, profileOf, reopenThread, threadIdOf, useThreads } from '../../lib/threads'
 
 type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
 
 /** Same visibility rules as the PC transcript: silent replies hidden, replies shown whole, tool calls grouped. */
-function rowsFor(items: Item[], deleted?: Record<string, true>, working = false): Row[] {
+function rowsFor(items: Item[], deleted?: DeletedKeys, working = false): Row[] {
   const kept: Item[] = []
   for (const it of foldRelays(items, working)) {
-    if (deleted && (it.kind === 'user' || it.kind === 'assistant' || it.kind === 'incoming') && !(it.kind === 'assistant' && it.streaming) &&
-      deleted[messageKey(it.kind === 'user' ? 'user' : 'assistant', it.text)]) continue
+    if ((it.kind === 'user' || it.kind === 'assistant' || it.kind === 'incoming') && !(it.kind === 'assistant' && it.streaming) &&
+      isDeleted(deleted, messageKey(it.kind === 'user' ? 'user' : 'assistant', it.text), it.ts)) continue
     if ((it.kind === 'assistant' || it.kind === 'incoming') && isSilent(it.text)) continue
     if (it.kind === 'assistant' && (it.streaming || (!it.text.trim() && !it.image))) continue
     kept.push(it)
   }
   // Keep progress messages visible between tool groups (shared lib/chat groupSteps).
-  return groupSteps(kept)
+  return groupSteps(kept, working)
 }
 
 /** The main bot's chat on Home (Owner, 8 Dec 2026). */
@@ -100,11 +101,14 @@ const DISMISS_PULL = 6
 const PULL_OLDER = 64
 
 /** `find`: opened from a Search result, so the chat starts on Find in Chat with that word, at the newest match. */
-export function ChatView({ profile, home, dock, find }: { profile: string; home?: HomeChat; dock?: DockedChat; find?: string }) {
+export function ChatView({ profile: chatKey, home, dock, find }: { profile: string; home?: HomeChat; dock?: DockedChat; find?: string }) {
   const colors = useColors()
   const s = useStyles()
+  // `chatKey` is the bot's profile for its own chat, or "profile~threadId" for one of its threads (KHA-79).
+  const profile = profileOf(chatKey)
+  const thread = useThreads((st) => (isThreadKey(chatKey) ? st.byProfile[profile]?.find((t) => t.id === threadIdOf(chatKey)) : undefined))
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
-  const chat = useGroove((s) => s.chats[profile])
+  const chat = useGroove((s) => s.chats[chatKey])
   const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
   const header = insets.top + 6 + size.button + 12
@@ -164,9 +168,9 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
   // page is pushed over it; a chat page opened from the Bots list closes it again when it goes.
   useFocusEffect(useCallback(() => {
     if (!homeActive) return
-    useGroove.getState().openChat(profile)
-    return () => useGroove.getState().closeChat(profile)
-  }, [profile, homeActive]))
+    useGroove.getState().openChat(chatKey)
+    return () => useGroove.getState().closeChat(chatKey)
+  }, [chatKey, homeActive]))
   useEffect(() => {
     const t = setTimeout(() => {
       for (const r of rowsRef.current) seen.current.add(r.id)
@@ -313,8 +317,8 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
     if (!olderOnPC || fetchingOlder || since !== null) return
     adding.current = true
     setFromId(rowsRef.current[0]?.id ?? null)
-    void loadOlderHistory(profile)
-  }, [hidden, start, setHidden, olderOnPC, fetchingOlder, profile, since])
+    void loadOlderHistory(chatKey)
+  }, [hidden, start, setHidden, olderOnPC, fetchingOlder, chatKey, since])
   const loadOlderRef = useRef(loadOlder)
   loadOlderRef.current = loadOlder
   // Rows still left out (the opening window, or a page that just came from the PC) go in once nothing moves.
@@ -368,19 +372,33 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
     list.current?.scrollToIndex({ index: index - start, animated: true, viewPosition: 0.4 })
   }, [matches, hit, start])
   // Find in Chat looks through the whole chat: bring in what is still on the PC.
-  useEffect(() => { if (finding && olderOnPC) void loadOlderHistory(profile, true) }, [finding, olderOnPC, profile])
+  useEffect(() => { if (finding && olderOnPC) void loadOlderHistory(chatKey, true) }, [finding, olderOnPC, chatKey])
   const closeFind = () => { setFinding(false); setQuery(''); setHit(0) }
 
+  const leave = () => (dock ? dock.onBack() : router.back())
   const menu = [
     { id: 'profile', label: 'View Profile', icon: 'person.crop.circle' as const, onPress: () => router.push({ pathname: '/bot/[profile]', params: { profile } }) },
     { id: 'find', label: 'Find in Chat', icon: 'magnifyingglass' as const, onPress: () => { setHit(0); setFindTyping(true); setFinding(true) } },
-    { id: 'new', label: 'Start a New Chat', icon: 'square.and.pencil' as const, disabled: busy || !chat?.items.length, onPress: () => {
+    ...(thread ? [] : [{ id: 'new', label: 'Start a New Chat', icon: 'square.and.pencil' as const, disabled: busy || !chat?.items.length, onPress: () => {
       const go = () => useGroove.getState().newChat(profile).then(() => haptic('success')).catch((e: Error) => Alert.alert('Not now', e.message))
       if (Platform.OS !== 'ios') { void go(); return }
       Alert.alert('Start a new chat?', `${bot?.name ?? 'The bot'} keeps this conversation on your PC and starts fresh.`, [
         { text: 'Cancel', style: 'cancel' }, { text: 'Start New Chat', onPress: () => void go() },
       ])
-    } },
+    } }]),
+    // A thread can be ended (it moves to Done on the phone and the PC) or deleted, from inside it too.
+    ...(thread ? [
+      thread.done
+        ? { id: 'reopen', label: 'Reopen Thread', icon: 'arrow.uturn.backward.circle' as const, onPress: () => {
+            void reopenThread(chatKey).then(() => haptic('success')).catch((e: Error) => Alert.alert('Not changed', e.message))
+          } }
+        : { id: 'end', label: 'End Thread', icon: 'checkmark.circle' as const, onPress: () => {
+            void endThread(chatKey, busy ? () => useGroove.getState().stop(chatKey) : undefined)
+              .then(() => { haptic('success'); leave() }).catch((e: Error) => Alert.alert('Not changed', e.message))
+          } },
+      { id: 'delete', label: 'Delete Thread', icon: 'trash' as const, destructive: true,
+        onPress: () => confirmDeleteThread(chatKey, leave) },
+    ] : []),
   ]
 
   const renderItem = useCallback(({ item }: { item: Row }) => {
@@ -408,7 +426,7 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
       case 'tools':
         return <ToolRow key={item.id} tools={item.tools} />
       case 'approval':
-        return <ApprovalCard key={item.id} item={item} profile={bot.profile} />
+        return <ApprovalCard key={item.id} item={item} profile={chatKey} />
       case 'error':
         return <ErrorLine text={item.text} />
       case 'status':
@@ -418,7 +436,7 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
       default:
         return null
     }
-  }, [bot, s])
+  }, [bot, s, chatKey])
 
   if (!bot) return <View style={s.screen} />
 
@@ -428,6 +446,7 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
         home ? <View style={[s.openingHome, { bottom: composerH + lift + 16 }]}><ActivityIndicator color={colors.text3} /></View>
           : <View style={s.center}><ActivityIndicator color={colors.text3} /></View>
       ) : (
+        <ChatKey.Provider value={chatKey}>
         <LiftContext.Provider value={lift}>
         <RevealTimes>
         <LatestPages.Provider value={latestPages}>
@@ -497,6 +516,7 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
         </LatestPages.Provider>
         </RevealTimes>
         </LiftContext.Provider>
+        </ChatKey.Provider>
       )}
       {/* Home shows its greeting and picture while the chat is still coming from the PC, not a bare spinner (KHA-55). */}
       {home && !asksOpen && !rows.length && (
@@ -549,7 +569,7 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
             <GlassButton icon="xmark" label="Done" size={size.dock} onPress={closeFind} />
           </Animated.View>
         </KeyboardStickyView>
-      ) : <Composer bot={bot} onHeight={setComposerH} lift={lift} home={!!home} paused={!homeActive} />}
+      ) : <Composer bot={bot} chatKey={chatKey} onHeight={setComposerH} lift={lift} home={!!home} paused={!homeActive} />}
 
       {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
       {/* Messages fade out under the buttons instead of staying readable behind them (KHA-57): solid under the status
@@ -569,7 +589,12 @@ export function ChatView({ profile, home, dock, find }: { profile: string; home?
           <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
             <Glass interactive style={s.pill}>
               <Avatar bot={bot} size={30} />
-              <Text style={s.pillName} numberOfLines={1}>{bot.name}</Text>
+              {thread ? (
+                <View style={s.pillText}>
+                  <Text style={s.pillThread} numberOfLines={1}>{thread.title}</Text>
+                  <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text>
+                </View>
+              ) : <Text style={s.pillName} numberOfLines={1}>{bot.name}</Text>}
             </Glass>
           </Pressable>
         </View>
@@ -621,6 +646,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: size.pill, borderRadius: size.pill / 2, paddingLeft: 7, paddingRight: 16, maxWidth: 220 },
   pillName: { color: colors.text, fontSize: 17, fontWeight: '600', flexShrink: 1 },
+  pillText: { flexShrink: 1 },
+  pillThread: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  pillSub: { color: colors.text3, fontSize: 12 },
   found: { backgroundColor: 'rgba(245,165,36,0.14)', borderRadius: 24, margin: -4, padding: 4 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   findRow: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },

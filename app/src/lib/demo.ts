@@ -135,6 +135,37 @@ export class DemoBackend {
   ]
 
   /** Demo Ghost Bot updates: version 0.3.6 waits; Download, Install and Send to iPhone walk through their steps. */
+  /** Workflows page demo (no hub): three workflows, one of them with a run going, so the page shows a live board. */
+  private wf: { workflows: any[]; runs: Record<string, any[]>; live: Record<string, any> } = (() => {
+    const now = Date.now() / 1000
+    const node = (id: string, kind: string, x: number, y: number, fields: Record<string, string>) => ({ id, kind, x, y, fields })
+    const news = {
+      id: 'wf-news', name: 'Morning news brief', active: true, lead: 'atlas', updated: now - 3600,
+      nodes: [node('t', 'trigger', 0, 60, { trigger: 'schedule', every: 'day', time: '08:00', day: 'mon' }),
+        node('a', 'agent', 350, 0, { bot: 'scout', task: 'Find the 5 biggest tech stories of the night. {{input}}' }),
+        node('l', 'llm', 700, 60, { prompt: 'Summarize this in 5 lines.' }),
+        node('o', 'output', 1050, 60, { target: 'notify' })],
+      edges: [{ id: 'e1', from: 't', to: 'a' }, { id: 'e2', from: 'a', to: 'l' }, { id: 'e3', from: 'l', to: 'o' }],
+    }
+    const poster = {
+      id: 'wf-poster', name: 'Poster from a prompt', active: false, lead: 'maestro', updated: now - 86400,
+      nodes: [node('t', 'trigger', 0, 40, { trigger: 'manual' }), node('p', 'prompt', 340, 0, { text: 'A neon city at night, rain' }),
+        node('i', 'image', 690, 20, { provider: '', model: '', prompt: '{{input}}', aspect: '1:1' }),
+        node('q', 'approval', 1040, 40, { question: 'Keep this one?' })],
+      edges: [{ id: 'e1', from: 't', to: 'p' }, { id: 'e2', from: 'p', to: 'i' }, { id: 'e3', from: 'i', to: 'q' }],
+    }
+    const prices = {
+      id: 'wf-prices', name: 'Watch a price', active: false, lead: 'sage', updated: now - 7 * 86400,
+      nodes: [node('t', 'trigger', 0, 0, { trigger: 'manual' }), node('c', 'condition', 340, 0, { rule: 'Is the price below 100?' })],
+      edges: [{ id: 'e1', from: 't', to: 'c' }],
+    }
+    const live = { id: 'run-1', workflow: 'wf-news', name: news.name, reason: 'manual', state: 'running', started: now - 40, lead: 'atlas',
+      steps: { t: { state: 'done', output: 'Started by hand' }, a: { state: 'running', bot: 'scout', started: now - 30 } } }
+    const old = { id: 'run-0', workflow: 'wf-poster', name: poster.name, reason: 'manual', state: 'done', started: now - 90000, finished: now - 89900,
+      steps: { t: { state: 'done' }, p: { state: 'done', output: 'A neon city at night, rain' }, i: { state: 'done' }, q: { state: 'done' } } }
+    return { workflows: [news, poster, prices], runs: { 'wf-poster': [old] }, live: { 'wf-news': live } }
+  })()
+
   private code = { phase: 'available', at: 0 }
   private phoneSent = { state: 'idle', at: 0 }
 
@@ -367,6 +398,42 @@ export class DemoBackend {
       }
       case '/api/messages/delete':
         return { ok: true }
+      case '/api/workflows':
+        return { workflows: this.wf.workflows, runs: this.wf.runs, live: Object.values(this.wf.live) }
+      case '/api/workflows/save': {
+        const w = { ...body.workflow, updated: Date.now() / 1000 }
+        this.wf.workflows = this.wf.workflows.some((x) => x.id === w.id) ? this.wf.workflows.map((x) => (x.id === w.id ? w : x)) : [...this.wf.workflows, w]
+        return { workflow: w }
+      }
+      case '/api/workflows/delete':
+        this.wf.workflows = this.wf.workflows.filter((x) => x.id !== body.id)
+        delete this.wf.live[body.id]
+        return { ok: true }
+      case '/api/workflows/versions':
+        return { versions: [] }
+      case '/api/workflows/media-models':
+        return { image: [{ id: 'openai', name: 'OpenAI', ready: true, models: [{ id: 'gpt-image-2', name: 'GPT Image 2' }] }], video: [] }
+      case '/api/workflows/run': {
+        const w = this.wf.workflows.find((x) => x.id === body.id)
+        if (!w) return { error: 'That workflow no longer exists.' }
+        const run = { id: `run-${Date.now()}`, workflow: w.id, name: w.name, reason: 'manual', state: 'running', started: Date.now() / 1000, lead: w.lead,
+          steps: Object.fromEntries(w.nodes.slice(0, 1).map((n: any) => [n.id, { state: 'running' }])) }
+        this.wf.live[w.id] = run
+        this.emit({ type: 'workflow.run', run } as HubMessage)
+        return { ok: true }
+      }
+      case '/api/workflows/stop': {
+        const run = Object.values(this.wf.live).find((r) => r.id === body.run)
+        if (run) {
+          delete this.wf.live[run.workflow]
+          const done = { ...run, state: 'stopped', finished: Date.now() / 1000 }
+          this.wf.runs[run.workflow] = [done, ...(this.wf.runs[run.workflow] ?? [])]
+          this.emit({ type: 'workflow.run', run: done } as HubMessage)
+        }
+        return { ok: !!run }
+      }
+      case '/api/workflows/answer':
+        return { ok: true }
       case '/api/routines':
         return { routines: ROUTINES[q.get('profile') ?? ''] ?? [] }
       case '/api/routines/toggle': {
@@ -472,6 +539,8 @@ export class DemoBackend {
       }
       case '/api/user':
         return { ok: true, user: body }
+      case '/api/workflows':
+        return { workflows: [], runs: {}, live: [] }
       case '/api/chat/send':
         if (/\b(build|plan|design|create)\b/i.test(String(body.text ?? '')) && !/@/.test(String(body.text ?? ''))) void this.workflow(body)
         else void this.reply(body)

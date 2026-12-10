@@ -3,7 +3,7 @@
     --caption-width: 0px;
     --panel-w: clamp(320px, 27vw, 386px);
   }
-  .app:has(> .win-controls) { --caption-width: 145px; }
+  .app:has(> .win-controls) { --caption-width: 152px; } /* 3 × 46 px buttons + the 13 px divider */
   /* The chat column keeps one width whether the side panel is open or not, so opening it slides your bubbles
      and the bot's bubbles left by the same amount instead of squeezing one side. Very narrow windows keep 480px. */
   .stage-chat { container-type: inline-size; }
@@ -13,6 +13,14 @@
   .tauri .stage-chat[data-panel-open='false'] .head-right { right: calc(14px + var(--caption-width)); }
   .tauri .page-head { padding-right: calc(14px + var(--caption-width)); }
   .tauri .panel-top { padding-right: var(--caption-width); }
+  /* Keep the page heads clear of the window's own −□× (Owner, 9 Dec 2026: icons on top of each other, "Run workflow"
+     touching the buttons). Every head that reaches the window's top right corner leaves the caption's width free. */
+  .tauri .wf-top { padding-right: calc(14px + var(--caption-width)); }
+  .tauri .task-panel-head { padding-right: calc(10px + var(--caption-width)); }
+  /* A thread's panel never gets so narrow that its buttons slide under the window's buttons. */
+  .tauri .task-panel { min-width: calc(170px + var(--caption-width)); }
+  .tauri .tasks-page.with-panel .tasks-main { min-width: min(320px, 40%); }
+  .tauri .tasks-col { padding-top: calc(28px + min(var(--caption-width), 24px)); }
   .panel-top > .icon-btn { margin-right: 10px; }
   /* room under the tabs before the panel's content starts (Owner, 2026-11-21) */
   .panel-hero { padding-inline: 16px; padding-bottom: 14px; flex: none; }

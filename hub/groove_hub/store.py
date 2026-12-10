@@ -122,6 +122,13 @@ def deleted(profile: str) -> list[str]:
         return [r["msg_key"] for r in db().execute("SELECT msg_key FROM deleted WHERE profile=? ORDER BY ts", (profile,))]
 
 
+def deleted_at(profile: str) -> dict[str, float]:
+    """When each message was deleted: the key is the text's, so a later message with the same words ("ok", "yes")
+    must stay (Owner, 9 Dec 2026: "my message disappeared")."""
+    with _lock:
+        return {r["msg_key"]: r["ts"] for r in db().execute("SELECT msg_key, ts FROM deleted WHERE profile=?", (profile,))}
+
+
 def delete_message(profile: str, msg_key: str) -> None:
     with _lock:
         c = db()

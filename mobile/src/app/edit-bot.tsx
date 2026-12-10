@@ -1,8 +1,7 @@
 /** Edit Bot: name, what it does, its job (written into the bot's SOUL.md on the PC), model, skills and look.
  *  Text fields save on Done; the model saves as soon as it is picked. */
 import { useState } from 'react'
-import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { CHAT_ACCENTS } from '@shared/lib/avatarShapes'
+import { ActionSheetIOS, ActivityIndicator, Alert, Platform, StyleSheet, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { useGroove } from '../lib/store'
@@ -15,7 +14,7 @@ import { Card, Label, Row } from '../components/Grouped'
 import { Icon } from '../components/Icon'
 import { PressScale } from '../components/Motion'
 import { Sheet, SheetAction } from '../components/SheetHeader'
-import { accentFor, useColors, themedStyles } from '../theme'
+import { useColors, themedStyles } from '../theme'
 
 export default function EditBot() {
   const colors = useColors()
@@ -57,7 +56,9 @@ export default function EditBot() {
     setBusy(true)
     setError('')
     try {
-      await updateBot(profile, { name: name.trim(), role: role.trim(), shape, color }, jobChanged ? job.trim() : undefined)
+      // The colour picked here is also the chat colour, even for a bot with a photo (Owner, 9 Dec 2026: one
+      // colour choice, no separate Chat color row).
+      await updateBot(profile, { name: name.trim(), role: role.trim(), shape, color, ...(color !== bot.color ? { chatAccent: color } : {}) }, jobChanged ? job.trim() : undefined)
       haptic('success')
       router.back()
     } catch (e) {
@@ -132,22 +133,8 @@ export default function EditBot() {
         <Row title="Skills" onPress={() => router.push({ pathname: '/bot-skills', params: { profile } })} />
       </Card>
       <Label>Appearance</Label>
-      {shown ? <Text style={s.note}>This bot has a photo. Shape and color show where the photo can't (and if you remove the photo).</Text> : null}
+      {shown ? <Text style={s.note}>This bot has a photo. Shape and color show where the photo can't (and if you remove the photo). The color you pick is also the chat color.</Text> : null}
       <View style={s.pickers}><AvatarPicker shape={shape} color={color} onShape={setShape} onColor={setColor} /></View>
-      {/* Chat color: your bubbles and the send button. Auto follows the avatar's color (Owner, 2026-11-21). Saves at once. */}
-      <Label>Chat color</Label>
-      <View style={s.accents}>
-        {[null, ...CHAT_ACCENTS].map((c) => {
-          const on = (bot.chatAccent ?? null) === c
-          return (
-            <Pressable key={c ?? 'auto'} onPress={() => { haptic('selection'); void updateBot(profile, { chatAccent: c }) }}
-              accessibilityRole="button" accessibilityLabel={c ? `Chat color ${c}` : 'Chat color Auto, follows the avatar'}
-              style={[s.accent, { backgroundColor: c ?? accentFor(colors, { ...bot, chatAccent: null }).bubble }, on && s.accentOn]}>
-              {!c && <Text style={s.accentAuto}>Auto</Text>}
-            </Pressable>
-          )
-        })}
-      </View>
       {profile !== 'default' && (
         <>
           <Label>Danger zone</Label>
@@ -172,9 +159,5 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   job: { height: 160, paddingTop: 16, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
   note: { color: colors.text4, fontSize: 13, marginHorizontal: 16 },
   pickers: { gap: 18, marginTop: 6 },
-  accents: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginHorizontal: 8, marginTop: 4 },
-  accent: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  accentOn: { borderWidth: 3, borderColor: colors.text },
-  accentAuto: { color: colors.text, fontSize: 10, fontWeight: '700' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 }))

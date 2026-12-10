@@ -11,7 +11,7 @@ rm -rf "$out" "$here/../../target/notifier/GhostBotNotifier.app"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp "$here/Info.plist" "$out/Contents/Info.plist"
 cp "$here/../../icons/icon.icns" "$out/Contents/Resources/icon.icns"
-arch="$(uname -m)"
+arch="${GHOSTBOT_NOTIFIER_ARCH:-$(uname -m)}"
 swiftc -O -target "$arch-apple-macos11.0" -framework AppKit -framework UserNotifications \
   -Xlinker -weak_framework -Xlinker ScreenCaptureKit -framework UniformTypeIdentifiers \
   "$here/screen.swift" "$here/input.swift" "$here/server.swift" "$here/main.swift" -o "$out/Contents/MacOS/Ghost Bot"

@@ -1,66 +1,91 @@
-/** The Workflows page (9 Dec 2026, KHA-66): a start page with templates and your workflows, and the board for one
- *  workflow with its name, On/Paused switch, Run workflow and the run's live progress. Saved on the hub as you edit;
- *  undo with ⌘Z. */
+/** The Workflows page (9 Dec 2026, KHA-66; redesigned the same day after Owner's screenshots): the workflows list on
+ *  the left (running ones glow), the board for the open workflow with its name and the bot that handles it, and the
+ *  board's own buttons (On/Paused, history, delete, Run) floating under the window's title bar. Runs live on the hub,
+ *  so they keep going while you are on another page; the open workflow and the list's state are kept. Saved as you
+ *  edit; undo with Ctrl+Z. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, History, LayoutGrid, Pause, Play, Plus, Square, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, History, PanelLeftOpen, Pause, Play, Plus, Square, Trash2 } from 'lucide-react'
 import { hub, type HubMessage } from '../../lib/hub'
 import { useGroove } from '../../lib/store'
+import { homeBot } from '../../lib/home'
 import { blank, kindInfo, type WfRun, type Workflow } from '../../lib/workflows'
+import type { Bot } from '../../types'
+import { Avatar } from '../Avatar'
+import { botTint } from '../../lib/avatarShapes'
 import { HistoryPanel } from './HistoryPanel'
 import { WorkflowBoard } from './WorkflowBoard'
+import { WorkflowList, workflowLine } from './WorkflowList'
+import { WORKFLOW_OPEN_EVENT, WORKFLOW_OPEN_KEY } from '../../lib/workflowNav'
 import '../../styles/workflows.css'
 
 const SAVE_MS = 600
 const UNDO_KEEP = 60
+const OPEN_KEY = WORKFLOW_OPEN_KEY
+const LIST_KEY = 'ghost.workflows.list'
+const kept = (key: string) => { try { return localStorage.getItem(key) ?? undefined } catch { return undefined } }
+const keep = (key: string, value?: string) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key) } catch { /* private mode */ } }
 
 function Preview({ workflow }: { workflow: Workflow }) {
   const steps = workflow.nodes.filter((n) => n.kind !== 'note').slice(0, 5)
   return (
-    <div className="wf-preview" aria-hidden="true">
-      {steps.map((n, i) => <span key={n.id} className={`wf-chip kind-${n.kind}`} style={{ marginTop: i % 2 ? 18 : 0 }}>{kindInfo(n.kind).label}</span>)}
+    <div className="wfp-preview" aria-hidden="true">
+      {steps.map((n, i) => <span key={n.id} className={`wfp-chip kind-${n.kind}`} style={{ marginTop: i % 2 ? 18 : 0 }}>{kindInfo(n.kind).label}</span>)}
     </div>
   )
 }
 
-function StartPage({ workflows, runs, onOpen }: {
-  workflows: Workflow[]; runs: Record<string, WfRun[]>; onOpen: (id: string) => void
+function StartPage({ workflows, runs, live, onOpen, onNew }: {
+  workflows: Workflow[]; runs: Record<string, WfRun[]>; live: Record<string, WfRun>; onOpen: (id: string) => void; onNew: () => void
 }) {
   return (
-    <div className="wf-start scroll">
-      {workflows.length > 0 && <>
+    <div className="wfp-start scroll">
+      <div className="wfp-start-head">
         <h2>Your workflows</h2>
-        <div className="wf-grid">
-          {workflows.map((w) => {
-            const last = runs[w.id]?.[0]
-            return (
-              <button key={w.id} className="wf-tile" onClick={() => onOpen(w.id)}>
-                <Preview workflow={w} />
-                <b>{w.name}</b>
-                <small>{w.active ? 'On' : 'Paused'}{last ? ` · last run ${new Date(last.started * 1000).toLocaleString()}: ${last.state}` : ''}</small>
-              </button>
-            )
-          })}
+        <button className="pill-btn primary" onClick={onNew}><Plus size={14} /> New workflow</button>
+      </div>
+      {workflows.length > 0 ? (
+        <div className="wfp-grid">
+          {workflows.map((w) => (
+            <button key={w.id} className={`wfp-tile${live[w.id] ? ' running' : ''}`} onClick={() => onOpen(w.id)}>
+              <Preview workflow={w} />
+              <b>{w.name}</b>
+              <small>{workflowLine(w, live[w.id], runs[w.id]?.[0])}</small>
+            </button>
+          ))}
         </div>
-      </>}
-      {workflows.length === 0 && <p className="wf-note wf-start-empty">No workflows yet. Create one, or ask a bot in its chat.</p>}
+      ) : <p className="wfp-note wfp-start-empty">No workflows yet. Make one here, or ask a bot in its chat.</p>}
     </div>
   )
 }
 
-function Switcher({ workflows, current, onOpen, onNew }: { workflows: Workflow[]; current?: Workflow; onOpen: (id: string) => void; onNew: () => void }) {
+/** The responsible bot: it owns this workflow, gets the result of every run in its chat and answers for it.
+ *  "Whoever starts it" (lead '') hands that to the bot that starts a run. */
+function LeadPicker({ bots, lead, onPick }: { bots: Bot[]; lead?: string; onPick: (profile: string) => void }) {
   const [open, setOpen] = useState(false)
+  const bot = bots.find((b) => b.profile === lead)
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [open])
   return (
-    <div className="wf-switcher">
-      <button className="pill-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <LayoutGrid size={14} /> All workflows <span className="wf-count">{workflows.length}</span> <ChevronDown size={13} />
+    <div className="wfp-lead no-drag">
+      <button className="wfp-lead-btn" onClick={() => setOpen(!open)} aria-expanded={open} data-tip="The bot that runs this workflow and reports on it">
+        <span className="wfp-lead-label">Responsible</span>
+        {bot ? <><Avatar bot={bot} size={18} rest /> <b>{bot.name}</b></> : <b>Whoever starts it</b>}
+        <ChevronDown size={13} />
       </button>
       {open && <>
         <div className="menu-scrim" onClick={() => setOpen(false)} />
-        <div className="menu wf-switch-menu">
-          <button className="menu-item" onClick={() => { onNew(); setOpen(false) }}><Plus size={14} /> New workflow</button>
-          {workflows.map((w) => (
-            <button key={w.id} className={`menu-item${w.id === current?.id ? ' on' : ''}`} onClick={() => { onOpen(w.id); setOpen(false) }}>
-              <span className={`wf-dot${w.active ? ' on' : ''}`} /> {w.name}
+        <div className="menu wfp-lead-menu" role="menu">
+          <button className={`menu-item${!lead ? ' on' : ''}`} role="menuitemradio" aria-checked={!lead} onClick={() => { onPick(''); setOpen(false) }}>
+            <span className="wfp-lead-any" aria-hidden="true" /> <span>Whoever starts it</span>{!lead && <Check size={14} className="wfp-lead-check" />}
+          </button>
+          {bots.map((b) => (
+            <button key={b.profile} className={`menu-item${b.profile === lead ? ' on' : ''}`} role="menuitemradio" aria-checked={b.profile === lead}
+              onClick={() => { onPick(b.profile); setOpen(false) }}>
+              <Avatar bot={b} size={18} rest /> <span>{b.name}</span>{b.profile === lead && <Check size={14} className="wfp-lead-check" />}
             </button>
           ))}
         </div>
@@ -75,7 +100,16 @@ export default function WorkflowsPage() {
   const [workflows, setWorkflows] = useState<Workflow[]>([])
   const [runs, setRuns] = useState<Record<string, WfRun[]>>({})
   const [live, setLive] = useState<Record<string, WfRun>>({})
-  const [openId, setOpenId] = useState<string>()
+  const [openId, setOpenIdRaw] = useState<string | undefined>(() => kept(OPEN_KEY))
+  const setOpenId = useCallback((id?: string) => { setOpenIdRaw(id); keep(OPEN_KEY, id) }, [])
+  useEffect(() => {
+    const open = (e: Event) => setOpenIdRaw((e as CustomEvent<string>).detail)
+    window.addEventListener(WORKFLOW_OPEN_EVENT, open)
+    return () => window.removeEventListener(WORKFLOW_OPEN_EVENT, open)
+  }, [])
+  const [listShown, setListShown] = useState(() => kept(LIST_KEY) !== 'hidden')
+  const showList = (on: boolean) => { setListShown(on); keep(LIST_KEY, on ? undefined : 'hidden') }
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string>()
   const timers = useRef(new Map<string, number>())
   const undo = useRef<Workflow[]>([])
@@ -89,6 +123,7 @@ export default function WorkflowsPage() {
         setWorkflows((mine) => d.workflows.map((w) => (timers.current.has(w.id) ? mine.find((m) => m.id === w.id) ?? w : w)))
         setRuns(d.runs)
         setLive(Object.fromEntries(d.live.map((r) => [r.workflow, r])))
+        setLoaded(true)
       })
       .catch((e: Error) => setError(`Workflows are unavailable: ${e.message}`))
     void load()
@@ -144,17 +179,21 @@ export default function WorkflowsPage() {
     return () => window.removeEventListener('keydown', key)
   }, [current, update])
 
-  const create = (wf: Workflow) => {
+  const create = (made: Workflow) => {
+    // A new workflow is handled by the bot that opens first (Settings > Opens first), not always the default bot.
+    const wf = made.lead ? made : { ...made, lead: homeBot(bots)?.profile }
     const unique = workflows.some((w) => w.name === wf.name) ? { ...wf, name: `${wf.name} ${workflows.length + 1}` } : wf
     update(unique, false)
     setOpenId(unique.id)
   }
-  const remove = async () => {
-    if (!current || !window.confirm(`Delete “${current.name}”? This can't be undone.`)) return
-    await hub.rest('/api/workflows/delete', { id: current.id }).catch((e: Error) => say(e.message))
-    setWorkflows((list) => list.filter((w) => w.id !== current.id))
-    setOpenId(undefined)
+  const removeById = async (id: string) => {
+    const r = await hub.rest<{ ok?: boolean; error?: string }>('/api/workflows/delete', { id }).catch((e: Error) => ({ ok: false, error: e.message }))
+    if (r.error) { say(`Not deleted: ${r.error}`); return }
+    setWorkflows((list) => list.filter((w) => w.id !== id))
+    if (openId === id) setOpenId(undefined)
   }
+  const [asking, setAsking] = useState(false)
+  useEffect(() => setAsking(false), [openId])
   const runNow = async (node?: string) => {
     if (!current) return
     window.clearTimeout(timers.current.get(current.id))
@@ -178,44 +217,54 @@ export default function WorkflowsPage() {
     hub.rest('/api/workflows/save', { workflow: back, by: 'restore' }).catch((e: Error) => say(`Not restored: ${e.message}`))
   }
   const running = !!(current && live[current.id])
-  const botList = useMemo(() => bots.filter((b) => !b.hidden).map((b) => ({ profile: b.profile, name: b.name })), [bots])
+  const shownBots = useMemo(() => bots.filter((b) => !b.hidden), [bots])
+  const botList = useMemo(() => shownBots.map((b) => ({ profile: b.profile, name: b.name })), [shownBots])
+  const leadBot = current ? bots.find((b) => b.profile === current.lead) : undefined
+  // A workflow kept open that was deleted elsewhere: back to the start page once the list is in.
+  useEffect(() => { if (loaded && openId && !workflows.some((w) => w.id === openId)) setOpenId(undefined) }, [loaded, openId, workflows, setOpenId])
 
   return (
-    <div className="wf-page">
-      <header className="wf-top drag" data-tauri-drag-region>
-        <Switcher workflows={workflows} current={current} onOpen={setOpenId} onNew={() => create(blank())} />
-        {current && <>
-          <input className="wf-name no-drag" value={current.name} aria-label="Workflow name" maxLength={80}
-            onChange={(e) => update({ ...current, name: e.target.value })} />
-          <div className="wf-top-actions no-drag">
-            <button className={`pill-btn wf-state${current.active ? ' on' : ''}`} onClick={() => update({ ...current, active: !current.active })}
-              title={current.active ? 'Scheduled runs are on. Click to pause.' : 'Paused: only runs by hand. Click to turn on.'}>
-              {current.active ? <><Play size={13} /> On</> : <><Pause size={13} /> Paused</>}
-            </button>
-            <button className={`icon-btn${historyOpen ? ' on' : ''}`} onClick={() => setHistoryOpen(!historyOpen)} aria-label="History" title="Outputs and versions">
-              <History size={15} /></button>
-            <button className="icon-btn" onClick={remove} aria-label="Delete workflow"><Trash2 size={15} /></button>
-            {running && run
-              ? <button className="pill-btn" onClick={() => hub.rest('/api/workflows/stop', { run: run.id })}><Square size={13} /> Stop</button>
-              : <button className="pill-btn primary" onClick={() => void runNow()}><Play size={13} /> Run workflow</button>}
+    <div className={`wfp-page${listShown ? ' with-list' : ''}`}>
+      {listShown && <WorkflowList workflows={workflows} live={live} runs={runs} bots={bots} current={current?.id}
+        onOpen={setOpenId} onNew={() => create(blank())} onDelete={(id) => void removeById(id)} onHide={() => showList(false)} />}
+      <div className="wfp-pane">
+        <header className="wfp-top drag" data-tauri-drag-region>
+          {!listShown && <button className="icon-btn no-drag" onClick={() => showList(true)} aria-label="Show the workflows list" data-tip="Workflows">
+            <PanelLeftOpen size={16} /></button>}
+          {current ? <>
+            <input className="wfp-name no-drag" value={current.name} aria-label="Workflow name" maxLength={80}
+              onChange={(e) => update({ ...current, name: e.target.value })} />
+            <LeadPicker bots={shownBots} lead={current.lead} onPick={(lead) => update({ ...current, lead })} />
+          </> : <span className="wfp-title">Workflows</span>}
+        </header>
+        {error && <div className="empty-note">{error}</div>}
+        {current ? (
+          <div className="wfp-main">
+            <WorkflowBoard workflow={current} run={run} running={running} bots={botList} accent={(leadBot && botTint(leadBot)) || undefined}
+              onChange={update} onRunStep={(node) => void runNow(node)}
+              onAnswer={(node, approve) => run && void hub.rest('/api/workflows/answer', { run: run.id, node, approve })} />
+            <div className="wfp-actions">
+              <button className={`pill-btn wfp-state${current.active ? ' on' : ''}`} onClick={() => update({ ...current, active: !current.active })}
+                data-tip={current.active ? 'Scheduled runs are on. Click to pause.' : 'Paused: only runs by hand. Click to turn on.'}>
+                {current.active ? <><Play size={13} /> On</> : <><Pause size={13} /> Paused</>}
+              </button>
+              <button className={`icon-btn${historyOpen ? ' on' : ''}`} onClick={() => setHistoryOpen(!historyOpen)} aria-label="History" data-tip="Outputs and versions">
+                <History size={15} /></button>
+              {asking
+                ? <span className="wfp-confirm"><button className="wfp-row-del" onClick={() => { setAsking(false); void removeById(current.id) }}>Delete</button>
+                    <button className="wfp-row-keep" onClick={() => setAsking(false)}>Keep</button></span>
+                : <button className="icon-btn" onClick={() => setAsking(true)} aria-label="Delete workflow" data-tip="Delete workflow"><Trash2 size={15} /></button>}
+              {!running && run?.state === 'interrupted' && <button className="pill-btn" onClick={() => void hub.rest('/api/workflows/resume', { run: run.id }).catch((e: Error) => say(`Not resumed: ${e.message}`))}
+                data-tip="The hub restarted during this run. Carry on from the steps already done."><Play size={13} /> Resume</button>}
+              {running && run
+                ? <button className="pill-btn wfp-stop" onClick={() => hub.rest('/api/workflows/stop', { run: run.id })}><Square size={13} /> Stop</button>
+                : <button className="pill-btn primary" onClick={() => void runNow()}><Play size={13} /> Run workflow</button>}
+            </div>
+            {historyOpen && <HistoryPanel workflow={current} runs={runs[current.id] ?? []} shownRun={run?.id} botName={botName}
+              onShowRun={setShownRun} onRestore={restore} onClose={() => setHistoryOpen(false)} />}
           </div>
-        </>}
-        {!current && (
-          <div className="wf-top-actions no-drag">
-            <button className="pill-btn primary" onClick={() => create(blank())}><Plus size={13} /> Create workflow</button>
-          </div>
-        )}
-      </header>
-      {error && <div className="empty-note">{error}</div>}
-      {current ? (
-        <div className="wf-main">
-          <WorkflowBoard workflow={current} run={run} running={running} bots={botList} onChange={update}
-            onRunStep={(node) => void runNow(node)}
-            onAnswer={(node, approve) => run && void hub.rest('/api/workflows/answer', { run: run.id, node, approve })} />
-          {historyOpen && <HistoryPanel workflow={current} runs={runs[current.id] ?? []} shownRun={run?.id} botName={botName}
-            onShowRun={setShownRun} onRestore={restore} onClose={() => setHistoryOpen(false)} />}
-        </div>
-      ) : !error && <StartPage workflows={workflows} runs={runs} onOpen={setOpenId} />}
+        ) : !error && <StartPage workflows={workflows} runs={runs} live={live} onOpen={setOpenId} onNew={() => create(blank())} />}
+      </div>
     </div>
   )
 }
