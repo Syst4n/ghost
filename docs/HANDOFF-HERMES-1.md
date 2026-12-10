@@ -171,3 +171,8 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   KHA-80) and KHA-17 (the Hermes 1.0 decision) are Done. Still open and waiting on people: KHA-79 (voice and
   thread approvals on a real iPhone, khalil), KHA-14 (approval card on a real Windows PC), KHA-83 (Syst4n's released
   0.3.8 builds lack the updater settings), and Syst4n's own issues (KHA-21, 31, 38 to 47).
+- **Bots know the Canvas (KHA-40, 10 Dec 2026, branch `macbook`).** Notes v68 add a "Canvas" section
+  (`CANVAS_NOTES` in `hub/groove_hub/app.py`): what the page shows, and the optional ```canvas block (`doing:`,
+  `result:`, and a small `chart:` bar/line/pie/progress) that `app/src/lib/canvasStory.ts` reads and the chat hides.
+  Live hub restarted; all three live bots have v68. Test: `hub/tests/test_canvas_notes_kha40.py`.
+
