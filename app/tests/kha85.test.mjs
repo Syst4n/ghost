@@ -27,3 +27,16 @@ test('real questions still wait for Owner', () => {
   assert.equal(questionsIn('What can I book for you: a hotel or a flat?').length, 1)
   assert.equal(questionsIn("I'm well! How are you? Also, which dates work for you?").map((q) => q.text).join('|'), 'Which dates work for you?')
 })
+
+// KHA-89: "Don't answer" on a waiting task.
+import { canDismiss, needsYouCount, questionsToSkip } from '../src/lib/tasks.ts'
+
+test('a done task waits for nothing, and only open questions are skipped', () => {
+  const asks = [{ id: 'q1', kind: 'approval', ask: 'clarify', status: 'open' }, { id: 'q0', kind: 'approval', ask: 'clarify', status: 'answered' },
+    { id: 'p1', kind: 'approval', ask: 'approval', status: 'open' }]
+  assert.deepEqual(questionsToSkip({ asks }), ['q1'])
+  assert.equal(needsYouCount([{ state: 'question' }, { state: 'question', done: true }, { state: 'answered' }]), 1)
+  assert.equal(canDismiss({ state: 'question' }), true)
+  assert.equal(canDismiss({ state: 'question', done: true }), false)
+  assert.equal(canDismiss({ state: 'working' }), false)
+})
