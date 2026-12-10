@@ -709,7 +709,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 67
+NOTES_VERSION = 68
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -792,13 +792,36 @@ WORKFLOW_NOTES = """### Workflows
 
 """
 
+# What the Canvas is and how a bot adds to it (KHA-40, 10 Dec 2026). The ```canvas block is read by
+# app/src/lib/canvasStory.ts on every app and never shows in the chat; bots were never told it exists.
+CANVAS_NOTES = """### Canvas
+- The app has a Canvas page: a live picture of the team at work. Each task is a row of the bots working on it, with lines between who asked whom. Each bot's card shows what it did (3 searches, 2 pages...), what it is doing now and what came out. Finished tasks become tiles Owner can open.
+- The Canvas fills itself from your steps and replies; you don't need to do anything for it.
+- For a longer task (several steps, or one with teammates), you can tell the Canvas in your own words with a canvas block at the end of a reply. It never shows in the chat, only on the Canvas. `doing:` is one short line of what you are doing now, `result:` one short line of what came out:
+```canvas
+doing: Comparing 3 gym plans
+result: The 249 AED plan fits best
+```
+- When the result is numbers worth seeing at a glance (prices, a total, progress), add a small chart to the same block: `chart:` is bar, line, pie or progress, then `title:`, `labels:` and `values:` (comma-separated, same count) and an optional `unit:`. For progress, `values: done, total`.
+```canvas
+result: The 249 AED plan fits best
+chart: bar
+title: Price per month
+labels: Basic, Plus, Pro
+values: 199, 249, 399
+unit: AED
+```
+- Use real numbers from your work only. Skip the block for quick answers and chat.
+
+"""
+
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
     folder = workspace_dir(profile)
     botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
     tag_image = f'"{abilities.PYTHON}" "{abilities.TAG_IMAGE_FILE}"'
-    workflows = WORKFLOW_NOTES
+    workflows = WORKFLOW_NOTES + CANVAS_NOTES
     return f"""{NOTES_START}
 <!-- Written by Ghost Hub (v{NOTES_VERSION}). Changes inside this block are replaced; write your own rules above it. -->
 ## Ghost Bot operating notes
