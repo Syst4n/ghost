@@ -3,7 +3,7 @@
 This is the running handoff for the Hermes 1.0 test copy and the redesign built on it. Read it first if you pick
 the work up from another account or machine. Update it with every change (Linear KHA-73).
 
-Last updated: 9 Dec 2026 (KHA-76).
+Last updated: 10 Dec 2026 (KHA-82).
 
 ## What this is
 
@@ -128,3 +128,7 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
 - **Mic in the task box (KHA-71).** The "Describe the task" box has a mic: it records, the hub transcribes, and the
   text lands in the box to send with the arrow (Esc throws a recording away).
 - Approvals, voice and the iPhone on Hermes 1.0 have not had a full test yet.
+- **macbook brought up to 0.3.8 beta (KHA-82, 10 Dec 2026).** Syst4n's main (the public 0.3.8 beta rebuild with
+  the Windows updater loop fix, up to 8b08ece) was merged into `macbook` (70b54db, no conflicts) and pushed to
+  origin `macbook`. `scripts/test.sh --rust` passed in full. main was not touched; the hermes-1.0 branches were left
+  as they are.
