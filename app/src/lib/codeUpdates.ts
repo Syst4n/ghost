@@ -59,6 +59,13 @@ export function ago(seconds: number, now = Date.now()) {
 /** What the PC's update is doing and which one button moves it on. `desktop`: asked by the desktop app (it can
  *  rebuild or restart itself); `opened`: when this page loaded (seconds), for "Reload" after an install. */
 export function updateStep(view: CodeUpdate | null | undefined, opts: { error?: string; waiting?: boolean; desktop?: boolean; opened?: number; computer?: string } = {}): UpdateStep {
+  const step = nextStep(view, opts)
+  // A button that failed says why, with the same button to try again (a failed Restart Ghost Bot used to change
+  // nothing on screen, so it looked like the update went round in a circle).
+  return opts.error && view && !step.busy ? { ...step, line: opts.error, problem: true } : step
+}
+
+function nextStep(view: CodeUpdate | null | undefined, opts: { error?: string; waiting?: boolean; desktop?: boolean; opened?: number; computer?: string }): UpdateStep {
   const computer = opts.computer ?? (view?.platform === 'darwin' ? 'Mac' : 'PC')
   if (!view) return { line: opts.error || 'Checking…' }
   const status = view.status
