@@ -162,7 +162,7 @@ export function TaskThread({ task, bot, archived, onArchive, onClose }: {
       </header>
       <Transcript task={task} bot={bot} />
       <div className="task-foot">
-        <NeedsYouCard profile={task.chatKey} actionsOf={task.pending ? task.profile : undefined} name={bot.name} asks={task.asks} step={step} onTypeAnswer={() => setFocusKey((n) => n + 1)} />
+        <NeedsYouCard profile={task.chatKey} actionsOf={task.pending ? task.profile : undefined} name={bot.name} asks={task.asks} step={step} />
         {!task.asks.length && !task.pending && <QuestionsCard chatKey={task.chatKey} name={bot.name} questions={task.questions} />}
         <ThreadComposer task={task} name={bot.name} focusKey={focusKey} />
       </div>

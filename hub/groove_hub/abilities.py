@@ -642,14 +642,17 @@ SHARE_NOTE = ("[Groove sharing: To give the user a file, save it on this compute
 
 
 # Owner, 9 Dec 2026: questions written into a reply go unseen; asked with the clarify tool they become a card in the
-# app (lettered choices, several picks, "Something else") and on the Mac's island at the top of the screen.
+# app (lettered choices, several picks, "Something else") and on the Mac's island at the top of the screen. KHA-88
+# (10 Dec): one at a time with 1/N and a typed answer; follow-up questions when unsure.
 ASK_NOTE = ("[Groove questions: When you need an answer or a choice from the user before you can go on, ask with the "
             "clarify tool, not in your reply text: put all independent questions in one call, give choices whenever the "
             "answer is one of a few options (recommended first), set multi_select when several can apply, and leave "
             "choices out only for open answers like dates or budgets. Write each choice as a short name, a new line, "
             "then a few words on what it means or costs (like \"Old Town walk\\nTwo hours, free, starts at the "
-            "cathedral\"). Then wait for the answers. Don't end a reply with questions the user has to spot in the "
-            "text.]")
+            "cathedral\"). The app shows them one at a time with a counter (1/3), each with a box to type an "
+            "answer. Then wait for the answers. When an answer raises something new, or you're unsure, ask again "
+            "with clarify rather than guess. Don't end a reply with questions the user has to spot in the text, and "
+            "don't ask small-talk questions back.]")
 ASK_MIN_WORDS = 4
 
 # Owner, 9 Dec 2026, comparing with OpenBot: answers should lead with a bold summary, cite sources as links, and
