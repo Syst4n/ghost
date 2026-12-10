@@ -73,7 +73,15 @@ function splitQuestion(sentence: string): string[] {
   return [capital(text)]
 }
 
-/** The questions a bot asked in an answer, in order, at most eight. */
+/**
+ * Small talk that ends in "?" but waits for nothing: "I'm good, how are you?", "Anything else I can help with?".
+ * KHA-85 (Owner, 10 Dec 2026): a thread where Dana just said hi back sat in Needs you as "Waits for you".
+ */
+const SMALL_TALK = /^(?:(?:and|so)\s+)?(?:how\s+(?:are|r)\s+(?:you|u)|how\s+about\s+you|and\s+you|you|how(?:'s|\s+is)\s+(?:it\s+going|your\s+(?:day|morning|evening|night|week|weekend)(?:\s+going)?)|how\s+have\s+you\s+been|what(?:'s|\s+is)\s+up|what(?:'s|\s+is)\s+new|(?:is\s+there\s+)?anything\s+else(?:\s+(?:i\s+can|you\s+need|you'd\s+like)\b.*)?|(?:what|how)\s+(?:else\s+)?can\s+i\s+(?:do|help)\b.*|need\s+anything\s+else|what(?:'s|\s+is)\s+on\s+your\s+mind|what\s+are\s+you\s+up\s+to(?:\s+today)?)\s*\?*$/i
+
+export const isSmallTalk = (question: string) => SMALL_TALK.test(question.replace(/[!.,\s]+$/g, '').replace(/^[\s*_]+|[\s*_]+$/g, '').trim())
+
+/** The questions a bot asked in an answer, in order, at most eight. Small talk is not a question to answer. */
 export function questionsIn(answer: string): TextQuestion[] {
   const text = answer.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, (m) => m.slice(1, -1))
   const sentences = text.split(/\n+/).flatMap((line) => line.split(/(?<=[.!?])\s+(?=[A-Z*"'(])/))
@@ -81,7 +89,7 @@ export function questionsIn(answer: string): TextQuestion[] {
   for (const sentence of sentences) {
     if (!sentence.trim().endsWith('?')) continue
     for (const q of splitQuestion(sentence.trim())) {
-      if (q.length < 4 || found.some((f) => f.text === q)) continue
+      if (q.length < 4 || isSmallTalk(q) || found.some((f) => f.text === q)) continue
       found.push({ text: q, choices: choicesOf(q) })
     }
   }
