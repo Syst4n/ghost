@@ -3,10 +3,9 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, CircleCheck, MessageSquare, Mic, PanelRight, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, CircleCheck, MessageSquare, PanelRight, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
-import { hub } from '../lib/hub'
-import { useVoiceRecording } from '../lib/voiceRecording'
+import { addWords, DictateMic, useDictation } from './DictateMic'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
 import { homeBot } from '../lib/home'
 import { deleteThread, endThread } from './ThreadParts'
@@ -119,15 +118,10 @@ function BotPicker({ bots, value, onChange }: { bots: Bot[]; value: string; onCh
 
 function StartBox({ bots, profile, setProfile }: { bots: Bot[]; profile: string; setProfile: (p: string) => void }) {
   const start = useTaskHold((s) => s.start)
-  const say = useGroove((s) => s.say)
   const [text, setText] = useState('')
   // The mic writes what Owner says into the box (Owner, 9 Dec 2026); it is sent with the arrow, like typed text.
-  const voice = useVoiceRecording(profile, async (blob) => {
-    const { text: spoken } = await hub.transcribe(blob)
-    if (!spoken) { say('I did not catch any speech.'); return }
-    setText((now) => (now.trim() ? `${now.trimEnd()} ${spoken}` : spoken))
-  }, (message) => say(`Dictation: ${message}`))
-  const listening = voice.status === 'recording' || voice.status === 'starting'
+  const dictation = useDictation(profile, (spoken) => setText((now) => addWords(now, spoken)))
+  const { voice, listening } = dictation
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const value = text.trim()
@@ -139,19 +133,16 @@ function StartBox({ bots, profile, setProfile }: { bots: Bot[]; profile: string;
     <form className="task-start" onSubmit={submit}>
       <BotPicker bots={bots} value={profile} onChange={setProfile} />
       <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)}
-        placeholder={listening ? 'Listening…' : voice.status === 'transcribing' ? 'Writing down what you said…' : 'Start a new thread'}
+        placeholder={dictation.placeholder('Start a new thread')}
         aria-label="What do you want to get done?"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) submit(e)
           else if (e.key === 'Escape' && listening) void voice.finish('cancel')
         }} />
-      <button type="button" className={`task-mic${listening ? ' on' : ''}`} disabled={!profile || voice.status === 'transcribing'}
-        onClick={() => void (listening ? voice.finish('stop') : voice.start())}
-        aria-label={listening ? 'Stop and write it down' : 'Speak the message'} title={listening ? 'Stop (Esc throws it away)' : 'Speak the message'}>
-        {voice.status === 'transcribing' || voice.status === 'starting' ? <span className="spinner sm" />
-          : listening ? <Square size={12} fill="currentColor" /> : <Mic size={16} />}
-      </button>
-      <button type="submit" className="task-send" disabled={!text.trim() || !profile} aria-label="Start thread"><ArrowUp size={16} /></button>
+      {/* The mic until something is typed, then Send in its place (KHA-87). */}
+      {!text.trim() || listening || voice.status === 'transcribing'
+        ? <DictateMic dictation={dictation} disabled={!profile} />
+        : <button type="submit" className="task-send" disabled={!profile} aria-label="Start thread"><ArrowUp size={16} /></button>}
     </form>
   )
 }

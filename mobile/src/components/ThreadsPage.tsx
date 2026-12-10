@@ -29,6 +29,7 @@ import { Icon } from './Icon'
 import { PressScale } from './Motion'
 import { UsageMeter } from './UsageMeter'
 import { DockBackdrop } from './TabBar'
+import { OptionalRecorder } from './Composer'
 import { size, themedStyles, useColors } from '../theme'
 
 /** Thread chats waiting in the background queue, so a list change doesn't queue them twice. */
@@ -168,8 +169,10 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [height, setHeight] = useState(64)
-  const start = async () => {
-    const value = text.trim()
+  const [recording, setRecording] = useState(false)
+  // Typed, or spoken with the mic (KHA-87: voice can start a thread too).
+  const start = async (words = text) => {
+    const value = words.trim()
     if (!value || !bot || busy) return
     setBusy(true)
     haptic('light')
@@ -185,6 +188,7 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
       setBusy(false)
     }
   }
+  const typed = text.trim().length > 0
   if (!bot) return null
   return (
     <>
@@ -203,18 +207,29 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
             </ScrollView>
           )}
           <Glass style={s.startBox} interactive>
-            <Pressable onPress={() => { haptic('selection'); setChoosing(!choosing) }} style={s.chip} hitSlop={6}
-              accessibilityRole="button" accessibilityLabel={`Start the thread with ${bot.name}. Change bot`}>
-              <Avatar bot={bot} size={22} />
-              <Text style={s.chipName} numberOfLines={1}>{bot.name}</Text>
-              <Icon name={choosing ? 'chevron.down' : 'chevron.up'} size={10} color={colors.text3} />
-            </Pressable>
-            <TextInput style={s.startInput} value={text} onChangeText={setText} placeholder="Start a new thread" placeholderTextColor={colors.text4}
+            {!recording && (
+              <Pressable onPress={() => { haptic('selection'); setChoosing(!choosing) }} style={s.chip} hitSlop={6}
+                accessibilityRole="button" accessibilityLabel={`Start the thread with ${bot.name}. Change bot`}>
+                <Avatar bot={bot} size={22} />
+                <Text style={s.chipName} numberOfLines={1}>{bot.name}</Text>
+                <Icon name={choosing ? 'chevron.down' : 'chevron.up'} size={10} color={colors.text3} />
+              </Pressable>
+            )}
+            <TextInput style={[s.startInput, recording && s.startAway]} value={text} onChangeText={setText} placeholder="Start a new thread" placeholderTextColor={colors.text4}
               multiline keyboardAppearance={colors.scheme} submitBehavior="newline" accessibilityLabel="What do you want to get done?" />
-            <Pressable onPress={() => void start()} disabled={!text.trim() || busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Start thread"
-              style={[s.send, { backgroundColor: text.trim() && !busy ? colors.text : colors.subtle }]}>
-              <Icon name="arrow.up" size={16} color={text.trim() && !busy ? colors.bg : colors.text4} />
-            </Pressable>
+            {/* The mic until you type; then Send takes its place (KHA-87). The recorder stays mounted while it records. */}
+            {OptionalRecorder && (recording || !typed) && !busy ? (
+              <View style={recording ? s.recording : null}>
+                <OptionalRecorder accent={colors.text} onActive={setRecording}
+                  onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
+                  onSend={(t) => { setRecording(false); void start(t) }} />
+              </View>
+            ) : (
+              <Pressable onPress={() => void start()} disabled={!typed || busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Start thread"
+                style={[s.send, { backgroundColor: typed && !busy ? colors.text : colors.subtle }]}>
+                <Icon name="arrow.up" size={16} color={typed && !busy ? colors.bg : colors.text4} />
+              </Pressable>
+            )}
           </Glass>
         </View>
       </KeyboardStickyView>
@@ -306,6 +321,8 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   chipName: { color: colors.text, fontSize: 14, fontWeight: '500', flexShrink: 1 },
   startInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 36, maxHeight: 120, paddingTop: 8, paddingBottom: 8 },
   send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  startAway: { position: 'absolute', opacity: 0, width: 1, height: 1 },
+  recording: { flex: 1, flexDirection: 'row' },
   pickRow: { gap: 14, paddingHorizontal: 4, paddingVertical: 4 },
   pick: { alignItems: 'center', gap: 4, width: 58 },
   pickRing: { borderRadius: 26, borderWidth: 2, borderColor: 'transparent', padding: 2 },

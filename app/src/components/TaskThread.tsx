@@ -12,6 +12,7 @@ import { ApprovalCard, ComputerCard, MetaLine, ToolRow } from './Cards'
 import { Bubble, groupItems, StatusLine } from './ChatView'
 import { QuestionsCard } from './QuestionsCard'
 import { NeedsYouCard } from './NeedsYouCard'
+import { addWords, DictateMic, useDictation } from './DictateMic'
 import { TaskIcon } from './TaskIcon'
 import { taskTitle, type BotTask } from '../lib/tasks'
 import { threadIdOf } from '../lib/threads'
@@ -95,6 +96,7 @@ function ThreadComposer({ task, name, focusKey }: { task: BotTask; name: string;
   // An open question takes the typed text as its answer ("Something else" or no answers to pick).
   const ask = task.asks.find((a) => a.ask === 'clarify')
   const working = task.state === 'working' || task.state === 'waiting'
+  const dictation = useDictation(task.profile, (spoken) => setText((now) => addWords(now, spoken)))
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const value = text.trim()
@@ -111,12 +113,17 @@ function ThreadComposer({ task, name, focusKey }: { task: BotTask; name: string;
           <button type="button" onClick={() => setReply(task.chatKey, undefined)} aria-label={`Cancel reply to ${reply.name}`}><X size={13} /></button>
         </div>
       )}
-      <textarea ref={box} value={text} rows={1} placeholder={ask ? 'Type your answer' : `Message ${name} in this thread`}
+      <textarea ref={box} value={text} rows={1} placeholder={dictation.placeholder(ask ? 'Type your answer' : `Message ${name} in this thread`)}
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) submit(e) }} />
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) submit(e)
+          else if (e.key === 'Escape' && dictation.listening) void dictation.voice.finish('cancel')
+        }} />
+      {/* Empty box: the mic (and Stop while the bot works); once something is typed, Send in the mic's place (KHA-87). */}
+      {(!text.trim() || dictation.listening) && <DictateMic dictation={dictation} />}
       {working && !text.trim()
         ? <button className="task-send" type="button" onClick={() => void stop(task.chatKey)} aria-label="Stop"><Square size={11} fill="currentColor" /></button>
-        : <button className="task-send" type="submit" disabled={!text.trim()} aria-label="Send"><ArrowUp size={16} /></button>}
+        : text.trim() && !dictation.listening ? <button className="task-send" type="submit" aria-label="Send"><ArrowUp size={16} /></button> : null}
     </form>
   )
 }
