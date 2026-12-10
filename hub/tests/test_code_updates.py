@@ -173,7 +173,7 @@ def test_download_refuses_broken_hub_code():
 
 def test_edits_on_other_lines_pass_with_windows_line_endings():
     owner, friend = setup()
-    git(friend, "config", "core.autocrlf", "true")  # Owner's PC: CRLF files on disk, LF in git
+    git(friend, "config", "core.autocrlf", "true")  # the owner's PC: CRLF files on disk, LF in git
     (friend / "notes.txt").unlink()
     git(friend, "checkout", "--", "notes.txt")
     assert b"\r\n" in (friend / "notes.txt").read_bytes()
@@ -268,6 +268,39 @@ def test_rebuild_only_when_nothing_new_waits():
         result = cu.apply("", "0.0.0", rebuild=True)
     assert result["ok"] and result["desktop"] and any(c.args[0][:3] == ["pnpm", "tauri", "build"] for c in run.call_args_list)
     assert exe.read_text() == "rebuilt"
+
+
+def test_a_built_app_waiting_for_its_restart_is_not_built_again():
+    """9 Dec 2026: the open 0.3.7 window asked to install three times and the same 0.3.8 exe was rebuilt each time."""
+    owner, friend = setup()
+    (owner / "app").mkdir()
+    (owner / "app/main.ts").write_text("one")
+    git(owner, "add", "app"), git(owner, "commit", "-m", "App"), git(owner, "push")
+    (friend / ".gitignore").write_text("data/\napp/src-tauri/target/\n")
+    exe = fake_windows(friend)
+    old_build = git(friend, "rev-parse", "HEAD")
+
+    def build(args, cwd, timeout):
+        if args[:3] == ["pnpm", "tauri", "build"]:
+            exe.write_text("new app")
+    with patch.object(cu.sys, "platform", "win32"), patch.object(cu, "_run", side_effect=build) as run:
+        assert cu.apply(old_build, "0.0.1")["ok"]
+        builds = sum(c.args[0][:3] == ["pnpm", "tauri", "build"] for c in run.call_args_list)
+        assert builds == 1 and cu.window(old_build, "0.0.1")["ready"]
+        for rebuild in (False, True):  # Install again, or Rebuild the app, from the window that still runs the old app
+            result = cu.apply(old_build, "0.0.1", rebuild=rebuild)
+            assert result["ok"] and result["upToDate"] and result["restartApp"], result
+        assert sum(c.args[0][:3] == ["pnpm", "tauri", "build"] for c in run.call_args_list) == builds
+        assert "Restart Ghost Bot" in cu.view(old_build, "0.0.1")["status"]["message"]
+        assert exe.exists()
+
+
+def test_progress_lists_each_step_once():
+    owner, friend = setup()
+    publish(owner, "notes.txt", "new\n", "Docs")
+    cu.STATUS.update(state="updating", message="Getting the new code", done=[])  # what the route shows on the tap
+    assert cu.apply()["ok"]
+    assert cu.STATUS["done"].count("Getting the new code") == 1, cu.STATUS
 
 
 def test_windows_restart_goes_through_the_watchdog_task():
