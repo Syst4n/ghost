@@ -197,3 +197,6 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   Hermes skip). Written questions (QuestionsCard, the Mac island) step through with Next/Back. ASK_NOTE tells bots
   about the counter, to ask follow-ups with clarify when unsure, and not to ask small talk back. Checked in the demo
   build (`trip` asks a 2-question set). Not tried on a real Windows PC.
+  KHA-89: "Don't answer" for a thread or chat that waits on you, never automatic: an X on the row and in the
+  long-press / right-click menu of the Threads list. A thread skips its open questions and ends (Done everywhere); a
+  bot's own chat just leaves the list on that device (`taskDismiss.ts` in app and mobile).
