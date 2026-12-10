@@ -55,6 +55,8 @@ export class HubClient {
   private backoff = 500
   private retry: ReturnType<typeof setTimeout> | undefined
   private probeOnWake?: () => void
+  /** No connection was tried yet since the app started (see connect). */
+  private firstAttempt = true
   private watching = false
   private closed = false
   private foreground = AppState.currentState === 'active'
@@ -147,7 +149,16 @@ export class HubClient {
     let response: ReturnType<typeof setTimeout> | undefined
     let interval: ReturnType<typeof setInterval> | undefined
     const failed = () => disconnect(0, true)
-    const opening = setTimeout(failed, 9000)
+    // The very first attempt after the app starts gives up after 4 s instead of 9 (KHA-55, 10 Dec 2026). Right after
+    // an install or an update that first socket is the one most likely to hang without ever opening: iOS holds it
+    // while it asks for (or re-checks) local network access, or while a VPN route such as Tailscale comes up, and a
+    // fresh socket opened a moment later goes straight through. A healthy hub on the same network or tailnet opens in
+    // well under a second (measured: the roster answers in 0.05 s once warm), so 4 s still leaves plenty of room; if
+    // the way really is that slow, the cost is one retry half a second later, which then gets the usual 9 s. Only the
+    // first attempt is shortened: every later one (a reconnect, the app back from the background) keeps 9 s, so a
+    // slow link is never cut off over and over.
+    const opening = setTimeout(failed, this.firstAttempt ? 4000 : 9000)
+    this.firstAttempt = false
     // Two unanswered pings in a row (10 s each) before giving up: one slow answer from a busy hub flashed
     // "Reconnecting to your PC" on a healthy connection (4 Dec 2026).
     let missed = 0
