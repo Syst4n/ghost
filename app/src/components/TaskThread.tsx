@@ -4,7 +4,7 @@
  * answer); the "needs you" card; and a message box for this task. Built from the chat's own pieces.
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, MessageSquare, RotateCcw, Square, TriangleAlert, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, CircleCheck, MessageSquare, RotateCcw, Square, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { foldRelays, isSilent } from '../lib/chat'
 import { accentVars } from './Avatar'
@@ -14,6 +14,8 @@ import { QuestionsCard } from './QuestionsCard'
 import { NeedsYouCard } from './NeedsYouCard'
 import { TaskIcon } from './TaskIcon'
 import { taskTitle, type BotTask } from '../lib/tasks'
+import { threadIdOf } from '../lib/threads'
+import { deleteThread, endThread } from './ThreadParts'
 import type { Bot } from '../types'
 
 function dayLine(ts?: number): string {
@@ -35,7 +37,7 @@ function Transcript({ task, bot }: { task: BotTask; bot: Bot }) {
   const working = task.state === 'working' || task.state === 'waiting'
   // As in the bot's chat: a teammate's answer is a "Message from" line, the asking bot tells Owner (KHA-76).
   const rows = useMemo(() => groupItems(foldRelays(task.turn.filter((i) => !(i.kind === 'approval' && i.status === 'open') &&
-    !((i.kind === 'assistant' || i.kind === 'incoming') && isSilent(i.text))), working)), [task.turn, working])
+    !((i.kind === 'assistant' || i.kind === 'incoming') && isSilent(i.text))), working), working), [task.turn, working])
   useEffect(() => {
     const el = scroller.current
     if (el) el.scrollTop = el.scrollHeight
@@ -134,11 +136,17 @@ export function TaskThread({ task, bot, archived, onArchive, onClose }: {
   const running = [...task.turn].reverse().find((i) => i.kind === 'tool' && i.status === 'running')
   const step = running?.kind === 'tool' ? String(running.args?.command ?? running.args?.path ?? running.label ?? '') || undefined : undefined
   const openInChat = () => openTaskInChat(task)
+  const threadId = threadIdOf(task.chatKey)
   return (
     <section className="task-panel" aria-label={taskTitle(task)} style={accentVars(bot) as CSSProperties}>
       <header className="task-panel-head">
         <TaskIcon state={task.state} />
         <h2 className="task-panel-title">{taskTitle(task, 60)}</h2>
+        {threadId && (task.done
+          ? <button className="task-head-btn" onClick={() => void endThread(task.profile, threadId, false)} aria-label="Reopen thread" title="Reopen thread"><RotateCcw size={15} /></button>
+          : <button className="task-head-btn" onClick={() => void endThread(task.profile, threadId)} aria-label="End thread" title="End thread (moves it to Done)"><CircleCheck size={16} /></button>)}
+        {threadId && <button className="task-head-btn" onClick={() => void deleteThread(bot, { id: threadId, title: taskTitle(task, 60) }).then((gone) => { if (gone) onClose() })}
+          aria-label="Delete thread" title="Delete thread"><Trash2 size={15} /></button>}
         <button className="task-head-btn" onClick={onArchive} aria-label={archived ? 'Unarchive' : 'Archive'} title={archived ? 'Unarchive' : 'Archive'}>
           {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
         </button>

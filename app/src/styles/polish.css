@@ -815,9 +815,6 @@ svg.look-body {
 .newbot-hint { display: block; margin: -6px 0 4px; color: var(--text-3, #8a8a8e); font-size: 12px; line-height: 1.4; }
 
 /* chat color picker in the bot panel (Auto = the avatar's color) */
-.accent-card { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 14px; }
-.accent-dot { width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer; color: var(--on-accent); font-size: 9px; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); }
-.accent-dot.on { box-shadow: 0 0 0 2px var(--bg, #121212), 0 0 0 4px light-dark(var(--text), #fff); }
 
 .route-line { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 
@@ -935,3 +932,13 @@ svg.look-body {
 /* A source after a fact ("… open 10:00–17:00 (liveriga.com)"): a small muted pill with the site's icon. */
 a.link.source { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 0.82em; line-height: 1.7; text-decoration: none; color: var(--text-2); background: color-mix(in srgb, var(--text) 8%, transparent); vertical-align: 1px; }
 a.link.source:hover { color: var(--text); background: color-mix(in srgb, var(--text) 14%, transparent); }
+
+/* Reply button beside a picture, file or card: a true circle (Owner, 9 Dec 2026: it showed as a tall rounded
+   shape because the icon sat on a text line and padding set the size). Fixed size, icon centred. */
+.msg-action.card-reply {
+  width: 30px; height: 30px; padding: 0; flex: none;
+  display: inline-grid; place-items: center; line-height: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer;
+}
+.msg-action.card-reply:hover { background: var(--surface-2); color: var(--text); }
+.bubble-row > .msg-action.card-reply { align-self: flex-end; }

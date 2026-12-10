@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { Clock, FileText, Plug, Search, Settings, Sparkles, X } from 'lucide-react'
+import { Clock, FileText, Plug, Search, Settings, Sparkles, Workflow as WorkflowIcon, X } from 'lucide-react'
 import { describeWhen } from '../lib/routines'
+import { openWorkflow } from '../lib/workflowNav'
 import { loadOlderHistory, useGroove } from '../lib/store'
 import { plain, previewOf } from '../lib/chat'
 import { Avatar } from './Avatar'
@@ -18,8 +19,9 @@ type Hit =
   | { kind: 'page'; id: string; page: 'skills' | 'connectors' | 'settings'; label: string; sub: string }
   | { kind: 'file'; id: string; label: string; sub: string; url: string }
   | { kind: 'routine'; id: string; label: string; sub: string; bot: Bot }
+  | { kind: 'workflow'; id: string; label: string; sub: string; wf: string }
 
-const FILTERS = ['All', 'Messages', 'Bots', 'Files', 'Routines'] as const
+const FILTERS = ['All', 'Messages', 'Bots', 'Files', 'Routines', 'Workflows'] as const
 type Filter = typeof FILTERS[number]
 
 export function openFindInChat(profile?: string) {
@@ -63,6 +65,15 @@ export function SearchPalette() {
   const [filter, setFilter] = useState<Filter>('All')
   const [filesLoading, setFilesLoading] = useState(false)
   const [index, setIndex] = useState(0)
+  // Workflows live on the hub, not in the store: read their names each time search opens.
+  const [workflows, setWorkflows] = useState<{ id: string; name: string; active: boolean }[]>([])
+  useEffect(() => {
+    if (!open || searchProfile) return
+    let current = true
+    hub.rest<{ workflows: { id: string; name: string; active: boolean }[] }>('/api/workflows')
+      .then((d) => current && setWorkflows(d.workflows ?? [])).catch(() => undefined)
+    return () => { current = false }
+  }, [open, searchProfile])
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
@@ -132,16 +143,19 @@ export function SearchPalette() {
     const routineHits: Hit[] = phone && (term || filter === 'Routines') ? visible.flatMap((bot) => (routines[bot.profile] ?? [])
       .filter((routine) => `${routine.name} ${bot.name}`.toLowerCase().includes(term))
       .map((routine) => ({ kind: 'routine', id: `r:${bot.profile}:${routine.id}`, label: routine.name, sub: describeWhen(routine.schedule), bot }))) : []
+    const workflowHits: Hit[] = (term || filter === 'Workflows') ? workflows.filter((w) => w.name.toLowerCase().includes(term))
+      .map((w) => ({ kind: 'workflow', id: `w:${w.id}`, label: w.name, sub: w.active ? 'Workflow · On' : 'Workflow · Paused', wf: w.id })) : []
     const categories: [string, Hit[]][] = [
       ['Bots', botHits],
       [phone ? 'Messages' : 'Chats', chatHits],
       ['Files', fileHits],
       ['Routines', routineHits],
+      ['Workflows', workflowHits],
       ['Settings', phone && !term ? [] : pageHits],
     ]
     return categories.filter(([label, hits]) => hits.length &&
       (searchProfile ? label === (phone ? 'Messages' : 'Chats') : (!phone || filter === 'All' || filter === label)))
-  }, [visible, chats, library, routines, term, phone, filter, searchProfile])
+  }, [visible, chats, library, routines, workflows, term, phone, filter, searchProfile])
   const flat = groups.flatMap(([, h]) => h)
 
   useEffect(() => setIndex(0), [term, filter])
@@ -159,6 +173,7 @@ export function SearchPalette() {
     if (!h) return
     close(false)
     if (h.kind === 'page') set({ page: h.page })
+    else if (h.kind === 'workflow') { openWorkflow(h.wf); set({ page: 'workflows' }) }
     else if (h.kind === 'file') window.open(hub.media(h.url), '_blank', 'noopener')
     else if (h.kind === 'routine') {
       void openBot(h.bot.profile)
@@ -217,7 +232,7 @@ export function SearchPalette() {
                   enterKeyHint="search"
                   type="search"
                   autoComplete="off"
-                  placeholder={searchProfile ? 'Find in Chat' : phone ? 'Search' : 'Search Bots, Chats, Settings...'}
+                  placeholder={searchProfile ? 'Find in Chat' : phone ? 'Search' : 'Search Bots, Chats, Workflows, Settings...'}
                   onChange={(e) => setQ(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(flat.length - 1, i + 1)))
@@ -247,7 +262,7 @@ export function SearchPalette() {
                         <span className="palette-icon">
                           {h.kind === 'page' ? (
                             h.page === 'settings' ? <Settings size={18} /> : h.page === 'connectors' ? <Plug size={18} /> : <Sparkles size={18} />
-                          ) : h.kind === 'file' ? <FileText size={20} /> : h.kind === 'routine' ? <Clock size={20} /> : (
+                          ) : h.kind === 'file' ? <FileText size={20} /> : h.kind === 'routine' ? <Clock size={20} /> : h.kind === 'workflow' ? <WorkflowIcon size={20} /> : (
                             <Avatar bot={h.bot} size={34} />
                           )}
                         </span>

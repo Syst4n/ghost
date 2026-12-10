@@ -21,5 +21,5 @@ export function newBotChoices(providers: ModelProvider[], perSource = 12): Model
       .slice(0, perSource))
 }
 
-/** "Same as Stanly" keeps the model the hub copies from Stanly's profile (no model sent). */
+/** "Same as the default bot" keeps the model the hub copies from the default bot's profile (no model sent). */
 export const SAME_AS_STANLY = 'default'

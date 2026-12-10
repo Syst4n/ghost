@@ -45,3 +45,12 @@ def test_remove_takes_only_that_thread_off(tmp_path):
     assert [r["id"] for r in t.of("dana")] == [b["id"]]
     assert t.remove("dana", a["id"]) is None
     assert t.remove("charles", b["id"]) is None
+
+
+def test_end_thread_marks_it_done_and_reopening_clears_it(tmp_path):
+    t = Threads(tmp_path / "threads.json")
+    a = t.add("dana", "s1", "First")
+    row = t.update("dana", a["id"], done=1)
+    assert row["done"] is True and row["ended"] > 0
+    row = t.update("dana", a["id"], done=False)
+    assert row["done"] is False and "ended" not in t.find("dana", a["id"])

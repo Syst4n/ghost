@@ -1,6 +1,6 @@
 /**
  * Choose a bot's model from the phone. Picking one saves it on the PC at once: in the bot's own config
- * for specialists (so routines and teammates use it too), and in Stanly's Bot Chat for Stanly.
+ * for specialists (so routines and teammates use it too), and in the default bot's Bot Chat for the default bot.
  */
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -30,7 +30,7 @@ const MODES: { id: RouteMode; label: string; hint: string }[] = [
   { id: 'deep', label: 'Deep', hint: 'Always the deep model.' },
 ]
 
-/** A provider's name as the lists show it; Stanly's own llama.cpp model is "custom" in Hermes. */
+/** A provider's name as the lists show it; the default bot's own llama.cpp model is "custom" in Hermes. */
 function providerName(slug?: string): string {
   const p = useGroove.getState().models.find((m) => m.slug === slug)
   if (p) return phoneName(p.name)
@@ -103,7 +103,7 @@ export default function BotModel() {
   return (
     <Sheet title="Model" contentStyle={s.content}>
       {/* What the bot runs on now, first (Owner, 2026-11-21: "show the current model"); a model that isn't in the
-          lists below (Stanly's own llama.cpp model) still shows here. */}
+          lists below (the default bot's own llama.cpp model) still shows here. */}
       <View style={s.section}>
         <Label>{routed ? 'Current models' : 'Current model'}</Label>
         <Card>

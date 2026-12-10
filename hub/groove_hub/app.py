@@ -272,7 +272,7 @@ def probe_servers() -> dict:
 # ---------------------------------------------------------------------------- roster
 
 def _meta_for(row: dict, seed: dict) -> dict:
-    """Ghost Bot's display metadata for one Hermes profile: ui_meta.groove, else older Stanly Desktop
+    """Ghost Bot's display metadata for one Hermes profile: ui_meta.groove, else older the legacy desktop app
     metadata, else the seed file, else neutral defaults."""
     groove = _profile_meta(row, seed)
     return {**groove, **STATE.get("rosterPlacement", {}).get(row["name"], {})}
@@ -439,7 +439,7 @@ async def roster_view(request: Request) -> Response:
         model = await asyncio.to_thread(profile_model, row["name"])
         override = (STATE.get("sessionModels") or {}).get(row["name"]) if row["name"] == "default" else None
         if row["name"] == "default" and not override:
-            # Stanly's Bot Chat runs the model in his policy (his profile model also runs Discord/Telegram),
+            # the default bot's Bot Chat runs the model in his policy (his profile model also runs Discord/Telegram),
             # so show that one rather than the profile's, even before the first switch is recorded.
             policy = meta.get("models") or {}
             picked = policy.get("fast") if policy.get("mode", "single") in ("single", "fast") else policy.get("deep")
@@ -521,7 +521,7 @@ def _drop_teammate(profile: str, name: str) -> list[str]:
 async def delete_bot(request: Request) -> Response:
     """Delete a bot for good (Owner, 4 Dec 2026): its Hermes profile, chats, memory and routines go, and the other
     bots are told it no longer exists. A full export is kept first under GrooveBot/deleted-bots, so it can be
-    brought back with `hermes profile import`. Stanly (the default profile) can't be deleted."""
+    brought back with `hermes profile import`. the default bot (the default profile) can't be deleted."""
     body = await request.json()
     profile = str(body.get("profile") or "")
     rows = {r["name"]: r for r in await roster_rows()}
@@ -709,7 +709,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 66
+NOTES_VERSION = 67
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -776,16 +776,21 @@ def operating_notes(profile: str) -> str:
 # Example paths in the bots' instructions, in this computer's own style (a Mac bot copied "C:\\..." literally).
 EXAMPLE_PHOTO = r"C:\path\to\sony.jpg" if os.name == "nt" else "/Users/you/Pictures/sony.jpg"
 
-# Only the main bot has the workflow tools for now (KHA-67, Owner 9 Dec 2026: "add that to dana white").
+# Every bot has the workflow tools (KHA-67; every bot since 9 Dec 2026, Owner: "all bots should be aware of what the
+# workflow page does and how to use it", "the bots should be able to control it and produce").
 WORKFLOW_NOTES = """### Workflows
-- When Owner asks for a workflow, an automation or "every day / every Monday, do X", build it as a Ghost Bot workflow with the `workflow_save` tool (find it with tool_search "workflow"), not a cron job. He sees it and edits it on the Workflows page of the app.
-- A workflow is steps joined by arrows: one trigger first (by hand, or a schedule), then prompt, asset (pictures, videos, files, folders or links for the next step), image and video (a picture or a clip from an image or video model; check `workflow_media_models` for the ones that are ready, since Owner adds keys over time), agent (one of his bots does a task with its tools), llm (one model answer), condition (yes or no branch), approval (waits for his OK) and output (a notification, or a folder with the result and every file made).
-- Use several agent steps for teamwork: each picks its own bot, and each passes its answer (and any file paths) to the next.
-- New workflows start paused. After saving, tell him its name, what it does in one line, and that he can open it in Workflows and switch it On. Offer to run it once now with `workflow_run`.
-- To change one, read it with `workflow_get` and save it again with its id. Use `workflow_list` to find his workflows.
+- The app has a Workflows page: Owner's automations, drawn as steps joined by arrows. Each step passes its answer (and any file paths) to the next. He sees every run live there, step by step, and it keeps running if he leaves the page.
+- Your tools for it (find them with tool_search "workflow"): `workflow_list`, `workflow_get`, `workflow_save` (create or change), `workflow_run`, `workflow_status`, `workflow_stop`, `workflow_resume`, `workflow_media_models`, and `media_make` (a picture or video from any image or video model Owner linked).
+- When Owner asks for a workflow, an automation, or "every day / every Monday, do X", build it with `workflow_save`, not a cron job.
+- Steps: trigger (by hand or a schedule; exactly one, first), prompt (fixed text), asset (files, folders or links), image and video (from a linked model; check `workflow_media_models` for the ready ones), agent (a bot does a task with its tools), llm (one model answer), review (a bot checks the work; if it fails, the step before redoes it with the feedback, up to 3 times; yes and no branches), condition (yes or no branch), wait (minutes), approval (Owner's OK, or a bot's), output (a notification, or a folder with the result and every file made), note.
+- Put the team in it: an agent step for each bot whose job it is, a review step by the bot who knows what good looks like, and `writer` on image, video and llm steps when a bot should write the prompt. Use bots' profile names from your team list. One job, one owner applies inside workflows too.
+- Each workflow has a responsible bot that gets its result and tells Owner. Leave it empty (whoever starts it) unless Owner names one or it is clearly one bot's job.
+- New workflows start paused. After saving, tell Owner its name, what it does in one line, and that he can open it in Workflows and switch it On. Offer to run it once now.
+- After `workflow_run`, don't wait or poll: the result comes back to the responsible bot's chat. Use `workflow_status` only when Owner asks how it is going. To change one, read it with `workflow_get` and save it again with its id.
+- A message that starts "Message from ⚙ Workflow" or carries a "[Ghost Bot workflow step" note is one step of a run: do only that step and reply once with the result.
+- For a picture or video Owner asks for in chat, `media_make` can use any of his linked models; say which one you used.
 
 """
-
 
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
@@ -793,7 +798,7 @@ def _operating_notes(profile: str) -> str:
     folder = workspace_dir(profile)
     botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
     tag_image = f'"{abilities.PYTHON}" "{abilities.TAG_IMAGE_FILE}"'
-    workflows = WORKFLOW_NOTES if profile == "default" else ""
+    workflows = WORKFLOW_NOTES
     return f"""{NOTES_START}
 <!-- Written by Ghost Hub (v{NOTES_VERSION}). Changes inside this block are replaced; write your own rules above it. -->
 ## Ghost Bot operating notes
@@ -1850,7 +1855,7 @@ async def router_view(request: Request) -> Response:
 @guard
 async def bot_thinking(request: Request) -> Response:
     """POST {profile, level}: how hard this bot thinks (off, low, medium, high, or "" for the model's default).
-    Specialists keep it in their own Hermes config, so routines and bot-to-bot turns use it too. Stanly's
+    Specialists keep it in their own Hermes config, so routines and bot-to-bot turns use it too. the default bot's
     config also runs Discord/Telegram, so his level applies to his Bot Chat only. Takes effect on the next
     message."""
     body = await request.json()
@@ -1888,7 +1893,7 @@ async def set_bot_model(profile: str, provider: str, model: str, save: bool = Tr
     """Where a bot's next turn runs. Specialists: saved in their own Hermes profile config (so routines,
     bot-to-bot turns and the Hermes dashboard use it too) and their Bot Chat is moved onto it right away.
     save=False moves only the Bot Chat, for one deep turn in auto mode, so the config is not rewritten
-    every turn. Stanly (default profile): his Bot Chat only, because his profile config also drives the
+    every turn. the default bot (default profile): his Bot Chat only, because his profile config also drives the
     Discord/Telegram bot."""
     if profile == "default":
         return await _switch_session_model(profile, provider, model)
@@ -2608,6 +2613,10 @@ async def chat_send(request: Request) -> Response:
     input_id = secrets.token_hex(16)
     if not in_thread(profile, session_id):  # a thread's message is not the bot chat's latest (KHA-77)
         remember_reply(profile, text if text.strip() else ("Sent an attachment" if attachments else ""))
+    else:  # a new message in an ended thread opens it again
+        thread = thread_of_session(profile, session_id)
+        if thread and thread.get("done") and THREADS.update(profile, thread["id"], done=False):
+            await HUB.send({"type": "threads"})
 
     async def submit() -> None:
         try:
@@ -2656,7 +2665,8 @@ async def chat_reads(request: Request) -> Response:
 @guard
 async def reactions_view(request: Request) -> Response:
     profile = request.query_params.get("profile") or "default"
-    return JSONResponse({"reactions": store.reactions(profile), "deleted": store.deleted(profile)})
+    return JSONResponse({"reactions": store.reactions(profile), "deleted": store.deleted(profile),
+                         "deletedAt": store.deleted_at(profile)})
 
 
 @guard
@@ -2698,7 +2708,7 @@ async def message_delete(request: Request) -> Response:
     if not key:
         return JSONResponse({"error": "Which message?"}, status_code=400)
     store.delete_message(profile, key)
-    await HUB.send({"type": "deleted", "profile": profile, "key": key})
+    await HUB.send({"type": "deleted", "profile": profile, "key": key, "at": time.time()})
     return JSONResponse({"ok": True})
 
 
@@ -3068,9 +3078,9 @@ async def threads_delete(request: Request) -> Response:
 
 
 async def threads_update(request: Request) -> Response:
-    """Rename or archive a thread. The messages stay in Hermes either way."""
+    """Rename, archive or end a thread ({done: true}, "End thread"). The messages stay in Hermes either way."""
     body = await request.json()
-    fields = {k: body[k] for k in ("title", "archived") if k in body}
+    fields = {k: body[k] for k in ("title", "archived", "done") if k in body}
     row = THREADS.update(str(body.get("profile") or ""), str(body.get("id") or ""), **fields)
     if row is None:
         return JSONResponse({"error": "no such thread"}, status_code=404)
@@ -3713,7 +3723,7 @@ SHARED_SIGNIN = ("composio",)  # one account for the whole team: one bot signs i
 
 def share_mcp_signin(profile: str, name: str = "composio") -> bool:
     """Give a bot the sign-in another bot already has for a shared-account MCP server (Composio). Owner, 25 Nov 2026:
-    "ensure all of my bots have composio set up": he had signed in on Annatar only, and every other bot had the server
+    "ensure all of my bots have composio set up": he had signed in on Coordinator only, and every other bot had the server
     but no tokens. Hermes keeps OAuth tokens in <profile>/mcp-tokens; a bot without that folder gets a link (junction on
     Windows) to the signed-in bot's folder, so all bots share ONE token file and its refresh lock, and a token refresh by
     one bot never leaves another with a stale one. A bot that already has its own folder is left alone. True when this
@@ -3781,7 +3791,7 @@ async def _rejoin_servers(profile: str, servers: list[str]) -> None:
 
 async def _reload_mcp(profiles: list[str]) -> list[str]:
     """Hermes reconnects a bot's MCP servers (new tokens, a new server). Done on the bot's own connection: on the
-    default profile's it is refused while one of Stanly's servers can't connect (25 Nov 2026)."""
+    default profile's it is refused while one of the default bot's servers can't connect (25 Nov 2026)."""
     done = []
     for p in profiles:
         try:
@@ -3867,7 +3877,7 @@ async def _connectors_payload(profile: str) -> dict:
     sources = await asyncio.to_thread(_plugin_sources)
     present = {pl["name"] for pl in plugins}
     plugins = [{**pl, "user": pl["source"] == "user" or pl["name"] in sources} for pl in plugins]
-    if profile != "default":  # plugins installed for Stanly that this bot does not have yet
+    if profile != "default":  # plugins installed for the default bot that this bot does not have yet
         mine_default = await asyncio.to_thread(cached, "plugins:default", 60, lambda: _plugins("default"))
         plugins += [{**pl, "enabled": False, "status": "not added", "missing": True, "user": True}
                     for pl in mine_default if pl["name"] in sources and pl["name"] not in present]
@@ -5130,7 +5140,7 @@ async def _apply_bot_edit(edit: dict) -> dict | None:
     """Carry out one bot change (from botctl, approved or allowed)."""
     command, target = edit["command"], edit["target"]
     if command == "create":
-        # A teammate a bot sets up starts on that bot's own model, not on Stanly's local one (Owner, 4 Dec 2026:
+        # A teammate a bot sets up starts on that bot's own model, not on the default bot's local one (Owner, 4 Dec 2026:
         # new bots shouldn't land on the local model by themselves). Owner can change it on the bot's page.
         model: dict = {}
         actor = str(edit.get("actor") or "")
@@ -5470,7 +5480,7 @@ async def _workflow_bot_name(profile: str) -> str:
 
 
 workflow_store.bot_name = _workflow_bot_name
-WORKFLOWS = workflow_store.Workflows(HUB.send, _workflow_notify)
+WORKFLOWS = workflow_store.Workflows(HUB.send, _workflow_notify, home_bot=lambda: str(STATE.get("homeBot") or ""))
 
 
 @guard
@@ -5519,12 +5529,48 @@ async def workflows_delete(request: Request) -> Response:
 
 @guard
 async def workflows_run(request: Request) -> Response:
+    """Runs a workflow. {id, node?, by?}: `by` is the bot that started it (from its workflow tools); the app leaves
+    it out. With no responsible bot set on the workflow, that bot leads the run and reports the result."""
     body = await request.json()
+    by = re.sub(r"[^\w.-]", "", str(body.get("by") or ""))[:64] or "you"
     try:
-        WORKFLOWS.start_run(str(body.get("id") or ""), only=body.get("node") or None)
+        WORKFLOWS.start_run(str(body.get("id") or ""), only=body.get("node") or None, by=by,
+                            reason="bot" if by != "you" else "manual")
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"ok": True})
+
+
+@guard
+async def workflows_resume(request: Request) -> Response:
+    """Carries on a run the hub's restart cut off: {run}. Finished steps keep their answers."""
+    body = await request.json()
+    run = await asyncio.to_thread(workflow_store.find_run, str(body.get("run") or ""))
+    if not run:
+        return JSONResponse({"error": "That run is gone."}, status_code=404)
+    try:
+        WORKFLOWS.start_run(run["workflow"], resume=run["id"], by=str(run.get("by") or "you"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True})
+
+
+@guard
+async def workflows_media_make(request: Request) -> Response:
+    """One picture or clip from the image and video models Hermes can reach (the keys and sign-ins Owner linked):
+    {kind: image|video, prompt, provider?, model?, aspect?, duration?, sources?: [paths or links]}. Used by the bots'
+    workflow tools so a bot can make media with any linked provider, not only its own default one."""
+    body = await request.json()
+    kind = body.get("kind")
+    if kind not in ("image", "video"):
+        return JSONResponse({"error": "kind must be image or video."}, status_code=400)
+    fields = {k: str(body.get(k) or "") for k in ("provider", "model", "aspect", "duration")}
+    sources = [str(x) for x in (body.get("sources") or []) if str(x).strip()][:4]
+    try:
+        path = await workflow_store.make_media(kind, fields, str(body.get("prompt") or ""), sources)
+    except Exception as exc:  # noqa: BLE001 - the bot gets the reason
+        return JSONResponse({"error": str(exc)[:500] or type(exc).__name__}, status_code=502)
+    return JSONResponse({"path": path})
 
 
 @guard
@@ -6322,6 +6368,8 @@ def create_app() -> Starlette:
             Route("/api/workflows/media-models", workflows_media_models),
             Route("/api/workflows/versions", workflows_versions),
             Route("/api/workflows/run", workflows_run, methods=["POST"]),
+            Route("/api/workflows/resume", workflows_resume, methods=["POST"]),
+            Route("/api/workflows/media-make", workflows_media_make, methods=["POST"]),
             Route("/api/workflows/answer", workflows_answer, methods=["POST"]),
             Route("/api/workflows/stop", workflows_stop, methods=["POST"]),
 Route("/api/interim", interim_view),

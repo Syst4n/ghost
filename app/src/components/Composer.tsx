@@ -330,6 +330,8 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
       const el = document.activeElement as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
       if (document.querySelector('.dialog, .page')) return
+      // The chat stays mounted behind other pages on the PC: typing there must not reach the hidden box.
+      if (editor?.view.dom.closest('.kept-hidden, [inert]')) return
       editor?.commands.focus('end')
     }
     window.addEventListener('keydown', onKey)

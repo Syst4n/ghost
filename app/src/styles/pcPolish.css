@@ -203,3 +203,15 @@ select.field { cursor: pointer; }
 .usage-meter .usage-meter-ring { display: block; flex: none; }
 .usage-meter.tone-high { color: var(--warn); }
 .usage-meter.tone-full { color: var(--danger); }
+
+/* Connectors & Plugins inside the PC Settings pane (9 Dec 2026): the pane's title stands for the card's heading, the
+   card fills the pane and its list scrolls on its own, so the search and the tabs stay in view. */
+.settings-pane.conn-pane { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.settings-content.settings-conn { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.conn-card.in-settings { flex: 1; height: auto; }
+.conn-card.in-settings .conn-card-head { padding: 0 0 12px; align-items: center; }
+.conn-card.in-settings .conn-card-titles h1 { display: none; }
+.conn-card.in-settings .conn-card-titles p { margin: 0; }
+.conn-card.in-settings .conn-card-body { padding: 4px 4px 32px 0; }
+/* The Settings card look (grey section boxes) is for Settings' own sections, not the Connectors card's lists. */
+.settings-conn .conn-card .page-section { background: none; border: 0; padding: 0; margin: 0 0 18px; border-radius: 0; }
