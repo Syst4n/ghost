@@ -273,8 +273,18 @@ export function groupTasks(tasks: BotTask[], archived: ReadonlySet<string> = new
 
 /** How many tasks wait for Owner to act (approve, answer), for the side column's badge. Answered ones don't count. */
 export function needsYouCount(tasks: BotTask[]): number {
-  return tasks.filter((t) => t.state === 'approval' || t.state === 'question').length
+  // An ended thread, or one Owner chose not to answer (KHA-89), waits for nothing.
+  return tasks.filter((t) => !t.done && (t.state === 'approval' || t.state === 'question')).length
 }
+
+/** "Don't answer" (KHA-89, Owner, 10 Dec 2026: "I want to have the option to not answer it or remove it in the
+ *  threads section"): the open questions to skip, so the bot stops waiting. Nothing is dismissed on its own. */
+export function questionsToSkip(task: Pick<BotTask, 'asks'>): string[] {
+  return task.asks.filter((a) => a.ask === 'clarify' && a.status === 'open').map((a) => a.id)
+}
+
+/** Whether a row offers "Don't answer": it waits for Owner and isn't done already. */
+export const canDismiss = (task: Pick<BotTask, 'state' | 'done'>) => !task.done && (task.state === 'approval' || task.state === 'question')
 
 /** A request cut to one line for the list. */
 export function taskTitle(task: Pick<BotTask, 'request' | 'answer'> & { title?: string }, max = 90): string {

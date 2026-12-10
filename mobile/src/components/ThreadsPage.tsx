@@ -12,13 +12,14 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { homeBot } from '@shared/lib/home'
 import { warmProfiles } from '@shared/lib/startup'
-import { groupTasks, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask, type TaskSection } from '@shared/lib/tasks'
+import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask, type TaskSection } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
 import { loadChat, useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvals'
 import { confirmDeleteThread, endThread, reopenThread, threadKey, useThreads } from '../lib/threads'
 import { haptic } from '../lib/haptics'
 import { whenIdle } from '../lib/idle'
+import { useTaskDismiss } from '../lib/taskDismiss'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { useDayTick } from '../lib/dayTick'
@@ -43,6 +44,7 @@ export function useThreadTasks(): BotTask[] {
   const chats = useGroove((s) => s.chats)
   const approvals = useApprovals((s) => s.list)
   const threads = useThreads((s) => s.byProfile)
+  const dismissed = useTaskDismiss((s) => s.keys)
   // Thread chats load in the background, so their state shows in the list (and on the dock's badge).
   // Two at a time, once the first screen has settled: loading every thread at once at launch kept the phone busy
   // for a moment, so the first taps and scrolls lagged (KHA-86, Owner, 10 Dec 2026: "kind of lags in the beginning").
@@ -69,11 +71,12 @@ export function useThreadTasks(): BotTask[] {
     const own = threads[b.profile] ?? []
     // A hub approval ("send this email?") belongs to the thread that is working, else to the bot's chat.
     const busy = [...own].reverse().find((t) => BUSY.has(chats[threadKey(b.profile, t.id)]?.status ?? 'idle'))
-    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created },
+    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created, done: t.done },
       chats[threadKey(b.profile, t.id)], busy?.id === t.id ? waiting : 0))
     const main = taskOf(chats[b.profile], busy ? 0 : waiting)
-    return main ? [main, ...list] : list
-  }), [bots, chats, approvals, threads])
+    // "Don't answer" on the bot's own chat takes it off the list until a new message (KHA-89).
+    return main && !dismissed.has(main.key) ? [main, ...list] : list
+  }), [bots, chats, approvals, threads, dismissed])
 }
 
 /** Ended threads (Done on every device; the hub keeps `done`). A new message reopens one. */
@@ -110,6 +113,17 @@ function useArchived(): ReadonlySet<string> {
   }, [threads])
 }
 
+/** "Don't answer" (KHA-89): skips the bot's open questions so it stops waiting, then ends the thread (Done on every
+ *  device, stopping the bot if it is still on it), or takes a bot's own chat off the list on this phone. */
+function dontAnswer(task: BotTask) {
+  haptic('success')
+  const { answer, stop } = useGroove.getState()
+  for (const id of questionsToSkip(task)) void answer(task.chatKey, id, '')
+  if (task.chatKey === task.profile) { useTaskDismiss.getState().dismiss(task.key); return }
+  void endThread(task.chatKey, task.state === 'working' ? () => stop(task.chatKey) : undefined)
+    .catch((e: Error) => Alert.alert('Not changed', e.message))
+}
+
 function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: Bot; archived: boolean; ended: boolean; onOpen: (key: string) => void }) {
   useDayTick()
   const s = useStyles()
@@ -117,8 +131,17 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
   const thread = task.chatKey !== task.profile
   const waits = task.state === 'approval' || task.state === 'question'
   const status = taskStatusText(task)
+  const skippable = canDismiss({ state: task.state, done: ended })
   const actions = () => {
-    if (!thread) return
+    if (!thread) {
+      if (!skippable) return
+      haptic('hold')
+      if (Platform.OS === 'ios') {
+        ActionSheetIOS.showActionSheetWithOptions({ options: ["Don't answer", 'Cancel'], cancelButtonIndex: 1, title: taskTitle(task, 60) },
+          (i) => { if (i === 0) dontAnswer(task) })
+      } else dontAnswer(task)
+      return
+    }
     const id = task.chatKey.slice(task.profile.length + 1)
     const store = useThreads.getState()
     const fail = (e: Error) => Alert.alert('Not changed', e.message)
@@ -130,16 +153,18 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
     const remove = () => confirmDeleteThread(task.chatKey)
     haptic('hold')
     if (Platform.OS === 'ios') {
+      const options = [...(skippable ? ["Don't answer"] : []), ended ? 'Reopen thread' : 'End thread', archived ? 'Unarchive' : 'Archive', 'Delete', 'Cancel']
+      const run = [...(skippable ? [() => dontAnswer(task)] : []), end, archive, remove]
       ActionSheetIOS.showActionSheetWithOptions({
-        options: [ended ? 'Reopen thread' : 'End thread', archived ? 'Unarchive' : 'Archive', 'Delete', 'Cancel'],
-        destructiveButtonIndex: 2, cancelButtonIndex: 3, title: taskTitle(task, 60),
-      }, (i) => { if (i === 0) end(); else if (i === 1) archive(); else if (i === 2) remove() })
+        options, destructiveButtonIndex: options.length - 2, cancelButtonIndex: options.length - 1, title: taskTitle(task, 60),
+      }, (i) => run[i]?.())
     } else end()
   }
   return (
-    <PressScale onPress={() => { haptic('selection'); onOpen(task.chatKey) }} onLongPress={thread ? actions : undefined} delayLongPress={380}
+    <PressScale onPress={() => { haptic('selection'); onOpen(task.chatKey) }} onLongPress={thread || skippable ? actions : undefined} delayLongPress={380}
       style={s.row} accessibilityRole="button" accessibilityLabel={`${taskTitle(task)}, ${bot.name}, ${status}`}
-      accessibilityActions={thread ? [{ name: 'longpress', label: 'End, archive or delete' }] : undefined}
+      accessibilityActions={thread ? [{ name: 'longpress', label: skippable ? "Don't answer, end, archive or delete" : 'End, archive or delete' }]
+        : skippable ? [{ name: 'longpress', label: "Don't answer" }] : undefined}
       onAccessibilityAction={actions}>
       <Avatar bot={bot} size={40} />
       <View style={s.rowBody}>
@@ -153,6 +178,11 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
           <Text style={[s.rowStatus, waits && s.rowWaits, task.state === 'failed' && s.rowFailed]} numberOfLines={1}>· {status}</Text>
         </View>
       </View>
+      {skippable && !archived && (
+        <Pressable onPress={() => dontAnswer(task)} hitSlop={10} style={s.skip} accessibilityRole="button" accessibilityLabel="Don't answer">
+          <Icon name="xmark" size={11} color={colors.text3} />
+        </Pressable>
+      )}
     </PressScale>
   )
 }
@@ -312,6 +342,7 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   rowBot: { color: colors.text3, fontSize: 14, flexShrink: 0, maxWidth: '50%' },
   rowStatus: { color: colors.text3, fontSize: 14, flex: 1 },
   rowWaits: { color: colors.warn },
+  skip: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle },
   rowFailed: { color: '#f0605d' },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 80, fontSize: 15, paddingHorizontal: 32 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
