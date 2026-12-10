@@ -34,8 +34,8 @@ export function MediaFields({ node, onField }: { node: WfNode; onField: (id: str
   const chosen = providers?.find((p) => p.id === f.provider) ?? providers?.find((p) => p.ready)
   return (
     <>
-      <label className="wf-field"><span>Model</span>
-        <select className="wf-input nodrag" value={f.provider || chosen?.id || ''} onChange={(e) => {
+      <label className="wfp-field"><span>Model</span>
+        <select className="wfp-input nodrag" value={f.provider || chosen?.id || ''} onChange={(e) => {
           onField(node.id, 'provider', e.target.value)
           onField(node.id, 'model', '')
         }} disabled={!providers}>
@@ -43,27 +43,27 @@ export function MediaFields({ node, onField }: { node: WfNode; onField: (id: str
           {providers?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.ready ? '' : ' (needs a key)'}</option>)}
         </select>
       </label>
-      {chosen && chosen.models.length > 0 && <label className="wf-field"><span>Version</span>
-        <select className="wf-input nodrag" value={f.model ?? ''} onChange={set('model')}>
+      {chosen && chosen.models.length > 0 && <label className="wfp-field"><span>Version</span>
+        <select className="wfp-input nodrag" value={f.model ?? ''} onChange={set('model')}>
           <option value="">Default</option>
           {chosen.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </label>}
-      <textarea className="wf-input nodrag" rows={3} maxLength={4000} value={f.prompt ?? ''} onChange={set('prompt')}
+      <textarea className="wfp-input nodrag" rows={3} maxLength={4000} value={f.prompt ?? ''} onChange={set('prompt')}
         placeholder={kind === 'image' ? 'What to draw. {{input}} is the text before it; pictures before it are the starting point.'
           : 'What happens in the clip. {{input}} is the text before it; a picture before it is the first frame.'} />
-      <label className="wf-field"><span>Shape</span>
-        <select className="wf-input nodrag" value={f.aspect || (kind === 'video' ? '16:9' : '1:1')} onChange={set('aspect')}>
+      <label className="wfp-field"><span>Shape</span>
+        <select className="wfp-input nodrag" value={f.aspect || (kind === 'video' ? '16:9' : '1:1')} onChange={set('aspect')}>
           {ASPECTS.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
       </label>
-      {kind === 'video' && <label className="wf-field"><span>Length</span>
-        <select className="wf-input nodrag" value={f.duration || '5'} onChange={set('duration')}>
+      {kind === 'video' && <label className="wfp-field"><span>Length</span>
+        <select className="wfp-input nodrag" value={f.duration || '5'} onChange={set('duration')}>
           {SECONDS.map((s) => <option key={s} value={s}>{s} seconds</option>)}
         </select>
       </label>}
-      {chosen && !chosen.ready && <p className="wf-error">{chosen.name} needs its key before this step can run.</p>}
-      {error && <p className="wf-error">{error}</p>}
+      {chosen && !chosen.ready && <p className="wfp-error">{chosen.name} needs its key before this step can run.</p>}
+      {error && <p className="wfp-error">{error}</p>}
     </>
   )
 }

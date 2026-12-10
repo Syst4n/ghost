@@ -88,11 +88,14 @@ class Threads:
         return row
 
     def update(self, profile: str, thread_id: str, **fields) -> dict | None:
-        allowed = {k: v for k, v in fields.items() if k in ("title", "archived")}
+        allowed = {k: v for k, v in fields.items() if k in ("title", "archived", "done")}
         if "title" in allowed:
             allowed["title"] = clean_title(allowed["title"])
         if "archived" in allowed:
             allowed["archived"] = bool(allowed["archived"])
+        if "done" in allowed:  # "End thread" (Owner, 9 Dec 2026): finished work moves to the Done group on every app
+            allowed["done"] = bool(allowed["done"])
+            allowed["ended"] = time.time() if allowed["done"] else None
         with _lock:
             data = _read(self.path)
             rows = [t for t in data.get(profile) or [] if isinstance(t, dict)]
@@ -100,6 +103,8 @@ class Threads:
             if hit is None:
                 return None
             hit.update(allowed)
+            if hit.get("ended") is None:
+                hit.pop("ended", None)
             data[profile] = rows
             _write(self.path, data)
         return hit

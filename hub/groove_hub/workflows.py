@@ -144,6 +144,32 @@ def _keep_run(run: dict) -> None:
         _save(data)
 
 
+def mark_interrupted() -> int:
+    """At hub start: runs still marked running were cut off by the restart. They become "interrupted", with the
+    steps that were under way marked so, and can be resumed from the Workflows page or by a bot."""
+    with _lock:
+        data = _load()
+        count = 0
+        for runs in data["runs"].values():
+            for run in runs:
+                if run.get("state") == "running":
+                    run["state"], count = "interrupted", count + 1
+                    for st in (run.get("steps") or {}).values():
+                        if st.get("state") in ("running", "waiting"):
+                            st["state"] = "interrupted"
+        if count:
+            _save(data)
+    return count
+
+
+def find_run(run_id: str) -> dict | None:
+    for runs in _load()["runs"].values():
+        for run in runs:
+            if run.get("id") == run_id:
+                return run
+    return None
+
+
 def last_run(workflow_id: str) -> dict | None:
     runs = _load()["runs"].get(workflow_id) or []
     return runs[0] if runs else None
@@ -331,6 +357,19 @@ async def _wait(profile: str, delivery: str, record: dict) -> str:
     return str(job.get("reply") or "")
 
 
+def lead_of(workflow: dict, home: str | None = None) -> str:
+    """The bot that runs a workflow and tells Owner the result. A workflow without its own lead used to fall to the
+    main Hermes profile ("default"), which isn't Owner's main bot (Owner, 9 Dec 2026: "Loco shouldn't be the one
+    reporting"): it goes to the bot picked in Settings > Opens first instead."""
+    lead = str(workflow.get("lead") or "")
+    if lead and lead != "default":
+        return lead
+    if home is None:
+        from .config import STATE
+        home = str(STATE.get("homeBot") or "")
+    return home if re.fullmatch(r"[\w.-]{1,64}", home or "") else "default"
+
+
 async def ask_bot(profile: str, task: str, lead: str = "default") -> str:
     """Give one bot a task in its own chat and wait for its answer. A teammate gets it as a hand-off from the
     workflow's lead bot, signed like one ("Message from 🤖 Dana White (@hermes):"), so both chats show the usual
@@ -354,9 +393,17 @@ def _report(run: dict, workflow: dict) -> str:
     lead = run.get("lead") or "default"
     nodes = {n["id"]: n for n in workflow["nodes"]}
     order = sorted(run["steps"].items(), key=lambda kv: kv[1].get("started") or 0)
-    teammates = [{"bot": nodes[nid]["fields"].get("bot"), "state": st["state"], "id": f"{run['id']}-{nid}",
-                  "reply": str(st.get("output") or "")[:3000]} for nid, st in order
-                 if nid in nodes and nodes[nid]["kind"] == "agent" and nodes[nid]["fields"].get("bot") not in (None, "", lead)]
+    def said(nid: str, st: dict) -> str:  # what the bot itself said on that step
+        kind = nodes[nid]["kind"]
+        if kind in ("review", "approval"):
+            return str(st.get("reason") or "")
+        if kind != "agent":
+            return str(st.get("prompt") or "")  # a writer bot's prompt
+        return str(st.get("output") or "")
+
+    teammates = [{"bot": st["bot"], "state": st["state"], "id": f"{run['id']}-{nid}", "kind": nodes[nid]["kind"],
+                  "reply": said(nid, st)[:3000]} for nid, st in order
+                 if nid in nodes and st.get("bot") not in (None, "", lead)]
     outs = [st for nid, st in order if nid in nodes and nodes[nid]["kind"] == "output" and st.get("output")]
     last = outs[-1] if outs else next((st for _, st in reversed(order) if st.get("output")), {})
     failed = next((f"{nodes[nid]['kind']} step: {st['error']}" for nid, st in order if st.get("error") and nid in nodes), "")
@@ -389,32 +436,46 @@ async def think(prompt: str) -> str:
 class Workflows:
     """The hub's runner, its live runs, and the schedule clock."""
 
-    def __init__(self, send: Callable[[dict], Awaitable[None]], notify: Callable[[str, str], Awaitable[None]]) -> None:
+    def __init__(self, send: Callable[[dict], Awaitable[None]], notify: Callable[[str, str], Awaitable[None]],
+                 home_bot: Callable[[], str] | None = None) -> None:
         self._send = send
         self.runner = Runner(Deps(ask_bot=ask_bot, think=think, notify=notify, changed=self._changed,
                                   save_file=save_file, attach=attach, files_in=files_in,
-                                  make_media=make_media))
+                                  make_media=make_media, home_bot=home_bot))
         self.live: dict[str, dict] = {}
         self._task: asyncio.Task | None = None
 
     def _changed(self, run: dict) -> None:
         self.live[run["id"]] = run
-        snapshot = json.loads(json.dumps(run))
+        snapshot = json.loads(json.dumps({k: v for k, v in run.items() if k != "stopping"}))
         if run["state"] != "running":
             self.live.pop(run["id"], None)
+        # Kept on every change, not only at the end, so leaving the page (or the app) and coming back shows the
+        # run where it is, and a hub restart leaves it "interrupted" instead of lost (Owner, 9 Dec 2026).
+        with contextlib.suppress(OSError):
             _keep_run(snapshot)
         with contextlib.suppress(RuntimeError):
             asyncio.get_running_loop().create_task(self._send({"type": "workflow.run", "run": snapshot}))
 
-    def start_run(self, workflow_id: str, only: str | None = None, reason: str = "manual") -> str:
+    def start_run(self, workflow_id: str, only: str | None = None, reason: str = "manual", by: str = "you",
+                  resume: str | None = None) -> str:
+        """Starts a run in the background. `by` is who started it ("you", "schedule" or a bot's profile); with no lead
+        set on the workflow, that bot is responsible for it. `resume` carries an interrupted run on."""
         workflow = next((w for w in _load()["workflows"] if w["id"] == workflow_id), None)
         if workflow is None:
             raise ValueError("That workflow no longer exists.")
         previous = last_run(workflow_id) if only else None
+        cut = None
+        if resume:
+            cut = find_run(resume)
+            if not cut or cut.get("workflow") != workflow_id or cut.get("state") != "interrupted":
+                raise ValueError("Only a run the hub's restart cut off can be resumed.")
+        if not only and not resume and any(r.get("workflow") == workflow_id for r in self.live.values()):
+            raise ValueError("It is already running.")
 
         async def go() -> None:
             try:
-                run = await self.runner.run(workflow, only=only, previous=previous, reason=reason)
+                run = await self.runner.run(workflow, only=only, previous=previous, reason=reason, by=by, resume=cut)
             except Exception:  # noqa: BLE001 - logged; the run's own steps show what failed
                 log.exception("workflow %s failed", workflow_id)
                 return
@@ -428,6 +489,10 @@ class Workflows:
         return workflow_id
 
     def start(self) -> None:
+        with contextlib.suppress(Exception):
+            cut = mark_interrupted()
+            if cut:
+                log.info("workflows: %d run(s) cut off by the restart, marked interrupted", cut)
         if self._task is None:
             self._task = asyncio.get_running_loop().create_task(self._clock(), name="workflows")
 
@@ -458,4 +523,4 @@ class Workflows:
                 _save(data)
         for wid in due:
             log.info("workflow %s: scheduled run", wid)
-            self.start_run(wid, reason="schedule")
+            self.start_run(wid, reason="schedule", by="schedule")

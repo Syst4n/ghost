@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 # Folders under GrooveBot copied file by file, missing files only. Bot photos used to also copy "when newer",
-# but a stale private photo then overwrote the one Owner picked later (Annatar's kept flipping back), so the real
+# but a stale private photo then overwrote the one Owner picked later (Coordinator's kept flipping back), so the real
 # folder always wins now.
 COPY_DIRS = ("avatars", "notify-icons", "uploads", "soul-backups")
 NEWER_WINS: tuple[str, ...] = ()

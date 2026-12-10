@@ -179,7 +179,7 @@ def test_saving_keeps_workflows_and_turning_one_on_does_not_fire_a_past_slot(mon
     assert workflows.listing()["workflows"][0]["name"] == "Brief"
     started = []
     hub = workflows.Workflows.__new__(workflows.Workflows)
-    hub.start_run = lambda wid, reason="manual": started.append((wid, reason))
+    hub.start_run = lambda wid, reason="manual", by="you": started.append((wid, reason))
     assert wf["id"] in workflows._load()["fired"]
     data = workflows._load()
     data["fired"][wf["id"]] = datetime(2026, 12, 9, 8, 10).timestamp()
@@ -298,3 +298,128 @@ def test_a_workflow_from_before_versions_keeps_its_old_self(tmp_path, monkeypatc
     (tmp_path / "v.json").unlink()  # as if saved before versions existed
     workflows.save({**wf, "name": "New"})
     assert [(r["by"], r["workflow"]["name"]) for r in workflows.versions("w")] == [("you", "New"), ("earlier", "Old")]
+
+
+# 9 Dec 2026 (evening): bots in workflows, wait steps, a responsible bot, carrying on after a hub restart.
+
+class Scripted(Fakes):
+    """A bot whose answers come from a list per bot, in order."""
+    def __init__(self, answers: dict[str, list[str]]) -> None:
+        super().__init__()
+        self.answers = answers
+
+    async def ask_bot(self, profile: str, task: str, lead: str = "default") -> str:
+        self.asked.append((profile, task))
+        return self.answers[profile].pop(0)
+
+
+def test_a_review_sends_the_work_back_with_its_feedback_then_passes():
+    fakes = Scripted({"writer": ["draft one", "draft two"], "judge": ["FAIL: too long, cut it to 3 lines", "PASS looks good"]})
+    wf = flow([node("t", "trigger"), node("a", "agent", bot="writer", task="Write a poem"),
+               node("r", "review", bot="judge", criteria="At most 3 lines", retries=2),
+               node("y", "output", target="notify"), node("n", "output", target="notify")],
+              [edge("t", "a"), edge("a", "r"), edge("r", "y", "yes"), edge("r", "n", "no")])
+    run = asyncio.run(engine.run_workflow(wf, fakes.deps()))
+    assert run["state"] == "done"
+    r = run["steps"]["r"]
+    assert r["branch"] == "yes" and r["attempt"] == 2 and r["bot"] == "judge"
+    assert run["steps"]["a"]["output"] == "draft two" and run["steps"]["a"]["attempt"] == 2
+    retry = fakes.asked[2]
+    assert retry[0] == "writer" and "too long, cut it to 3 lines" in retry[1] and "draft one" in retry[1]
+    assert run["steps"]["n"]["state"] == "skipped"
+    assert fakes.notes == [("Morning brief", "draft two")]
+
+
+def test_a_review_out_of_tries_takes_the_no_branch():
+    fakes = Scripted({"writer": ["a", "b"], "judge": ["FAIL nope", "FAIL still no"]})
+    wf = flow([node("t", "trigger"), node("a", "agent", bot="writer", task="x"),
+               node("r", "review", bot="judge", retries=1), node("y", "output"), node("n", "output")],
+              [edge("t", "a"), edge("a", "r"), edge("r", "y", "yes"), edge("r", "n", "no")])
+    run = asyncio.run(engine.run_workflow(wf, fakes.deps()))
+    assert run["steps"]["r"]["branch"] == "no" and run["steps"]["r"]["reason"] == "still no"
+    assert run["steps"]["y"]["state"] == "skipped" and run["steps"]["n"]["state"] == "done"
+
+
+def test_a_writer_bot_writes_the_prompt_for_an_llm_step():
+    fakes = Scripted({"muse": ["Describe a red fox at dawn in 2 lines"]})
+    wf = flow([node("t", "trigger"), node("p", "prompt", text="foxes"), node("l", "llm", prompt="A short poem", writer="muse")],
+              [edge("t", "p"), edge("p", "l")])
+    run = asyncio.run(engine.run_workflow(wf, fakes.deps()))
+    assert fakes.thought == ["Describe a red fox at dawn in 2 lines"]
+    assert run["steps"]["l"]["prompt"] == "Describe a red fox at dawn in 2 lines" and run["steps"]["l"]["bot"] == "muse"
+    assert "foxes" in fakes.asked[0][1] and "A short poem" in fakes.asked[0][1]
+
+
+def test_a_bot_can_approve_or_decline_instead_of_the_owner():
+    fakes = Scripted({"boss": ["DECLINE: the numbers don't add up"]})
+    wf = flow([node("t", "trigger"), node("ok", "approval", question="Send it?", by="boss"), node("o", "output")],
+              [edge("t", "ok"), edge("ok", "o")])
+    run = asyncio.run(engine.run_workflow(wf, fakes.deps()))
+    assert run["state"] == "declined" and run["steps"]["ok"]["reason"] == "the numbers don't add up"
+    assert fakes.notes == []  # Owner wasn't asked
+
+
+def test_a_wait_step_waits_and_stop_ends_it():
+    fakes = Fakes()
+    slept: list[float] = []
+
+    async def sleep(s: float) -> None:
+        slept.append(s)
+        await asyncio.sleep(0)
+
+    deps = fakes.deps()
+    deps.sleep = sleep
+    wf = flow([node("t", "trigger"), node("w", "wait", minutes=60), node("o", "output")], [edge("t", "w"), edge("w", "o")])
+
+    async def scenario():
+        runner = engine.Runner(deps)
+        task = asyncio.create_task(runner.run(wf))
+        for _ in range(100):
+            await asyncio.sleep(0)
+            if slept:
+                break
+        run_id = next(iter(runner._runs))
+        assert runner._runs[run_id]["steps"]["w"]["state"] == "waiting"
+        runner.stop(run_id)
+        return await task
+
+    run = asyncio.run(scenario())
+    assert run["state"] == "stopped" and run["steps"]["o"]["state"] == "skipped"
+
+
+def test_the_responsible_bot_is_the_lead_else_who_started_it_else_the_home_bot():
+    deps = Fakes().deps()
+    deps.home_bot = lambda: "coordinator"
+    runner = engine.Runner(deps)
+    assert runner.lead_for({"lead": "ghost"}, "luma") == "ghost"
+    assert runner.lead_for({"lead": ""}, "luma") == "luma"
+    assert runner.lead_for({"lead": ""}, "you") == "coordinator"
+    assert runner.lead_for({}, "schedule") == "coordinator"
+    assert engine.Runner(Fakes().deps()).lead_for({}, "you") == "default"
+    assert engine.clean({"nodes": [], "edges": []})["lead"] == ""
+
+
+def test_a_resumed_run_keeps_done_steps_and_runs_the_rest():
+    fakes = Fakes()
+    wf = flow([node("t", "trigger"), node("a", "agent", bot="atlas", task="one"), node("b", "agent", bot="scout", task="two")],
+              [edge("t", "a"), edge("a", "b")])
+    cut = {"id": "r1", "workflow": "wf1", "name": "Morning brief", "reason": "manual", "state": "interrupted",
+           "started": 1.0, "lead": "atlas", "steps": {"t": {"state": "done", "output": ""},
+                                                     "a": {"state": "done", "output": "atlas said hi"},
+                                                     "b": {"state": "running"}}}
+    run = asyncio.run(engine.Runner(fakes.deps()).run(wf, resume=cut))
+    assert run["id"] == "r1" and run["state"] == "done"
+    assert fakes.asked == [("scout", "two\n\nInput:\natlas said hi")]
+
+
+def test_runs_are_kept_while_they_run_and_a_restart_marks_them_interrupted(tmp_path, monkeypatch):
+    from groove_hub import workflows
+    monkeypatch.setattr(workflows, "FILE", tmp_path / "workflows.json")
+    run = {"id": "r1", "workflow": "wf1", "name": "Brief", "state": "running", "started": 1.0,
+           "steps": {"a": {"state": "done"}, "b": {"state": "running"}}}
+    workflows._keep_run(run)
+    assert workflows.find_run("r1")["state"] == "running"
+    assert workflows.mark_interrupted() == 1
+    cut = workflows.find_run("r1")
+    assert cut["state"] == "interrupted" and cut["steps"]["b"]["state"] == "interrupted" and cut["steps"]["a"]["state"] == "done"
+    assert workflows.mark_interrupted() == 0

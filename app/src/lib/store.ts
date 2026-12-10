@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { hub, HubError, isTauri, type ConnState, type HermesEvent, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from './secure'
 import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from './historyPages'
-import { applyEvent, canSteer, endLiveBubble, humanError, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
+import { applyEvent, canSteer, endLiveBubble, humanError, deletedKeys, type DeletedKeys, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
 import { createLibraryLoader } from './library'
 import { warmProfiles } from './startup'
 import { homeBot } from './home'
@@ -44,7 +44,7 @@ interface State {
   resetPending?: string
   reactions: Record<string, Record<string, Reaction[]>>
   /** Messages deleted from a chat (by messageKey), hidden in every app. */
-  deleted: Record<string, Record<string, true>>
+  deleted: Record<string, DeletedKeys>
   /** Secure asks from Hermes waiting for an answer (codes, logins), newest last. Never kept on disk. */
   asks: SecureAsk[]
   /** Sign-in cards bots started (botctl signin), from the last hour. */
@@ -62,7 +62,7 @@ interface State {
   panel: Panel
   phoneDetail: PhoneDetail
   page: Page
-  settingsStart?: 'usage'
+  settingsStart?: 'usage' | 'connectors'
   collapsed: Record<string, boolean>
   searchOpen: boolean
   searchProfile?: string
@@ -459,7 +459,7 @@ export const useGroove = create<State>((set, get) => ({
 
   deleteMessage: async (profile, key) => {
     const before = get().deleted[profile] ?? {}
-    set({ deleted: { ...get().deleted, [profile]: { ...before, [key]: true } } })
+    set({ deleted: { ...get().deleted, [profile]: { ...before, [key]: Date.now() / 1000 } } })
     try {
       await hub.rest('/api/messages/delete', { profile, key })
     } catch (e) {
@@ -472,9 +472,9 @@ export const useGroove = create<State>((set, get) => ({
 
   loadReactions: async (profile) => {
     try {
-      const data = await hub.rest<{ reactions: Record<string, Reaction[]>; deleted?: string[] }>(`/api/reactions?profile=${encodeURIComponent(profile)}`)
+      const data = await hub.rest<{ reactions: Record<string, Reaction[]>; deleted?: string[]; deletedAt?: Record<string, number> }>(`/api/reactions?profile=${encodeURIComponent(profile)}`)
       set({ reactions: { ...get().reactions, [profile]: data.reactions },
-        deleted: { ...get().deleted, [profile]: Object.fromEntries((data.deleted ?? []).map((k) => [k, true as const])) } })
+        deleted: { ...get().deleted, [profile]: deletedKeys(data.deleted, data.deletedAt) } })
     } catch {
       /* none */
     }
@@ -758,7 +758,7 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'deleted') {
     const key = msg.key
-    if (key) useGroove.setState({ deleted: { ...s.deleted, [msg.profile]: { ...(s.deleted[msg.profile] ?? {}), [key]: true } } })
+    if (key) useGroove.setState({ deleted: { ...s.deleted, [msg.profile]: { ...(s.deleted[msg.profile] ?? {}), [key]: msg.at ?? Date.now() / 1000 } } })
     return
   }
   if (msg.type === 'reaction') {

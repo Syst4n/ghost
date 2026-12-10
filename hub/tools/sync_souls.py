@@ -4,7 +4,7 @@ Run with Hermes' Python from the hub/ folder:
     & "$env:LOCALAPPDATA\\hermes\\hermes-agent\\venv\\Scripts\\python.exe" tools\\sync_souls.py [--dry-run]
 
 - Only profiles that already exist in Hermes are touched; missing ones are listed (create them in the app).
-- The default profile (Stanly) is never rewritten.
+- The default profile (the default bot) is never rewritten.
 - The first time a SOUL is replaced, the old one is kept beside it as SOUL.md.before-groove.
 - The text comes from groove_hub/souls.py, the same generator the app uses for new bots. The hub adds its
   notes block on its next start.

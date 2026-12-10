@@ -92,10 +92,10 @@ WOKE = [("b", "user", "[IMPORTANT: Background process proc_abc123 completed norm
 
 
 def _handed_task(monkeypatch, tmp_path, rows, **task):
-    _transcript(tmp_path / "annatar", rows)
+    _transcript(tmp_path / "coordinator", rows)
     monkeypatch.setattr(ab, "profile_home", lambda profile: tmp_path / profile)
     monkeypatch.setattr(ab, "_receipt", lambda profile, delivery: {"status": "settled", "reply": "@eka is checking."})
-    return {"id": "t", "agent": "claude", "target": "annatar", "bot": "Annatar", "delivery": "d1", "status": "queued", **task}
+    return {"id": "t", "agent": "claude", "target": "coordinator", "bot": "Coordinator", "delivery": "d1", "status": "queued", **task}
 
 
 def test_a_hand_off_keeps_the_task_open(monkeypatch, tmp_path):

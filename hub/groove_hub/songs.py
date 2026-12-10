@@ -26,7 +26,7 @@ from .avatar_color import avatar_color
 
 log = logging.getLogger("groove.songs")
 
-UA = {"User-Agent": "GrooveBot/0.1 (https://github.com/Syst4n/Ghost-Bot)"}
+UA = {"User-Agent": "GrooveBot/0.1 (https://github.com/Syst4n/ghost)"}
 CREATE_NO_WINDOW = 0x08000000
 
 # Windows PowerShell 5.1 reaches the WinRT media session API; pwsh 7 can't. Prints JSON, one row per session.

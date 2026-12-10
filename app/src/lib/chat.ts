@@ -28,6 +28,22 @@ export function timeLabel(ts: number): string {
 }
 
 /** Stable key for a message across reloads (Hermes rows carry no id the client can rely on). */
+/** Deleted messages of a chat: messageKey -> when it was deleted (seconds), or true from an older hub. */
+export type DeletedKeys = Record<string, number | true>
+
+/** A message is hidden when its text was deleted at or after the time it was sent. The key is only the role and
+ *  the text, so before this a deleted "ok" hid every later "ok" too (Owner, 9 Dec 2026: "my message disappeared"). */
+export function isDeleted(deleted: DeletedKeys | undefined, key: string, ts?: number): boolean {
+  const at = deleted?.[key]
+  if (!at) return false
+  return at === true || ts === undefined || ts <= at + 1
+}
+
+/** The hub's answer as DeletedKeys. */
+export function deletedKeys(keys: string[] = [], at: Record<string, number> = {}): DeletedKeys {
+  return Object.fromEntries(keys.map((k) => [k, at[k] ?? true]))
+}
+
 export function messageKey(role: string, text: string): string {
   const s = `${role}:${text.trim().slice(0, 240)}`
   let h = 0x811c9dc5
@@ -227,7 +243,7 @@ function addRelayCompletion(items: Item[], deliveries: ChatState['deliveries'], 
 }
 
 const WORKFLOW_REPORT = /\[\[ghost-workflow (\{.*?\})\]\]/
-const WORKFLOW_WORDS: Record<string, string> = { done: 'Ran', failed: 'Workflow failed:', declined: 'Workflow stopped:', stopped: 'Workflow stopped:' }
+const WORKFLOW_WORDS: Record<string, string> = { done: 'Ran', failed: 'Workflow failed:', declined: 'Workflow stopped:', stopped: 'Workflow stopped:', interrupted: 'Workflow interrupted:' }
 
 /** A workflow's report to its lead bot (KHA-70): drawn like the lead ran it with its team, with a "Messaged" and a
  *  "Message from" line for each teammate step, then the bot's own words. False for a step the lead did itself. */
@@ -1207,11 +1223,37 @@ function noteOf(it: Item): ToolItem | undefined {
   return { id: it.id, kind: 'tool', callId: it.id, name: '__note', args: {}, label: it.text.trim(), status: 'done', ts: it.ts }
 }
 
-/** Keep the replies in chat order; each run of steps and the bot's lines between them becomes one steps row. */
-export function groupSteps<T extends Item>(items: T[]): (T | StepGroup)[] {
+/**
+ * The bot's lines that are its only reply to a message. A turn that ends on a "what I'm doing" line with no answer
+ * after it (a hand-off: "@ghost is checking the saved presets") showed only "1 step" with nothing to read (Owner,
+ * 9 Dec 2026: "chats are responding with an empty message"). That last line is the reply, so it stays a bubble.
+ * The turn still running (`live`) is left alone: its answer may still come.
+ */
+export function replyNotes(items: Item[], live = false): Set<string> {
+  const keep = new Set<string>()
+  let note: string | undefined
+  const close = () => { if (note) keep.add(note); note = undefined }
+  for (const it of items) {
+    if (it.kind === 'user') close()
+    else if (noteOf(it)) note = it.id
+    else if (it.kind === 'assistant' && !it.interim && (it.text.trim() || it.image)) note = undefined
+  }
+  if (!live) close()
+  return keep
+}
+
+/** Keep the replies in chat order; each run of steps and the bot's lines between them becomes one steps row.
+ *  `live`: the chat is still working on its newest message (see replyNotes). */
+export function groupSteps<T extends Item>(items: T[], live = false): (T | StepGroup)[] {
   const out: (T | StepGroup)[] = []
+  const replies = replyNotes(items, live)
   let group: StepGroup | undefined
   for (const it of items) {
+    if (replies.has(it.id)) {
+      out.push({ ...it, interim: false } as T)
+      group = undefined
+      continue
+    }
     const step: ToolItem | undefined = it.kind === 'tool' ? (it as Item as ToolItem) : noteOf(it)
     if (!step) {
       out.push(it)

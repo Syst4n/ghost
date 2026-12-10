@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { appearance } from '../lib/webAppearance'
 import { appearanceOptions, preferenceOf } from '../lib/appearance'
 import { HomeBotSetting } from './HomeBotSetting'
+import { ConnectorsPage } from './ConnectorsPage'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Search, Settings, Shield, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
@@ -497,7 +498,7 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
 /** The group that holds a section, for links that name a section (Settings opened at Usage, say). */
 const groupOf = (section?: string) => SETTINGS_GROUPS.find((g) => g.id === section || g.sections?.includes(section ?? ''))
 
-export function SettingsModal({ onClose, initialSection }: { onClose: () => void; initialSection?: 'usage' }) {
+export function SettingsModal({ onClose, initialSection }: { onClose: () => void; initialSection?: 'usage' | 'connectors' }) {
   const reduce = useReducedMotion()
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -517,7 +518,7 @@ export function SettingsModal({ onClose, initialSection }: { onClose: () => void
   )
 }
 
-export function SettingsPage({ embedded = false, desk = false, initialSection }: { embedded?: boolean; desk?: boolean; initialSection?: 'usage' }) {
+export function SettingsPage({ embedded = false, desk = false, initialSection }: { embedded?: boolean; desk?: boolean; initialSection?: 'usage' | 'connectors' }) {
   const preference = useSyncExternalStore(appearance.subscribe, appearance.get)
   // Phones open a group from the list (section); the PC shows one group beside the list (group).
   const [section, setSection] = useState<string>(desk ? '' : groupOf(initialSection)?.id ?? '')
@@ -795,7 +796,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
             <Fragment key={g.id}>
               {i > 0 && g.block !== undefined && <span className="settings-nav-gap" aria-hidden />}
               <button className={`settings-nav-item${g.id === group ? ' on' : ''}`} aria-current={g.id === group ? 'page' : undefined}
-                onClick={() => g.sections ? setGroup(g.id) : set({ page: 'connectors' })}>
+                onClick={() => setGroup(g.id)}>
                 {/* One highlight that slides to the group you pick. */}
                 {g.id === group && <motion.span layoutId="settings-nav" className="settings-nav-bg" transition={{ type: 'spring', stiffness: 520, damping: 44 }} />}
                 {g.id === 'you' ? <span className="settings-nav-initials">{initials}</span> : g.icon}<span>{label(g)}</span>
@@ -804,9 +805,13 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
           ))}
           <span className="settings-nav-version">Ghost Bot {__APP_VERSION__}{BETA ? ' Beta' : ''}</span>
         </nav>
-        <div ref={deskPane} className="settings-pane scroll">
+        <div ref={deskPane} className={`settings-pane scroll${current.id === 'connectors' ? ' conn-pane' : ''}`}>
           <h1 className="settings-pane-title">{label(current)}</h1>
-          <div className="settings-content desk" data-settings-group={current.id}>{content}</div>
+          {/* Connectors and Plugins opens in this same pane like every other group, with the list still beside it
+              (Owner, 9 Dec 2026: on the PC it used to swap Settings for a second, differently sized window). */}
+          {current.id === 'connectors'
+            ? <div className="settings-content settings-conn" data-settings-group="connectors"><ConnectorsPage card inSettings /></div>
+            : <div className="settings-content desk" data-settings-group={current.id}>{content}</div>}
         </div>
       </div>
     )

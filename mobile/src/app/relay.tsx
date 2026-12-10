@@ -2,7 +2,7 @@
  * The conversation between two bots, as a full page like Grok Bot's: back, the two bots' faces in a glass pill,
  * the time, each message with its sender's name above and face beside it, and a Read-only pill at the bottom.
  * Opened from "Messaged X" / "Message from X" in a chat. `by` is the bot that started the exchange, so
- * Annatar messaging WitchKing and WitchKing messaging Annatar are two separate conversations.
+ * Coordinator messaging Example-Specialist and Example-Specialist messaging Coordinator are two separate conversations.
  */
 import { useMemo } from 'react'
 import { StyleSheet, Text, View } from 'react-native'

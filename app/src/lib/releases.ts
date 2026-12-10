@@ -3,13 +3,21 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.7'
+export const APP_VERSION = '0.3.8'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.8', date: '9 Dec 2026', notes: [
+      'Approve / Deny card: one tap to allow or stop a bot\'s send, post, pay or delete, on every device and in the bot\'s chat.',
+      'iPhone: hold-to-talk mic like ChatGPT and Claude, pull down on Home for older messages, a quieter header fade, Home comes back after iOS closes the app.',
+      'iPhone: shared photos and links land in the chat box (the share sheet part needs a Mac build); no update offered for a build that already runs that version.',
+      'Mac and PC: usage circle above your name, sidebar fixes; a teammate\'s sign-in card types into the right browser.',
+    ],
+  },
   {
     version: '0.3.7', date: '8 Dec 2026', notes: [
       'Windows: Alt+Space picks up the selected text every time, not every other time.',

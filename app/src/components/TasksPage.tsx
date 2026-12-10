@@ -3,15 +3,17 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, MessageSquare, Mic, PanelRight, Search, Square, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, CircleCheck, MessageSquare, Mic, PanelRight, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { useVoiceRecording } from '../lib/voiceRecording'
-import { threadKey, useThreads } from '../lib/threads'
+import { threadIdOf, threadKey, useThreads } from '../lib/threads'
+import { homeBot } from '../lib/home'
+import { deleteThread, endThread } from './ThreadParts'
 import { useApprovals } from '../lib/approvalsLive'
 import { useTaskArchive } from '../lib/taskArchive'
 import { useTaskHold, type HeldTask } from '../lib/taskHold'
-import { groupTasks, needsYouCount, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask } from '../lib/tasks'
+import { groupTasks, needsYouCount, ownChatListed, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, wantsThread, type BotTask } from '../lib/tasks'
 import { Avatar } from './Avatar'
 import { TaskIcon } from './TaskIcon'
 import { openTaskInChat, TaskThread } from './TaskThread'
@@ -21,6 +23,7 @@ import type { Bot } from '../types'
 import '../styles/tasks.css'
 
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
+const PICK_KEY = 'ghost.threadBot'
 
 /** Every visible bot's tasks: the latest request in its chat, and each of its task threads (lib/threads.ts).
  *  Recomputed only when chats, bots, threads or hub approvals change. */
@@ -41,10 +44,11 @@ export function useTasks(): BotTask[] {
     const own = threads[b.profile] ?? []
     // A hub approval ("send this email?") belongs to the thread that is working, else to the bot's chat.
     const busy = [...own].reverse().find((t) => BUSY.has(chats[threadKey(b.profile, t.id)]?.status ?? 'idle'))
-    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created },
+    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created, done: t.done },
       chats[threadKey(b.profile, t.id)], busy?.id === t.id ? waiting : 0))
+    // The bot's own chat is a conversation, not a thread: listed only while it waits for Owner (lib/tasks ownChatListed).
     const main = taskOf(chats[b.profile], busy ? 0 : waiting)
-    return main ? [main, ...list] : list
+    return main && ownChatListed(main) ? [main, ...list] : list
   }), [bots, chats, approvals, threads])
 }
 
@@ -128,7 +132,7 @@ function StartBox({ bots, profile, setProfile }: { bots: Bot[]; profile: string;
     event.preventDefault()
     const value = text.trim()
     if (!value || !profile) return
-    start(profile, value)
+    start(profile, value, wantsThread(value))
     setText('')
   }
   return (
@@ -157,6 +161,7 @@ function TookStrip({ bots, onOpen }: { bots: Bot[]; onOpen: (chatKey: string) =>
   const last = useTaskHold((s) => s.last)
   const held = useTaskHold((s) => s.held)
   const undo = useTaskHold((s) => s.undo)
+  const switchKind = useTaskHold((s) => s.switchKind)
   const dismiss = useTaskHold((s) => s.dismiss)
   if (!last) return null
   const bot = bots.find((b) => b.profile === last.profile)
@@ -166,18 +171,33 @@ function TookStrip({ bots, onOpen }: { bots: Bot[]; onOpen: (chatKey: string) =>
       {bot && <Avatar bot={bot} size={16} rest />}
       <span className="task-took-who">{bot?.name ?? last.profile}</span>
       <span className="task-took-what">{last.error ? `couldn't start “${taskTitle({ request: last.text, answer: '' }, 40)}”: ${last.error}`
-        : `took “${taskTitle({ request: last.text, answer: '' }, 60)}”`}</span>
+        : last.thread ? `took “${taskTitle({ request: last.text, answer: '' }, 60)}” as a thread`
+          : `answers “${taskTitle({ request: last.text, answer: '' }, 60)}” in its chat`}</span>
       {canUndo && <button type="button" onClick={() => undo(last.id)}>Undo</button>}
+      {canUndo && <button type="button" onClick={() => switchKind(last.id)}
+        title={last.thread ? 'Send it to the bot\'s chat instead of a new thread' : 'Give it a thread of its own'}>
+        {last.thread ? 'Send to chat instead' : 'Make it a thread'}</button>}
       {last.chatKey && <button type="button" onClick={() => onOpen(last.chatKey!)}>Open</button>}
       <button type="button" className="task-took-x" onClick={dismiss} aria-label="Dismiss"><X size={14} /></button>
     </div>
   )
 }
 
+/** End / Reopen and Delete for a thread (a task from a bot's own chat is not a thread and has neither). */
+export function threadMenu(task: BotTask, bot: Bot | undefined) {
+  const id = threadIdOf(task.chatKey)
+  if (!id || !bot) return []
+  return [
+    task.done ? { id: 'reopen', label: 'Reopen thread', icon: RotateCcw, run: () => void endThread(task.profile, id, false) }
+      : { id: 'end', label: 'End thread', icon: CircleCheck, run: () => void endThread(task.profile, id) },
+    { id: 'delete', label: 'Delete thread', icon: Trash2, danger: true, run: () => void deleteThread(bot, { id, title: taskTitle(task, 60) }) },
+  ]
+}
+
 function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
   task: BotTask; bot?: Bot; open: boolean; archived: boolean; onOpen: () => void; onArchive: () => void
 }) {
-  const blue = !archived && (task.state === 'answered' || task.state === 'approval' || task.state === 'question')
+  const blue = !archived && !task.done && (task.state === 'approval' || task.state === 'question')
   const phone = usePhoneLayout()
   const held = task.key.startsWith('held-')
   // Right-click on the Mac and PC (KHA-74): open it, open it in the bot's chat, archive it.
@@ -187,6 +207,7 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
       { id: 'open', label: 'Open', icon: PanelRight, run: onOpen },
       { id: 'chat', label: 'Open in chat', icon: MessageSquare, run: () => openTaskInChat(task) },
       { id: 'archive', label: archived ? 'Unarchive' : 'Archive', icon: archived ? ArchiveRestore : Archive, divider: true, run: onArchive },
+      ...threadMenu(task, bot),
     ])
   }
   return (
@@ -209,8 +230,13 @@ export function TasksPage() {
   const updateThread = useThreads((s) => s.update)
   const say = useGroove((s) => s.say)
   const [openKey, setOpenKey] = useState<string>()
-  const [profile, setProfile] = useState('')
-  useEffect(() => { if (!profile && bots[0]) setProfile(bots[0].profile) }, [profile, bots])
+  // The picker starts on the bot picked last here, else the main bot (Settings > Opens first), never simply the
+  // first in the list (Owner, 9 Dec 2026: the main Hermes profile was preselected; it isn't his main bot).
+  const [profile, setProfileState] = useState(() => localStorage.getItem(PICK_KEY) ?? '')
+  const setProfile = (p: string) => { setProfileState(p); localStorage.setItem(PICK_KEY, p) }
+  useEffect(() => {
+    if (bots.length && !bots.some((b) => b.profile === profile)) setProfileState(homeBot(bots)?.profile ?? '')
+  }, [profile, bots])
   const groups = groupTasks([...tasks, ...held.map(heldAsTask)], archived)
   const current = openKey ? tasks.find((t) => t.chatKey === openKey) : undefined
   const toggleArchive = (task: BotTask) => {
@@ -238,7 +264,7 @@ export function TasksPage() {
         <div className={`tasks-col${empty ? ' empty' : ''}`}>
           {empty && <h1 className="tasks-hello">What do you want to get done?</h1>}
           <StartBox bots={bots} profile={profile} setProfile={setProfile} />
-          <TookStrip bots={bots} onOpen={setOpenKey} />
+          <TookStrip bots={bots} onOpen={(key) => (threadIdOf(key) ? setOpenKey(key) : openTaskInChat({ profile: key, chatKey: key }))} />
           {groups.map((g) => (
             <section key={g.section} className="tasks-group" aria-label={SECTION_LABEL[g.section]}>
               <h3 className="tasks-group-title">{SECTION_LABEL[g.section]} <span>{g.tasks.length}</span></h3>

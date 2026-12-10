@@ -17,7 +17,9 @@ module.exports = ({ config }) => {
     ...config,
     ...local,
     ios,
-    updates: { ...config.updates, ...(local.updates || {}) },
+    updates: process.env.GHOSTBOT_RELEASE_UNSIGNED === '1'
+      ? { enabled: false }
+      : { ...config.updates, ...(local.updates || {}) },
     extra: { ...(config.extra || {}), appGroup: group },
     // targets/ holds the widget and the Share Sheet; plugins/ adds the Siri actions to the app itself.
     plugins: [...(config.plugins || []), '@bacons/apple-targets', './plugins/with-siri-shortcuts'],
