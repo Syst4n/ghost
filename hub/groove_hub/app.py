@@ -5535,7 +5535,7 @@ async def workflows_run(request: Request) -> Response:
     by = re.sub(r"[^\w.-]", "", str(body.get("by") or ""))[:64] or "you"
     try:
         WORKFLOWS.start_run(str(body.get("id") or ""), only=body.get("node") or None, by=by,
-                            reason="bot" if by != "you" else "manual")
+                            reason="bot" if by != "you" else "manual", start=str(body.get("from") or "") or None)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"ok": True})

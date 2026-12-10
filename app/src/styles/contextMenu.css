@@ -13,4 +13,9 @@
 .ctx-item.danger, .ctx-item.danger svg { color: var(--danger); }
 .ctx-more { margin-left: auto; }
 .ctx-divider { height: 1px; margin: 4px 6px; background: var(--line); }
+/* Shortcut chips at the right of an item (the workflow board's menu, KHA-84). */
+.ctx-keys { display: inline-flex; gap: 3px; margin-left: 14px; font: inherit; }
+.ctx-keys i { min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 5px; font: 500 11px/1 var(--font);
+  font-style: normal; color: var(--text-3); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.ctx-item.danger .ctx-keys i { color: color-mix(in srgb, var(--danger) 80%, var(--text-3)); }
 @media (prefers-reduced-motion: reduce) { .ctx-menu { animation: none; } }
