@@ -3,7 +3,7 @@
 This is the running handoff for the Hermes 1.0 test copy and the redesign built on it. Read it first if you pick
 the work up from another account or machine. Update it with every change (Linear KHA-73).
 
-Last updated: 10 Dec 2026 (KHA-83).
+Last updated: 10 Dec 2026 (KHA-84).
 
 ## What this is
 
@@ -138,3 +138,25 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   loads the updater plugin. The 0.3.7 `plugins.updater` block is back on `macbook`; with it the app opens and shows
   the bots. Syst4n should check the released 0.3.8 builds, which likely crash the same way. The Hermes 1.0 test
   copy (port 7431) was not touched.
+- **Workflow board polish (KHA-84, 10 Dec 2026, branch `macbook`, committed locally, not pushed).** khalil's asks
+  from OpenBot's board (looked at, not copied). **Right-click** a step: Run step, Run from this step, Copy (⌘C),
+  Duplicate (⌘D), Bring to front, Send to back, Lock/Unlock (⇧⌘L), Delete (⌫); the board: Add step, Add a note,
+  Paste (⌘V), Select all (⌘A), Fit, Tidy; a line: Delete line. Menu items can show shortcut chips (`MenuItem.keys`).
+  Escape now closes only the right-click menu, not the page. **Toolbar** over a single selected step (Show/hide the
+  result, Show/hide the settings, Duplicate, Lock, Delete with tooltips), drawn at a fixed size at any zoom; the
+  selected step gets a ring in its own colour. Locked steps can't be moved or deleted (`locked` is kept by the hub's
+  `clean`). **Menus instead of system drop-downs** on every step (`StepPicker.tsx`, drawn on the page so they stay
+  sharp): bots with their avatars, models with provider marks, shape boxes, trigger as By hand / Schedule. Agent and
+  Review steps show the bot's face in their header. **Per-step model** on Agent, Review and LLM steps
+  (`fields.provider`/`fields.model`, "Bot's own model" = empty): the hub moves the bot's chat onto that model for the
+  step and back to the bot's own model right after (`workflows.ask_bot(model=…)`, `set_bot_model(save=False)`, one
+  at a time per bot); its setting never changes. LLM steps pass the model to Hermes' `call_llm` (`aux_worker.py`).
+  **Run from this step**: `/api/workflows/run {id, from}`; the step and everything after it run, earlier steps keep
+  the last run's answers, steps off that path are skipped (`Runner.run(start=…)`). **Logos**: 40 marks from
+  `@lobehub/icons-static-svg` 1.107.0 (MIT) in `lib/providerLogoData.ts` (generated, unchanged SVGs; trademarks belong
+  to their owners), chosen by `lib/providers.ts` (provider for a group, maker for a model: an OpenRouter
+  `anthropic/…` model shows Anthropic's mark). Files: `components/workflows/{StepPicker,StepPickers,StepToolbar,
+  ProviderLogo,WorkflowNodeCard,WorkflowBoard,MediaFields}.tsx`, `styles/workflowSteps.css`, hub `workflow_engine.py`,
+  `workflows.py`, `hermes.py`, `aux_worker.py`. Tests: `app/tests/kha84.test.mjs`,
+  `hub/tests/test_workflow_board_kha84.py`. Checked in the demo build (menus, toolbar, duplicate, lock, model menu);
+  a real per-step model run on the live hub is the thing to check next.
