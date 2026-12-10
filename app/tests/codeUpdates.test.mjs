@@ -97,3 +97,12 @@ test('the iPhone row: not built yet, building, failed', () => {
   assert.deepEqual([failed.problem, failed.failure, failed.label], [true, 'expo export failed', 'Try again'])
   assert.equal(phoneStep(null).line, 'Checking…')
 })
+
+test('a failed Restart Ghost Bot says why and keeps the same button', () => {
+  const view = { ...base, window: { stale: true, ready: true, exe: true, built: { commit: 'abc', version: '0.3.8', at: 1 } } }
+  const step = updateStep(view, { desktop: true, error: 'Close Ghost Bot and open it again from the Start menu.' })
+  assert.deepEqual([step.restart, step.label, step.problem], [true, 'Restart Ghost Bot', true])
+  assert.match(step.line, /Start menu/)
+  const busy = updateStep({ ...view, status: { state: 'updating', message: 'Building' } }, { desktop: true, error: 'old' })
+  assert.equal(busy.line, 'Building')
+})
