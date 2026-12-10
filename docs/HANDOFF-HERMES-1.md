@@ -182,3 +182,18 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   CocoaPods 1.17 under Ruby 4 crashes without a UTF-8 locale, so the script now sets `LANG`/`LC_ALL`.
   Still to test on the phone (khalil, later): paste of files, black splash, widget, Share Sheet, Siri (KHA-43);
   voice and thread approvals (KHA-79); fresh-launch speed with the snapshot (KHA-55).
+- **khalil's iPhone test, round 2 (10 Dec 2026, branch `macbook`).** Paste of files, widget, Share Sheet and Siri
+  work (KHA-43 Done); voice works. Fixed from his notes, on iPhone, Mac and PC (shared code):
+  KHA-85: small talk ("I'm good, how are you?") no longer counts as a question, so the thread doesn't sit in Needs
+  you (`isSmallTalk` in `app/src/lib/tasks.ts`); the phone's bot chat now shows its threads as cards where they began
+  (`mobile/src/components/ThreadCard.tsx`, `placeThreads`), as the Mac/PC already did.
+  KHA-86: the phone loads other chats, Libraries and thread chats only once the first screen is idle, two at a time
+  (`mobile/src/lib/idle.ts`, requestIdleCallback; React Native 0.88 removed InteractionManager).
+  KHA-87: a mic in the new-thread box (phone and desktop) and in a desktop thread's reply box; Send takes the mic's
+  place once you type, in every composer (`app/src/components/DictateMic.tsx`).
+  KHA-88: a bot's questions come one at a time with "2/4": Hermes' clarify takes up to 5 questions per call and the
+  gateway sends them one by one, so `app/src/lib/askSteps.ts` reads the set size from the clarify step's
+  `args.questions`; answered ones fold to one line; every question has a typed-answer box and Skip (empty answer =
+  Hermes skip). Written questions (QuestionsCard, the Mac island) step through with Next/Back. ASK_NOTE tells bots
+  about the counter, to ask follow-ups with clarify when unsure, and not to ask small talk back. Checked in the demo
+  build (`trip` asks a 2-question set). Not tried on a real Windows PC.
