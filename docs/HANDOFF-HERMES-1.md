@@ -3,7 +3,7 @@
 This is the running handoff for the Hermes 1.0 test copy and the redesign built on it. Read it first if you pick
 the work up from another account or machine. Update it with every change (Linear KHA-73).
 
-Last updated: 10 Dec 2026 (KHA-82).
+Last updated: 10 Dec 2026 (KHA-83).
 
 ## What this is
 
@@ -132,3 +132,9 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   the Windows updater loop fix, up to 8b08ece) was merged into `macbook` (70b54db, no conflicts) and pushed to
   origin `macbook`. `scripts/test.sh --rust` passed in full. main was not touched; the hermes-1.0 branches were left
   as they are.
+- **0.3.8 installed as the live Mac app (KHA-83, 10 Dec 2026).** Built from `macbook` with `code_updates._mac_app()`
+  into /Applications, hub restarted with `launchctl kickstart` (log shows "Ghost Hub 0.3.8"). The first 0.3.8 build
+  crashed at launch: the public rebuild set `"plugins": {}` in `app/src-tauri/tauri.conf.json` while `lib.rs` still
+  loads the updater plugin. The 0.3.7 `plugins.updater` block is back on `macbook`; with it the app opens and shows
+  the bots. Syst4n should check the released 0.3.8 builds, which likely crash the same way. The Hermes 1.0 test
+  copy (port 7431) was not touched.
