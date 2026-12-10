@@ -54,8 +54,9 @@ export function UsageMeter() {
       <svg className="usage-meter-ring" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
         <Half d={TOP_ARC} window={halves.top} />
         <Half d={BOTTOM_ARC} window={halves.bottom} />
-        {/* Our ghost in the middle, in the colour of the rail's buttons (Owner, 9 Dec 2026) */}
-        <svg className="usage-meter-ghost" x="6.75" y="6.75" width="10.5" height="10.5" viewBox="0 0 512 512">
+        {/* Our ghost in the middle, in the colour of the rail's buttons (Owner, 9 Dec 2026); 13 of 24 units since
+            9 Dec evening (was 10.5), a bit bigger inside the ring */}
+        <svg className="usage-meter-ghost" x="5.5" y="5.5" width="13" height="13" viewBox="0 0 512 512">
           <path d={GHOST_PATH} fill="currentColor" fillRule="evenodd" />
         </svg>
       </svg>

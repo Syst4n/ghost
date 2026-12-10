@@ -21,18 +21,18 @@ function resultOf(run: WfRun) {
 }
 
 function Runs({ runs, shown, onShow }: { runs: WfRun[]; shown?: string; onShow: (id: string) => void }) {
-  if (!runs.length) return <p className="wf-note wf-hist-empty">No runs yet. Run the workflow and its results show here.</p>
+  if (!runs.length) return <p className="wfp-note wfp-hist-empty">No runs yet. Run the workflow and its results show here.</p>
   return (
-    <ul className="wf-hist-list">
+    <ul className="wfp-hist-list">
       {runs.map((r) => {
         const { text, files } = resultOf(r)
         return (
           <li key={r.id} className={r.id === shown ? 'on' : ''}>
-            <button className="wf-hist-row" onClick={() => onShow(r.id)}>
-              <span className={`wf-hist-state state-${r.state}`}>{STATE[r.state] ?? r.state}</span>
-              <span className="wf-hist-when">{when(r.started)}{r.reason === 'schedule' ? ' · scheduled' : ''}</span>
+            <button className="wfp-hist-row" onClick={() => onShow(r.id)}>
+              <span className={`wfp-hist-state state-${r.state}`}>{STATE[r.state] ?? r.state}</span>
+              <span className="wfp-hist-when">{when(r.started)}{r.reason === 'schedule' ? ' · scheduled' : ''}</span>
             </button>
-            {text && <p className="wf-hist-text">{text}</p>}
+            {text && <p className="wfp-hist-text">{text}</p>}
             {files.length > 0 && <FilePreviews files={files} />}
           </li>
         )
@@ -52,20 +52,20 @@ function Versions({ workflow, botName, onRestore }: { workflow: Workflow; botNam
     }, rows ? REFRESH_MS : 0)
     return () => window.clearTimeout(t)
   }, [workflow])  // eslint-disable-line react-hooks/exhaustive-deps
-  if (error) return <p className="wf-error">{error}</p>
-  if (!rows) return <p className="wf-note wf-hist-empty">Loading…</p>
-  if (!rows.length) return <p className="wf-note wf-hist-empty">No earlier versions yet. Each change you or a bot makes is kept here.</p>
+  if (error) return <p className="wfp-error">{error}</p>
+  if (!rows) return <p className="wfp-note wfp-hist-empty">Loading…</p>
+  if (!rows.length) return <p className="wfp-note wfp-hist-empty">No earlier versions yet. Each change you or a bot makes is kept here.</p>
   return (
-    <ul className="wf-hist-list">
+    <ul className="wfp-hist-list">
       {rows.map((v, i) => (
         <li key={v.at}>
-          <div className="wf-hist-row static">
-            <span className="wf-hist-when">{when(v.at)}</span>
-            <span className="wf-hist-by">{v.by === 'you' ? 'You' : v.by === 'restore' ? 'You, restored' : v.by === 'earlier' ? 'Before history' : botName(v.by)}</span>
+          <div className="wfp-hist-row static">
+            <span className="wfp-hist-when">{when(v.at)}</span>
+            <span className="wfp-hist-by">{v.by === 'you' ? 'You' : v.by === 'restore' ? 'You, restored' : v.by === 'earlier' ? 'Before history' : botName(v.by)}</span>
           </div>
-          <p className="wf-hist-text">{v.workflow.name} · {v.workflow.nodes.filter((n) => n.kind !== 'note').length} steps</p>
-          {i === 0 ? <span className="wf-note">Current version</span>
-            : <button className="pill-btn wf-hist-restore" onClick={() => onRestore(v.workflow)}><RotateCcw size={12} /> Restore</button>}
+          <p className="wfp-hist-text">{v.workflow.name} · {v.workflow.nodes.filter((n) => n.kind !== 'note').length} steps</p>
+          {i === 0 ? <span className="wfp-note">Current version</span>
+            : <button className="pill-btn wfp-hist-restore" onClick={() => onRestore(v.workflow)}><RotateCcw size={12} /> Restore</button>}
         </li>
       ))}
     </ul>
@@ -78,15 +78,15 @@ export function HistoryPanel({ workflow, runs, shownRun, botName, onShowRun, onR
 }) {
   const [tab, setTab] = useState<'runs' | 'versions'>('runs')
   return (
-    <aside className="wf-history" aria-label="History">
-      <div className="wf-hist-head">
-        <div className="wf-hist-tabs" role="tablist">
+    <aside className="wfp-history" aria-label="History">
+      <div className="wfp-hist-head">
+        <div className="wfp-hist-tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'runs'} className={tab === 'runs' ? 'on' : ''} onClick={() => setTab('runs')}>Outputs</button>
           <button role="tab" aria-selected={tab === 'versions'} className={tab === 'versions' ? 'on' : ''} onClick={() => setTab('versions')}>Versions</button>
         </div>
         <button className="icon-btn" onClick={onClose} aria-label="Close history"><X size={15} /></button>
       </div>
-      <div className="wf-hist-body scroll">
+      <div className="wfp-hist-body scroll">
         {tab === 'runs' ? <Runs runs={runs} shown={shownRun} onShow={onShowRun} />
           : <Versions workflow={workflow} botName={botName} onRestore={onRestore} />}
       </div>

@@ -51,7 +51,7 @@ Start the hub with `bash scripts/mac/start-hub.sh` on macOS or `.\scripts\start-
 
 3. Run your own hub. To reach it securely away from home, put the host and iPhone on your own Tailscale network. On the host run `tailscale serve --bg --https 8443 http://127.0.0.1:7430`.
 4. On the host, open Settings → Notifications and copy the Tailscale pairing link. In the iPhone app, open Settings → This PC → Pair with your PC, then paste it. Treat the pairing link like a password.
-5. If you use a free Apple Personal Team, reinstall when the 7-day provisioning profile expires. The public build leaves automatic updates disabled.
+5. This full build includes widget and Share Sheet targets that use App Groups. Sign it with a team that supports App Groups. The unsigned release IPA has no automatic update endpoint. A source build can connect to your own hub.
 
 ### Build desktop installers from source
 

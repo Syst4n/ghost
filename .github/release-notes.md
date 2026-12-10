@@ -1,8 +1,8 @@
-First public Ghost Bot beta. Start with the [installation guide](https://github.com/Syst4n/ghost#install-ghost-bot) to set up your own Hermes Agent and hub.
+# Ghost Bot 0.3.8 beta
 
-- **Windows:** Download the setup executable. The installer is unsigned.
-- **macOS:** Download the DMG for your Mac's chip. The app is ad-hoc signed and has not been notarized.
-- **iPhone:** Build and install with Xcode, or download the unsigned IPA if available and sign it yourself. This beta is not distributed through TestFlight or the App Store.
-- **Web:** Use the browser with your own hub. Extract Ghost-Bot-Web.zip into the checkout's app/ folder, or build the web client from source.
+- Hermes 1.0 integration, synced PC and iPhone Threads, and a redesigned Windows workflow board.
+- Windows window controls, window dragging and page switching fixes. Bot appearance and Settings improvements.
+- Fixed the Windows updater loop. It reuses an already-built app and waits for the old window to quit before relaunching.
+- A new native iPhone build for Paste. Install it through Xcode with your own signing team. The unsigned IPA has no automatic update endpoint.
 
-This beta contains generic defaults. Your hub, bots, and connector accounts are configured separately on your own machine.
+Download the Windows installer, the DMG matching your Mac's processor, the unsigned IPA, or the web ZIP below. The Windows installer is unsigned and the Mac apps are ad-hoc signed. See the [installation guide](https://github.com/Syst4n/ghost#install-ghost-bot) for setup and pairing.

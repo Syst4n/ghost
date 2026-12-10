@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import { openWhenListed, useGroove } from './lib/store'
 import { menuOwnsKey, startMacShell } from './lib/macShell'
@@ -12,7 +12,7 @@ import { ChatView } from './components/ChatView'
 import { InfoPanel } from './components/InfoPanel'
 import { Dialog, NewBotDialog } from './components/NewBotDialog'
 import { SettingsModal, SettingsPage, SkillsPage } from './components/Pages'
-import { ConnectorsModal, ConnectorsPage } from './components/ConnectorsPage'
+import { ConnectorsPage } from './components/ConnectorsPage'
 import { TasksPage } from './components/TasksPage'
 import { SearchPalette } from './components/SearchPalette'
 import { PageViewer } from './components/FileCard'
@@ -171,6 +171,11 @@ function settleDuration(app: HTMLElement | null | undefined, distance: number, v
   window.setTimeout(() => app.style.removeProperty('--nav-ms'), ms + 60)
 }
 
+// The App redraws on every page switch; the chat and its panel only redraw for their own state (store subscriptions),
+// so a switch doesn't walk the whole transcript again (fix/pc-window-speed).
+const KeptChatView = memo(ChatView)
+const KeptInfoPanel = memo(InfoPanel)
+
 export function App() {
   const reduceMotion = useReducedMotion()
   const init = useGroove((s) => s.init)
@@ -181,6 +186,7 @@ export function App() {
   const panelOpen = useGroove((s) => s.panelOpen)
   const [panelEver, setPanelEver] = useState(false)
   useEffect(() => { if (panelOpen) setPanelEver(true) }, [panelOpen])
+  const [chatKept, setChatKept] = useState(false)
   const phone = usePhoneLayout()
   useEffect(() => (phone ? undefined : followPointerInChat()), [phone])
   const newBotOpen = useGroove((s) => s.newBotOpen)
@@ -198,6 +204,7 @@ export function App() {
   // Connectors & Plugins opens the same way: a card over the chat, not a page of its own.
   const connectorsCard = page === 'connectors'
   const stagePage = settingsSheet || connectorsCard ? 'chat' : page
+  useEffect(() => { if (stagePage === 'chat') setChatKept(true) }, [stagePage])
 
   // iPhone app: a light tick when a switch, tab, choice or reaction is tapped (gestures and menus add their own).
   useEffect(() => {
@@ -448,14 +455,18 @@ export function App() {
         {!phone && <PageRail />}
         <Sidebar />
         <div className="stage">
-          {stagePage === 'chat' ? (
-              <div key="chat" className="stage-chat" data-panel-open={panelOpen}>
-                <ChatView covered={phone && panelOpen} />
+          {/* Desktop: the chat stays mounted (hidden) while another page shows, so coming back to Bots is instant
+              instead of drawing the whole transcript, panel and composer again (Owner, 9 Dec 2026: "taking long to
+              switch between pages"). The phone layout keeps one page at a time. */}
+          {(stagePage === 'chat' || (!phone && chatKept)) && (
+              <div key="chat" className={`stage-chat${stagePage === 'chat' ? '' : ' kept-hidden'}`} data-panel-open={panelOpen}
+                inert={stagePage !== 'chat'} aria-hidden={stagePage !== 'chat' || undefined}>
+                <KeptChatView covered={phone && panelOpen} />
                 {!phone && panelEver && (
                   // Desktop: the panel stays mounted after its first open and slides over on the compositor
                   // (CSS transform), so opening it is one cheap layout instead of building the panel again.
                   <div className={`panel-slot desk${panelOpen ? ' open' : ''}`} inert={!panelOpen} aria-hidden={!panelOpen}>
-                    <InfoPanel />
+                    <KeptInfoPanel />
                   </div>
                 )}
                 <AnimatePresence initial={false}>
@@ -472,7 +483,8 @@ export function App() {
                   )}
                 </AnimatePresence>
               </div>
-            ) : stagePage === 'tasks' ? (
+          )}
+          {stagePage === 'chat' ? null : stagePage === 'tasks' ? (
               <TasksPage key="tasks" />
             ) : stagePage === 'workflows' ? (
               <Suspense fallback={<div role="status" className="empty-note">Opening Workflows…</div>}><WorkflowsPage /></Suspense>
@@ -494,11 +506,13 @@ export function App() {
             <SettingsPage embedded initialSection={settingsStart} />
           </Dialog>
         ) : <SettingsModal key="settings-modal" onClose={closeSettings} initialSection={settingsStart} />)}</AnimatePresence>
+        {/* On the PC, Connectors & Plugins opens in the Settings window at its own group (Owner, 9 Dec 2026: it was a
+            second window of another size, without the Settings list). The phone layout keeps its sheet. */}
         <AnimatePresence>{connectorsCard && (phone ? (
           <Dialog key="connectors-sheet" title="Connectors & Plugins" sheet floating onClose={closeSettings}>
             <ConnectorsPage card />
           </Dialog>
-        ) : <ConnectorsModal key="connectors-modal" onClose={closeSettings} />)}</AnimatePresence>
+        ) : <SettingsModal key="connectors-settings" onClose={closeSettings} initialSection="connectors" />)}</AnimatePresence>
         <AnimatePresence>{newBotOpen && <NewBotDialog key="newbot" />}</AnimatePresence>
         <AnimatePresence>{resetPending && (
           <Dialog title="Start a new chat?" onClose={() => set({ resetPending: undefined })}>

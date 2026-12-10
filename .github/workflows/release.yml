@@ -28,10 +28,12 @@ jobs:
             bundle: app/src-tauri/target/release/bundle/nsis/*-setup.exe
           - runner: macos-26
             platform: macos-apple-silicon
+            notifier_arch: arm64
             args: --config src-tauri/tauri.macos.conf.json --target aarch64-apple-darwin --bundles dmg
             bundle: app/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           - runner: macos-26
             platform: macos-intel
+            notifier_arch: x86_64
             args: --config src-tauri/tauri.macos.conf.json --target x86_64-apple-darwin --bundles dmg
             bundle: app/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
     runs-on: ${{ matrix.runner }}
@@ -56,6 +58,7 @@ jobs:
         working-directory: app
         env:
           APPLE_SIGNING_IDENTITY: '-'
+          GHOSTBOT_NOTIFIER_ARCH: ${{ matrix.notifier_arch }}
         run: pnpm tauri build ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
@@ -66,6 +69,8 @@ jobs:
   iphone:
     runs-on: macos-26
     timeout-minutes: 60
+    env:
+      GHOSTBOT_RELEASE_UNSIGNED: '1'
     defaults:
       run:
         working-directory: mobile

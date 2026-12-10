@@ -4426,7 +4426,7 @@ button.tile {
 .conn-card-titles p { margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-sm); }
 .conn-card-tools { flex: none; }
 .conn-card-body { flex: 1; min-height: 0; padding: 4px 24px 28px; }
-.connectors-modal { width: min(1000px, calc(100vw - 64px)); height: min(760px, calc(100vh - 64px)); }
+
 .sheet .conn-card-head { padding: 4px 16px 10px; flex-direction: column; gap: 10px; }
 .sheet .conn-card-titles h1 { display: none; }
 .sheet .conn-card-tools { width: 100%; }
@@ -4922,4 +4922,63 @@ button.card-face:hover { transform: translateY(-2px); }
   .rail-usage .usage-meter-pop { top: auto; bottom: 0; left: calc(100% + 10px); transform: translateX(-4px); }
   /* What moved into the column leaves the sidebar. */
   .sidebar .sidebar-canvas, .sidebar .apps-wrap, .sidebar .sidebar-usage { display: none; }
+}
+
+/* PC speed (fix/pc-window-speed): the chat kept mounted behind another page. content-visibility skips its layout
+   and paint, keeps its scroll position, and display stays so coming back needs no new layout of the transcript. */
+.stage > .stage-chat.kept-hidden {
+  position: absolute;
+  inset: 0;
+  content-visibility: hidden;
+  pointer-events: none;
+  animation: none;
+}
+
+/* The app's own hover tip (lib/appTips.ts), in place of the browser's. Looks like the page rail's tips. */
+.app-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10000;
+  max-width: 320px;
+  padding: 5px 9px;
+  border: 1px solid var(--popover-border);
+  border-radius: var(--r-md);
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font: 500 12px/1.35 var(--font);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--t-fast), visibility 0s linear var(--t-fast);
+}
+.app-tip.on { opacity: 1; visibility: visible; transition: opacity var(--t-fast); }
+@media (hover: none) { .app-tip { display: none; } }
+/* ───────────── PC message box floats over the chat (Owner, 9 Dec 2026) ─────────────
+   The transcript ended flush at the message box's top edge, so a bubble scrolling under it was cut off by a hard
+   dark edge ("the textbar's black background covering the chat"). Like the phone layout, the box now floats over
+   the transcript with a short fade above it, and the transcript pads itself by the box's live height. */
+@media (min-width: 721px) {
+  .chat-body { position: relative; }
+  .chat-body > .transcript-wrap { flex: 1; min-height: 0; }
+  .chat-body > .composer-wrap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    margin: 0 auto;
+  }
+  .chat-body > .composer-wrap::before {
+    content: '';
+    position: absolute;
+    inset: -22px -12px 0;
+    z-index: -1;
+    background: linear-gradient(transparent, var(--bg) 55%);
+    pointer-events: none;
+  }
+  .chat-body .transcript-inner { padding-bottom: calc(var(--composer-live, 64px) + 18px); }
+  .chat-body > :is(.banner, .bot-edit-approval) { margin-bottom: calc(var(--composer-live, 64px) + 6px); }
+  .chat-body .to-bottom { bottom: calc(var(--composer-live, 64px) + 10px); z-index: 5; }
 }

@@ -19,7 +19,7 @@ test('the latest request and its answer make the task', () => {
   assert.equal(t.answer, 'Here is the plan')
   assert.equal(t.state, 'answered')
   assert.equal(t.ts, 5)
-  assert.equal(taskSection(t.state), 'needs')
+  assert.equal(taskSection(t.state), 'done') // answered work sits in Done (9 Dec 2026)
   assert.equal(taskSection(t.state, true), 'archived')
   assert.equal(taskStatusText(t), 'Answered')
   assert.equal(t.turn[0].text, 'Plan my week')
@@ -63,9 +63,10 @@ test('groups come in order, newest first; the badge counts only what waits for y
   const d = { ...taskOf(chat([user('d', 4), bot('y')])), profile: 'd', key: 'd' }
   const e = { ...taskOf(chat([user('e', 5)], { status: 'sending' })), profile: 'e', key: 'e' }
   const groups = groupTasks([a, b, c, d, e], new Set(['a']))
-  assert.deepEqual(groups.map((g) => g.section), ['needs', 'working', 'waiting', 'archived'])
-  assert.deepEqual(groups[0].tasks.map((t) => t.profile), ['d', 'b'])
-  assert.deepEqual(groups[3].tasks.map((t) => t.profile), ['a'])
+  assert.deepEqual(groups.map((g) => g.section), ['needs', 'working', 'waiting', 'done', 'archived'])
+  assert.deepEqual(groups[0].tasks.map((t) => t.profile), ['b'])
+  assert.deepEqual(groups[3].tasks.map((t) => t.profile), ['d'])
+  assert.deepEqual(groups[4].tasks.map((t) => t.profile), ['a'])
   assert.equal(needsYouCount([a, b, c, d, e]), 1)
 })
 
