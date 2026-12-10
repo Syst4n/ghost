@@ -11,7 +11,7 @@ import { newThreadWith, ThreadBar, ThreadCard } from './ThreadParts'
 import { foldHandOffs } from '../lib/handOffs'
 import { openContextMenu, wantsSystemMenu } from '../lib/contextMenu'
 import { homeBot, homeGreeting, visitRows } from '../lib/home'
-import { DRAFT_SEND, foldRelays, workflowLiveItems, groupSteps, isSilent, messageKey, plain, splitBubbles, splitChoices, splitDraft, type Draft } from '../lib/chat'
+import { DRAFT_SEND, foldRelays, isDeleted, workflowLiveItems, groupSteps, isSilent, messageKey, plain, splitBubbles, splitChoices, splitDraft, type Draft } from '../lib/chat'
 import { withoutCiteTokens } from '../lib/citations'
 import { baseName, filesInText, shortPaths, withoutFileLines } from '../lib/files'
 import { usePhoneLayout } from '../lib/phoneLayout'
@@ -535,8 +535,8 @@ export function StatusLine({ text, todos }: { text: string; todos?: { text: stri
 }
 
 /** Consecutive tool calls collapse into a steps row (lib/chat groupSteps). */
-export function groupItems(items: Item[]): (Item | { kind: 'tools'; id: string; tools: ToolItem[] })[] {
-  return groupSteps(foldHandOffs(markDeniedSteps(items)))
+export function groupItems(items: Item[], live = false): (Item | { kind: 'tools'; id: string; tools: ToolItem[] })[] {
+  return groupSteps(foldHandOffs(markDeniedSteps(items)), live)
 }
 
 const scrolling = new WeakMap<HTMLElement, () => void>()
@@ -696,8 +696,8 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   const grouped = useMemo(() => {
     const embeddedImages = new Set<string>()
     const visible = items.slice().reverse().filter((item) => {
-      if (deleted && (item.kind === 'user' || item.kind === 'assistant' || item.kind === 'incoming') && !(item.kind === 'assistant' && item.streaming) &&
-        deleted[messageKey(item.kind === 'user' ? 'user' : 'assistant', item.text)]) return false
+      if ((item.kind === 'user' || item.kind === 'assistant' || item.kind === 'incoming') && !(item.kind === 'assistant' && item.streaming) &&
+        isDeleted(deleted, messageKey(item.kind === 'user' ? 'user' : 'assistant', item.text), item.ts)) return false
       if (item.kind === 'user') embeddedImages.clear()
       if ((item.kind === 'assistant' || item.kind === 'incoming') && isSilent(item.text)) return false
       if (item.kind !== 'assistant' || item.streaming) return true
@@ -706,7 +706,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
       }
       return !item.image || !embeddedImages.has(item.image)
     })
-    const rows = placeSignIns(groupItems(foldRelays(visible.reverse(), working)), own ? signins : [], bot.profile)
+    const rows = placeSignIns(groupItems(foldRelays(visible.reverse(), working), working), own ? signins : [], bot.profile)
     return own ? placeThreads(rows, (threads ?? []).filter((t) => !t.archived)) : rows
   }, [items, deleted, signins, bot.profile, working, own, threads])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).

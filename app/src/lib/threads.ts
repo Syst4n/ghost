@@ -15,6 +15,10 @@ export interface Thread {
   /** Seconds. */
   created: number
   archived?: boolean
+  /** Ended by Owner ("End thread"): listed under Done on every app. A new message opens it again (the hub clears it). */
+  done?: boolean
+  /** Seconds, when it was ended. */
+  ended?: number
 }
 
 const SEP = '~'
@@ -30,7 +34,7 @@ interface ThreadsState {
   load: () => Promise<void>
   /** Opens a thread with the bot and returns its chat key. */
   create: (profile: string, title: string) => Promise<string>
-  update: (profile: string, id: string, fields: { title?: string; archived?: boolean; auto?: boolean }) => Promise<void>
+  update: (profile: string, id: string, fields: { title?: string; archived?: boolean; done?: boolean; auto?: boolean }) => Promise<void>
   /** Deletes a thread for every app (KHA-74). */
   remove: (profile: string, id: string) => Promise<void>
 }
@@ -56,6 +60,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
   update: async (profile, id, fields) => {
     const before = get().byProfile
     const { auto: _auto, ...shown } = fields
+    if (shown.done !== undefined) Object.assign(shown, { ended: shown.done ? Date.now() / 1000 : undefined })
     set({ byProfile: { ...before, [profile]: (before[profile] ?? []).map((t) => (t.id === id ? { ...t, ...shown } : t)) } })
     try {
       await hub.rest('/api/threads/update', { profile, id, ...fields })

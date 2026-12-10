@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
 import { Check, ExternalLink, Loader2, Plug, Plus, Search, Trash2, Wrench, X } from 'lucide-react'
 import { hub, isTauri, computerWord } from '../lib/hub'
 import { openExternal } from '../lib/open'
@@ -67,10 +66,10 @@ function Logo({ src, name }: { src?: string | null; name: string }) {
 /** Connectors and plugins for one bot: hosted services (shared by all bots), MCP servers and tool groups
  *  (per bot, from its Hermes profile). Everything here can also be done by asking a bot in chat. */
 /** The page shell, or the header and scroll area of the Connectors & Plugins card (PC modal, phone sheet). */
-function Shell({ card, title, sub, tools, children }: { card: boolean; title: string; sub: string; tools: React.ReactNode; children: React.ReactNode }) {
+function Shell({ card, inSettings, title, sub, tools, children }: { card: boolean; inSettings?: boolean; title: string; sub: string; tools: React.ReactNode; children: React.ReactNode }) {
   if (!card) return <PageShell title={title} sub={sub} tools={tools}>{children}</PageShell>
   return (
-    <div className="conn-card">
+    <div className={`conn-card${inSettings ? ' in-settings' : ''}`}>
       <header className="conn-card-head">
         <div className="conn-card-titles"><h1>{title}</h1><p>{sub}</p></div>
         <div className="conn-card-tools">{tools}</div>
@@ -80,28 +79,8 @@ function Shell({ card, title, sub, tools, children }: { card: boolean; title: st
   )
 }
 
-/** Connectors & Plugins as a card over the app on the PC, like Settings (the phone layout uses a sheet). */
-export function ConnectorsModal({ onClose }: { onClose: () => void }) {
-  const reduce = useReducedMotion()
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [onClose])
-  return (
-    <motion.div className="scrim settings-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      transition={{ duration: reduce ? 0 : 0.16 }} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <motion.div className="settings-modal connectors-modal" role="dialog" aria-modal="true" aria-label="Connectors & Plugins"
-        initial={{ opacity: 0, scale: 0.97, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98, y: 6 }}
-        transition={reduce ? { duration: 0 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }}>
-        <button className="icon-btn ghost sm settings-modal-close" onClick={onClose} aria-label="Close Connectors & Plugins"><X size={17} /></button>
-        <ConnectorsPage card />
-      </motion.div>
-    </motion.div>
-  )
-}
-
-export function ConnectorsPage({ card = false }: { card?: boolean }) {
+/** `inSettings`: drawn in the PC Settings pane under its own title, so the card leaves its heading out. */
+export function ConnectorsPage({ card = false, inSettings = false }: { card?: boolean; inSettings?: boolean }) {
   const active = useGroove((s) => s.active)
   const bots = useGroove((s) => s.bots)
   const say = useGroove((s) => s.say)
@@ -226,6 +205,7 @@ export function ConnectorsPage({ card = false }: { card?: boolean }) {
   return (
     <Shell
       card={card}
+      inSettings={inSettings}
       title="Connectors & Plugins"
       sub="Services and tools your bots can use. You can also ask any bot in chat to connect something."
       tools={

@@ -5,7 +5,7 @@
  * floated over the chat. A right-click on a card or the bar opens the same actions.
  */
 import { useEffect, useState } from 'react'
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, MessagesSquare, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, CircleCheck, ChevronLeft, ChevronRight, MessagesSquare, MoreHorizontal, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
 import { ask } from '../lib/ask'
 import { openContextMenu, openMenuUnder, type MenuItem } from '../lib/contextMenu'
 import { usePhoneLayout } from '../lib/phoneLayout'
@@ -39,7 +39,38 @@ function useThreadTask(profile: string, thread: Thread) {
   const key = threadKey(profile, thread.id)
   const chat = useGroove((s) => s.chats[key])
   useEffect(() => { if (!useGroove.getState().chats[key]) void loadChat(key) }, [key])
-  return { key, chat, task: threadTaskOf({ key, title: thread.title, created: thread.created }, chat) }
+  return { key, chat, task: threadTaskOf({ key, title: thread.title, created: thread.created, done: thread.done }, chat) }
+}
+
+const BUSY = new Set(['sending', 'thinking', 'streaming'])
+
+/** "End thread" (Owner, 9 Dec 2026): the work is finished. Stops the bot if it is still on it, then marks the thread
+ *  done on the hub, so every app lists it under Done. Writing in it again opens it again. */
+export async function endThread(profile: string, id: string, done = true) {
+  const state = useGroove.getState()
+  const key = threadKey(profile, id)
+  try {
+    if (done && BUSY.has(state.chats[key]?.status ?? 'idle')) await state.stop(key)
+    await useThreads.getState().update(profile, id, { done })
+  } catch (e) {
+    state.say(`Thread not ${done ? 'ended' : 'reopened'}: ${(e as Error).message}`)
+  }
+}
+
+/** Deletes a thread after Owner confirms it; closes it first when it is open in the bot's chat. */
+export async function deleteThread(bot: Pick<Bot, 'profile' | 'name'>, thread: Pick<Thread, 'id' | 'title'>) {
+  const state = useGroove.getState()
+  const key = threadKey(bot.profile, thread.id)
+  try {
+    const yes = await ask(`Delete the thread "${thread.title}"? Its messages go from ${bot.name}'s chat and from Threads.`, { confirm: 'Delete', danger: true })
+    if (!yes) return false
+    if (state.chatTab[bot.profile] === key) openThreadTab(bot.profile, bot.profile)
+    await useThreads.getState().remove(bot.profile, thread.id)
+    return true
+  } catch (e) {
+    state.say(`Thread not deleted: ${(e as Error).message}`)
+    return false
+  }
 }
 
 /** The thread's card in the bot's chat: its state, title, how many messages and the latest answer. */
@@ -69,27 +100,22 @@ export function ThreadCard({ bot, thread }: { bot: Bot; thread: Thread }) {
 /** What you can do with a thread, for its ⋯ button and a right-click on its card or bar. */
 function threadActions(bot: Bot, thread: Thread, isOpen: boolean, rename?: () => void): MenuItem[] {
   const key = threadKey(bot.profile, thread.id)
-  const { update, remove } = useThreads.getState()
+  const { update } = useThreads.getState()
   const say = useGroove.getState().say
   const close = () => openThreadTab(bot.profile, bot.profile)
   return [
     isOpen ? { id: 'close', label: 'Close thread', icon: X, run: close }
       : { id: 'open', label: 'Open thread', icon: MessagesSquare, run: () => openThreadTab(bot.profile, key) },
     ...(rename ? [{ id: 'rename', label: 'Rename', icon: Pencil, run: rename }] : []),
+    thread.done ? { id: 'reopen', label: 'Reopen thread', icon: RotateCcw, run: () => void endThread(bot.profile, thread.id, false) }
+      : { id: 'end', label: 'End thread', icon: CircleCheck, run: () => void endThread(bot.profile, thread.id) },
     { id: 'archive', label: thread.archived ? 'Unarchive' : 'Archive', icon: thread.archived ? ArchiveRestore : Archive, divider: true,
       run: () => {
         if (!thread.archived && isOpen) close()
         void update(bot.profile, thread.id, { archived: !thread.archived })
           .catch((e: Error) => say(`Thread not ${thread.archived ? 'restored' : 'archived'}: ${e.message}`))
       } },
-    { id: 'delete', label: 'Delete', icon: Trash2, danger: true,
-      run: () => void ask(`Delete the thread "${thread.title}"? Its messages go from ${bot.name}'s chat and from Threads.`, { confirm: 'Delete', danger: true })
-        .then((yes) => {
-          if (!yes) return
-          if (useGroove.getState().chatTab[bot.profile] === key) close()
-          return remove(bot.profile, thread.id)
-        })
-        .catch((e: Error) => say(`Thread not deleted: ${e.message}`)) },
+    { id: 'delete', label: 'Delete thread', icon: Trash2, danger: true, run: () => void deleteThread(bot, thread) },
   ]
 }
 

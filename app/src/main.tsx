@@ -9,14 +9,15 @@ import './styles/mobile.css'
 import './styles/desktop.css'
 import './styles/polish.css'
 import './styles/quickAsk.css'
-import './styles/approvals.css'
 import './styles/pcPolish.css'
+import './styles/approvals.css'
 import './styles/island.css'
 import { App } from './App'
 import { isMacDesktop, isTauri, isWindowsDesktop } from './lib/hub'
 import { routeExternalLinks } from './lib/open'
 import { installLabelledCopy } from './lib/copyChat'
 import { installFocusRing } from './lib/focusRing'
+import { installAppTips } from './lib/appTips'
 
 if (isTauri()) document.documentElement.classList.add('tauri')
 // The Mac app keeps macOS's own window buttons (tauri.macos.conf.json), so it draws no Windows ones.
@@ -24,6 +25,7 @@ if (isTauri() && isMacDesktop()) document.documentElement.classList.add('mac')
 routeExternalLinks()
 installLabelledCopy()
 installFocusRing()
+installAppTips()
 
 // The floating Ask box (quick_ask.rs, Mac and Windows) is a second window on the same page: it draws only the box.
 const windowLabel = () =>

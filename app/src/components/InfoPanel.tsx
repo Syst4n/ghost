@@ -19,7 +19,7 @@ import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { openExternal } from '../lib/open'
 import { SiteIcon, webUrl } from './Cards'
 import { DocIcon } from './DocIcon'
-import { CHAT_ACCENTS, COLORS, SHAPES } from '../lib/avatarShapes'
+import { COLORS, SHAPES } from '../lib/avatarShapes'
 import { ask } from '../lib/ask'
 
 function SectionLabel({ children, action }: { children: string; action?: { label: string; onClick: () => void } }) {
@@ -132,10 +132,11 @@ function Activity({ bot }: { bot: Bot }) {
       </div>
 
       {/* Shape and colour, like the iPhone's Edit Bot, with all 22 colours (aqua and the rest added 8 Dec 2026).
-          Saves at once. A bot with a photo keeps it; the shape and colour show where the photo can't. */}
+          Saves at once. A bot with a photo keeps it; the shape and colour show where the photo can't. The colour
+          picked is also the chat colour, photo or not (Owner, 9 Dec 2026: the separate Chat color row is gone). */}
       <SectionLabel>Look</SectionLabel>
       <div className="card bot-look-card">
-        {bot.avatar && <p className="bot-look-note">{bot.name} has a photo. The shape and colour show where the photo can't.</p>}
+        {bot.avatar && <p className="bot-look-note">{bot.name} has a photo. The shape and colour show where the photo can't. The colour is also the chat colour.</p>}
         <div className="bot-look-shapes" role="group" aria-label="Shape">
           {SHAPES.map((s) => (
             <button key={s} className={`shape-pick${bot.shape === s ? ' on' : ''}`} aria-label={`Shape ${s}`} aria-pressed={bot.shape === s}
@@ -148,22 +149,9 @@ function Activity({ bot }: { bot: Bot }) {
           {COLORS.map((c) => (
             <button key={c} className={`color-pick${bot.color.toLowerCase() === c.toLowerCase() ? ' on' : ''}`} style={{ background: c }} aria-label={`Colour ${c}`}
               aria-pressed={bot.color.toLowerCase() === c.toLowerCase()}
-              onClick={() => bot.color !== c && void useGroove.getState().updateBot(bot.profile, { color: c }).catch((e: Error) => useGroove.getState().say(e.message))} />
+              onClick={() => bot.color !== c && void useGroove.getState().updateBot(bot.profile, { color: c, chatAccent: c }).catch((e: Error) => useGroove.getState().say(e.message))} />
           ))}
         </div>
-      </div>
-
-      {/* Chat color: your bubbles and the send button. Auto follows the avatar (Owner, 2026-11-21). Saves at once. */}
-      <SectionLabel>Chat color</SectionLabel>
-      <div className="card accent-card">
-        {[null, ...CHAT_ACCENTS].map((c) => (
-          <button key={c ?? 'auto'} className={`accent-dot${(bot.chatAccent ?? null) === c ? ' on' : ''}`}
-            style={{ background: c ?? accentVars({ ...bot, chatAccent: null })['--accent-bubble'] }}
-            aria-label={c ? `Chat color ${c}` : 'Chat color Auto, follows the avatar'}
-            onClick={() => void useGroove.getState().updateBot(bot.profile, { chatAccent: c })}>
-            {!c && 'Auto'}
-          </button>
-        ))}
       </div>
 
       <SectionLabel>Model</SectionLabel>
