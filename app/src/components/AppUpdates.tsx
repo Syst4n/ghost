@@ -1,5 +1,5 @@
 /**
- * Ghost Bot updates, in three steps (Owner, 8 Dec 2026: "one to download the update and one to apply it and rebuild
+ * Ghost Bot updates, in three steps (the owner, 8 Dec 2026: "one to download the update and one to apply it and rebuild
  * it on the PC, and one to send it to the iPhone; show that a new version is available and what the version is").
  *
  * 1. Download: the hub fetches the new version and checks, without changing a file, that it will install
@@ -76,11 +76,21 @@ async function readDesktop(action?: Action) {
 }
 
 async function restartApp() {
+  setDesktop({ error: undefined })
   try {
+    if (desktopState().view?.platform === 'win32') {
+      // Windows: the shell closes this window and opens the new ghost-bot.exe once it has gone. relaunch() started
+      // the new app while this one still ran, so the new one handed itself over to the old window and quit: the
+      // old app stayed open and Restart Ghost Bot came back every time (9 Dec 2026).
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('restart_into_new_build')
+      return
+    }
     const { relaunch } = await import('@tauri-apps/plugin-process')
     await relaunch()
-  } catch {
-    setDesktop({ error: 'Close Ghost Bot and open it again from the Start menu to use the new version.' })
+  } catch (e) {
+    const why = e instanceof Error ? e.message : typeof e === 'string' ? e : ''
+    setDesktop({ error: `${why ? why + ' ' : ''}Close Ghost Bot (Quit from its icon by the clock) and open it again from the Start menu to use the new version.`.trim() })
   }
 }
 

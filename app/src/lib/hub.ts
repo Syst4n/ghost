@@ -47,7 +47,7 @@ export type HubMessage =
   | { type: 'bot-edits' }
   | { type: 'code-update' | 'phone-update' }
   | { type: 'reaction'; profile: string; key: string; emoji: string; actor: string; on: boolean }
-  | { type: 'deleted'; profile: string; key: string }
+  | { type: 'deleted'; profile: string; key: string; at?: number }
   | { type: 'notify'; profile: string; title: string; body: string; kind: string; ts?: number | null; thread?: string }
   | { type: 'chat-read'; profile: string; through: number }
   | { type: 'notify-prefs' }

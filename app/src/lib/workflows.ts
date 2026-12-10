@@ -5,25 +5,41 @@
  * the step catalog, the templates and the board's geometry. No React in here.
  */
 
-export type NodeKind = 'trigger' | 'prompt' | 'asset' | 'image' | 'video' | 'agent' | 'llm' | 'condition' | 'approval' | 'output' | 'note'
+export type NodeKind = 'trigger' | 'prompt' | 'asset' | 'image' | 'video' | 'agent' | 'llm' | 'condition' | 'review' | 'wait'
+  | 'approval' | 'output' | 'note'
 export type Branch = 'yes' | 'no'
 
 export interface WfNode { id: string; kind: NodeKind; x: number; y: number; fields: Record<string, string> }
 export interface WfEdge { id: string; from: string; to: string; branch?: Branch }
+/** `lead` is the bot responsible for the workflow, who reports its result; '' = whoever starts it (the bot that ran it,
+ *  else the person's Opens-first bot). */
 export interface Workflow { id: string; name: string; active: boolean; nodes: WfNode[]; edges: WfEdge[]; updated?: number; lead?: string }
 
 export type AttachType = 'image' | 'video' | 'audio' | 'file' | 'folder' | 'link'
 export interface Attachment { ref: string; name: string; type: AttachType; missing?: boolean }
 
-export type StepState = 'running' | 'waiting' | 'done' | 'failed' | 'declined' | 'skipped'
+export type StepState = 'running' | 'waiting' | 'done' | 'failed' | 'declined' | 'skipped' | 'interrupted'
 export interface RunStep {
   state: StepState; output?: string; error?: string; branch?: Branch; reason?: string; question?: string; file?: string
   started?: number; finished?: number; files?: Attachment[]; bot?: string
+  /** The prompt a writer bot wrote for an image, video or llm step. */
+  prompt?: string
+  /** Review steps: which try this is (1 = first look); the reviewed step's own count of runs. */
+  attempt?: number
+  /** Wait steps: when the wait ends (seconds since 1970). */
+  until?: number
 }
 export interface WfRun {
-  id: string; workflow: string; name: string; reason: string; state: 'running' | 'done' | 'failed' | 'declined' | 'stopped'
+  /** 'interrupted': the hub restarted while it ran; POST /api/workflows/resume {run} carries it on. */
+  id: string; workflow: string; name: string; reason: string; state: 'running' | 'done' | 'failed' | 'declined' | 'stopped' | 'interrupted'
   started: number; finished?: number; steps: Record<string, RunStep>; lead?: string; only?: string
+  /** Who started it: 'you', 'schedule', or a bot's profile. */
+  by?: string
 }
+
+/** Steps whose arrows carry a yes or a no. */
+export const BRANCHING: readonly NodeKind[] = ['condition', 'review']
+export const branches = (kind: NodeKind) => BRANCHING.includes(kind)
 
 export type Group = 'Inputs' | 'Steps' | 'Flow' | 'Board'
 export interface KindInfo { kind: NodeKind; label: string; group: Group; hint: string; fields: Record<string, string>; ins: boolean; outs: boolean }
@@ -36,15 +52,18 @@ export const KINDS: readonly KindInfo[] = [
   { kind: 'asset', label: 'Attachments', group: 'Inputs', hint: 'Pictures, videos, files, folders or links for the next step',
     fields: { items: '', note: '' }, ins: true, outs: true },
   { kind: 'image', label: 'Image', group: 'Steps', hint: 'A picture from an image model; pictures before it are its start',
-    fields: { provider: '', model: '', prompt: '', aspect: '1:1' }, ins: true, outs: true },
+    fields: { provider: '', model: '', prompt: '', aspect: '1:1', writer: '' }, ins: true, outs: true },
   { kind: 'video', label: 'Video', group: 'Steps', hint: 'A short clip from a video model; a picture before it is the first frame',
-    fields: { provider: '', model: '', prompt: '', aspect: '16:9', duration: '5' }, ins: true, outs: true },
+    fields: { provider: '', model: '', prompt: '', aspect: '16:9', duration: '5', writer: '' }, ins: true, outs: true },
   { kind: 'agent', label: 'Agent', group: 'Steps', hint: 'One of your bots does a task with its tools',
     fields: { bot: '', task: '{{input}}' }, ins: true, outs: true },
-  { kind: 'llm', label: 'LLM', group: 'Steps', hint: 'One model answer, no tools', fields: { prompt: 'Summarize this in 5 lines.' }, ins: true, outs: true },
+  { kind: 'llm', label: 'LLM', group: 'Steps', hint: 'One model answer, no tools', fields: { prompt: 'Summarize this in 5 lines.', writer: '' }, ins: true, outs: true },
+  { kind: 'review', label: 'Review', group: 'Steps', hint: 'A bot checks the work; if it isn\'t right, the step before tries again',
+    fields: { bot: '', criteria: '', retries: '1' }, ins: true, outs: true },
   { kind: 'condition', label: 'Condition', group: 'Flow', hint: 'A yes or no question picks the next step',
     fields: { rule: '' }, ins: true, outs: true },
-  { kind: 'approval', label: 'Approval', group: 'Flow', hint: 'Waits for your OK before going on', fields: { question: 'Go ahead?' }, ins: true, outs: true },
+  { kind: 'wait', label: 'Wait', group: 'Flow', hint: 'Pauses for some minutes, then goes on', fields: { minutes: '10' }, ins: true, outs: true },
+  { kind: 'approval', label: 'Approval', group: 'Flow', hint: 'Waits for your OK, or a bot\'s, before going on', fields: { question: 'Go ahead?', by: '' }, ins: true, outs: true },
   { kind: 'output', label: 'Output', group: 'Flow', hint: 'Sends you a notification or saves a file',
     fields: { target: 'notify' }, ins: true, outs: false },
   { kind: 'note', label: 'Note', group: 'Board', hint: 'A sticky note on the board; never runs', fields: { text: '' }, ins: false, outs: false },
@@ -69,13 +88,13 @@ export function findKinds(query: string): KindInfo[] {
   return q ? KINDS.filter((k) => `${k.label} ${k.group} ${k.hint}`.toLowerCase().includes(q)) : [...KINDS]
 }
 
-/** Whether an arrow from `from` to `to` may be drawn. A condition's two branches each get their own arrow. */
+/** Whether an arrow from `from` to `to` may be drawn. A condition's or review's two branches each get their own arrow. */
 export function canConnect(wf: Workflow, from: string, to: string, branch?: Branch): boolean {
   if (from === to) return false
   const a = wf.nodes.find((n) => n.id === from)
   const b = wf.nodes.find((n) => n.id === to)
   if (!a || !b || !kindInfo(a.kind).outs || !kindInfo(b.kind).ins) return false
-  if ((a.kind === 'condition') !== Boolean(branch)) return false
+  if (branches(a.kind) !== Boolean(branch)) return false
   return !wf.edges.some((e) => e.from === from && e.to === to && e.branch === branch)
 }
 
@@ -157,7 +176,7 @@ export function edgePath(x1: number, y1: number, x2: number, y2: number): string
   return `M${x1} ${y1} C${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
 }
 
-/** Where a node's ports sit on the board. A condition has two outputs: yes above, no below. */
+/** Where a node's ports sit on the board. A condition or review has two outputs: yes above, no below. */
 export function portAt(n: WfNode, side: 'in' | 'out', branch?: Branch): { x: number; y: number } {
   if (side === 'in') return { x: n.x, y: n.y + 34 }
   if (branch === 'yes') return { x: n.x + NODE_W, y: n.y + 34 }

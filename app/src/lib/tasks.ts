@@ -8,7 +8,7 @@
 import type { ApprovalItem, ChatState, Item } from '../types'
 
 export type TaskState = 'approval' | 'question' | 'working' | 'waiting' | 'failed' | 'stopped' | 'answered'
-export type TaskSection = 'needs' | 'working' | 'waiting' | 'archived'
+export type TaskSection = 'needs' | 'working' | 'waiting' | 'done' | 'archived'
 
 export interface BotTask {
   profile: string
@@ -16,6 +16,8 @@ export interface BotTask {
   chatKey: string
   /** A thread's own name; tasks from the bot's chat show their request instead. */
   title?: string
+  /** Owner ended the thread ("End thread", kept on the hub): it sits in the Done group. */
+  done?: boolean
   /** Stable for one request: the archive remembers it, a new request gets a new one. */
   key: string
   state: TaskState
@@ -95,19 +97,32 @@ export function replyToQuestions(questions: TextQuestion[], answers: string[]): 
   return lines.join('\n')
 }
 
-export const SECTION_LABEL: Record<TaskSection, string> = { needs: 'Needs you', working: 'Working', waiting: 'Waiting', archived: 'Archived' }
+export const SECTION_LABEL: Record<TaskSection, string> = { needs: 'Needs you', working: 'Working', waiting: 'Waiting', done: 'Done', archived: 'Archived' }
 
-const SECTION_ORDER: TaskSection[] = ['needs', 'working', 'waiting', 'archived']
+const SECTION_ORDER: TaskSection[] = ['needs', 'working', 'waiting', 'done', 'archived']
 
-export function taskSection(state: TaskState, archived = false): TaskSection {
+/** Owner, 9 Dec 2026: "group the threads, and the done ones mark them as done and move them to a Done group".
+ *  Answered work and threads he ended go to Done; Needs you keeps what waits on him (an OK, an answer, a failure). */
+export function taskSection(state: TaskState, archived = false, done = false): TaskSection {
   if (archived && state !== 'working' && state !== 'waiting') return 'archived'
   if (state === 'working') return 'working'
   if (state === 'waiting') return 'waiting'
+  if (done || state === 'answered') return 'done'
   return 'needs'
 }
 
+/**
+ * Whether a bot's own chat shows on the Threads page. Owner, 9 Dec 2026: "the smallest request is making a thread …
+ * not every single command should open a thread". A message in a bot's chat is a conversation, not a thread: it is
+ * listed only while it waits for Owner (a permission, a question card, a hub OK). Threads are listed always.
+ */
+export function ownChatListed(task: Pick<BotTask, 'asks' | 'pending'> | null): boolean {
+  return !!task && (task.asks.length > 0 || task.pending > 0)
+}
+
 /** The words at the right end of a row: what the task waits on, or the bot's current step. */
-export function taskStatusText(task: Pick<BotTask, 'state' | 'activity'>): string {
+export function taskStatusText(task: Pick<BotTask, 'state' | 'activity'> & { done?: boolean }): string {
+  if (task.done && task.state !== 'working' && task.state !== 'waiting') return 'Done'
   switch (task.state) {
     case 'approval':
     case 'question': return 'Waits for you'
@@ -165,6 +180,8 @@ export interface TaskThreadInfo {
   title: string
   /** Seconds. */
   created: number
+  /** Ended by Owner (hub thread row `done`). */
+  done?: boolean
 }
 
 /** The profile in a chat key ("dana" or "dana~thread"); kept here so this file needs no imports. */
@@ -174,8 +191,9 @@ export const chatProfile = (key: string) => key.split('~')[0]
 export function threadTaskOf(thread: TaskThreadInfo, chat: ChatState | undefined, pending = 0): BotTask {
   const profile = chatProfile(thread.key)
   const base = chat ? taskOf(chat, pending, true) : null
-  if (base) return { ...base, profile, chatKey: thread.key, key: thread.key, title: thread.title, ts: thread.created }
-  return { profile, chatKey: thread.key, key: thread.key, title: thread.title, state: 'waiting', request: thread.title, from: '', answer: '',
+  const done = !!thread.done
+  if (base) return { ...base, profile, chatKey: thread.key, key: thread.key, title: thread.title, ts: thread.created, done }
+  return { profile, chatKey: thread.key, key: thread.key, title: thread.title, done, state: done ? 'answered' : 'waiting', request: thread.title, from: '', answer: '',
     ts: thread.created, turn: [], asks: [], pending, questions: [] }
 }
 
@@ -240,7 +258,7 @@ export function groupTasks(tasks: BotTask[], archived: ReadonlySet<string> = new
   return SECTION_ORDER
     .map((section) => ({
       section,
-      tasks: tasks.filter((t) => taskSection(t.state, archived.has(t.key)) === section).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)),
+      tasks: tasks.filter((t) => taskSection(t.state, archived.has(t.key), t.done) === section).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)),
     }))
     .filter((g) => g.tasks.length > 0)
 }
@@ -282,6 +300,22 @@ export function markDeniedSteps<T extends Item>(items: T[]): T[] {
   })
   if (!denied.size) return items
   return items.map((it, i) => (denied.has(i) && it.kind === 'tool' ? { ...it, status: 'error' as const } : it))
+}
+
+const TASK_VERB = /^(?:please\s+|can you\s+|could you\s+|i need you to\s+)?(?:build|make|create|write|draft|plan|research|find|compare|design|book|organi[sz]e|prepare|fix|set up|analy[sz]e|summari[sz]e|translate|generate|look into|figure out|work out|review|edit|rewrite|code|develop|investigate|collect|gather|track|monitor)\b/i
+
+/**
+ * Whether a request from the Threads page start box gets a thread of its own, or goes to the bot's chat. Owner,
+ * 9 Dec 2026: "not every single command should open a thread". A quick question or command ("turn the lights off",
+ * "what's on my calendar?") goes to the chat; a piece of work ("find me a hotel in Riga for the weekend", anything of
+ * several lines or a dozen words) gets a thread. The strip under the box can switch it while it waits to go.
+ */
+export function wantsThread(text: string): boolean {
+  const value = text.trim()
+  if (value.split(/\n+/).filter((l) => l.trim()).length > 1) return true
+  const words = value.split(/\s+/).filter(Boolean).length
+  if (words >= 12) return true
+  return words >= 4 && TASK_VERB.test(value)
 }
 
 /** Words on a Hermes permission's answers (running a command, reading files). */

@@ -87,8 +87,6 @@ export function isLight(hex: string): boolean {
  * The color that stands for a bot: its shape color, or for a photo the photo's main color (the hub finds it).
  * A photo with no clear color (mostly grey or dark) falls back to the bot's own color.
  */
-/** Chat accents Owner can pick for a chat (Settings of the bot). "Auto" (null) follows the avatar. */
-export const CHAT_ACCENTS = ['#7a4a2b', '#2f7cf6', '#30a46c', '#8e4ec6', '#e5484d', '#f76b15', '#d6409f', '#12a594', '#8a8a8a']
 
 export function botTint(bot: { color: string; avatar: string | null; avatarColor?: string | null; chatAccent?: string | null }): string | null {
   // A chat accent Owner picked wins; Auto (none picked) follows the avatar as before (2026-11-21).

@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version        = '1.0.0'
   s.summary        = 'Paste copied files (PDFs, photos, documents) into a Ghost Bot chat.'
   s.author         = 'Ghost Bot'
-  s.homepage       = 'https://github.com/Syst4n/Ghost-Bot'
+  s.homepage       = 'https://github.com/Syst4n/ghost'
   s.license        = 'UNLICENSED'
   s.platforms      = { :ios => '16.0' }
   s.source         = { git: '' }

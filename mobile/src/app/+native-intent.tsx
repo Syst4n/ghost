@@ -14,7 +14,13 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     openWhenReady(decodeURIComponent(shared.replace(/^.*profile=/, '')))
     return '/'
   }
+  // A chat link: a bot's chat, or one of its threads ("profile~id", an ntfy alert about a thread). On a cold start the
+  // main screen opens it over Threads once it is up, like a tap, instead of a separate chat page.
   const m = /(?:^|\/)chat\/([^/?#]+)/.exec(path)
   if (m && !initial) return `/open-chat?profile=${m[1]}`
+  if (m) {
+    openWhenReady(decodeURIComponent(m[1]))
+    return '/'
+  }
   return path
 }

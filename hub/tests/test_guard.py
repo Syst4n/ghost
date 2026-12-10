@@ -13,15 +13,15 @@ CASES = [
     # (tool, args, expected kind or None)
     ("browser_exec", {"code": 'goto("https://example.com"); print(page_text())'}, None),
     # The vault: reading or copying its files, or the vault CLI, asks; Hermes' own vault tool does not.
-    ("read_file", {"path": f"{HOME}/profiles/annatar/vault/vault.key"}, "guard"),
+    ("read_file", {"path": f"{HOME}/profiles/coordinator/vault/vault.key"}, "guard"),
     ("read_file", {"path": f"{HOME}/vault/items.json"}, "guard"),
-    ("terminal", {"command": f"type {HOME}\\profiles\\annatar\\vault\\items.db"}, "guard"),
+    ("terminal", {"command": f"type {HOME}\\profiles\\coordinator\\vault\\items.db"}, "guard"),
     ("terminal", {"command": "copy vault.key D:\\x"}, "guard"),
-    ("terminal", {"command": "hermes -p annatar vault list"}, "guard"),
+    ("terminal", {"command": "hermes -p coordinator vault list"}, "guard"),
     ("execute_code", {"code": "open(r'C:/Users/me/AppData/Local/GrooveBot/vault.json').read()"}, "guard"),
     ("browser_vault", {"action": "fill", "item_id": "abc", "origin": "https://amazon.com"}, None),
     ("terminal", {"command": "echo the vault is a room in a bank"}, None),
-    ("read_file", {"path": f"{HOME}/profiles/annatar/notes/vaulted-ceilings.md"}, None),
+    ("read_file", {"path": f"{HOME}/profiles/coordinator/notes/vaulted-ceilings.md"}, None),
     ("browser_exec", {"code": 'fill("#q", "send flowers"); print(1)'}, "send"),
     ("browser_exec", {"code": 'click("Send")'}, "send"),
     ("browser_exec", {"code": 'click(text="Place your order")'}, "buy"),
@@ -63,7 +63,7 @@ CASES = [
     ("terminal", {"command": f"del {HOME}\\profiles\\gandalf\\state.db"}, "edit_bot"),
     ("write_file", {"path": f"{HOME}/profiles/gandalf/skills/notes/SKILL.md", "content": "x"}, None),
     ("write_file", {"path": f"{HOME}/profiles/gandalf/workspace/config.yaml.txt", "content": "x"}, None),
-    # deleting files from a terminal, code or file tool always asks (2026-11-17: WitchKing deleted a file with no card)
+    # deleting files from a terminal, code or file tool always asks (2026-11-17: Example-Specialist deleted a file with no card)
     ("terminal", {"command": 'p=\'C:\\Users\\owner\\todays-date.txt\'; if [ -f "$p" ]; then rm -- "$p"; echo deleted; fi'}, "delete"),
     ("terminal", {"command": "rm -rf build"}, "delete"),
     ("terminal", {"command": "del C:\\Users\\me\\Desktop\\a.txt"}, "delete"),

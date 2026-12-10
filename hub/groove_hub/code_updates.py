@@ -1,6 +1,6 @@
 """Ghost Bot code updates: this install gets new code from its own GitHub copy, keeping its data and setup.
 
-Three steps, each its own button in Settings > About (Owner, 8 Dec 2026: "one to download the update and one to
+Three steps, each its own button in Settings > About (the owner, 8 Dec 2026: "one to download the update and one to
 apply it and rebuild it on the PC, and one to send it to the iPhone"):
 1. download(): fetch the new commits and check, without touching a file, that they will go in: local commits and
    local edits merge cleanly (git merge-tree on objects only) and the new hub code compiles. Shows the version.
@@ -355,6 +355,8 @@ def _restore(before: str, stashed: bool) -> None:
 def _progress(label: str) -> None:
     """The step that runs now; the ones before it are listed as done, so Settings shows where the update is."""
     running = STATUS.get("state") == "updating"
+    if running and STATUS.get("message") == label:
+        return  # the route already showed this step when the button was tapped: listing it as done would repeat it
     done = [*STATUS.get("done", []), STATUS["message"]] if running and STATUS.get("message") else []
     _status("updating", label, done=done, started=STATUS.get("started") if running else time.time())
 
@@ -372,9 +374,16 @@ def apply(build: str = "", app: str = "", rebuild: bool = False) -> dict:
         if not info.get("ok"):
             raise RuntimeError(info["error"])
         pending = _saved().get("pending") or {}
-        stale = bool((window(build, app) if (build or app) else {}).get("stale"))
-        desktop = desktop_exe() is not None and (rebuild or stale)
+        shown = window(build, app) if (build or app) else {}
+        # An app already built here for this code only waits for the window to restart: building it again changes
+        # nothing (9 Dec 2026: three rebuilds of the same 0.3.8 in a row while the open window stayed on 0.3.7).
+        built_already = bool(shown.get("ready")) and not info.get("available") and not pending
+        desktop = desktop_exe() is not None and (rebuild or bool(shown.get("stale"))) and not built_already
         if not info.get("available") and not pending and not desktop:
+            if built_already:
+                version = (shown.get("built") or {}).get("version") or info.get("version")
+                _status("idle", f"Ghost Bot {version} is already built. Restart Ghost Bot to use it.")
+                return {"ok": True, "upToDate": True, "restartApp": True}
             _status("idle", "Ghost Bot is up to date.")
             return {"ok": True, "upToDate": True}
         if info["available"]:

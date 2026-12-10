@@ -1,7 +1,7 @@
 """What a saved card looks like in the Vault, without its secrets (stdlib only, used by vault.py and vault_worker.py).
 
 Hermes keeps a payment item fully encrypted: its list gives only id, label and site, so the Vault showed three rows
-called by the cardholder's name with nothing to tell them apart (Owner, 8 Dec 2026). A card's "face" is what any wallet
+called "the same cardholder" with nothing to tell them apart (Owner, 8 Dec 2026). A card's "face" is what any wallet
 prints on the front: the network (Visa, Mastercard...), the last 4 digits, the expiry and the name on the card, plus
 the bank and colour the owner picks. Never the number, the security code or the postcode.
 

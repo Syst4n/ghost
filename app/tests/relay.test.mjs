@@ -52,14 +52,14 @@ test('the recipient keeps its answer in the shared thread, one copy per exchange
     ...send('luma', request, n * 10, String(n)), completion(String(n), { reply: answer }, n * 10 + 3),
   ]))
   const recipient = mergeInterim(itemsFromHistory([1, 2].flatMap((n) => [
-    user(`Message from Annatar (@annatar): ${request}\n\nReply needed: Confirm the result.`, n * 10 + 1, 'internal_notification'),
+    user(`Message from Coordinator (@coordinator): ${request}\n\nReply needed: Confirm the result.`, n * 10 + 1, 'internal_notification'),
     assistant(answer, n * 10 + 2),
   ])), [{ ts: 11.5, text: 'Checking now.' }])
   assert.deepEqual(replies(recipient), [])
   assert.notEqual(previewDetailsOf({ status: 'idle', items: recipient })?.text, answer)
   assert.deepEqual(foldRelays(recipient).filter((i) => i.variant === 'relay-thread').map((i) => i.count), [2, 2])
-  assert.deepEqual(relayLines('annatar', 'luma', { annatar: { items: sender }, luma: { items: recipient } }, 'annatar')
-    .map((line) => line.from), ['annatar', 'luma', 'annatar', 'luma'])
+  assert.deepEqual(relayLines('coordinator', 'luma', { coordinator: { items: sender }, luma: { items: recipient } }, 'coordinator')
+    .map((line) => line.from), ['coordinator', 'luma', 'coordinator', 'luma'])
 })
 
 test('private relay results stay in their thread and delivery failures appear in chat', () => {
@@ -71,7 +71,7 @@ test('private relay results stay in their thread and delivery failures appear in
     completion('failure', { status: 'failed', error: 'Recipient offline' }, 15),
   ])
   const recipient = itemsFromHistory([
-    user(`Message from Annatar (@annatar): ${instruction}`, 11, 'internal_notification'),
+    user(`Message from Coordinator (@coordinator): ${instruction}`, 11, 'internal_notification'),
     assistant('Internal note is ready.', 12),
     user('What is the status?', 17),
     assistant('Here is the status.', 18),
@@ -79,12 +79,12 @@ test('private relay results stay in their thread and delivery failures appear in
   assert.deepEqual(replies(sender), [])
   assert.deepEqual(replies(recipient), ['Here is the status.'])
   assert(foldRelays(sender).some((item) => item.kind === 'error' && item.text.includes('@ghost')))
-  assert(relayLines('annatar', 'luma', { annatar: { items: sender }, luma: { items: recipient } })
+  assert(relayLines('coordinator', 'luma', { coordinator: { items: sender }, luma: { items: recipient } })
     .some((line) => line.text === 'Internal note is ready.'))
 })
 
 test('live tool completions record delivery IDs for a later result', () => {
-  let chat = { profile: 'annatar', loaded: true, items: [], status: 'idle', thinking: false, deliveries: {} }
+  let chat = { profile: 'coordinator', loaded: true, items: [], status: 'idle', thinking: false, deliveries: {} }
   const event = (type, payload) => { chat = applyEvent(chat, { type, payload }) }
   event('tool.start', { tool_name: 'message_agent', tool_call_id: 'call', args: { target: 'luma', message: 'Check the devices.' } })
   event('tool.complete', { tool_call_id: 'call', result: '{"status":"queued","delivery_id":"one","to":"@luma"}' })
@@ -95,7 +95,7 @@ test('live tool completions record delivery IDs for a later result', () => {
 })
 
 test("a teammate's answer never flashes in the asking bot's chat before its summary (Owner, 7 Dec 2026)", () => {
-  let chat = { profile: 'annatar', loaded: true, items: [], status: 'idle', thinking: false, deliveries: {} }
+  let chat = { profile: 'coordinator', loaded: true, items: [], status: 'idle', thinking: false, deliveries: {} }
   const seen = []
   const event = (type, payload) => {
     chat = applyEvent(chat, { type, payload })

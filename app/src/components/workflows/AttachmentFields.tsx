@@ -51,32 +51,32 @@ export function AttachmentFields({ node, onField }: { node: WfNode; onField: (id
   }
 
   return (
-    <div className={`wf-attach nodrag${over ? ' over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }}
+    <div className={`wfp-attach nodrag${over ? ' over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }}
       onDragLeave={() => setOver(false)} onDrop={drop}>
-      {items.length > 0 && <ul className="wf-attach-list">
+      {items.length > 0 && <ul className="wfp-attach-list">
         {items.map((item) => {
           const { name, type } = attachLabel(item)
           const Icon = ICON[type]
           return (
             <li key={item} title={item.startsWith('upload:') ? name : item}>
               <Icon size={13} aria-hidden="true" /><span>{name}</span>
-              <button className="wf-attach-x" aria-label={`Remove ${name}`} onClick={() => save(items.filter((x) => x !== item))}><X size={12} /></button>
+              <button className="wfp-attach-x" aria-label={`Remove ${name}`} onClick={() => save(items.filter((x) => x !== item))}><X size={12} /></button>
             </li>
           )
         })}
       </ul>}
-      <div className="wf-attach-row">
+      <div className="wfp-attach-row">
         <button className="pill-btn" onClick={() => input.current?.click()} disabled={busy > 0}>
           {busy ? <Loader2 size={13} className="spin" /> : <Paperclip size={13} />} Add files
         </button>
         <input ref={input} type="file" multiple hidden onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>
-      <input className="wf-input" value={typed} placeholder="Paste a link, or a file or folder path, then Enter"
+      <input className="wfp-input" value={typed} placeholder="Paste a link, or a file or folder path, then Enter"
         onChange={(e) => setTyped(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLine(typed); setTyped('') } }} />
-      <textarea className="wf-input" rows={2} value={node.fields.note ?? ''} maxLength={2000} placeholder="What these are for (optional)"
+      <textarea className="wfp-input" rows={2} value={node.fields.note ?? ''} maxLength={2000} placeholder="What these are for (optional)"
         onChange={(e) => onField(node.id, 'note', e.target.value)} />
-      {error && <p className="wf-error">{error}</p>}
+      {error && <p className="wfp-error">{error}</p>}
     </div>
   )
 }
@@ -86,8 +86,8 @@ export function FilePreviews({ files }: { files: Attachment[] }) {
   const media = files.filter((f) => f.type === 'image' || f.type === 'video').slice(0, 6)
   const rest = files.filter((f) => !media.includes(f))
   return (
-    <div className="wf-files nodrag">
-      {media.length > 0 && <div className="wf-media">
+    <div className="wfp-files nodrag">
+      {media.length > 0 && <div className="wfp-media">
         {media.map((f) => f.type === 'image'
           ? <a key={f.ref} href={hub.localFile(f.ref)} target="_blank" rel="noreferrer"><img src={hub.localFile(f.ref)} alt={f.name} loading="lazy" /></a>
           : <video key={f.ref} src={hub.localFile(f.ref)} controls preload="metadata" />)}
@@ -96,8 +96,8 @@ export function FilePreviews({ files }: { files: Attachment[] }) {
         const Icon = ICON[f.type]
         const href = f.type === 'link' ? f.ref : f.type === 'folder' ? undefined : hub.localFile(f.ref)
         return href
-          ? <a key={f.ref} className="wf-chip-file" href={href} target="_blank" rel="noreferrer"><Icon size={12} /> {attachLabel(f.ref).name}</a>
-          : <span key={f.ref} className="wf-chip-file" title={f.ref}><Icon size={12} /> {f.name}</span>
+          ? <a key={f.ref} className="wfp-chip-file" href={href} target="_blank" rel="noreferrer"><Icon size={12} /> {attachLabel(f.ref).name}</a>
+          : <span key={f.ref} className="wfp-chip-file" title={f.ref}><Icon size={12} /> {f.name}</span>
       })}
     </div>
   )

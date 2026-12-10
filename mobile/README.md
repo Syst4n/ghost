@@ -44,7 +44,7 @@ On the MacBook, once:
 Then, with the iPhone plugged in (or on the same Wi-Fi after the first time):
 
 ```sh
-git clone https://github.com/Syst4n/Ghost-Bot.git   # first time only
+git clone https://github.com/Syst4n/ghost.git   # first time only
 cd Groove-Bot && git checkout rn/iphone
 cd mobile
 npm run iphone

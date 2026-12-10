@@ -41,4 +41,4 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
-    print("Stanly's live Bot Chat model recovery passed.")
+    print("the default bot's live Bot Chat model recovery passed.")
