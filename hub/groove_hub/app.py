@@ -1121,6 +1121,32 @@ async def guard_every_bot() -> dict[str, str]:
 
 
 STEALTH_INIT_MARK = STATE_DIR / "browser-stealth-default-on.done"
+SAVED_BROWSER_MARK = STATE_DIR / "browser-saved-profile-default.done"
+
+
+async def saved_browser_once() -> dict[str, str]:
+    """KHA-93: every bot still on a throwaway ("fresh") browser moves to the saved Ghost Bot profile, once. Owner can
+    pick another mode for a bot afterwards in its abilities and that choice is kept; a bot on its own Chrome stays."""
+    if SAVED_BROWSER_MARK.is_file():
+        return {}
+    results: dict[str, str] = {}
+    failed = False
+    for row in [{"name": "default"}, *[r for r in await roster_rows() if r.get("name") and r["name"] != "default"]]:
+        profile = row["name"]
+        try:
+            if (await asyncio.to_thread(abilities.browser_state, profile))["mode"] == "fresh":
+                await asyncio.to_thread(abilities.set_browser, profile, "own")
+                results[profile] = "moved"
+            else:
+                results[profile] = "kept"
+        except Exception as exc:  # noqa: BLE001 - the next start tries again
+            results[profile] = f"failed: {exc}"[:200]
+            failed = True
+    log.info("saved browser profile: %s", results)
+    if not failed:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        SAVED_BROWSER_MARK.write_text(json.dumps(results), encoding="utf-8")
+    return results
 
 
 async def default_stealth_once() -> None:
@@ -6219,6 +6245,8 @@ async def lifespan(_app):
             await refresh_operating_notes()
         with contextlib.suppress(Exception):
             await web_search_every_bot()
+        with contextlib.suppress(Exception):
+            await saved_browser_once()
         with contextlib.suppress(Exception):
             await setup_skills_and_prompts()
         with contextlib.suppress(Exception):
