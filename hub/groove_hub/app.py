@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, context_refresh, history_pages
+from . import agent_bridge, approvals, context_refresh, history_pages, send_ready
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -291,6 +291,11 @@ def _profile_meta(row: dict, seed: dict) -> dict:
 
 async def roster_rows(*, include_sessions: bool = True) -> list[dict]:
     listed = await link("default").call("profiles.list", {"include_sessions": include_sessions}, timeout=40)
+    return send_ready.ROSTER.remember(listed.get("profiles", []))
+
+
+async def _send_roster_fetch(timeout: float) -> list[dict]:
+    listed = await link("default").call("profiles.list", {"include_sessions": False}, timeout=timeout)
     return listed.get("profiles", [])
 
 
@@ -2554,8 +2559,15 @@ async def chat_send(request: Request) -> Response:
     # "shared": files sent from the iPhone share sheet (the Ghost Bot shortcut) before a bot was picked.
     attachments = [a for a in (store.upload(str(i)) for i in body.get("attachments") or []) if a and a["profile"] in (profile, "shared")]
     forced = body.get("tier") if body.get("tier") in ("fast", "deep") else None
-    rows = await roster_rows(include_sessions=False)
     seed = load_seed()
+    # KHA-99: only this bot's own link may hold up its send, and only briefly; the bot list never waits on the main bot.
+    bot = link(profile)
+    if not await send_ready.link_ready(bot):
+        known = next((r for r in send_ready.ROSTER.rows or [] if r.get("name") == profile), None)
+        name = (_meta_for(known, seed).get("name") if known else None) or profile
+        log.warning("send to %s refused: link %s (%s)", profile, bot.state, bot.detail)
+        return JSONResponse({"error": send_ready.not_ready_message(name, bot)}, status_code=503)
+    rows = await send_ready.ROSTER.for_send(_send_roster_fetch, link("default").ready.is_set())
     row = next((r for r in rows if r["name"] == profile), None)
     meta = _meta_for(row, seed) if row else {}
     policy = meta.get("models") or {"mode": "single"}
@@ -2597,7 +2609,6 @@ async def chat_send(request: Request) -> Response:
     attachments += [a for a in (store.upload(i) for i in abilities.refs_note(text)[1])
                     if a and a["profile"] == profile and a["id"] not in picked]
     target = policy.get(tier) if tier else policy.get("fast") if mode == "single" else None
-    bot = link(profile)
     if target and target.get("model"):
         try:
             primary = policy.get("deep") if mode == "deep" else policy.get("fast")
