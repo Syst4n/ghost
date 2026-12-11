@@ -306,12 +306,28 @@ def pin_shared_browser(profile: str) -> str | None:
 #   1. Deterministic tool-output pruning kicks in at 64K (zero LLM calls, zero hallucinations), trimming old >4 KB
 #      tool dumps before an LLM summary is ever needed.
 #   2. LLM compaction threshold sits at 160K (OLD_CAPS are values the hub itself wrote; hand-set values are kept).
+#   Tightened 11 Dec 2026 (KHA-95, Owner picked "keep the chat, trim it harder"): Bot Chat sent 65K-90K tokens per
+#   step against OpenBot's 8K-11K. Old tool output is now trimmed from 32K, any result over 1,500 characters (search
+#   results are 4-8K), and only the last 8 messages are kept whole. The full originals stay on disk (cache/pruned/).
+#   Values the hub or Hermes wrote before (OLD_*) are moved; hand-set values are kept.
 #   3. When ChatGPT Codex is authenticated, auxiliary.compression routes to a dedicated accurate model (gpt-6-luna)
 #      instead of letting small cheap/local models summarize themselves. Explicit user choices are kept.
 CONTEXT_CAP_TOKENS = 160000
 OLD_CAPS = (64000, 128000)
-PROACTIVE_PRUNE_TOKENS = 64000
-PROACTIVE_PRUNE_MIN_CHARS = 4000
+PROACTIVE_PRUNE_TOKENS = 32000
+PROACTIVE_PRUNE_MIN_CHARS = 1500
+PROTECT_LAST_N = 8
+# Earlier hub values and Hermes' own defaults: replaced by the ones above.
+OLD_COMPRESSION = {"threshold_tokens": OLD_CAPS, "proactive_prune_tokens": (64000,),
+                   "proactive_prune_min_result_chars": (4000, 8000), "protect_last_n": (20,)}
+COMPRESSION_DEFAULTS = {"threshold_tokens": CONTEXT_CAP_TOKENS, "proactive_prune_tokens": PROACTIVE_PRUNE_TOKENS,
+                        "proactive_prune_min_result_chars": PROACTIVE_PRUNE_MIN_CHARS, "protect_last_n": PROTECT_LAST_N}
+
+
+def _compression_changes(section: dict) -> dict:
+    """The compression values to (re)write: missing ones and ones the hub or Hermes wrote before."""
+    return {key: value for key, value in COMPRESSION_DEFAULTS.items()
+            if not section.get(key) or section.get(key) in OLD_COMPRESSION[key]}
 CODEX_SUMMARY_PROVIDER = "openai-codex"
 CODEX_SUMMARY_MODEL = "gpt-6-luna"
 
@@ -383,18 +399,8 @@ def cap_context(profile: str) -> bool:
     def change(cfg: dict) -> None:
         section = cfg.get("compression")
         section = dict(section) if isinstance(section, dict) else {}
-        comp_changed = False
-        if not section.get("threshold_tokens") or section.get("threshold_tokens") in OLD_CAPS:
-            section["threshold_tokens"] = CONTEXT_CAP_TOKENS
-            comp_changed = True
-        if not section.get("proactive_prune_tokens"):
-            section["proactive_prune_tokens"] = PROACTIVE_PRUNE_TOKENS
-            comp_changed = True
-        if not section.get("proactive_prune_min_result_chars"):
-            section["proactive_prune_min_result_chars"] = PROACTIVE_PRUNE_MIN_CHARS
-            comp_changed = True
-        if comp_changed:
-            cfg["compression"] = section
+        if updates := _compression_changes(section):
+            cfg["compression"] = {**section, **updates}
             changed.append(True)
 
         aux = cfg.get("auxiliary")
@@ -418,13 +424,9 @@ def cap_context(profile: str) -> bool:
     def needed() -> bool:
         raw = _raw_config()
         comp = raw.get("compression") or {}
-        cap = comp.get("threshold_tokens")
-        prune = comp.get("proactive_prune_tokens")
-        min_chars = comp.get("proactive_prune_min_result_chars")
         effort = (((raw.get("auxiliary") or {}).get("compression") or {}).get("reasoning_effort") or "")
         return (
-            not cap or cap in OLD_CAPS
-            or not prune or not min_chars
+            bool(_compression_changes(comp if isinstance(comp, dict) else {}))
             or not str(effort).strip()
             or bool(_summary_route(raw, use_codex))
         )

@@ -308,3 +308,19 @@ Fixes, in order: (1) notes: when a page read comes back without the needed fact 
 it in the browser before giving up; (2) keep Bot Chat short (fix 2 above): it is 6 to 7 times the tokens
 per call and the source of cache breaks; (3) for live flight status, point the bot at a flight-data source
 that allows readers (FlightAware or the airline) instead of cph.dk.
+
+## Closing the gap (KHA-95, 11 Dec 2026)
+
+1. **Browser when a read misses the fact:** operating notes v70. After a web_extract without the hours,
+   times, prices or table the question needs, the bot opens that page in the browser before giving up.
+   Retest on Charles got Tivoli right (from search results that time, so the browser step itself is untested).
+2. **Shorter Bot Chat, same chat in the app** (khalil picked trimming over an automatic fresh chat):
+   `abilities.cap_context` now sets `compression.proactive_prune_tokens: 32000`,
+   `proactive_prune_min_result_chars: 1500` and `protect_last_n: 8` on every bot (old hub values and Hermes'
+   defaults are moved, hand-set values kept). Hermes' deterministic prune shortens old tool results (the full
+   originals go to `cache/pruned/`), no LLM call, no new session. **Gotcha:** each Bot Chat stores
+   `_proactive_prune_rearm_tokens` in its `sessions.model_config` (state.db); the old 64K rule had left it at
+   110,000 to 114,000, so the new trigger wouldn't fire. Reset once to 0 with the gateway stopped (Charles and
+   Connor; the main bot's was already 0). Result on Charles: 96,000 tokens per step before, 47,000 after,
+   98% cached again from the next step. The turn where it first trims pays one uncached call (39 s here).
+   Charles's Bot Chat was 225,000 characters of tool output against 24,000 of real conversation.
