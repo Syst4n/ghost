@@ -138,7 +138,7 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   loads the updater plugin. The 0.3.7 `plugins.updater` block is back on `macbook`; with it the app opens and shows
   the bots. Syst4n should check the released 0.3.8 builds, which likely crash the same way. The Hermes 1.0 test
   copy (port 7431) was not touched.
-- **Workflow board polish (KHA-84, 10 Dec 2026, branch `macbook`, committed locally, not pushed).** khalil's asks
+- **Workflow board polish (KHA-84, 10 to 11 Dec 2026, branch `macbook`, pushed, in PR Syst4n/ghost#9).** khalil's asks
   from OpenBot's board (looked at, not copied). **Right-click** a step: Run step, Run from this step, Copy (⌘C),
   Duplicate (⌘D), Bring to front, Send to back, Lock/Unlock (⇧⌘L), Delete (⌫); the board: Add step, Add a note,
   Paste (⌘V), Select all (⌘A), Fit, Tidy; a line: Delete line. Menu items can show shortcut chips (`MenuItem.keys`).
@@ -149,8 +149,10 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   sharp): bots with their avatars, models with provider marks, shape boxes, trigger as By hand / Schedule. Agent and
   Review steps show the bot's face in their header. **Per-step model** on Agent, Review and LLM steps
   (`fields.provider`/`fields.model`, "Bot's own model" = empty): the hub moves the bot's chat onto that model for the
-  step and back to the bot's own model right after (`workflows.ask_bot(model=…)`, `set_bot_model(save=False)`, one
+  step and back to the model its chat was on just before (an auto-mode bot may sit on its deep model; falls back to its own model) (`workflows.ask_bot(model=…)`, `set_bot_model(save=False)`, one
   at a time per bot); its setting never changes. LLM steps pass the model to Hermes' `call_llm` (`aux_worker.py`).
+  Real run 11 Dec: the default bot answered on gpt-6.1-terra in a step while set to gpt-6-luna, and its setting and
+  chat were back on gpt-6-luna afterwards. The Add step menu shows each step's icon.
   **Run from this step**: `/api/workflows/run {id, from}`; the step and everything after it run, earlier steps keep
   the last run's answers, steps off that path are skipped (`Runner.run(start=…)`). **Logos**: 40 marks from
   `@lobehub/icons-static-svg` 1.107.0 (MIT) in `lib/providerLogoData.ts` (generated, unchanged SVGs; trademarks belong
