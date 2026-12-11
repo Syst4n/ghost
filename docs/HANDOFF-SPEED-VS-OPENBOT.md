@@ -254,3 +254,28 @@ need a closer look at how Hermes opens browsers, about 1 to 2 days more.
   backup a keyed Exa search instead of the anonymous one, which is the best quality step. Brave no
   longer has a free plan (it needs a card for its monthly credit), so it isn't worth adding. Hermes
   can't chain several keyed engines in a custom order beyond this ring.
+
+## Page reading through the local Firecrawl (KHA-94, 11 Dec 2026, done)
+
+* **Service:** `firecrawl-local` 0.1.1 (the copy Connor installed on 8 Dec) now runs as the launch agent
+  `bot.groove.firecrawl`: `serve` on `127.0.0.1:3002`, Chrome for JavaScript pages, private and home-network
+  addresses refused. Binary and log in `~/Library/Application Support/GrooveBot/firecrawl/` and `firecrawl.log`.
+  Install or reinstall with `scripts/mac/install-firecrawl-agent.sh` (`--remove` to take it off).
+* **Hub:** `abilities.ensure_web_search` (hub start and every new bot) sets `web.extract_backend: firecrawl`,
+  `web.extract_char_limit: 8000` and `FIRECRAWL_API_URL=http://127.0.0.1:3002` in the bot's `.env`, then
+  `reload.env`. Search stays Tavily. The old hub default reader (`tavily`) is moved; any other reader Owner
+  picked is kept. A bot can still ask for more of a long page with `char_limit` (the full page is saved to disk).
+* **Gotcha:** the bots run in Hermes' own dependency environment (`~/GhostHermes/installs/.../venv`), not
+  `hermes-agent/venv` (the hub's). Firecrawl's and Exa's Python add-ons were missing there, so reads silently
+  fell back to the free cloud ring. Fixed with `HERMES_HOME=~/GhostHermes ~/GhostHermes/bin/hermes pm install
+  --extra firecrawl --extra exa`, then stopping the gateway so the hub started a fresh one. Check `agent.log`
+  for `Web extract via firecrawl` with no `failed all ... URL(s)` warning after it.
+* **Tested** on all three bots with real questions: Tavily search, local Firecrawl reads in 0.9 to 1.8 s, no
+  fallback. Exa search with the saved key works on all three profiles (tool test); it is used as the first
+  backup when Tavily fails (Hermes' rescue ring), so it doesn't show in a normal turn.
+* **Size:** one Wikipedia page was 23,900 characters from Tavily's reader (about 6,000 tokens, which Hermes cut
+  to 15,000 characters, about 3,700 tokens) and is now capped at 8,000 characters (about 2,000 tokens): roughly
+  45% fewer tokens per page read. Tavily's cloud reader was faster on that page (0.3 s against 1.5 to 2 s), but
+  the local one is free and handles JavaScript pages with Chrome.
+* If firecrawl-local is down, page reads fail (no automatic fallback while `FIRECRAWL_API_URL` is set);
+  `launchctl kickstart -k gui/$(id -u)/bot.groove.firecrawl` restarts it.

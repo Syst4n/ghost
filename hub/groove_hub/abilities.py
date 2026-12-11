@@ -137,21 +137,52 @@ def _edit_config(profile: str, change) -> None:
 WEB_BACKEND = "tavily"
 WEB_UNSET = ("", "openai-native")
 
+# Page reading (KHA-94, 11 Dec 2026): web_extract goes to the local Firecrawl that scripts/mac/install-firecrawl-agent.sh
+# keeps running (free, no account, Chrome for JavaScript pages, home network refused). "tavily" was the hub's own
+# KHA-92 default for reading, so it is moved too; any other reader Owner picked is kept. Each page sent to the model is
+# capped at EXTRACT_CHAR_LIMIT characters (about 2,000 tokens; Hermes' default is 15,000): the full page is saved to
+# disk and the bot can ask for more with char_limit when it needs it.
+EXTRACT_BACKEND = "firecrawl"
+EXTRACT_REPLACEABLE = WEB_UNSET + (WEB_BACKEND,)
+EXTRACT_CHAR_LIMIT = 8000
+FIRECRAWL_URL = os.environ.get("GROOVE_FIRECRAWL_URL", "http://127.0.0.1:3002")
+
+
+def _web_changes(web: dict) -> dict:
+    """The web settings a bot is missing (empty when it already has them all)."""
+    changes: dict = {}
+    if str(web.get("search_backend") or "") in WEB_UNSET:
+        changes["search_backend"] = WEB_BACKEND
+    if str(web.get("extract_backend") or "") in EXTRACT_REPLACEABLE:
+        changes["extract_backend"] = EXTRACT_BACKEND
+    if not web.get("extract_char_limit"):
+        changes["extract_char_limit"] = EXTRACT_CHAR_LIMIT
+    return changes
+
+
+def _ensure_firecrawl_url(profile: str) -> bool:
+    """Tell the bot's Hermes where the local Firecrawl is (FIRECRAWL_API_URL in its .env). True when written."""
+    from .hermes import _ENV_LOCK, _write_env_line
+    env = profile_home(profile) / ".env"
+    with _ENV_LOCK:
+        text = env.read_text(encoding="utf-8", errors="replace") if env.is_file() else ""
+        if f"FIRECRAWL_API_URL={FIRECRAWL_URL}" in text.splitlines():
+            return False
+        _write_env_line(env, "FIRECRAWL_API_URL", FIRECRAWL_URL)
+    return True
+
 
 def ensure_web_search(profile: str) -> bool:
-    """Point the bot's web search and page reading at a backend that works. True when the config was changed."""
+    """Give the bot a web search and page reader that work. True when its config or .env was changed."""
     web = _in_home(profile, _raw_config).get("web") or {}
-    if all(str(web.get(key) or "") not in WEB_UNSET for key in ("search_backend", "extract_backend")):
-        return False
-
-    def change(cfg: dict) -> None:
-        section = dict(cfg.get("web") or {})
-        for key in ("search_backend", "extract_backend"):
-            if str(section.get(key) or "") in WEB_UNSET:
-                section[key] = WEB_BACKEND
-        cfg["web"] = section
-    _edit_config(profile, change)
-    return True
+    changes = _web_changes(web)
+    if changes:
+        def change(cfg: dict) -> None:
+            cfg["web"] = {**(cfg.get("web") or {}), **_web_changes(cfg.get("web") or {})}
+        _edit_config(profile, change)
+    reads_firecrawl = (changes.get("extract_backend") or web.get("extract_backend")) == EXTRACT_BACKEND
+    wrote_url = reads_firecrawl and _ensure_firecrawl_url(profile)
+    return bool(changes) or wrote_url
 
 
 # Settings that belong to one model, not to the bot. Hermes keeps them in the `model:` block when the model changes,
