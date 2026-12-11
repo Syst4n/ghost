@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, context_refresh, history_pages, send_ready
+from . import agent_bridge, approvals, chat_search, context_refresh, history_pages, send_ready
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -2750,6 +2750,22 @@ async def reactions_view(request: Request) -> Response:
     profile = request.query_params.get("profile") or "default"
     return JSONResponse({"reactions": store.reactions(profile), "deleted": store.deleted(profile),
                          "deletedAt": store.deleted_at(profile)})
+
+
+@guard
+async def search_messages_view(request: Request) -> Response:
+    """KHA-102: every bot's Bot Chat and threads, searched in Hermes' own index. ?q=words[&profile=one bot]."""
+    query = chat_search.clean_query(request.query_params.get("q") or "")
+    only = request.query_params.get("profile") or ""
+    if len(query) < 2:
+        return JSONResponse({"hits": []})
+    if only and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", only):
+        return JSONResponse({"error": "Unknown bot."}, status_code=400)
+    rows = await send_ready.ROSTER.for_send(_send_roster_fetch, link("default").ready.is_set())
+    names = [only] if only else ([str(r["name"]) for r in rows if r.get("name")] or ["default"])
+    groups = await asyncio.gather(*(asyncio.to_thread(chat_search.search_bot, name, profile_home(name), query, THREADS.of(name))
+                                    for name in names if profile_home(name).is_dir()))
+    return JSONResponse({"hits": chat_search.merge(groups)})
 
 
 @guard
@@ -6466,6 +6482,7 @@ def create_app() -> Starlette:
             Route("/api/workflows/answer", workflows_answer, methods=["POST"]),
             Route("/api/workflows/stop", workflows_stop, methods=["POST"]),
 Route("/api/interim", interim_view),
+            Route("/api/search/messages", search_messages_view),
                         Route("/api/reactions", reactions_view),
             Route("/api/chat/reads", chat_reads, methods=["GET", "POST"]),
             Route("/api/reactions/toggle", reactions_toggle, methods=["POST"]),

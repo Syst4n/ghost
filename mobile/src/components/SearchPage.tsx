@@ -14,6 +14,7 @@ import type { Bot, LibraryItem, Routine } from '@shared/types'
 import { hub } from '../lib/hub'
 import { Chips } from './Chips'
 import { loadOlderHistory, useGroove } from '../lib/store'
+import { threadKey } from '../lib/threads'
 import { haptic } from '../lib/haptics'
 import { Avatar } from './Avatar'
 import { Glass } from './Glass'
@@ -71,13 +72,38 @@ function useRemote(filter: Filter) {
 
 const sizeLabel = (n?: number) => !n ? '' : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
 
-type Hit = { kind: 'bot'; bot: Bot } | { kind: 'message'; bot: Bot; id: string; text: string; mine: boolean }
+type Hit = { kind: 'bot'; bot: Bot } | { kind: 'message'; bot: Bot; id: string; text: string; mine: boolean; key: string; thread?: string }
+
+/** One message the hub found (KHA-102): every bot's Bot Chat and threads, searched in Hermes' own index. */
+type HubHit = { profile: string; sessionId: string; role: 'user' | 'assistant'; ts: number; snippet: string; threadId?: string; threadTitle?: string }
+
+const HUB_SEARCH_DEBOUNCE_MS = 200
+
+/** The hub's message hits for `query`, or `failed` when the hub can't search (then the loaded messages are searched). */
+function useHubSearch(query: string, enabled: boolean): { hits: HubHit[] | null; failed: boolean } {
+  const [hits, setHits] = useState<HubHit[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const q = query.trim()
+    if (!enabled || q.length < 2) { setHits(null); return }
+    let gone = false
+    const timer = setTimeout(() => {
+      hub.rest<{ hits: HubHit[] }>(`/api/search/messages?q=${encodeURIComponent(q)}`)
+        .then((d) => { if (!gone) { setHits(d.hits ?? []); setFailed(false) } })
+        .catch(() => { if (!gone) { setHits(null); setFailed(true) } })
+    }, HUB_SEARCH_DEBOUNCE_MS)
+    return () => { gone = true; clearTimeout(timer) }
+  }, [query, enabled])
+  return { hits, failed }
+}
 
 function useSearch(query: string, filter: Filter): Hit[] {
   const bots = useGroove((s) => s.bots)
   const chats = useGroove((s) => s.chats)
-  // Chats load in pages: a message search brings in the rest of each loaded chat once, so older messages match too.
-  const searching = query.trim().length >= 2 && filter !== 'bots' && filter !== 'files' && filter !== 'routines'
+  const wantsMessages = filter !== 'bots' && filter !== 'files' && filter !== 'routines'
+  const fromHub = useHubSearch(query, wantsMessages)
+  // Without the hub's search: a message search brings in the rest of each loaded chat once, so older messages match.
+  const searching = query.trim().length >= 2 && wantsMessages && fromHub.failed
   useEffect(() => {
     if (searching) for (const b of bots) if (!b.hidden) void loadOlderHistory(b.profile, true)
   }, [searching, bots])
@@ -89,19 +115,26 @@ function useSearch(query: string, filter: Filter): Hit[] {
     if (filter !== 'messages') {
       for (const bot of visible) if (!q || `${bot.name} ${bot.role}`.toLowerCase().includes(q)) out.push({ kind: 'bot', bot })
     }
-    if (filter !== 'bots' && q) {
+    if (filter !== 'bots' && q && fromHub.hits) {
+      for (const hit of fromHub.hits) {
+        const bot = visible.find((b) => b.profile === hit.profile)
+        if (!bot) continue
+        out.push({ kind: 'message', bot, id: `${hit.sessionId}:${hit.ts}`, text: hit.snippet, mine: hit.role === 'user',
+          key: hit.threadId ? threadKey(hit.profile, hit.threadId) : hit.profile, thread: hit.threadId ? hit.threadTitle || 'Thread' : undefined })
+      }
+    } else if (filter !== 'bots' && q && fromHub.failed) {
       for (const bot of visible) {
         const items = chats[bot.profile]?.items ?? []
         for (let i = items.length - 1; i >= 0 && out.length < 60; i--) {
           const it = items[i]!
           if ((it.kind === 'user' || it.kind === 'assistant' || it.kind === 'incoming') && it.text.toLowerCase().includes(q)) {
-            out.push({ kind: 'message', bot, id: it.id, text: plain(it.text), mine: it.kind === 'user' })
+            out.push({ kind: 'message', bot, id: it.id, text: plain(it.text), mine: it.kind === 'user', key: bot.profile })
           }
         }
       }
     }
     return out
-  }, [bots, chats, query, filter])
+  }, [bots, chats, query, filter, fromHub.hits, fromHub.failed])
 }
 
 /** A message snippet that starts near the match, so the matched words are visible on one line. */
@@ -167,10 +200,10 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
             <Text style={s.hitKind}>Bot</Text>
           </PressScale>
         ) : (
-          <PressScale key={`m${h.id}`} onPress={() => open(h.bot.profile, query.trim())} style={s.hit}>
+          <PressScale key={`m${h.id}`} onPress={() => open(h.key, query.trim())} style={s.hit}>
             <Avatar bot={h.bot} size={40} />
             <View style={{ flex: 1 }}>
-              <Text style={s.hitName} numberOfLines={1}>{h.mine ? `You to ${h.bot.name}` : h.bot.name}</Text>
+              <Text style={s.hitName} numberOfLines={1}>{(h.mine ? `You to ${h.bot.name}` : h.bot.name) + (h.thread ? ` · ${h.thread}` : '')}</Text>
               <Marked text={around(h.text, query)} query={query} style={s.hitText} mark={s.hitMark} />
             </View>
           </PressScale>
