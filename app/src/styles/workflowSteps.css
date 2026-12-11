@@ -103,4 +103,9 @@ textarea.wfp-input { resize: vertical; min-height: 56px; line-height: 1.45; }
 .wfp-tools-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line-strong); }
 .wfp-page .wfp-steptools [data-tip]:hover::after { top: auto; bottom: calc(100% + 10px); }
 
+/* The Add step menu: each step with its coloured icon tile. */
+.wfp-add-item { grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 10px; }
+.wfp-add-item > span { display: grid; gap: 2px; min-width: 0; }
+.wfp-add-icon { width: 30px; height: 30px; border-radius: 9px; }
+
 @media (prefers-reduced-motion: reduce) { .wfp-pick-menu, .wfp-steptools { animation: none; } }

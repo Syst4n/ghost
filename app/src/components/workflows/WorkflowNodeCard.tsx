@@ -219,7 +219,7 @@ function subtitle(node: WfNode, bots: BoardBot[]): string {
   if (node.kind === 'approval') return f.by ? `${bots.find((b) => b.profile === f.by)?.name ?? f.by} decides` : 'You decide'
   if (node.kind === 'trigger') return triggerWords(f)
   if (node.kind === 'output') return f.target === 'file' ? 'Saves a file' : 'Sends a notification'
-  if (node.kind === 'image' || node.kind === 'video') return f.model || f.provider || 'Pick a model'
+  if (node.kind === 'image' || node.kind === 'video') return f.model || f.provider || 'Default model'
   return kindInfo(node.kind).group === 'Board' ? '' : kindInfo(node.kind).hint.split(/[;,]/)[0]!
 }
 

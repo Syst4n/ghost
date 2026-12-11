@@ -382,7 +382,7 @@ async def ask_bot(profile: str, task: str, lead: str = "default", model: dict | 
     from . import app as hub_app
     lock = _MODEL_LOCKS.setdefault(profile, asyncio.Lock())
     async with lock:
-        own = await _own_model(profile)
+        own = await _chat_now(profile) or await _own_model(profile)
         await hub_app.set_bot_model(profile, model["provider"], model["model"], save=False)
         try:
             return await _ask_bot(profile, task, lead)
@@ -392,6 +392,20 @@ async def ask_bot(profile: str, task: str, lead: str = "default", model: dict | 
                     await hub_app.set_bot_model(profile, own["provider"], own["model"], save=False)
                 except Exception as exc:  # noqa: BLE001 - the bot's next chat message puts its own model back anyway
                     log.warning("workflow step: %s stays on %s until its next message (%s)", profile, model["model"], exc)
+
+
+async def _chat_now(profile: str) -> dict | None:
+    """The model the bot's chat is on right now (an auto-mode bot may be on its deep model after a hard question):
+    what a step's own model hands back to."""
+    from . import app as hub_app
+    with contextlib.suppress(Exception):
+        bot = hub_app.link(profile)
+        rows = (await bot.call("session.list", {"title": hub_app.BOT_CHAT_TITLE, "include_hidden": True})).get("sessions") or []
+        if rows:
+            info = (await bot.call("session.resume", {"session_id": rows[0]["id"]}, timeout=60)).get("info") or {}
+            if info.get("provider") and info.get("model"):
+                return {"provider": "llamacpp" if info["provider"] == "custom" else info["provider"], "model": info["model"]}
+    return None
 
 
 async def _own_model(profile: str) -> dict | None:
