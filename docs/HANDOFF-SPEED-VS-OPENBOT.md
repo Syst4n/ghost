@@ -239,3 +239,18 @@ Plan:
 
 Size: steps 1 and 2 build on take-over, about 2 to 3 days with tests on Mac and iPhone. Steps 3 and 4
 need a closer look at how Hermes opens browsers, about 1 to 2 days more.
+
+## Part 6: saved browser for every bot, and search backups (11 Dec 2026)
+
+* **Browser (KHA-93):** every bot now defaults to the saved Ghost Bot Chrome profile
+  (`~/.groovebot/browser/shared`, real Google Chrome), shared by all bots so a sign-in carries over.
+  The main bot was on a throwaway profile; it was moved live. The hub moves any other bot still on a
+  throwaway profile once at start-up, and new bots start on the saved profile. Owner's own Chrome
+  profile stays an opt-in per bot (riskier: a bad page could steer a bot while it's signed in).
+* **Watch view:** delayed by khalil; written down in KHA-91 with the plan in Part 5.
+* **Search backups:** the Tavily key is saved in each bot's `.env` (never in git). When Tavily fails or
+  runs out, Hermes retries that call through its free ring: Exa, Parallel, Firecrawl, Keenable, in
+  rotation. Adding a free **Exa** key (`EXA_API_KEY`; free monthly credits, no card) makes the first
+  backup a keyed Exa search instead of the anonymous one, which is the best quality step. Brave no
+  longer has a free plan (it needs a card for its monthly credit), so it isn't worth adding. Hermes
+  can't chain several keyed engines in a custom order beyond this ring.
