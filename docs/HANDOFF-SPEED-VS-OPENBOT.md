@@ -279,3 +279,32 @@ need a closer look at how Hermes opens browsers, about 1 to 2 days more.
   the local one is free and handles JavaScript pages with Chrome.
 * If firecrawl-local is down, page reads fail (no automatic fallback while `FIRECRAWL_API_URL` is set);
   `launchctl kickstart -k gui/$(id -u)/bot.groove.firecrawl` restarts it.
+
+## Rematch after KHA-92/94 (11 Dec 2026, 12:19 local)
+
+Same three questions, same model (gpt-6-luna) on both. Ghost Bot: Charles, in his long-running Bot Chat
+(103 messages of history). OpenBot: its own Hermes install (`~/.hermes`, the engine the app runs; Google
+grounded search, fresh chat per question), run with `hermes chat -Q` because the app window was on a
+full-screen Space that couldn't be driven. OpenBot's times include ~3 s of CLI start-up.
+
+| Question | Ghost Bot | OpenBot |
+|---|---|---|
+| Lithuania's euro date (simple) | 9 s, 2 calls, 2 searches. Correct (1 Jan 2015, litas, ECB link). | 11 s, 2 calls, 1 search. Same answer and link. |
+| Delayed CPH departures now | 21 s, 3 calls, 2 searches + 1 read. Couldn't confirm; linked cph.dk. | 19 s, 5 calls, 2 searches + browser. Couldn't confirm; linked cph.dk. |
+| Tivoli hours today | 29 s, 6 calls, 3 searches + 1 read. Couldn't find the hours. | 19 s, 5 calls, 1 search + browser. **11:00 to 23:00, correct** (checked on tivoli.dk). |
+
+Tokens sent: Ghost Bot 65,000 to 77,000 per call (the whole Bot Chat), 775,000 in all; OpenBot 8,000 to
+11,500 per call, 123,000 in all. Ghost Bot's are 94 to 99% cached, so the fresh (full-price) part was
+~66,000 against OpenBot's ~53,000, except where the cache broke (one call 32% cached, 45,000 fresh). After
+the three answers Charles also ran a ~80,000-token background review turn.
+
+Why Ghost Bot lost Tivoli: the hours load with JavaScript. firecrawl-local's `auto` mode fetched the page
+without Chrome (0.9 s) and got no hours; with Chrome (`FIRECRAWL_LOCAL_BROWSER=always`, 5.3 s) the hours are
+there. OpenBot opened the page in its browser. Charles had a browser too, but the v69 notes say "browser only
+for clicking, sign-ins and forms", so he stopped. cph.dk refuses every automated reader ("Access Denied"),
+so neither app could answer the flight question from the official board.
+
+Fixes, in order: (1) notes: when a page read comes back without the needed fact (hours, prices, times), open
+it in the browser before giving up; (2) keep Bot Chat short (fix 2 above): it is 6 to 7 times the tokens
+per call and the source of cache breaks; (3) for live flight status, point the bot at a flight-data source
+that allows readers (FlightAware or the airline) instead of cph.dk.
