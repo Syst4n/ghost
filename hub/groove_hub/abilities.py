@@ -767,12 +767,30 @@ def turn_notes(profile: str, text: str, bots: list[dict], skills: list[dict], co
         notes.append(BROWSER_NOTE)
     if SHARE.search(text):
         notes.append(SHARE_NOTE)
+    if LIVE_NUMBER.search(text):
+        notes.append(LIVE_NOTE)
     if len(text.split()) >= ASK_MIN_WORDS:
         notes.append(ASK_NOTE)
         notes.append(ANSWER_NOTE)
     if conf.get("setup") == "read-only" and (MEMORY_REQUEST.match(text.strip()) or EDIT_BOT.search(text)):
         notes.append(READONLY_NOTE)
     return notes, files
+
+
+# KHA-97 (11 Dec 2026): bots quoted exchange rates and prices from search snippets, which can be days old (the ECB rate
+# in the benchmark was from 8 Dec on 11 Dec). A question about a number that changes gets a note to read it at the source.
+LIVE_NUMBER = re.compile(
+    r"\b(exchange rates?|fx rates?|rates? today|conversion rate|[A-Z]{3}\s*(?:to|/|vs\.?)\s*[A-Z]{3}|ecb|central bank|"
+    r"interest rates?|inflation|stock price|share price|market cap|bitcoin|btc|ethereum|crypto|"
+    r"price of|prices? (?:today|now)|how much (?:is|does|are) .{0,30}(?:cost|now|today)|fuel price|gas price|petrol|electricity price|spot price|"
+    r"score|scores|live result|standings|odds|weather|forecast|flight status|delayed|departures|arrivals)\b",
+    re.I)
+LIVE_NOTE = ("[Groove live numbers: this asks for a number that changes (a rate, price, score, forecast or status). Search "
+             "snippets can be days old, so open the official source and read the number there: the central bank's own page or "
+             "feed for exchange rates (ECB: https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml), the exchange or the "
+             "company for share prices, the league or broadcaster's live page for scores, the national weather service for "
+             "forecasts, the airline or a flight tracker for flights. Give the number with the date and time the source shows, "
+             "and link it. If the source can't be read, say which one you used instead and how old its number is.]")
 
 
 READONLY_NOTE = ("[Groove read-only: You can read the knowledge pages, facts and your memory, but you can't save, edit or "
