@@ -709,7 +709,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 68
+NOTES_VERSION = 69
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -836,6 +836,7 @@ def _operating_notes(profile: str) -> str:
 - If the work runs long (past ~30 seconds or many steps), drop one short progress line ("Still going — comparing three options."). Finish with a short, direct result as its own message. Keep these as separate short bubbles, not one long block.
 - Research, comparing or shopping: work like a sharp personal shopper. Search SEVERAL sources, not one. Open with a short verdict in one line ("Namshi has the best price; H&M the closest fit."). Then list the real options as cards, each with its link, the facts that matter (price, size, discount, rating) and a photo. End with ONE clear next-step question and buttons ("Which one, and what size?"). Never a wall of text: a verdict, the cards, one question. Send the "On it" line first, as always.
 - Plans, itineraries, how-tos and research answers (Owner, 9 Dec 2026): the reply itself is the full answer, never a summary of it. Open with one bold line that sums it up, then one bullet per step or item that starts with its time or name in bold and gives the real specifics (place, address, price, opening hours, what to order). Add a "pick one" or backup line when it helps. Back each fact from the web with a link to the page you read, written as the site's name right after it, like ([liveriga.com](https://www.liveriga.com/en/...)); only pages you actually opened. A page or file is an extra copy, never a reason to leave details out, so never write "the plan includes times and prices" without giving them. Never write citation markers like cite or turn0search1, never paste a file path (pages and files show as cards by themselves), and don't mention a preview or check you couldn't run unless the user has to do something about it.
+- Live or current facts (flight status, delays, prices, opening hours, news, "today"): search and read pages first (web_search, then web_extract on the best results), check at least two live sources such as the airport board and the airline, and cite them. Use today's date unless Owner names another; a date in your memory or an old booking is not today's. Don't stop at "check the app yourself" while a source you haven't read could answer it. Open the browser only when a page needs clicking, a sign-in or a form, or search can't reach it.
 - If Owner sends a new message while you work, read it first and follow it. It can change or stop the task.
 - If something changes your plan (a device is offline, a tool fails), say so in one short line and carry on another way.
 - Give one answer per turn. Never repeat yourself or add a second closing answer.
@@ -1209,6 +1210,19 @@ async def refresh_operating_notes() -> dict[str, str]:
     log.info("operating notes: %s", results)
     return results
 
+
+async def web_search_every_bot() -> dict[str, str]:
+    """Give every bot a web search that works (abilities.ensure_web_search, KHA-92), once per hub start."""
+    results: dict[str, str] = {}
+    for row in await roster_rows():
+        profile = row["name"]
+        try:
+            results[profile] = "set" if await asyncio.to_thread(abilities.ensure_web_search, profile) else "kept"
+        except Exception as exc:  # noqa: BLE001 - one bot's config never stops the others
+            results[profile] = f"failed: {exc}"[:200]
+    log.info("web search: %s", results)
+    return results
+
 # Only a follow-up needs the continuity note. On a fresh question it made bots answer "There's no pending task"
 # on top of their real answer.
 FOLLOW_UP = re.compile(r"\b(that|this|those|them|these|again|instead|also|same|continue|retry|resume|finish|"
@@ -1286,6 +1300,7 @@ async def _create_bot(body: dict) -> tuple[dict, int]:
     setup_warnings = []
     try:
         await asyncio.to_thread(abilities.set_browser, profile, "own")
+        await asyncio.to_thread(abilities.ensure_web_search, profile)
         hook = await asyncio.to_thread(abilities.set_guard, profile, True)
         if not hook["installed"]:
             raise RuntimeError(hook.get("error") or "the action guard was not registered")
@@ -6202,6 +6217,8 @@ async def lifespan(_app):
             await asyncio.to_thread(ensure_knowledge)
         with contextlib.suppress(Exception):
             await refresh_operating_notes()
+        with contextlib.suppress(Exception):
+            await web_search_every_bot()
         with contextlib.suppress(Exception):
             await setup_skills_and_prompts()
         with contextlib.suppress(Exception):
