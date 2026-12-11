@@ -324,3 +324,39 @@ that allows readers (FlightAware or the airline) instead of cph.dk.
    Connor; the main bot's was already 0). Result on Charles: 96,000 tokens per step before, 47,000 after,
    98% cached again from the next step. The turn where it first trims pays one uncached call (39 s here).
    Charles's Bot Chat was 225,000 characters of tool output against 24,000 of real conversation.
+
+## Head-to-head, 11 Dec 2026 14:15 (after KHA-92 to KHA-95)
+
+Read-only test, no code or settings changed, hub not restarted. Same model on both: gpt-6-luna (openai-codex).
+Ghost Bot: Charles, his Bot Chat (170 messages of history), sent through the hub's `/api/chat/send` with
+`tier: fast` exactly as the app does, timed from send to `message.complete`. OpenBot: its Hermes engine
+(`~/.hermes`, `hermes chat -Q`, a fresh chat per question); times include ~3 s of CLI start-up. The OpenBot app
+window itself was not driven. Questions asked one after the other, Ghost Bot first.
+
+| Question | Ghost Bot | OpenBot | Right answer |
+|---|---|---|---|
+| Copenhagen weather tomorrow | 19.9 s. 0.5/−2 °C, 10 %, and 1/−5 °C, 0 %: two sites, says they differ | 10.6 s. 0.6/−1.3 °C, 15 %, one site | Neither used DMI/yr; tie |
+| ECB DKK and USD rates today | 30.1 s. 7.4739 (8 Dec), 1.0880 (9 Dec): dated correctly, 2 days old | 27.0 s. Same numbers, DKK labelled with the wrong date | 10 Dec: 7.4740 and 1.0855 (11 Dec not out yet). Ghost Bot slightly better |
+| 2026 F1 champion, 2nd, 3rd, last race | 14.4 s. Antonelli, Verstappen, Russell; Verstappen won Abu Dhabi; F1 + BBC | 19.9 s. Same, F1 + Crash.net | Same answer from both |
+| Tivoli hours today | 19.1 s. 11:00 to 23:00, tivoli.dk (opened the page in the browser) | 15.4 s. 11:00 to 23:00, tivoli.dk (from search) | 11:00 to 23:00. Both right; last time Ghost Bot missed it |
+| Louisiana and National Museum hours | 16.4 s. 11 to 22 and 10 to 17, official links | 12.4 s. Same | Louisiana Friday 11 to 22 checked on louisiana.dk |
+| **Total** | **100 s, 5/5 answered, 0 errors** | **85 s, 5/5 answered, 0 errors** | |
+
+* **Tokens:** Ghost Bot 16 model calls, 1,085,000 tokens sent (42,000 per call at the start, 93,000 at the end),
+  54,000 of them uncached. OpenBot 13 calls, 154,000 sent (10,000 to 12,000 per call), 25,000 uncached. So 7x the
+  tokens and 2x the full-price part. Ghost Bot also ran two Hermes background reviews on the full chat (a memory
+  note and a skill edit): 7 calls, 513,000 tokens sent, 9,000 uncached. Logged as **KHA-96** (the trim re-arms at
+  ~83,000, so the chat saw-tooths between ~45k and ~90k).
+* **Browser windows:** none left on either side. Ghost Bot opened its saved-profile Chrome once (Tivoli,
+  `browser_exec`, 6 s) and it was gone by the next check; OpenBot opened none. KHA-95's "browser when the read
+  misses the fact" step worked.
+* **Search:** every Ghost Bot search went through Tavily and every page read through the local Firecrawl, with no
+  failures or fall-backs.
+* **Shared gap:** both used stale search snippets for the ECB rates instead of reading the feed: **KHA-97**.
+
+**Verdict:** as reliable and as correct (slightly better on sourcing), about 15 % slower in total (median answer
+19 s against 15 s), and still 7x the tokens per call because of the long Bot Chat. Fixing KHA-96 is what closes
+the speed and usage gap; the model and search are now the same.
+
+Scripts used (scratch, not kept): a hub sender (`/api/ws` session.resume + `/api/chat/send`), an OpenBot runner
+(`hermes chat -Q --query-file`), a token counter over the `API call #` lines in each `agent.log`.
