@@ -136,7 +136,10 @@ class GatewayLink:
                         if frame.get("method") == "event":
                             if params.get("type") in NOISY_EVENTS:
                                 continue
-                            await HUB.send({"type": "event", "profile": self.profile, "event": params})
+                            # The stored id too (KHA-90): apps find a thread by it even when the live id changed.
+                            live = str(params.get("session_id") or "")
+                            stored = {"stored": self.stored_id(live)} if live else {}
+                            await HUB.send({"type": "event", "profile": self.profile, "event": params, **stored})
                             for watcher in HUB.watchers:
                                 with contextlib.suppress(Exception):
                                     watcher(self.profile, params)

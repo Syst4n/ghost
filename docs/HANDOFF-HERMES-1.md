@@ -205,3 +205,14 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   iPhone IPA and web ZIP, all builds green, marked pre-release. Includes the updater-settings fix (KHA-83) and KHA-85 to
   KHA-89. Versions in the package files stay 0.3.8; only the tag and `.github/release-notes.md` carry the beta number.
   main and PR 9 were not touched and nothing was merged.
+- **Chats and threads in sync (KHA-90, 11 Dec 2026).** khalil: a bot's chat and its threads sometimes did not update at
+  all, sometimes late. Causes: (1) a reload asked while the same chat was loading joined that load, which could have read
+  Hermes before the answer was saved, so the answer stayed missing until the next event; (2) an event reached a thread
+  only if this device had already loaded it with the same live session id, so a thread still loading, or one whose live
+  id moved after a hub re-attach, got no reload after its answer; (3) PC only: a reconnect marked every chat not loaded
+  but never reloaded the thread on screen, focus refreshed only the bot's own chat, and a refresh skipped not-loaded
+  chats. Fix: the hub adds `stored` (the stored session id) to every event (`hermes.py`); `app/src/lib/chatSync.ts`
+  (shared with the phone) finds an event's chat by live or stored id through the threads list (`eventChatKey`) and runs
+  a reload asked mid-load once more after it (`singleLoads`); the PC reloads the thread on screen after a reconnect and
+  on focus. Tests: `app/tests/chatSync.test.mjs`. Probed on the live hub: a resumed thread keeps the same id, so (1) and
+  (3) are the everyday causes. Needs the Mac app rebuilt; the phone gets it from the hub's phone update.

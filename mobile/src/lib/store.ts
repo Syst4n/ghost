@@ -18,6 +18,7 @@ import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
 import { useApprovals } from './approvals'
 import { isThreadKey, isUnnamed, profileOf, threadOf, useThreads } from './threads'
+import { eventChatKey, singleLoads } from '@shared/lib/chatSync'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { buildSnapshot, createStartupCache, hydrateChats, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
 
@@ -429,14 +430,8 @@ function prefetchAvatars(bots: Bot[]): Promise<unknown> {
   return urls.length ? Image.prefetch(urls, 'memory-disk').catch(() => false) : Promise.resolve()
 }
 
-const chatLoads = new Map<string, Promise<void>>()
-function loadChat(profile: string, refresh = false): Promise<void> {
-  const active = chatLoads.get(profile)
-  if (active) return active
-  const loading = fetchChat(profile, refresh).finally(() => chatLoads.delete(profile))
-  chatLoads.set(profile, loading)
-  return loading
-}
+// A reload asked during a load runs again after it (lib/chatSync, KHA-90).
+const loadChat = singleLoads(fetchChat)
 
 async function fetchChat(key: string, refresh = false): Promise<void> {
   // `key` is the profile for the bot's chat, or a thread's key (lib/threads.ts); Hermes is asked by profile.
@@ -708,14 +703,15 @@ function handleMessage(msg: HubMessage) {
   if (msg.type !== 'event') return
   const ev = msg.event
   const profile = msg.profile
-  // An event from one of the bot's threads goes to that thread's chat (lib/threads.ts).
-  const threadChat = ev.session_id ? Object.keys(s.chats).find((k) => isThreadKey(k) && profileOf(k) === profile && s.chats[k]?.sessionId === ev.session_id) : undefined
-  if (threadChat) {
-    applyThreadEvent(threadChat, ev)
+  // An event from one of the bot's threads goes to that thread's chat, found by its live or stored id
+  // (lib/chatSync, KHA-90).
+  const target = eventChatKey(profile, { live: ev.session_id, stored: msg.stored }, s.chats, useThreads.getState().byProfile[profile])
+  if (target && isThreadKey(target)) {
+    applyThreadEvent(target, ev)
     return
   }
   const chat = s.chats[profile]
-  const mine = Boolean(chat?.sessionId && ev.session_id === chat.sessionId)
+  const mine = target === profile
   if (ev.type === 'message.complete' && ev.session_id) {
     scheduleRefresh(profile, 150)
     if (!mine) void s.loadRoster()
@@ -736,8 +732,9 @@ function handleMessage(msg: HubMessage) {
 /** A live event for a thread: applied to its chat; a thread's answer is not the bot's preview in the list (KHA-77). */
 function applyThreadEvent(key: string, ev: Extract<HubMessage, { type: 'event' }>['event']) {
   const chats = useGroove.getState().chats
-  useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
-  if (ev.type === 'message.complete') {
+  // A thread this phone has not opened only reloads after its answer (KHA-90).
+  if (chats[key]?.sessionId) useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
+  if (ev.type === 'message.complete' && chats[key]) {
     scheduleRefresh(key, 150)
     scheduleSend(key)
     checkSteers(key)
