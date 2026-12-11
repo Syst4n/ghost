@@ -310,15 +310,18 @@ def pin_shared_browser(profile: str) -> str | None:
 #   step against OpenBot's 8K-11K. Old tool output is now trimmed from 32K, any result over 1,500 characters (search
 #   results are 4-8K), and only the last 8 messages are kept whole. The full originals stay on disk (cache/pruned/).
 #   Values the hub or Hermes wrote before (OLD_*) are moved; hand-set values are kept.
+#   KHA-96 (11 Dec 2026): from 32K to 16K. Hermes waits for the chat to regrow by the trigger (or by what the last trim
+#   freed, if more) before it trims again, so 32K let a chat saw-tooth between ~45K and ~90K in a run of questions.
+#   With 16K it re-trims after about 16K of new tool output. Quiet chats also get a fresh context (context_refresh.py).
 #   3. When ChatGPT Codex is authenticated, auxiliary.compression routes to a dedicated accurate model (gpt-6-luna)
 #      instead of letting small cheap/local models summarize themselves. Explicit user choices are kept.
 CONTEXT_CAP_TOKENS = 160000
 OLD_CAPS = (64000, 128000)
-PROACTIVE_PRUNE_TOKENS = 32000
+PROACTIVE_PRUNE_TOKENS = 16000
 PROACTIVE_PRUNE_MIN_CHARS = 1500
 PROTECT_LAST_N = 8
 # Earlier hub values and Hermes' own defaults: replaced by the ones above.
-OLD_COMPRESSION = {"threshold_tokens": OLD_CAPS, "proactive_prune_tokens": (64000,),
+OLD_COMPRESSION = {"threshold_tokens": OLD_CAPS, "proactive_prune_tokens": (64000, 32000),
                    "proactive_prune_min_result_chars": (4000, 8000), "protect_last_n": (20,)}
 COMPRESSION_DEFAULTS = {"threshold_tokens": CONTEXT_CAP_TOKENS, "proactive_prune_tokens": PROACTIVE_PRUNE_TOKENS,
                         "proactive_prune_min_result_chars": PROACTIVE_PRUNE_MIN_CHARS, "protect_last_n": PROTECT_LAST_N}

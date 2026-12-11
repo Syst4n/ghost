@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, history_pages
+from . import agent_bridge, approvals, context_refresh, history_pages
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -2689,6 +2689,8 @@ async def chat_send(request: Request) -> Response:
             await HUB.send({"type": "threads"})
 
     async def submit() -> None:
+        if not in_thread(profile, session_id):  # KHA-96: never race a quiet-gap refresh of this Bot Chat
+            await context_refresh.REFRESHER.wait_ready(profile)
         try:
             await bot.call("prompt.submit", {"session_id": session_id, "input_id": input_id, "text": final,
                                              **({"attachments": images[:10]} if images else {})}, timeout=90)
@@ -6336,6 +6338,12 @@ async def lifespan(_app):
             await asyncio.sleep(600)
     _BACKGROUND.add(keeper_task := asyncio.get_running_loop().create_task(keeper_loop()))
     keeper_task.add_done_callback(_BACKGROUND.discard)
+    # KHA-96: a quiet Bot Chat gets a fresh working context (Hermes' own in-place compaction) before the next question.
+    context_refresh.REFRESHER.clear_runway = lambda p, sid: context_refresh.clear_prune_runway(
+        str(profile_home(p)), sid)
+    refresh = context_refresh.refresh_loop(_chat_touched, TURNING, lambda p: link(p).call, lambda: bool(LOCAL.busy))
+    _BACKGROUND.add(refresh_task := asyncio.get_running_loop().create_task(refresh))
+    refresh_task.add_done_callback(_BACKGROUND.discard)
     _BACKGROUND.add(phone_task := asyncio.get_running_loop().create_task(phone_update_later()))
     phone_task.add_done_callback(_BACKGROUND.discard)
 
