@@ -360,3 +360,54 @@ the speed and usage gap; the model and search are now the same.
 
 Scripts used (scratch, not kept): a hub sender (`/api/ws` session.resume + `/api/chat/send`), an OpenBot runner
 (`hermes chat -Q --query-file`), a token counter over the `API call #` lines in each `agent.log`.
+
+## Fresh context after a quiet gap, trim from 16K (KHA-96, 11 Dec 2026)
+
+Built (commit "perf: fresh working context for a quiet Bot Chat"):
+
+* **Quiet-gap refresh** (`hub/groove_hub/context_refresh.py`): when a bot's Bot Chat has had no finished turn for
+  15 minutes and its history is over ~12,000 tokens, the hub runs Hermes' own `/compress --keep 1` on it in the
+  background (`session.mutate` operation `compress`). Hermes summarizes the older turns and keeps the last exchange
+  word for word, in place: same session id and "Bot Chat" title, and the app still shows every old message (checked:
+  Charles's chat shows 407 rows after two refreshes, first row still the 7 Dec vacuum question). Memory pages and
+  MEMORY.md are untouched; older turns stay searchable and trimmed tool output stays in `cache/pruned/`. A message
+  sent while a refresh runs waits for it (`REFRESHER.wait_ready` in `chat_send`, at most 120 s). Refreshes are
+  logged in `hub.log` as `context refresh: {...}`. Charles's took 37 s and 51 s, in the background.
+* **Gotcha found on the first run:** the compaction runs outside the bot's live agent, so Hermes kept the old trim
+  runway in the session (`_proactive_prune_rearm_tokens: 91001`) and no trim happened until the fresh chat was 101K
+  again (run 1 below). The hub now removes `_proactive_prune_rearm_tokens` and `_proactive_prune_cold_credit` after
+  each refresh through Hermes' storage interface (`persistence_assembly.open_persistence(...).sessions.patch_model_config`).
+  `hermes_state.SessionDB` no longer offers that method.
+* **Trim sooner:** `compression.proactive_prune_tokens` 32,000 → 16,000 on every bot (32,000 is moved as an old hub
+  value). Hermes re-trims after max(16K, what the last trim freed) of new output; in run 2 it trimmed every ~10K-12K.
+
+### Benchmark (same 5 questions, gpt-6-luna on both, Charles via `/api/chat/send` tier fast; OpenBot `hermes chat -Q`)
+
+| | Time for 5 answers | Model calls | Tokens sent | Per call (mean, range) | Uncached |
+|---|---|---|---|---|---|
+| Before (14:15, KHA-95 only) | 100 s | 16 | 1,085,000 | 68K (42K to 93K) | 54,000 |
+| Run 1 (refresh, runway not cleared) | 119 s | 18 | 1,393,000 | 77K (51K to 101K) | 268,000 |
+| **Run 2 (refresh + runway cleared)** | **89 s** | **13** | **745,000** | **57K (45K to 67K)** | 159,000 |
+| OpenBot (14:40) | 73 s | 16 | 180,000 | 11K (8K to 20K) | 76,000 |
+
+All five answers right in run 2 (ECB dated correctly, F1 two sources, Louisiana/National Museum official pages).
+Tivoli: Ghost Bot said 11:00 to 23:00, OpenBot 11:00 to 22:00 this time (earlier today both said 23:00); not
+re-checked. The uncached part is higher than before because each trim and each refresh breaks the prompt cache once
+(the next call is ~21K cached); the cached part is what dropped. Ghost Bot is now ~20 % slower in total (median
+answer 16 s against 13 s) and sends ~4x OpenBot's tokens, down from 7x.
+
+### Recall test (passed)
+
+Seeded at 14:39 (Rundetaarn hours and prices: 60 DKK adults, children 11 and under accompanied, viewing platform
+closed 8 to 12 December). After a refresh plus 5 research questions: asked "what about the viewing platform, and up
+to what age must children be accompanied" without searching: right on both (7.5 s). After a second refresh and 5 more
+questions: "what adult price, from which page": 60 DKK, rundetaarn.dk/en/visit-us (2 s).
+
+### What is left between Ghost Bot and OpenBot
+
+1. **The fixed part of every call is ~24K tokens** (system prompt, Ghost Bot's notes and tool list): an empty fresh
+   chat on Charles starts at 24K-26K, OpenBot at 8K. Trimming tools per bot (fix 4 above) is now the biggest lever.
+2. **Hermes' summary is large:** ~48,700 characters (~12K tokens) for Charles's chat, because Hermes' "lean" summary
+   keeps every user message word for word plus digests. A shorter summary would need a Hermes setting or a hub-written
+   summary.
+3. 15 minutes is a guess; a shorter gap refreshes more often (each refresh is one background summary call on luna).
