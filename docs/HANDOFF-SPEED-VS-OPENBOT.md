@@ -1,0 +1,219 @@
+# Why OpenBot feels faster than Ghost Bot, and what to fix
+
+11 Dec 2026. Analysis only: no Ghost Bot code was changed. OpenBot 0.87.0 was read as a reference
+(its logs, settings and how it starts Hermes). None of its code is copied or to be copied: its license
+forbids commercial use.
+
+## The short answer
+
+Almost all of a Ghost Bot reply's wait is the model, not Ghost Bot's own plumbing.
+
+* The hub's own work before a message goes out is a few milliseconds. Measured on this Mac:
+  attach to Hermes 0.04 s, `profiles.list` 0.005 s, `session.list` 0.006 s, `mcp.servers.list` 0.002 s.
+* Model time per turn, from `~/GhostHermes/logs/agent.log` (69 turns): median **16 s**, slowest tenth
+  **90 s** or more. A turn makes 3 model calls in the middle case, up to 18.
+* By model: **gpt-6.2-sol** turns take a median **35 s**; **gpt-6.1-terra** turns **13 s**. A one-call
+  turn (a plain answer, no tools) takes about **5 s**.
+
+So the three things that make Ghost Bot slow are: which model answers, how much text each call carries,
+and how many tool rounds a turn takes. The hub hop and the app socket are not the problem.
+
+## What OpenBot does differently
+
+| | OpenBot | Ghost Bot |
+|---|---|---|
+| How it reaches Hermes | Starts `hermes acp` as its own child process and talks to it over stdin/stdout. No hub, no gateway in between. | App → hub WebSocket → Hermes gateway WebSocket → agent. Two hops, both measured as fast. |
+| Default Hermes model | **gpt-6-luna** (the small, fast one) | Main bot **gpt-6.2-sol** (big, slow); Charles gpt-6-luna; others terra |
+| Context setting | Sets `agent.coding_context: focus` in its Hermes config: a slimmer context per turn. | Full context, plus Ghost Bot's turn notes (memory recall, tool routing, payment notes and more). |
+| Conversation length | A chat per task, so history stays short. | Bot Chat is one long running chat. The first call of a turn already carries a median **47,000 tokens** (as low as 22,000, as high as 82,000). |
+| Prompt cache at turn start | n/a (not logged) | Only **17%** of the first call is cached (median). Later calls in the same turn are 98% cached. The first ~4,000 tokens are cached and the rest is processed fresh, every turn. |
+| Idle | Stops the Hermes child after ~10 minutes idle; a cold start costs ~4 s to initialize. | Gateway stays up; no cold start. |
+| Errors | Fails a turn fast (1.7 to 3 s) with a named cause (auth, provider error). | `prompt.submit` is never retried (on purpose, so a message isn't sent twice); a send waits up to 25 s for a bot's link to be ready. |
+
+## Is OpenBot actually more reliable?
+
+Not on this Mac. OpenBot's own trace log has 5 chat turns: **3 failed** (two sign-in errors on an
+OpenRouter model, one provider error on Nous) and the 2 that finished took **71 s and 150 s**. Its
+Hermes chats on this Mac (`~/.hermes`, source `acp`) have no saved messages. So the faster feeling most
+likely comes from the small model and short chats, not from a better connection. Ghost Bot's gateway log
+shows no disconnects in the last two days and the hub log has no link errors.
+
+One lead for the Charles problem: a test attach to Charles's profile (`charles-oliveira`) from a separate
+script got no answer within 25 s, while the same attach to the main bot answered in 0.04 s. The hub's
+own link did not log an error, so this may be a quirk of attaching from outside the hub, but it is the
+first thing to check when Charles stops answering again.
+
+## Quality difference
+
+* **gpt-6.2-sol** (Ghost Bot's main bot) is the stronger model for planning, code and multi-step web
+  tasks. It is also the reason for most of the slow turns: a 35 s median, and 40 s or more per call once
+  a turn carries 45,000+ tokens.
+* **gpt-6-luna** (OpenBot's default) answers short questions, home commands and chit-chat as well as
+  sol does for most people, in a fraction of the time. It is weaker on long tool chains and hard reasoning.
+* Ghost Bot's extra turn notes (memory recall, Composio routing, payment steps, lyrics) are why its bots
+  get those jobs right first time; they cost little time (the recall scan is ~4 ms) but add tokens.
+* No side-by-side answers could be compared: OpenBot has no finished Hermes chats on this Mac. A fair
+  test is the same 10 prompts to both apps on the same model.
+
+## Ranked fixes for Ghost Bot
+
+1. **Answer simple messages on a fast model.** Auto mode already exists (fast/deep per message). Make it
+   the default for the main bot, with fast = gpt-6-luna (or terra) and deep = sol. Expected effect:
+   everyday replies drop from ~35 s to ~5 to 13 s. Biggest win, smallest change.
+2. **Keep Bot Chat short.** Start a fresh Hermes session after a quiet gap (for example 2 hours) or past
+   a token size (for example 30,000), carrying a short summary and the memory pages. Today every message
+   drags the whole chat along: median 47,000 tokens on the first call.
+3. **Find what breaks the prompt cache.** Only the first ~4,000 tokens are reused at the start of a turn.
+   Something early in the prompt changes between turns (a time stamp, the operating notes the hub
+   rewrites, a reordered tool list, or memory written into the system prompt). Moving anything that
+   changes to the end of the prompt should take turn-start cache from 17% toward 90%, which cuts both
+   time and usage. Check by comparing two turns' system prompts in Hermes.
+4. **Trim tools per bot.** The first call already carries ~22,000 tokens before any history. Give each
+   specialist only its own toolsets, and try Hermes' `coding_context: focus` for bots that don't code.
+5. **Fewer tool rounds.** Turns with many calls are the 90 s ones. Keep the hub's turn notes that name
+   the exact tool (they already save rounds for lyrics and Composio), and add them for the next most
+   common slow jobs.
+6. **Don't let one bot's link hold up another's send.** Every send first asks the main bot's link for the
+   roster (`roster_rows` in `chat_send`). If the main bot's link is down, a message to Charles waits up to
+   25 s and fails. Use the cached roster for sends.
+7. **Say why a send failed, fast.** When a bot's link isn't ready, tell the app within a couple of seconds
+   (with the reason) instead of waiting 25 s, the way OpenBot names the cause of a failed turn.
+
+## How the numbers were measured
+
+* Hermes model calls: the `API call #N ... in= ... latency= ... cache=` lines in
+  `~/GhostHermes/logs/agent.log`, grouped into turns where the call number restarts at 1.
+* Hub pre-send calls: a read-only script attaching to the gateway the way the hub does
+  (`hermes_cli.gateway_client.connect_gateway`) and timing each call three times.
+* OpenBot: `~/Library/Application Support/OpenBot/logs/trace.ndjson` (turn durations and outcomes) and
+  `logs/providers/providers.log` (how and when it starts Hermes).
+
+## Part 2 (in progress, paused 11 Dec 2026 07:17): why the answers were lazy in khalil's side-by-side test
+
+khalil asked both apps "check why my Kaunas to Copenhagen flight is delayed" (and a Gothenburg transit
+follow-up). Ghost Bot's main bot (Dana White, default profile) answered first but wrong ("your
+December 20 flight... nine days away"); OpenBot checked the live boards and cited them. It also left
+Chrome for Testing windows open (one stuck on a Cloudflare check on kaunas-airport.lt).
+
+Found so far in `~/GhostHermes/logs/agent.log` (11 Dec, 07:02 to 07:08 local):
+
+1. **Bot Chat ran on gpt-6-luna with a long history** (history=94, then 104 messages; ~33,000 tokens on the
+   first call, 11% cached). It read memory first and anchored on a saved "December 20" booking, then
+   searched for that date instead of today's flight. Wrong date, not a weak model, caused the first answer.
+2. **The web search tool is broken.** All three `web_search` calls failed:
+   `web_search backend 'openai-native' failed (... cannot run as a client-side search and requires the
+   Codex Responses transport)`. The bot then fell back to `execute_code` with a keyless search
+   (firecrawl unavailable, failed over to keenable). So it never got real search results, which is the
+   main reason the answers were thin. Fix: set a working search backend in the Hermes config (or the
+   Codex server-side web search), and test it with one query.
+3. **Browser:** `browser.launcher: launched Chromium pid 53247 for local-2a0ff4...` per session, with
+   `--disable-blink-features=AutomationControlled` (shown as a warning bar). Nothing in the log closes the
+   session when the turn ends, so windows stay open. Cloudflare blocks it on airport sites. To check next:
+   the browser idle-close setting in Hermes, and whether a session's browser is closed at turn end.
+4. **Turn budget:** each lazy turn stopped after 5 model calls and gave up. OpenBot kept going (several
+   minutes) and checked live arrival boards. The Ghost Bot thread run on gpt-6.2-sol (history 0) was
+   stopped once at 07:08:16 ("explicit stop requested"), then gave a good answer in 18 steps, 3 m 57 s.
+   So the fresh chat on sol matched OpenBot's quality; Bot Chat on luna with a long history did not.
+
+### Web search: broken since Hermes 1.0
+
+Every `web_search` call in the logs has failed: **13 of 13** (10 Dec and 11 Dec), all with the
+`openai-native` error. Nothing in the config picks that backend; Hermes autodetects it because the
+bots run on the `openai-codex` provider. `openai-native` only works as OpenAI's server-side search
+inside a Codex Responses call, not as Hermes' own client-side tool, so the tool always fails and
+the bot falls back to `execute_code` with a keyless search (firecrawl unavailable, so keenable).
+Every web question since the switch has been answered from thin, keyless results.
+
+### Browser windows
+
+* The bots run a **visible** Chrome for Testing window, not a hidden one, with a throwaway profile
+  for each session (no `user_data_dir`). A fresh profile with no cookies is exactly what Cloudflare
+  challenges, hence the "Performing security verification" page on kaunas-airport.lt.
+* The thread run opened **five separate browsers** in two minutes, one per named session
+  (`cphfr`, `cphbus`, `cphtrain`, `cphsas`, `kundefr`): one window per site it checked.
+* They are not left open forever. Hermes closes a browser after `browser.inactivity_timeout: 120`
+  plus its sweep, so 2 to 2.5 minutes after last use (closed at 07:08:33 and 07:12:15 to 07:14:55).
+  None were still running when checked at 08:40. Nothing closes them when the turn ends, though, so
+  they sit on screen for two minutes after the answer, and longer if the bot is still working.
+* After each close, Hermes' CDP supervisor tries 5 times to reconnect to the dead browser
+  (warnings only, harmless, but noise).
+
+### Ranked quality fixes
+
+1. **Fix web search (biggest quality win).** Pin a working backend: `web.search_backend` in the
+   Hermes config of every profile (for example `nous`, which gives Perplexity search with the Nous
+   sign-in, or a Firecrawl/Brave/Tavily key, or `ddgs`). Then run one test search and check
+   `agent.log` for `Web search via <backend>` with no failure. Add a hub health check that flags
+   failed searches so this can't go unnoticed again.
+2. **Use today's date over saved bookings.** Add a hub turn note for time-sensitive questions
+   ("delayed", "today", "now", "status"): today's date, and "check live sources for today before
+   using saved bookings from memory". The bot used a saved December 20 booking instead.
+3. **Don't let web or research questions stop early.** The Bot Chat turns stopped after 5 model calls
+   and handed back "check the airline's app". For questions that need live data, route to the deep
+   tier (sol) and add a note: check at least two live sources (airport board, airline) and cite them.
+   The sol thread run did this and matched OpenBot.
+4. **Run the browser hidden, one window, one profile.** Turn on headless where the bot doesn't need
+   you to watch, reuse one browser session per turn with tabs instead of a new browser per site, and
+   set a persistent `browser.user_data_dir` so cookies survive and Cloudflare challenges less often.
+5. **Close the browser when the turn ends.** Have the hub close the session's browser on turn end
+   (or lower `inactivity_timeout` to about 30 s) so windows don't linger.
+6. **Keep Bot Chat short** (same as speed fix 2): the lazy answers came from a chat 94 to 104 messages
+   long; the fresh thread had none of that baggage.
+
+### Feature logged
+
+The live "what it's doing" line and Working section in the Threads list, like OpenBot's: **KHA-91**
+(backlog, not built).
+
+## Part 3: how OpenBot does web search and the browser (checked 11 Dec 2026, reference only)
+
+OpenBot runs the Hermes install in `~/.hermes` (`hermes acp`), signed in to **Nous** and using
+**gpt-6-luna**: the same model Ghost Bot's Bot Chat used in the test.
+
+**Web search.** `~/.hermes/config.yaml` pins `web.search_backend: google-grounded` and
+`extract_backend: google-grounded`. No search API key is set anywhere; in practice every search went
+through **keyless Tavily** (free, no sign-up). In the test it made **52 searches**; 17 hit Tavily's
+hourly keyless limit and failed over to another keyless engine (exa unavailable, then parallel). It
+also read pages with `web_extract`. So OpenBot's search works because a backend is pinned that runs
+on this Mac, not because of a paid key.
+
+**Effort.** The OpenBot run that gave the good answer took **388 s, 44 model calls and 80 tool calls**.
+Ghost Bot's lazy Bot Chat answers took 5 model calls each. Same model: the difference is working
+search plus not stopping early.
+
+**Browser.** OpenBot's Hermes used **no** separate browser in the test (no Chromium launches in its log).
+OpenBot has its own browser built into the app window: tabs belong to a thread and are kept between
+runs (`openbot-browser-state-v1.json`), with one saved profile in the app's data folder. Nothing pops
+up as a separate Chrome window.
+
+### What this means for Ghost Bot
+
+1. Pin a search backend that works here: `web.search_backend: tavily` (works keyless; a free Tavily
+   key removes the hourly limit), with another keyless engine as the fallback. This replaces the
+   autodetected `openai-native`, which fails on every call.
+2. Prefer search + page reading over opening a browser for research questions; keep the browser for
+   sites that need clicking or a sign-in.
+3. When the browser is needed: one saved profile, tabs instead of new windows, ideally shown inside the
+   Ghost Bot app (KHA-91 would show what it's doing).
+
+## Part 4: khalil's follow-up questions (11 Dec 2026)
+
+* **Local Firecrawl:** none found on this Mac (no Firecrawl process, no Docker, no `firecrawl` CLI, no
+  Firecrawl MCP server). Hermes' Firecrawl backend needs either a Firecrawl key or a self-hosted server
+  address; the keyless Firecrawl route reported "unavailable" in the test. Tavily keyless worked.
+* **Where OpenBot's search setting lives:** not in OpenBot. OpenBot only writes one small overlay for
+  all its Hermes agents (`agent.coding_context: focus`). The `web.search_backend: google-grounded` line
+  is in the shared `~/.hermes/config.yaml`, so it applies to every agent of that Hermes install.
+* **Search first, browser only when needed:** that is what OpenBot did in this test (52 searches,
+  3 page reads, 0 browser launches). Its code doesn't show an explicit rule for it; it follows from
+  search working, so the model never needed the browser.
+* **In-app browser:** OpenBot is an Electron app, so its browser is Chromium in its own window and can
+  be driven through Chrome's debugging protocol. Ghost Bot is Tauri, whose Mac webview is Safari's
+  WebKit, which Hermes' browser tools can't drive. Realistic path: keep Hermes' Chromium but run it
+  hidden, and show a live view of its page in a Ghost Bot panel (screencast frames over the hub),
+  per thread, with one saved profile. Medium job (several days). A fully embedded, clickable browser
+  in the Tauri window is a large job.
+* **Per bot or system-wide:** in Ghost Bot each bot is its own Hermes profile with its own
+  `config.yaml`, so the setting has to be written to each one. Best done once in the hub: write the
+  web search setting to every profile at start-up and to each new bot when it is made (the hub
+  already writes per-bot Hermes settings this way), so it stays system-wide.

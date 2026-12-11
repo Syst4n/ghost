@@ -130,6 +130,30 @@ def _edit_config(profile: str, change) -> None:
     _in_home(profile, run)
 
 
+# Web search (KHA-92, 11 Dec 2026). With nothing chosen, Hermes picks `openai-native` for bots on the openai-codex
+# provider, and that backend can't run as Hermes' own search tool: all 13 searches since Hermes 1.0 failed, so every
+# web answer came from a weak fallback. Tavily works with no key (keyless, hourly limit; Hermes falls back to another
+# free engine when it is hit) and uses TAVILY_API_KEY on its own once one is saved. A backend Owner picked is kept.
+WEB_BACKEND = "tavily"
+WEB_UNSET = ("", "openai-native")
+
+
+def ensure_web_search(profile: str) -> bool:
+    """Point the bot's web search and page reading at a backend that works. True when the config was changed."""
+    web = _in_home(profile, _raw_config).get("web") or {}
+    if all(str(web.get(key) or "") not in WEB_UNSET for key in ("search_backend", "extract_backend")):
+        return False
+
+    def change(cfg: dict) -> None:
+        section = dict(cfg.get("web") or {})
+        for key in ("search_backend", "extract_backend"):
+            if str(section.get(key) or "") in WEB_UNSET:
+                section[key] = WEB_BACKEND
+        cfg["web"] = section
+    _edit_config(profile, change)
+    return True
+
+
 # Settings that belong to one model, not to the bot. Hermes keeps them in the `model:` block when the model changes,
 # so the next model inherited them: Lyrics went from GLM 5.3 Flash (sees pictures) to GLM 5.3 (text only) and kept
 # "supports_vision: true" and "max_tokens: 2048", which sent it pictures it couldn't read and cut its pages off
