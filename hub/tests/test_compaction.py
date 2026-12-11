@@ -128,7 +128,7 @@ class CapContextTests(unittest.TestCase):
                                "proactive_prune_min_result_chars": 8000, "protect_last_n": 20}}
         changed, out = self._run_cap(cfg, codex_auth=False)
         self.assertTrue(changed)
-        self.assertEqual(out["compression"], {"threshold_tokens": 160000, "proactive_prune_tokens": 32000,
+        self.assertEqual(out["compression"], {"threshold_tokens": 160000, "proactive_prune_tokens": abilities.PROACTIVE_PRUNE_TOKENS,
                                               "proactive_prune_min_result_chars": 1500, "protect_last_n": 8})
         self.assertFalse(self._run_cap(out, codex_auth=False)[0])
 
