@@ -1238,12 +1238,16 @@ async def refresh_operating_notes() -> dict[str, str]:
 
 
 async def web_search_every_bot() -> dict[str, str]:
-    """Give every bot a web search that works (abilities.ensure_web_search, KHA-92), once per hub start."""
+    """Give every bot a web search and page reader that work (abilities.ensure_web_search, KHA-92/94), once per hub start."""
     results: dict[str, str] = {}
     for row in await roster_rows():
         profile = row["name"]
         try:
-            results[profile] = "set" if await asyncio.to_thread(abilities.ensure_web_search, profile) else "kept"
+            changed = await asyncio.to_thread(abilities.ensure_web_search, profile)
+            results[profile] = "set" if changed else "kept"
+            if changed:  # the Firecrawl address may be new in its .env (KHA-94)
+                with contextlib.suppress(Exception):
+                    await link(profile).call("reload.env", {}, timeout=20)
         except Exception as exc:  # noqa: BLE001 - one bot's config never stops the others
             results[profile] = f"failed: {exc}"[:200]
     log.info("web search: %s", results)
@@ -1326,7 +1330,9 @@ async def _create_bot(body: dict) -> tuple[dict, int]:
     setup_warnings = []
     try:
         await asyncio.to_thread(abilities.set_browser, profile, "own")
-        await asyncio.to_thread(abilities.ensure_web_search, profile)
+        if await asyncio.to_thread(abilities.ensure_web_search, profile):
+            with contextlib.suppress(Exception):
+                await link(profile).call("reload.env", {}, timeout=20)
         hook = await asyncio.to_thread(abilities.set_guard, profile, True)
         if not hook["installed"]:
             raise RuntimeError(hook.get("error") or "the action guard was not registered")
