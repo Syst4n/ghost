@@ -105,3 +105,28 @@ def test_a_locked_step_stays_locked_when_saved_and_junk_is_dropped():
     kept = engine.clean(wf)
     assert kept["nodes"][0]["locked"] is True
     assert "locked" not in kept["nodes"][1]
+
+
+def test_a_step_model_hands_the_chat_back_to_the_model_it_was_on(monkeypatch):
+    from groove_hub import app as hub_app, workflows
+    moves = []
+
+    async def fake_set(profile, provider, model, save=True):
+        assert save is False
+        moves.append(model)
+
+    async def chat_now(profile):
+        return {"provider": "openai-codex", "model": "deep-one"}
+
+    async def own(profile):
+        return {"provider": "openai-codex", "model": "fast-one"}
+
+    async def ask(profile, task, lead):
+        return "ok"
+
+    monkeypatch.setattr(hub_app, "set_bot_model", fake_set)
+    monkeypatch.setattr(workflows, "_chat_now", chat_now)
+    monkeypatch.setattr(workflows, "_own_model", own)
+    monkeypatch.setattr(workflows, "_ask_bot", ask)
+    out = asyncio.run(workflows.ask_bot("bot", "t", "bot", model={"provider": "openai-codex", "model": "step-one"}))
+    assert out == "ok" and moves == ["step-one", "deep-one"]
