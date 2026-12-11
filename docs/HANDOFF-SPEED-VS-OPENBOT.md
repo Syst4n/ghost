@@ -217,3 +217,25 @@ up as a separate Chrome window.
   `config.yaml`, so the setting has to be written to each one. Best done once in the hub: write the
   web search setting to every profile at start-up and to each new bot when it is made (the hub
   already writes per-bot Hermes settings this way), so it stays system-wide.
+
+## Part 5: plan for a browser inside the app and on the phone (not built)
+
+Ghost Bot already has most of it: **browser take-over** (`hub/groove_hub/takeover.py`, the app's
+take-over view and `mobile/src/app/takeover.tsx`) streams a bot's own Chrome live over the hub
+(`Page.startScreencast`) to the Mac app and the iPhone, and sends taps and typing back. Today it opens
+only when the bot needs Owner (a password, a code, a robot check).
+
+Plan:
+1. **Watch mode.** A read-only live view of the bot's browser that opens inside the thread while the bot
+   browses (a "Watch" button on the thread's Working line, KHA-91), with a Take over button that switches
+   to today's take-over. No lease while only watching, so the bot isn't paused.
+2. **Phone view.** The same stream on the iPhone, sized to the phone. Optionally let the bot's Chrome
+   use a phone-sized window while the phone is watching, so the page renders as a mobile site.
+3. **No windows on the Mac screen.** The stealth setting places Chrome at -32000,-32000, but macOS keeps
+   windows on a screen, so it still appeared (khalil's screenshots). Options: put the window behind the
+   app on a hidden space, or run headless for sites that allow it, and watch through the stream instead.
+4. **Tabs, not windows.** One browser per bot with a tab per task, and the existing saved Ghost Bot
+   profile (`abilities.browser_dir`), so sign-ins carry over and Cloudflare challenges less.
+
+Size: steps 1 and 2 build on take-over, about 2 to 3 days with tests on Mac and iPhone. Steps 3 and 4
+need a closer look at how Hermes opens browsers, about 1 to 2 days more.
