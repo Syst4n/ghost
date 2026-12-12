@@ -60,6 +60,15 @@
 .task-row-status.state-waiting { color: var(--text-3); }
 .task-row-status.state-failed { color: var(--danger); }
 .task-row .avatar, .task-avatar-missing { flex: none; }
+/* A working thread's live line (KHA-91): what the bot is doing now, under the title. */
+.task-row.live { height: auto; min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
+.task-row-text { flex: 1 1 0; min-width: 40px; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.task-row-text .task-row-title { flex: none; }
+.task-row-live { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 50%, var(--text-3) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: task-live-shine 2.4s linear infinite; }
+@keyframes task-live-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .task-row-live { animation: none; -webkit-text-fill-color: currentColor; background: none; } }
 .task-avatar-missing { width: 18px; height: 18px; border-radius: 5px; background: var(--surface-2, var(--surface)); }
 
 /* Task state icons. */

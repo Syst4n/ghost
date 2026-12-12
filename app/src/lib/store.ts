@@ -634,7 +634,7 @@ async function fetchSession(key: string, profile: string, threadSession: string 
       return restorePrompts({
         ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true, ...pagingOf(snap),
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
-        thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
+        thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, liveLine: snap?.running ? c.liveLine : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
       }, snap?.prompts)
     })

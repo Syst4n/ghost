@@ -217,9 +217,15 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
   }
   return (
     <div className="task-row-wrap">
-      <button className={`task-row${open ? ' open' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
+      <button className={`task-row${open ? ' open' : ''}${task.live && !archived ? ' live' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
         <TaskIcon state={task.state} />
-        <span className="task-row-title">{taskTitle(task)}</span>
+        {task.live && !archived ? (
+          // What the bot is doing now, under the title of a working thread (KHA-91).
+          <span className="task-row-text">
+            <span className="task-row-title">{taskTitle(task)}</span>
+            <span className="task-row-live" role="status" aria-live="polite">{task.live}</span>
+          </span>
+        ) : <span className="task-row-title">{taskTitle(task)}</span>}
         <span className={`task-row-status${blue ? ' blue' : ''} state-${task.state}`}>{taskStatusText(task)}</span>
         {bot ? <Avatar bot={bot} size={18} rest /> : <span className="task-avatar-missing" />}
       </button>

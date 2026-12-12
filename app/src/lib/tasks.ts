@@ -35,6 +35,8 @@ export interface BotTask {
   /** Hub approvals ("Needs your OK" cards) of this bot. */
   pending: number
   activity?: string
+  /** One sentence on what the bot is doing now, under a working row (KHA-91). */
+  live?: string
   error?: string
   /** Questions the bot wrote in its last answer, for Owner to answer (Owner, 9 Dec 2026: "it shouldn't be silent"). */
   questions: TextQuestion[]
@@ -256,6 +258,7 @@ export function taskOf(chat: ChatState | undefined, pending = 0, whole = false):
     asks,
     pending,
     activity: state === 'working' ? (waitingOn.length && chat.status === 'idle' ? 'Waiting for teammates' : chat.activity) : undefined,
+    live: state === 'working' ? (waitingOn.length && chat.status === 'idle' ? 'Waiting for teammates to answer…' : chat.liveLine || 'Working…') : undefined,
     error: error?.kind === 'error' ? error.text : undefined,
     questions,
   }
