@@ -199,6 +199,10 @@ export interface ChatState {
   turnThinking?: string
   /** What the bot is doing right now ("Thinking", "Searching the web"), shown as a status line. */
   activity?: string
+  /** One sentence on what the bot is doing now, for the Threads list (KHA-91, lib/liveLine.ts). */
+  liveLine?: string
+  /** The tail of the running reasoning summary, to find its latest heading. Not shown. */
+  reasoningTail?: string
   /** The bot's own task list for the running turn (Hermes todo tool), shown as live steps. */
   todos?: { text: string; status: string }[]
   /** Paged history (hub history_pages.py): stored rows before the ones loaded, how many rows are loaded, and

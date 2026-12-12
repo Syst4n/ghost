@@ -130,7 +130,8 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
   const colors = useColors()
   const thread = task.chatKey !== task.profile
   const waits = task.state === 'approval' || task.state === 'question'
-  const status = taskStatusText(task)
+  // A working thread says what the bot is doing now (KHA-91), else the usual status words.
+  const status = task.live && !archived ? task.live : taskStatusText(task)
   const skippable = canDismiss({ state: task.state, done: ended })
   const actions = () => {
     if (!thread) {
