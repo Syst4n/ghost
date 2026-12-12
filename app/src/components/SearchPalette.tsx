@@ -12,10 +12,12 @@ import { revealWholeChat } from '../lib/chatWindow'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import type { Bot } from '../types'
+import { openMessageHit, useMessageSearch, type MessageHit } from '../lib/messageSearch'
+import { isThreadKey, profileOf, threadIdOf } from '../lib/threads'
 
 type Hit =
   | { kind: 'bot'; id: string; bot: Bot; sub: string }
-  | { kind: 'chat'; id: string; bot: Bot; sub: string; itemId: string }
+  | { kind: 'chat'; id: string; bot: Bot; sub: string; itemId: string; remote?: MessageHit }
   | { kind: 'page'; id: string; page: 'skills' | 'connectors' | 'settings'; label: string; sub: string }
   | { kind: 'file'; id: string; label: string; sub: string; url: string }
   | { kind: 'routine'; id: string; label: string; sub: string; bot: Bot }
@@ -112,8 +114,10 @@ export function SearchPalette() {
     }
   }, [open, phone, shouldLoadFiles, visible, searchProfile])
 
-  // Chats load in pages: a message search brings in the rest of each open chat once, so older messages match too.
-  const searching = term.length >= 2
+  // KHA-102: the hub searches every bot's chat and threads; without it, fall back to the loaded messages.
+  const remote = useMessageSearch(open, term, searchProfile ? profileOf(searchProfile) : undefined)
+  // Chats load in pages: the local fallback brings in the rest of each open chat once, so older messages match too.
+  const searching = term.length >= 2 && remote.failed
   useEffect(() => {
     if (!open || !searching) return
     for (const b of visible) if (!searchProfile || b.profile === searchProfile) void loadOlderHistory(b.profile, true)
@@ -124,7 +128,15 @@ export function SearchPalette() {
       .filter((b) => !term || `${b.name} ${b.role}`.toLowerCase().includes(term))
       .map((b) => ({ kind: 'bot', id: `b:${b.profile}`, bot: b, sub: previewOf(chats[b.profile]) ?? (b.preview ? plain(b.preview) : b.role) }))
     const chatHits: Hit[] = []
-    if (term.length >= 2) {
+    if (term.length >= 2 && remote.hits) {
+      const inThread = searchProfile && isThreadKey(searchProfile) ? threadIdOf(searchProfile) : undefined
+      for (const hit of remote.hits) {
+        const bot = visible.find((b) => b.profile === hit.profile)
+        if (!bot || (searchProfile && (inThread ? hit.threadId !== inThread : !!hit.threadId))) continue
+        chatHits.push({ kind: 'chat', id: `m:${hit.profile}:${hit.sessionId}:${hit.ts}`, bot, itemId: '', remote: hit,
+          sub: hit.threadId ? `${hit.threadTitle || 'Thread'} · ${hit.snippet}` : hit.snippet })
+      }
+    } else if (term.length >= 2 && remote.failed) {
       for (const b of visible) {
         if (searchProfile && b.profile !== searchProfile) continue
         const items = chats[b.profile]?.items ?? []
@@ -155,7 +167,7 @@ export function SearchPalette() {
     ]
     return categories.filter(([label, hits]) => hits.length &&
       (searchProfile ? label === (phone ? 'Messages' : 'Chats') : (!phone || filter === 'All' || filter === label)))
-  }, [visible, chats, library, routines, workflows, term, phone, filter, searchProfile])
+  }, [visible, chats, library, routines, workflows, term, phone, filter, searchProfile, remote.hits, remote.failed])
   const flat = groups.flatMap(([, h]) => h)
 
   useEffect(() => setIndex(0), [term, filter])
@@ -175,6 +187,7 @@ export function SearchPalette() {
     if (h.kind === 'page') set({ page: h.page })
     else if (h.kind === 'workflow') { openWorkflow(h.wf); set({ page: 'workflows' }) }
     else if (h.kind === 'file') window.open(hub.media(h.url), '_blank', 'noopener')
+    else if (h.kind === 'chat' && h.remote) void openMessageHit(h.remote)
     else if (h.kind === 'routine') {
       void openBot(h.bot.profile)
       set({ panelOpen: true, panel: 'activity', phoneDetail: 'routines' })
@@ -276,7 +289,7 @@ export function SearchPalette() {
                   })}
                 </div>
               ))}
-              {!flat.length && <div className="empty-note">{filesLoading ? 'Loading files…' : term ? `Nothing matches “${q}”.` : filter === 'Messages' ? 'Type to search messages.' : `No ${filter === 'All' ? 'results' : filter.toLowerCase()} yet.`}</div>}
+              {!flat.length && <div className="empty-note">{filesLoading ? 'Loading files…' : term.length >= 2 && !remote.hits && !remote.failed ? 'Searching…' : term ? `Nothing matches “${q}”.` : filter === 'Messages' ? 'Type to search messages.' : `No ${filter === 'All' ? 'results' : filter.toLowerCase()} yet.`}</div>}
             </motion.div>
           </div>
         </motion.div>

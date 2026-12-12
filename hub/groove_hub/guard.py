@@ -52,7 +52,9 @@ DESKTOP_LEASE = "_desktop"  # lease name while Owner drives the whole PC: every 
 
 MODES = ("ask", "allow", "block")
 EDIT_MODES = ("ask", "allow", "block")
-DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "fresh", "setup": "full"}
+# Browser "own" (KHA-93): the saved Ghost Bot Chrome profile every bot shares, so a sign-in carries over and sites
+# like Cloudflare-protected airports don't challenge a throwaway profile on every run.
+DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "own", "setup": "full"}
 SETUP_MODES = ("full", "read-only")
 # "read-only" (owner's choice for a bot, 23 Nov 2026): the bot may read memory, browse, send photos and use its other
 # tools, but may not write memory or knowledge pages, change facts, or change any bot's setup (SOUL, config, skills,

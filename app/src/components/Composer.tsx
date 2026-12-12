@@ -549,7 +549,8 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
               )}
             </AnimatePresence>
           </div>
-          {!phone && <button className="round-btn mic" onClick={() => void voice.start()} disabled={voice.status === 'starting'} aria-label="Dictate">
+          {/* Dictation sits beside the record button only while the box is empty: Send takes the place once you type (KHA-87). */}
+          {!phone && !hasContent && <button className="round-btn mic" onClick={() => void voice.start()} disabled={voice.status === 'starting'} aria-label="Dictate">
             {voice.status === 'starting' ? <span className="spinner sm" /> : <Mic size={18} strokeWidth={2.1} />}
           </button>}
           <AnimatePresence mode="popLayout" initial={false}>

@@ -6,6 +6,7 @@ import { ChatReads, latestReply } from '@shared/lib/chatReads'
  */
 import { create } from 'zustand'
 import { AppState } from 'react-native'
+import { whenIdle } from './idle'
 import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from '@shared/lib/historyPages'
 import { applyEvent, canSteer, endLiveBubble, humanError, deletedKeys, type DeletedKeys, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
 import { createLibraryLoader } from '@shared/lib/library'
@@ -17,6 +18,9 @@ import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
 import { useApprovals } from './approvals'
 import { isThreadKey, isUnnamed, profileOf, threadOf, useThreads } from './threads'
+import { eventChatKey, singleLoads } from '@shared/lib/chatSync'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { buildSnapshot, createStartupCache, hydrateChats, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
 
 type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef }
 const queued = new Map<string, QueuedMessage[]>()
@@ -87,6 +91,19 @@ interface State {
 export const emptyChat = (profile: string): ChatState => ({ profile, loaded: false, status: 'idle', items: [], thinking: false, deliveries: {} })
 
 let started = false
+
+/** The startup snapshot (lib/startupCache, KHA-55): what Home showed last, drawn at once on the next start. */
+const startupCache = createStartupCache({
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+})
+/** Chat key -> ids of the messages on screen that came from the snapshot, until the PC's own load replaces them. */
+let cachedIds: Record<string, Set<string>> = {}
+/** The chat open last (a profile or a thread's key), kept in the snapshot so the next start loads it with Home's. */
+let lastOpen = ''
+/** The bot list on screen came from the snapshot and the PC has not sent its own yet. */
+let rosterFromCache = false
 
 export const useGroove = create<State>()((set, get) => ({
   conn: 'connecting',
@@ -173,15 +190,26 @@ export const useGroove = create<State>()((set, get) => ({
     // iOS can suspend the app before a last "not visible" goes out, so the PC only trusts a fresh one.
     setInterval(() => { if (AppState.currentState === 'active') presence() }, 20_000)
     useGroove.subscribe((s, prev) => { if (s.open !== prev.open) presence() })
+    // The chat open last, besides Home's own (which Home opens whenever it is on screen), is kept in the snapshot.
+    useGroove.subscribe((s, prev) => {
+      if (!s.open || s.open === prev.open || s.open === homeBot(s.bots)?.profile) return
+      lastOpen = s.open
+      saveSnapshot()
+    })
     hub.onConnection((state) => {
       if (state === 'open') presence()
       set({ conn: state })
+      if (state === 'demo') void forgetSnapshot()
       if (state === 'open') syncReads()
       if (state === 'open') void useApprovals.getState().load()
       if (state === 'open' || state === 'demo') void useThreads.getState().load()
       if (state === 'open' || state === 'demo') {
         // A (re)connected hub has fresh Hermes connections: every chat re-attaches before it can send.
         set({ chats: Object.fromEntries(Object.entries(get().chats).map(([k, c]) => [k, { ...c, loaded: false, status: c.status === 'opening' ? 'idle' : c.status }])) })
+        // Home's chat (or the chat a link opened) starts loading together with the bot list when Home's bot is
+        // already known (from the snapshot, or the list before a reconnect), instead of after it (KHA-55). A bot that
+        // is no longer Home's only costs one extra load; the loads below join one already running (loadChat).
+        for (const p of new Set([get().open, homeBot(get().bots)?.profile])) if (p) void loadChat(p)
         void get().loadRoster().then(async () => {
           const bots = get().bots
           // What the first screen shows is ready before the loading logo goes (Owner, 8 Dec 2026: the main bot's
@@ -189,15 +217,24 @@ export const useGroove = create<State>()((set, get) => ({
           // every bot's picture. The other chats and the Libraries follow in the background.
           const first = [...new Set([get().open, homeBot(bots)?.profile].filter((p): p is string => !!p))]
           const ordered = [...first, ...bots.map((bot) => bot.profile).filter((p) => !first.includes(p))]
-          const chats = warmProfiles(ordered, loadChat)
-          void chats.then(() => warmProfiles(ordered, loadLibrary))
           await Promise.all([...first.map((p) => loadChat(p)), prefetchAvatars(bots)])
+          // The other chats and the Libraries wait until the first screen is drawn and the phone is idle: loading
+          // them all at once with it made the first taps lag (KHA-86, Owner, 10 Dec 2026).
+          whenIdle(() => {
+            const rest = ordered.filter((p) => !first.includes(p))
+            void warmProfiles(rest, loadChat, 2).then(() => warmProfiles(ordered, loadLibrary, 2))
+          })
         }).finally(() => set({ startupReady: true }))
         void get().loadModels().catch(() => {})
       }
     })
     hub.on(handleMessage)
-    void hub.start()
+    // The snapshot is read while the saved pairing is (both from the phone's own storage, a few ms); a paired phone
+    // then shows it at once and the logo goes, while the PC is still being reached (KHA-55).
+    void Promise.all([startupCache.read(), hub.start()]).then(([snapshot]) => {
+      if (hub.demo) return void forgetSnapshot()
+      if (snapshot) showSnapshot(snapshot)
+    }).catch((error) => console.warn('Startup cache: not shown', error))
     setInterval(() => {
       if (hub.isOpen && !hub.demo && AppState.currentState === 'active') void get().loadRoster()
     }, 20000)
@@ -206,7 +243,11 @@ export const useGroove = create<State>()((set, get) => ({
   loadRoster: async () => {
     try {
       const data = await hub.rest<{ sections: string[]; bots: Bot[]; user?: { name?: string } }>('/api/roster')
-      set({ bots: data.bots, sections: data.sections, rosterError: undefined, userName: get().userName || data.user?.name || '' })
+      // The PC's own name wins over the snapshot's (a name changed on the PC while the phone was closed).
+      const userName = rosterFromCache ? data.user?.name || get().userName : get().userName || data.user?.name || ''
+      rosterFromCache = false
+      set({ bots: data.bots, sections: data.sections, rosterError: undefined, userName })
+      saveSnapshot()
     } catch (e) {
       set({ rosterError: (e as Error).message })
     }
@@ -291,12 +332,15 @@ export const useGroove = create<State>()((set, get) => ({
   pair: async (link) => {
     await hub.pair(link)
     chatReads.reset()
+    // Another PC: nothing from the last one's snapshot stays.
+    await forgetSnapshot()
     set({ chats: {}, bots: [], unread: {} })
   },
 
   forget: async () => {
     await hub.forget()
     chatReads.reset()
+    await forgetSnapshot()
     set({ chats: {}, unread: {} })
   },
 
@@ -386,14 +430,8 @@ function prefetchAvatars(bots: Bot[]): Promise<unknown> {
   return urls.length ? Image.prefetch(urls, 'memory-disk').catch(() => false) : Promise.resolve()
 }
 
-const chatLoads = new Map<string, Promise<void>>()
-function loadChat(profile: string, refresh = false): Promise<void> {
-  const active = chatLoads.get(profile)
-  if (active) return active
-  const loading = fetchChat(profile, refresh).finally(() => chatLoads.delete(profile))
-  chatLoads.set(profile, loading)
-  return loading
-}
+// A reload asked during a load runs again after it (lib/chatSync, KHA-90).
+const loadChat = singleLoads(fetchChat)
 
 async function fetchChat(key: string, refresh = false): Promise<void> {
   // `key` is the profile for the bot's chat, or a thread's key (lib/threads.ts); Hermes is asked by profile.
@@ -411,6 +449,9 @@ async function fetchSession(profile: string, threadSession: string | undefined, 
   const existing = useGroove.getState().chats[profile]
   if (!refresh && existing?.loaded) { if (own) readVisible(profile); return }
   if (existing?.status === 'opening') return
+  // Home opens its chat as soon as the snapshot is on screen, usually before the PC is reached: that load would only
+  // fail and flash "not reachable" over the copy. The connection's own load (hub.onConnection in init) follows.
+  if (cachedIds[profile] && !hub.isOpen) return
   if (!existing?.items.length) patch(profile, (c) => ({ ...c, status: 'opening' }))
   try {
     let stored: string | undefined = threadSession
@@ -434,18 +475,22 @@ async function fetchSession(profile: string, threadSession: string | undefined, 
     }
     const inflight = snap?.inflight
     if (inflight?.streaming && inflight.assistant) items.push({ id: uid('a'), kind: 'assistant', text: inflight.assistant, streaming: true })
+    // A chat still showing the snapshot gets the PC's messages in its place, never next to them (KHA-55).
+    const fromCache = cachedIds[profile]
+    if (fromCache) cachedIds = Object.fromEntries(Object.entries(cachedIds).filter(([k]) => k !== profile))
     patch(profile, (c) => {
-      const merged = reconcile(c.items, items)
+      const merged = fromCache ? replaceCached(c.items, fromCache, items, reconcile) : reconcile(c.items, items)
       return restorePrompts({
         ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true, ...pagingOf(snap),
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
-        thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
+        thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, liveLine: snap?.running ? c.liveLine : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
       }, snap?.prompts)
     })
     if (own) readVisible(profile)
     scheduleSend(profile)
     if (own) void useGroove.getState().loadReactions(profile)
+    saveSnapshot()
   } catch (e) {
     patch(profile, (c) => ({ ...c, status: 'idle', banner: { kind: 'offline', text: explain(e, profile) } }))
   }
@@ -658,14 +703,15 @@ function handleMessage(msg: HubMessage) {
   if (msg.type !== 'event') return
   const ev = msg.event
   const profile = msg.profile
-  // An event from one of the bot's threads goes to that thread's chat (lib/threads.ts).
-  const threadChat = ev.session_id ? Object.keys(s.chats).find((k) => isThreadKey(k) && profileOf(k) === profile && s.chats[k]?.sessionId === ev.session_id) : undefined
-  if (threadChat) {
-    applyThreadEvent(threadChat, ev)
+  // An event from one of the bot's threads goes to that thread's chat, found by its live or stored id
+  // (lib/chatSync, KHA-90).
+  const target = eventChatKey(profile, { live: ev.session_id, stored: msg.stored }, s.chats, useThreads.getState().byProfile[profile])
+  if (target && isThreadKey(target)) {
+    applyThreadEvent(target, ev)
     return
   }
   const chat = s.chats[profile]
-  const mine = Boolean(chat?.sessionId && ev.session_id === chat.sessionId)
+  const mine = target === profile
   if (ev.type === 'message.complete' && ev.session_id) {
     scheduleRefresh(profile, 150)
     if (!mine) void s.loadRoster()
@@ -679,19 +725,70 @@ function handleMessage(msg: HubMessage) {
     const text = previewOf(after)
     if (text) useGroove.setState({ bots: useGroove.getState().bots.map((b) => (b.profile === profile ? { ...b, preview: text.slice(0, 120), lastActive: Date.now() / 1000 } : b)) })
     patch(profile, (c) => ({ ...c, foreignTurn: false }))
+    saveSnapshot()
   }
 }
 
 /** A live event for a thread: applied to its chat; a thread's answer is not the bot's preview in the list (KHA-77). */
 function applyThreadEvent(key: string, ev: Extract<HubMessage, { type: 'event' }>['event']) {
   const chats = useGroove.getState().chats
-  useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
-  if (ev.type === 'message.complete') {
+  // A thread this phone has not opened only reloads after its answer (KHA-90).
+  if (chats[key]?.sessionId) useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
+  if (ev.type === 'message.complete' && chats[key]) {
     scheduleRefresh(key, 150)
     scheduleSend(key)
     checkSteers(key)
     patch(key, (c) => ({ ...c, foreignTurn: false }))
   }
+}
+
+/**
+ * Puts the snapshot on screen (KHA-55): the bot list when the PC has not sent its own yet, and Home's chat and the
+ * chat open last as not loaded, so the normal load replaces them. Nothing here marks a chat read or unread or alerts:
+ * that only follows what the PC says (fetchSession, notify). Once something is shown the logo goes.
+ */
+function showSnapshot(snapshot: StartupSnapshot) {
+  const state = useGroove.getState()
+  const roster = !state.bots.length && snapshot.bots.length > 0
+  if (roster) rosterFromCache = true
+  if (!lastOpen) lastOpen = snapshot.lastOpen
+  const { chats, cached } = hydrateChats(state.chats, snapshot, emptyChat)
+  cachedIds = { ...cachedIds, ...cached }
+  useGroove.setState({
+    ...(roster ? { bots: snapshot.bots, sections: snapshot.sections, userName: state.userName || snapshot.userName } : {}),
+    chats,
+    ...(roster || Object.keys(cached).length ? { startupReady: true } : {}),
+  })
+  // Pictures drawn last time are usually still in the image cache on disk; this only makes sure.
+  if (roster) void prefetchAvatars(snapshot.bots)
+}
+
+/** Saves what Home shows now (a moment later, once things settle). Nothing is kept in demo mode. */
+function saveSnapshot() {
+  startupCache.schedule((previous) => {
+    if (hub.demo) return null
+    const s = useGroove.getState()
+    // Before any bot list is known there is nothing worth keeping (and an empty copy would only replace a good one).
+    if (!s.bots.length) return null
+    return buildSnapshot({ bots: s.bots, sections: s.sections, userName: s.userName, chats: s.chats,
+      keys: snapshotKeys(homeBot(s.bots)?.profile, lastOpen), lastOpen, previous })
+  })
+}
+
+/** Forgets the snapshot (Forget this PC, another PC paired, demo mode); what it put on screen goes with it. */
+async function forgetSnapshot() {
+  const keys = Object.keys(cachedIds)
+  cachedIds = {}
+  lastOpen = ''
+  if (keys.length) {
+    const chats = useGroove.getState().chats
+    useGroove.setState({ chats: Object.fromEntries(Object.entries(chats).filter(([k]) => !keys.includes(k))) })
+  }
+  if (rosterFromCache) {
+    rosterFromCache = false
+    useGroove.setState({ bots: [], sections: [] })
+  }
+  await startupCache.clear()
 }
 
 export { loadChat }

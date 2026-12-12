@@ -9,6 +9,7 @@ import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem
 import { baseName, fileKind, mimeOf, uploadRef, withoutFileLines } from './files'
 import { standaloneLink } from './links'
 import { approvalStep } from './approvals'
+import { asLiveLine, deltaText, firstSentence, keepReasoning, reasoningHeading } from './liveLine'
 
 let counter = 0
 export const uid = (p = 'i') => `${p}${Date.now().toString(36)}${(counter++).toString(36)}`
@@ -694,6 +695,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.status = 'thinking'
       next.thinking = true
       next.activity = 'Thinking'
+      next.liveLine = 'Thinking…'
+      next.reasoningTail = undefined
       next.banner = undefined
       next.items = next.items.map((i) => (i.kind === 'user' && i.pending ? { ...i, pending: false } : i))
       break
@@ -704,6 +707,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         if (next.status !== 'stopping') next.status = 'thinking'
         next.thinking = true
         next.activity = SUMMARIZING
+        next.liveLine = asLiveLine(SUMMARIZING)
       } else if (next.activity === SUMMARIZING) next.activity = 'Thinking'
       break
     }
@@ -714,6 +718,13 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       if (next.status !== 'streaming' && next.status !== 'stopping') next.status = 'thinking'
       next.thinking = true
       next.activity ??= 'Thinking'
+      next.liveLine ??= 'Thinking…'
+      if (ev.type === 'reasoning.delta' || ev.type === 'thinking.delta') {
+        // A reasoning summary names its steps in bold ("**Reviewing the sources**"): the latest is the live line.
+        next.reasoningTail = keepReasoning(next.reasoningTail, deltaText(p))
+        const heading = reasoningHeading(next.reasoningTail)
+        if (heading) next.liveLine = asLiveLine(heading)
+      }
       break
     }
     case 'message.delta': {
@@ -722,6 +733,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       if (next.sentAt && next.firstTokenMs === undefined) next.firstTokenMs = Date.now() - next.sentAt
       next.thinking = false
       next.activity = 'Writing'
+      next.liveLine = 'Writing the answer…'
       if (next.status !== 'stopping') next.status = 'streaming'
       const cur = live()
       if (cur && cur.kind === 'assistant') {
@@ -737,6 +749,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       // "What I'm doing" commentary between tool calls: show it now as its own bubble.
       const text = typeof p.text === 'string' ? p.text.trim() : ''
       if (isSilent(text)) break
+      if (text) next.liveLine = asLiveLine(firstSentence(text)) || next.liveLine
       const cur = live()
       if (cur && cur.kind === 'assistant' && text && !cur.text.trim()) next.items[next.items.indexOf(cur)] = { ...cur, text }
       else if (text && !(cur && cur.kind === 'assistant' && cur.text.trim() === text) && !p.already_streamed) {
@@ -761,6 +774,9 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       const label = typeof p.context === 'string' ? p.context : typeof p.label?.text === 'string' ? p.label.text : undefined
       if (label && started.kind === 'tool') started.label = label.slice(0, 140)
       next.thinking = true
+      // The Threads list says what this step does (KHA-91): Hermes' own words for it, else its name in plain words.
+      next.liveLine = asLiveLine(label || activityFor(name, p.args ?? {}))
+      next.reasoningTail = undefined
       // The live status line shows what the step really does ("Opening zara.com", "Searching: white t-shirt"), like
       // the steps list; the phone showed only "Reading a page" over and over (Owner, 4 Dec 2026).
       // The running step's own words show in its group just above; the status line below only says work is going on,
@@ -869,6 +885,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.status = 'idle'
       next.thinking = false
       next.activity = undefined
+      next.liveLine = undefined
+      next.reasoningTail = undefined
       break
     }
     case 'error':
@@ -877,6 +895,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.status = 'idle'
       next.thinking = false
       next.activity = undefined
+      next.liveLine = undefined
+      next.reasoningTail = undefined
       break
     }
     default:

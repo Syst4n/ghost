@@ -11,6 +11,7 @@ import { isPhoneLayout } from './phoneLayout'
 import { currentSubscription } from './notifications'
 import { useApprovals } from './approvalsLive'
 import { isThreadKey, profileOf, threadOf, useThreads } from './threads'
+import { eventChatKey, singleLoads } from './chatSync'
 import type {
   Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef,
   Routine, Skill,
@@ -241,6 +242,9 @@ export const useGroove = create<State>((set, get) => ({
           const ordered = active ? [active, ...profiles.filter((p) => p !== active)] : profiles
           const libraries = warmProfiles(ordered, loadLibrary)
           void warmProfiles(ordered, get().loadRoutines)
+          // The thread on screen too: a reconnect marked it not loaded and missed its events (KHA-90).
+          const shown = shownKey(get())
+          if (shown !== active && isThreadKey(shown)) void loadChat(shown)
           const firstChat = active ? loadChat(active) : Promise.resolve()
           void warmProfiles(ordered, loadChat)
           await Promise.all([firstChat, libraries])
@@ -582,14 +586,8 @@ const loadLibrary = createLibraryLoader(
   (profile, items) => useGroove.setState((state) => ({ library: { ...state.library, [profile]: items } })),
 )
 
-const chatLoads = new Map<string, Promise<void>>()
-export function loadChat(profile: string, refresh = false): Promise<void> {
-  const active = chatLoads.get(profile)
-  if (active) return active
-  const loading = fetchChat(profile, refresh).finally(() => chatLoads.delete(profile))
-  chatLoads.set(profile, loading)
-  return loading
-}
+// A reload asked during a load runs again after it (lib/chatSync, KHA-90).
+export const loadChat = singleLoads(fetchChat)
 
 async function fetchChat(key: string, refresh = false): Promise<void> {
   // `key` is the profile for the bot's chat, or a thread's key (lib/threads.ts); Hermes is asked by profile.
@@ -636,7 +634,7 @@ async function fetchSession(key: string, profile: string, threadSession: string 
       return restorePrompts({
         ...c, storedId: stored, sessionId: snap?.session_id ?? stored, generation: snap?.execution_generation, loaded: true, ...pagingOf(snap),
         status: snap?.running ? (c.status === 'streaming' || c.status === 'thinking' ? c.status : 'thinking') : 'idle',
-        thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, items: merged,
+        thinking: Boolean(snap?.running), activity: snap?.running ? c.activity ?? 'Working' : undefined, liveLine: snap?.running ? c.liveLine : undefined, items: merged,
         liveId: inflight?.streaming ? merged.find((item) => item.kind === 'assistant' && item.streaming)?.id : undefined, banner: undefined,
       }, snap?.prompts)
     })
@@ -808,14 +806,15 @@ function handleMessage(msg: HubMessage) {
   if (msg.type !== 'event') return
   const ev = msg.event
   const profile = msg.profile
-  // An event from one of the bot's task threads goes to that thread's chat (lib/threads.ts).
-  const threadKey = ev.session_id ? Object.keys(s.chats).find((k) => isThreadKey(k) && profileOf(k) === profile && s.chats[k]?.sessionId === ev.session_id) : undefined
-  if (threadKey) {
-    applyThreadEvent(threadKey, ev)
+  // An event from one of the bot's task threads goes to that thread's chat, found by its live or stored id
+  // (lib/chatSync, KHA-90).
+  const target = eventChatKey(profile, { live: ev.session_id, stored: msg.stored }, s.chats, useThreads.getState().byProfile[profile])
+  if (target && isThreadKey(target)) {
+    applyThreadEvent(target, ev)
     return
   }
   const chat = s.chats[profile]
-  const mine = chat?.sessionId && ev.session_id === chat.sessionId
+  const mine = target === profile
   const visible = isChatVisible(s, profile)
   if (mine && ev.type === 'message.start' && !visible && !s.unread[profile]) {
     const last = chat.items.slice().reverse().find((item) => item.kind === 'user' || item.kind === 'assistant' || item.kind === 'incoming')
@@ -840,10 +839,17 @@ function handleMessage(msg: HubMessage) {
   }
 }
 
+/** The chat key on screen: the open thread of the active bot, or its own chat. */
+function shownKey(s: State): string {
+  return (s.active && s.chatTab[s.active]) || s.active
+}
+const onScreen = (key: string) => shownKey(useGroove.getState()) === key
+
 function applyThreadEvent(key: string, ev: HermesEvent) {
   const chats = useGroove.getState().chats
-  useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
-  if (ev.type === 'message.complete') {
+  // A thread this device has not opened only reloads after its answer; its live lines show once it is open.
+  if (chats[key]?.sessionId) useGroove.setState({ chats: { ...chats, [key]: applyEvent(chats[key]!, ev) } })
+  if (ev.type === 'message.complete' && chats[key]) {
     scheduleRefresh(key, 150)
     scheduleSend(key)
     checkSteers(key)
@@ -893,6 +899,8 @@ function scheduleRefresh(profile: string, delay: number) {
     const chat = useGroove.getState().chats[profile]
     if (chat?.loaded && chat.status === 'idle') void loadChat(profile, true)
     else if (chat?.loaded) scheduleRefresh(profile, 1500)
+    // Marked not loaded by a reconnect while on screen: load it again (KHA-90).
+    else if (chat && onScreen(profile)) void loadChat(profile, true)
   }, delay))
 }
 
@@ -950,7 +958,7 @@ function installPresence() {
   const wake = () => {
     sendPresence()
     const s = useGroove.getState()
-    if (!document.hidden && s.active && hub.isOpen) scheduleRefresh(s.active, 50)
+    if (!document.hidden && s.active && hub.isOpen) scheduleRefresh(shownKey(s), 50)
   }
   document.addEventListener('visibilitychange', wake)
   window.addEventListener('focus', wake)

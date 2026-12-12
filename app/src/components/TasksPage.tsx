@@ -3,17 +3,17 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, CircleCheck, MessageSquare, Mic, PanelRight, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
-import { hub } from '../lib/hub'
-import { useVoiceRecording } from '../lib/voiceRecording'
+import { addWords, DictateMic, useDictation } from './DictateMic'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
 import { homeBot } from '../lib/home'
 import { deleteThread, endThread } from './ThreadParts'
 import { useApprovals } from '../lib/approvalsLive'
 import { useTaskArchive } from '../lib/taskArchive'
+import { useTaskDismiss } from '../lib/taskDismiss'
 import { useTaskHold, type HeldTask } from '../lib/taskHold'
-import { groupTasks, needsYouCount, ownChatListed, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, wantsThread, type BotTask } from '../lib/tasks'
+import { canDismiss, groupTasks, needsYouCount, ownChatListed, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, wantsThread, type BotTask } from '../lib/tasks'
 import { Avatar } from './Avatar'
 import { TaskIcon } from './TaskIcon'
 import { openTaskInChat, TaskThread } from './TaskThread'
@@ -32,6 +32,7 @@ export function useTasks(): BotTask[] {
   const chats = useGroove((s) => s.chats)
   const approvals = useApprovals((s) => s.list)
   const threads = useThreads((s) => s.byProfile)
+  const dismissed = useTaskDismiss((s) => s.keys)
   // Thread chats load in the background, so their state and questions show here and on the badge.
   useEffect(() => {
     for (const b of bots) for (const t of threads[b.profile] ?? []) {
@@ -48,8 +49,9 @@ export function useTasks(): BotTask[] {
       chats[threadKey(b.profile, t.id)], busy?.id === t.id ? waiting : 0))
     // The bot's own chat is a conversation, not a thread: listed only while it waits for Owner (lib/tasks ownChatListed).
     const main = taskOf(chats[b.profile], busy ? 0 : waiting)
-    return main && ownChatListed(main) ? [main, ...list] : list
-  }), [bots, chats, approvals, threads])
+    const shown = main && dismissed.has(main.key) ? { ...main, done: true } : main
+    return shown && ownChatListed(shown) && !shown.done ? [shown, ...list] : list
+  }), [bots, chats, approvals, threads, dismissed])
 }
 
 /** Archived tasks: threads carry it on the hub (every device); tasks from a bot's chat on this device. */
@@ -119,15 +121,10 @@ function BotPicker({ bots, value, onChange }: { bots: Bot[]; value: string; onCh
 
 function StartBox({ bots, profile, setProfile }: { bots: Bot[]; profile: string; setProfile: (p: string) => void }) {
   const start = useTaskHold((s) => s.start)
-  const say = useGroove((s) => s.say)
   const [text, setText] = useState('')
   // The mic writes what Owner says into the box (Owner, 9 Dec 2026); it is sent with the arrow, like typed text.
-  const voice = useVoiceRecording(profile, async (blob) => {
-    const { text: spoken } = await hub.transcribe(blob)
-    if (!spoken) { say('I did not catch any speech.'); return }
-    setText((now) => (now.trim() ? `${now.trimEnd()} ${spoken}` : spoken))
-  }, (message) => say(`Dictation: ${message}`))
-  const listening = voice.status === 'recording' || voice.status === 'starting'
+  const dictation = useDictation(profile, (spoken) => setText((now) => addWords(now, spoken)))
+  const { voice, listening } = dictation
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const value = text.trim()
@@ -139,19 +136,16 @@ function StartBox({ bots, profile, setProfile }: { bots: Bot[]; profile: string;
     <form className="task-start" onSubmit={submit}>
       <BotPicker bots={bots} value={profile} onChange={setProfile} />
       <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)}
-        placeholder={listening ? 'Listening…' : voice.status === 'transcribing' ? 'Writing down what you said…' : 'Start a new thread'}
+        placeholder={dictation.placeholder('Start a new thread')}
         aria-label="What do you want to get done?"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) submit(e)
           else if (e.key === 'Escape' && listening) void voice.finish('cancel')
         }} />
-      <button type="button" className={`task-mic${listening ? ' on' : ''}`} disabled={!profile || voice.status === 'transcribing'}
-        onClick={() => void (listening ? voice.finish('stop') : voice.start())}
-        aria-label={listening ? 'Stop and write it down' : 'Speak the message'} title={listening ? 'Stop (Esc throws it away)' : 'Speak the message'}>
-        {voice.status === 'transcribing' || voice.status === 'starting' ? <span className="spinner sm" />
-          : listening ? <Square size={12} fill="currentColor" /> : <Mic size={16} />}
-      </button>
-      <button type="submit" className="task-send" disabled={!text.trim() || !profile} aria-label="Start thread"><ArrowUp size={16} /></button>
+      {/* The mic until something is typed, then Send in its place (KHA-87). */}
+      {!text.trim() || listening || voice.status === 'transcribing'
+        ? <DictateMic dictation={dictation} disabled={!profile} />
+        : <button type="submit" className="task-send" disabled={!profile} aria-label="Start thread"><ArrowUp size={16} /></button>}
     </form>
   )
 }
@@ -194,6 +188,16 @@ export function threadMenu(task: BotTask, bot: Bot | undefined) {
   ]
 }
 
+/** "Don't answer" (KHA-89): skips the bot's open questions so it stops waiting, then ends the thread (Done on every
+ *  device), or, for a bot's own chat, moves it to Done on this device. Only when Owner picks it. */
+export function dontAnswer(task: BotTask) {
+  const { answer } = useGroove.getState()
+  for (const id of questionsToSkip(task)) void answer(task.chatKey, id, '')
+  const id = threadIdOf(task.chatKey)
+  if (id) void endThread(task.profile, id)
+  else useTaskDismiss.getState().dismiss(task.key)
+}
+
 function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
   task: BotTask; bot?: Bot; open: boolean; archived: boolean; onOpen: () => void; onArchive: () => void
 }) {
@@ -206,17 +210,30 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
     openContextMenu(e, [
       { id: 'open', label: 'Open', icon: PanelRight, run: onOpen },
       { id: 'chat', label: 'Open in chat', icon: MessageSquare, run: () => openTaskInChat(task) },
+      ...(canDismiss(task) ? [{ id: 'skip', label: "Don't answer", icon: CircleSlash, run: () => dontAnswer(task) }] : []),
       { id: 'archive', label: archived ? 'Unarchive' : 'Archive', icon: archived ? ArchiveRestore : Archive, divider: true, run: onArchive },
       ...threadMenu(task, bot),
     ])
   }
   return (
-    <button className={`task-row${open ? ' open' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
-      <TaskIcon state={task.state} />
-      <span className="task-row-title">{taskTitle(task)}</span>
-      <span className={`task-row-status${blue ? ' blue' : ''} state-${task.state}`}>{taskStatusText(task)}</span>
-      {bot ? <Avatar bot={bot} size={18} rest /> : <span className="task-avatar-missing" />}
-    </button>
+    <div className="task-row-wrap">
+      <button className={`task-row${open ? ' open' : ''}${task.live && !archived ? ' live' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
+        <TaskIcon state={task.state} />
+        {task.live && !archived ? (
+          // What the bot is doing now, under the title of a working thread (KHA-91).
+          <span className="task-row-text">
+            <span className="task-row-title">{taskTitle(task)}</span>
+            <span className="task-row-live" role="status" aria-live="polite">{task.live}</span>
+          </span>
+        ) : <span className="task-row-title">{taskTitle(task)}</span>}
+        <span className={`task-row-status${blue ? ' blue' : ''} state-${task.state}`}>{taskStatusText(task)}</span>
+        {bot ? <Avatar bot={bot} size={18} rest /> : <span className="task-avatar-missing" />}
+      </button>
+      {!held && !archived && canDismiss(task) && (
+        <button type="button" className="task-row-skip" onClick={() => dontAnswer(task)} aria-label={`Don't answer: ${taskTitle(task, 60)}`}
+          title="Don't answer (moves it to Done)"><X size={13} /></button>
+      )}
+    </div>
   )
 }
 

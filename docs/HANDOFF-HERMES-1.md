@@ -3,7 +3,7 @@
 This is the running handoff for the Hermes 1.0 test copy and the redesign built on it. Read it first if you pick
 the work up from another account or machine. Update it with every change (Linear KHA-73).
 
-Last updated: 9 Dec 2026 (KHA-76).
+Last updated: 10 Dec 2026 (KHA-55, Linear clean-up).
 
 ## What this is
 
@@ -128,3 +128,93 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
 - **Mic in the task box (KHA-71).** The "Describe the task" box has a mic: it records, the hub transcribes, and the
   text lands in the box to send with the arrow (Esc throws a recording away).
 - Approvals, voice and the iPhone on Hermes 1.0 have not had a full test yet.
+- **macbook brought up to 0.3.8 beta (KHA-82, 10 Dec 2026).** Syst4n's main (the public 0.3.8 beta rebuild with
+  the Windows updater loop fix, up to 8b08ece) was merged into `macbook` (70b54db, no conflicts) and pushed to
+  origin `macbook`. `scripts/test.sh --rust` passed in full. main was not touched; the hermes-1.0 branches were left
+  as they are.
+- **0.3.8 installed as the live Mac app (KHA-83, 10 Dec 2026).** Built from `macbook` with `code_updates._mac_app()`
+  into /Applications, hub restarted with `launchctl kickstart` (log shows "Ghost Hub 0.3.8"). The first 0.3.8 build
+  crashed at launch: the public rebuild set `"plugins": {}` in `app/src-tauri/tauri.conf.json` while `lib.rs` still
+  loads the updater plugin. The 0.3.7 `plugins.updater` block is back on `macbook`; with it the app opens and shows
+  the bots. Syst4n should check the released 0.3.8 builds, which likely crash the same way. The Hermes 1.0 test
+  copy (port 7431) was not touched.
+- **Workflow board polish (KHA-84, 10 to 11 Dec 2026, branch `macbook`, pushed, in PR Syst4n/ghost#9).** khalil's asks
+  from OpenBot's board (looked at, not copied). **Right-click** a step: Run step, Run from this step, Copy (⌘C),
+  Duplicate (⌘D), Bring to front, Send to back, Lock/Unlock (⇧⌘L), Delete (⌫); the board: Add step, Add a note,
+  Paste (⌘V), Select all (⌘A), Fit, Tidy; a line: Delete line. Menu items can show shortcut chips (`MenuItem.keys`).
+  Escape now closes only the right-click menu, not the page. **Toolbar** over a single selected step (Show/hide the
+  result, Show/hide the settings, Duplicate, Lock, Delete with tooltips), drawn at a fixed size at any zoom; the
+  selected step gets a ring in its own colour. Locked steps can't be moved or deleted (`locked` is kept by the hub's
+  `clean`). **Menus instead of system drop-downs** on every step (`StepPicker.tsx`, drawn on the page so they stay
+  sharp): bots with their avatars, models with provider marks, shape boxes, trigger as By hand / Schedule. Agent and
+  Review steps show the bot's face in their header. **Per-step model** on Agent, Review and LLM steps
+  (`fields.provider`/`fields.model`, "Bot's own model" = empty): the hub moves the bot's chat onto that model for the
+  step and back to the model its chat was on just before (an auto-mode bot may sit on its deep model; falls back to its own model) (`workflows.ask_bot(model=…)`, `set_bot_model(save=False)`, one
+  at a time per bot); its setting never changes. LLM steps pass the model to Hermes' `call_llm` (`aux_worker.py`).
+  Real run 11 Dec: the default bot answered on gpt-6.1-terra in a step while set to gpt-6-luna, and its setting and
+  chat were back on gpt-6-luna afterwards. The Add step menu shows each step's icon.
+  **Run from this step**: `/api/workflows/run {id, from}`; the step and everything after it run, earlier steps keep
+  the last run's answers, steps off that path are skipped (`Runner.run(start=…)`). **Logos**: 40 marks from
+  `@lobehub/icons-static-svg` 1.107.0 (MIT) in `lib/providerLogoData.ts` (generated, unchanged SVGs; trademarks belong
+  to their owners), chosen by `lib/providers.ts` (provider for a group, maker for a model: an OpenRouter
+  `anthropic/…` model shows Anthropic's mark). Files: `components/workflows/{StepPicker,StepPickers,StepToolbar,
+  ProviderLogo,WorkflowNodeCard,WorkflowBoard,MediaFields}.tsx`, `styles/workflowSteps.css`, hub `workflow_engine.py`,
+  `workflows.py`, `hermes.py`, `aux_worker.py`. Tests: `app/tests/kha84.test.mjs`,
+  `hub/tests/test_workflow_board_kha84.py`. Checked in the demo build (menus, toolbar, duplicate, lock, model menu);
+  a real per-step model run on the live hub is the thing to check next.
+- **iPhone first launch (KHA-55, 10 Dec 2026, branch `macbook`).** The phone keeps a small snapshot in AsyncStorage
+  (`mobile/src/lib/startupCache.ts`, key `ghost.startup.v1`): the bot list and the newest 40 messages of Home's chat
+  and of the chat open last. At launch it is drawn at once and the logo goes; the PC's own messages replace it
+  (`replaceCached`, no doubled bubbles; read/unread and alerts only follow the PC). Home's chat now loads together
+  with the bot list, and the first socket after launch gives up after 4 s instead of 9 s (later ones keep 9 s). The
+  snapshot is dropped on Forget, a new pairing and demo mode. Tests: `mobile/tests/startupCache.test.mjs`. Not yet
+  tried on a real iPhone: that and a fresh-install timing are the next check (needs khalil's phone).
+- **Linear clean-up (10 Dec 2026).** The redesign issues that shipped in Syst4n's 0.3.8 beta (KHA-65 to KHA-78,
+  KHA-80) and KHA-17 (the Hermes 1.0 decision) are Done. Still open and waiting on people: KHA-79 (voice and
+  thread approvals on a real iPhone, khalil), KHA-14 (approval card on a real Windows PC), KHA-83 (Syst4n's released
+  0.3.8 builds lack the updater settings), and Syst4n's own issues (KHA-21, 31, 38 to 47).
+- **Bots know the Canvas (KHA-40, 10 Dec 2026, branch `macbook`).** Notes v68 add a "Canvas" section
+  (`CANVAS_NOTES` in `hub/groove_hub/app.py`): what the page shows, and the optional ```canvas block (`doing:`,
+  `result:`, and a small `chart:` bar/line/pie/progress) that `app/src/lib/canvasStory.ts` reads and the chat hides.
+  Live hub restarted; all three live bots have v68. Test: `hub/tests/test_canvas_notes_kha40.py`.
+- **Native iPhone build installed (KHA-43, 10 Dec 2026, branch `macbook`).** A signed Release build (0.3.8,
+  runtime 0.1.4, team JH8L46ZC2Q, bundle `ai.ghostbot.u273e21fc`) with the App Group, the widget (`GhostWidget`)
+  and the Share Sheet (`GhostShare`) is on khalil's iPhone 17 Pro "Poatan", built with
+  `mobile/scripts/install-iphone.sh` steps (prebuild --clean, `expo run:ios --device --configuration Release`).
+  CocoaPods 1.17 under Ruby 4 crashes without a UTF-8 locale, so the script now sets `LANG`/`LC_ALL`.
+  Still to test on the phone (khalil, later): paste of files, black splash, widget, Share Sheet, Siri (KHA-43);
+  voice and thread approvals (KHA-79); fresh-launch speed with the snapshot (KHA-55).
+- **khalil's iPhone test, round 2 (10 Dec 2026, branch `macbook`).** Paste of files, widget, Share Sheet and Siri
+  work (KHA-43 Done); voice works. Fixed from his notes, on iPhone, Mac and PC (shared code):
+  KHA-85: small talk ("I'm good, how are you?") no longer counts as a question, so the thread doesn't sit in Needs
+  you (`isSmallTalk` in `app/src/lib/tasks.ts`); the phone's bot chat now shows its threads as cards where they began
+  (`mobile/src/components/ThreadCard.tsx`, `placeThreads`), as the Mac/PC already did.
+  KHA-86: the phone loads other chats, Libraries and thread chats only once the first screen is idle, two at a time
+  (`mobile/src/lib/idle.ts`, requestIdleCallback; React Native 0.88 removed InteractionManager).
+  KHA-87: a mic in the new-thread box (phone and desktop) and in a desktop thread's reply box; Send takes the mic's
+  place once you type, in every composer (`app/src/components/DictateMic.tsx`).
+  KHA-88: a bot's questions come one at a time with "2/4": Hermes' clarify takes up to 5 questions per call and the
+  gateway sends them one by one, so `app/src/lib/askSteps.ts` reads the set size from the clarify step's
+  `args.questions`; answered ones fold to one line; every question has a typed-answer box and Skip (empty answer =
+  Hermes skip). Written questions (QuestionsCard, the Mac island) step through with Next/Back. ASK_NOTE tells bots
+  about the counter, to ask follow-ups with clarify when unsure, and not to ask small talk back. Checked in the demo
+  build (`trip` asks a 2-question set). Not tried on a real Windows PC.
+  KHA-89: "Don't answer" for a thread or chat that waits on you, never automatic: an X on the row and in the
+  long-press / right-click menu of the Threads list. A thread skips its open questions and ends (Done everywhere); a
+  bot's own chat just leaves the list on that device (`taskDismiss.ts` in app and mobile).
+- **Beta 0.3.8-beta.3 published (10 Dec 2026).** Tag `v0.3.8-beta.3` on `macbook` (a9d71db plus the release-notes commit),
+  built by `.github/workflows/release.yml` on Syst4n/ghost: Windows installer, Mac DMGs (Apple silicon and Intel), unsigned
+  iPhone IPA and web ZIP, all builds green, marked pre-release. Includes the updater-settings fix (KHA-83) and KHA-85 to
+  KHA-89. Versions in the package files stay 0.3.8; only the tag and `.github/release-notes.md` carry the beta number.
+  main and PR 9 were not touched and nothing was merged.
+- **Chats and threads in sync (KHA-90, 11 Dec 2026).** khalil: a bot's chat and its threads sometimes did not update at
+  all, sometimes late. Causes: (1) a reload asked while the same chat was loading joined that load, which could have read
+  Hermes before the answer was saved, so the answer stayed missing until the next event; (2) an event reached a thread
+  only if this device had already loaded it with the same live session id, so a thread still loading, or one whose live
+  id moved after a hub re-attach, got no reload after its answer; (3) PC only: a reconnect marked every chat not loaded
+  but never reloaded the thread on screen, focus refreshed only the bot's own chat, and a refresh skipped not-loaded
+  chats. Fix: the hub adds `stored` (the stored session id) to every event (`hermes.py`); `app/src/lib/chatSync.ts`
+  (shared with the phone) finds an event's chat by live or stored id through the threads list (`eventChatKey`) and runs
+  a reload asked mid-load once more after it (`singleLoads`); the PC reloads the thread on screen after a reconnect and
+  on focus. Tests: `app/tests/chatSync.test.mjs`. Probed on the live hub: a resumed thread keeps the same id, so (1) and
+  (3) are the everyday causes. Needs the Mac app rebuilt; the phone gets it from the hub's phone update.

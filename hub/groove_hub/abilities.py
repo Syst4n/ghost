@@ -130,6 +130,61 @@ def _edit_config(profile: str, change) -> None:
     _in_home(profile, run)
 
 
+# Web search (KHA-92, 11 Dec 2026). With nothing chosen, Hermes picks `openai-native` for bots on the openai-codex
+# provider, and that backend can't run as Hermes' own search tool: all 13 searches since Hermes 1.0 failed, so every
+# web answer came from a weak fallback. Tavily works with no key (keyless, hourly limit; Hermes falls back to another
+# free engine when it is hit) and uses TAVILY_API_KEY on its own once one is saved. A backend Owner picked is kept.
+WEB_BACKEND = "tavily"
+WEB_UNSET = ("", "openai-native")
+
+# Page reading (KHA-94, 11 Dec 2026): web_extract goes to the local Firecrawl that scripts/mac/install-firecrawl-agent.sh
+# keeps running (free, no account, Chrome for JavaScript pages, home network refused). "tavily" was the hub's own
+# KHA-92 default for reading, so it is moved too; any other reader Owner picked is kept. Each page sent to the model is
+# capped at EXTRACT_CHAR_LIMIT characters (about 2,000 tokens; Hermes' default is 15,000): the full page is saved to
+# disk and the bot can ask for more with char_limit when it needs it.
+EXTRACT_BACKEND = "firecrawl"
+EXTRACT_REPLACEABLE = WEB_UNSET + (WEB_BACKEND,)
+EXTRACT_CHAR_LIMIT = 8000
+FIRECRAWL_URL = os.environ.get("GROOVE_FIRECRAWL_URL", "http://127.0.0.1:3002")
+
+
+def _web_changes(web: dict) -> dict:
+    """The web settings a bot is missing (empty when it already has them all)."""
+    changes: dict = {}
+    if str(web.get("search_backend") or "") in WEB_UNSET:
+        changes["search_backend"] = WEB_BACKEND
+    if str(web.get("extract_backend") or "") in EXTRACT_REPLACEABLE:
+        changes["extract_backend"] = EXTRACT_BACKEND
+    if not web.get("extract_char_limit"):
+        changes["extract_char_limit"] = EXTRACT_CHAR_LIMIT
+    return changes
+
+
+def _ensure_firecrawl_url(profile: str) -> bool:
+    """Tell the bot's Hermes where the local Firecrawl is (FIRECRAWL_API_URL in its .env). True when written."""
+    from .hermes import _ENV_LOCK, _write_env_line
+    env = profile_home(profile) / ".env"
+    with _ENV_LOCK:
+        text = env.read_text(encoding="utf-8", errors="replace") if env.is_file() else ""
+        if f"FIRECRAWL_API_URL={FIRECRAWL_URL}" in text.splitlines():
+            return False
+        _write_env_line(env, "FIRECRAWL_API_URL", FIRECRAWL_URL)
+    return True
+
+
+def ensure_web_search(profile: str) -> bool:
+    """Give the bot a web search and page reader that work. True when its config or .env was changed."""
+    web = _in_home(profile, _raw_config).get("web") or {}
+    changes = _web_changes(web)
+    if changes:
+        def change(cfg: dict) -> None:
+            cfg["web"] = {**(cfg.get("web") or {}), **_web_changes(cfg.get("web") or {})}
+        _edit_config(profile, change)
+    reads_firecrawl = (changes.get("extract_backend") or web.get("extract_backend")) == EXTRACT_BACKEND
+    wrote_url = reads_firecrawl and _ensure_firecrawl_url(profile)
+    return bool(changes) or wrote_url
+
+
 # Settings that belong to one model, not to the bot. Hermes keeps them in the `model:` block when the model changes,
 # so the next model inherited them: Lyrics went from GLM 5.3 Flash (sees pictures) to GLM 5.3 (text only) and kept
 # "supports_vision: true" and "max_tokens: 2048", which sent it pictures it couldn't read and cut its pages off
@@ -251,12 +306,31 @@ def pin_shared_browser(profile: str) -> str | None:
 #   1. Deterministic tool-output pruning kicks in at 64K (zero LLM calls, zero hallucinations), trimming old >4 KB
 #      tool dumps before an LLM summary is ever needed.
 #   2. LLM compaction threshold sits at 160K (OLD_CAPS are values the hub itself wrote; hand-set values are kept).
+#   Tightened 11 Dec 2026 (KHA-95, Owner picked "keep the chat, trim it harder"): Bot Chat sent 65K-90K tokens per
+#   step against OpenBot's 8K-11K. Old tool output is now trimmed from 32K, any result over 1,500 characters (search
+#   results are 4-8K), and only the last 8 messages are kept whole. The full originals stay on disk (cache/pruned/).
+#   Values the hub or Hermes wrote before (OLD_*) are moved; hand-set values are kept.
+#   KHA-96 (11 Dec 2026): from 32K to 16K. Hermes waits for the chat to regrow by the trigger (or by what the last trim
+#   freed, if more) before it trims again, so 32K let a chat saw-tooth between ~45K and ~90K in a run of questions.
+#   With 16K it re-trims after about 16K of new tool output. Quiet chats also get a fresh context (context_refresh.py).
 #   3. When ChatGPT Codex is authenticated, auxiliary.compression routes to a dedicated accurate model (gpt-6-luna)
 #      instead of letting small cheap/local models summarize themselves. Explicit user choices are kept.
 CONTEXT_CAP_TOKENS = 160000
 OLD_CAPS = (64000, 128000)
-PROACTIVE_PRUNE_TOKENS = 64000
-PROACTIVE_PRUNE_MIN_CHARS = 4000
+PROACTIVE_PRUNE_TOKENS = 16000
+PROACTIVE_PRUNE_MIN_CHARS = 1500
+PROTECT_LAST_N = 8
+# Earlier hub values and Hermes' own defaults: replaced by the ones above.
+OLD_COMPRESSION = {"threshold_tokens": OLD_CAPS, "proactive_prune_tokens": (64000, 32000),
+                   "proactive_prune_min_result_chars": (4000, 8000), "protect_last_n": (20,)}
+COMPRESSION_DEFAULTS = {"threshold_tokens": CONTEXT_CAP_TOKENS, "proactive_prune_tokens": PROACTIVE_PRUNE_TOKENS,
+                        "proactive_prune_min_result_chars": PROACTIVE_PRUNE_MIN_CHARS, "protect_last_n": PROTECT_LAST_N}
+
+
+def _compression_changes(section: dict) -> dict:
+    """The compression values to (re)write: missing ones and ones the hub or Hermes wrote before."""
+    return {key: value for key, value in COMPRESSION_DEFAULTS.items()
+            if not section.get(key) or section.get(key) in OLD_COMPRESSION[key]}
 CODEX_SUMMARY_PROVIDER = "openai-codex"
 CODEX_SUMMARY_MODEL = "gpt-6-luna"
 
@@ -328,18 +402,8 @@ def cap_context(profile: str) -> bool:
     def change(cfg: dict) -> None:
         section = cfg.get("compression")
         section = dict(section) if isinstance(section, dict) else {}
-        comp_changed = False
-        if not section.get("threshold_tokens") or section.get("threshold_tokens") in OLD_CAPS:
-            section["threshold_tokens"] = CONTEXT_CAP_TOKENS
-            comp_changed = True
-        if not section.get("proactive_prune_tokens"):
-            section["proactive_prune_tokens"] = PROACTIVE_PRUNE_TOKENS
-            comp_changed = True
-        if not section.get("proactive_prune_min_result_chars"):
-            section["proactive_prune_min_result_chars"] = PROACTIVE_PRUNE_MIN_CHARS
-            comp_changed = True
-        if comp_changed:
-            cfg["compression"] = section
+        if updates := _compression_changes(section):
+            cfg["compression"] = {**section, **updates}
             changed.append(True)
 
         aux = cfg.get("auxiliary")
@@ -363,13 +427,9 @@ def cap_context(profile: str) -> bool:
     def needed() -> bool:
         raw = _raw_config()
         comp = raw.get("compression") or {}
-        cap = comp.get("threshold_tokens")
-        prune = comp.get("proactive_prune_tokens")
-        min_chars = comp.get("proactive_prune_min_result_chars")
         effort = (((raw.get("auxiliary") or {}).get("compression") or {}).get("reasoning_effort") or "")
         return (
-            not cap or cap in OLD_CAPS
-            or not prune or not min_chars
+            bool(_compression_changes(comp if isinstance(comp, dict) else {}))
             or not str(effort).strip()
             or bool(_summary_route(raw, use_codex))
         )
@@ -642,14 +702,17 @@ SHARE_NOTE = ("[Groove sharing: To give the user a file, save it on this compute
 
 
 # Owner, 9 Dec 2026: questions written into a reply go unseen; asked with the clarify tool they become a card in the
-# app (lettered choices, several picks, "Something else") and on the Mac's island at the top of the screen.
+# app (lettered choices, several picks, "Something else") and on the Mac's island at the top of the screen. KHA-88
+# (10 Dec): one at a time with 1/N and a typed answer; follow-up questions when unsure.
 ASK_NOTE = ("[Groove questions: When you need an answer or a choice from the user before you can go on, ask with the "
             "clarify tool, not in your reply text: put all independent questions in one call, give choices whenever the "
             "answer is one of a few options (recommended first), set multi_select when several can apply, and leave "
             "choices out only for open answers like dates or budgets. Write each choice as a short name, a new line, "
             "then a few words on what it means or costs (like \"Old Town walk\\nTwo hours, free, starts at the "
-            "cathedral\"). Then wait for the answers. Don't end a reply with questions the user has to spot in the "
-            "text.]")
+            "cathedral\"). The app shows them one at a time with a counter (1/3), each with a box to type an "
+            "answer. Then wait for the answers. When an answer raises something new, or you're unsure, ask again "
+            "with clarify rather than guess. Don't end a reply with questions the user has to spot in the text, and "
+            "don't ask small-talk questions back.]")
 ASK_MIN_WORDS = 4
 
 # Owner, 9 Dec 2026, comparing with OpenBot: answers should lead with a bold summary, cite sources as links, and
@@ -704,12 +767,30 @@ def turn_notes(profile: str, text: str, bots: list[dict], skills: list[dict], co
         notes.append(BROWSER_NOTE)
     if SHARE.search(text):
         notes.append(SHARE_NOTE)
+    if LIVE_NUMBER.search(text):
+        notes.append(LIVE_NOTE)
     if len(text.split()) >= ASK_MIN_WORDS:
         notes.append(ASK_NOTE)
         notes.append(ANSWER_NOTE)
     if conf.get("setup") == "read-only" and (MEMORY_REQUEST.match(text.strip()) or EDIT_BOT.search(text)):
         notes.append(READONLY_NOTE)
     return notes, files
+
+
+# KHA-97 (11 Dec 2026): bots quoted exchange rates and prices from search snippets, which can be days old (the ECB rate
+# in the benchmark was from 8 Dec on 11 Dec). A question about a number that changes gets a note to read it at the source.
+LIVE_NUMBER = re.compile(
+    r"\b(exchange rates?|fx rates?|rates? today|conversion rate|[A-Z]{3}\s*(?:to|/|vs\.?)\s*[A-Z]{3}|ecb|central bank|"
+    r"interest rates?|inflation|stock price|share price|market cap|bitcoin|btc|ethereum|crypto|"
+    r"price of|prices? (?:today|now)|how much (?:is|does|are) .{0,30}(?:cost|now|today)|fuel price|gas price|petrol|electricity price|spot price|"
+    r"score|scores|live result|standings|odds|weather|forecast|flight status|delayed|departures|arrivals)\b",
+    re.I)
+LIVE_NOTE = ("[Groove live numbers: this asks for a number that changes (a rate, price, score, forecast or status). Search "
+             "snippets can be days old, so open the official source and read the number there: the central bank's own page or "
+             "feed for exchange rates (ECB: https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml), the exchange or the "
+             "company for share prices, the league or broadcaster's live page for scores, the national weather service for "
+             "forecasts, the airline or a flight tracker for flights. Give the number with the date and time the source shows, "
+             "and link it. If the source can't be read, say which one you used instead and how old its number is.]")
 
 
 READONLY_NOTE = ("[Groove read-only: You can read the knowledge pages, facts and your memory, but you can't save, edit or "

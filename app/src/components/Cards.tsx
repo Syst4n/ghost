@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronRight, Clock, Globe, Monitor, Wrench, Check, X, Sparkles, Search, SquareTerminal, FilePen, FileText, Brain, Image as ImageIcon, MessageCircleQuestion, Users, ListChecks, Mail, Calendar, BookOpen, type LucideIcon } from 'lucide-react'
+import { ArrowUp, ChevronRight, Clock, Globe, Monitor, Wrench, Check, X, Sparkles, Search, SquareTerminal, FilePen, FileText, Brain, Image as ImageIcon, MessageCircleQuestion, Users, ListChecks, Mail, Calendar, BookOpen, type LucideIcon } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { accentVars, Avatar } from './Avatar'
@@ -9,6 +9,7 @@ import { BotChip } from './Markdown'
 import { activityFor } from '../lib/chat'
 import { withoutCiteTokens } from '../lib/citations'
 import { choiceText } from '../lib/choiceText'
+import { askStep, foldedQuestion, stepLabel } from '../lib/askSteps'
 import { webUrl } from '../lib/links'
 import { agentBot } from '../lib/agents'
 
@@ -274,31 +275,65 @@ export function ComputerCard({ item }: { item: ComputerItem }) {
   )
 }
 
-/** Question / approval card: option chips the user taps. */
+/** Question / approval card: option chips the user taps. A bot's question also takes a typed answer, shows where it
+ *  stands in its set ("2/4"), and folds to one line once answered while the next one is open (KHA-88). */
 export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: string }) {
   const answer = useGroove((s) => s.answer)
+  const clarify = item.ask === 'clarify'
+  const step = useGroove((s) => (clarify ? stepLabel(askStep(s.chats[profile]?.items ?? [], item.id)) : ''))
+  const folded = useGroove((s) => clarify && foldedQuestion(s.chats[profile]?.items ?? [], item.id))
+  const [typed, setTyped] = useState('')
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
+  const said = item.answer ? (clarify ? choiceText(item.answer).label : label(item.answer)) : clarify && item.status === 'answered' ? 'Skipped' : item.status
+  if (folded) {
+    return (
+      <div className="ask-folded">
+        <Check size={13} />
+        <span className="ask-folded-q">{item.title}</span>
+        <span className="ask-folded-a">{said}</span>
+      </div>
+    )
+  }
+  const sendTyped = () => {
+    const value = typed.trim()
+    if (!value) return
+    void answer(profile, item.id, value)
+    setTyped('')
+  }
   return (
     <motion.div className="ask-card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.12 }}>
+      {step && <div className="ask-step" aria-label={`Question ${step.replace('/', ' of ')}`}>{step}</div>}
       <div className="ask-title">{item.title}</div>
       {item.detail && <div className="ask-detail selectable">{item.detail}</div>}
       {settled ? (
         <div className="ask-done">
           {item.status === 'denied' ? <X size={14} /> : <Check size={14} />}
-          <span>{item.answer ? (item.ask === 'clarify' ? choiceText(item.answer).label : label(item.answer)) : item.status}</span>
+          <span>{said}</span>
         </div>
       ) : (
-        <div className="ask-choices">
-          {item.choices.map((c) => {
-            const text = item.ask === 'clarify' ? choiceText(c) : undefined
-            return (
-              <button key={c} className={`ask-choice${c === 'deny' ? ' deny' : ''}${text?.note ? ' with-note' : ''}`} onClick={() => void answer(profile, item.id, c)}>
-                {text ? <><span className="ask-choice-label">{text.label}{text.recommended && <em> Recommended</em>}</span>{text.note && <small>{text.note}</small>}</> : label(c)}
-              </button>
-            )
-          })}
-        </div>
+        <>
+          {item.choices.length > 0 && (
+            <div className="ask-choices">
+              {item.choices.map((c) => {
+                const text = clarify ? choiceText(c) : undefined
+                return (
+                  <button key={c} className={`ask-choice${c === 'deny' ? ' deny' : ''}${text?.note ? ' with-note' : ''}`} onClick={() => void answer(profile, item.id, c)}>
+                    {text ? <><span className="ask-choice-label">{text.label}{text.recommended && <em> Recommended</em>}</span>{text.note && <small>{text.note}</small>}</> : label(c)}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {clarify && (
+            <form className="ask-type" onSubmit={(e) => { e.preventDefault(); sendTyped() }}>
+              <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Your answer"
+                placeholder={item.choices.length ? 'Or type your own answer' : 'Type your answer'} />
+              <button type="button" className="ask-skip" onClick={() => void answer(profile, item.id, '')}>Skip</button>
+              <button type="submit" className="ask-send" disabled={!typed.trim()} aria-label="Send answer"><ArrowUp size={15} /></button>
+            </form>
+          )}
+        </>
       )}
     </motion.div>
   )

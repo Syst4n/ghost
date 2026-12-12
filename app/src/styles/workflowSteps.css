@@ -1,0 +1,111 @@
+/* Workflow board polish (KHA-84, khalil 10 Dec 2026): the step menus with avatars and provider logos, the toolbar
+   over a selected step, a clear selection, the lock badge, segmented choices and the result header. Loaded after
+   workflows.css. */
+
+/* A selected step: a bright ring in its own colour, plus a soft glow. */
+.wfp-node.selected { border-color: transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wfp-c) 85%, white), 0 0 0 6px color-mix(in srgb, var(--wfp-c) 20%, transparent),
+    0 14px 40px -14px color-mix(in srgb, var(--wfp-c) 55%, black); }
+.wfp-node.locked .wfp-node-head { cursor: default; }
+.wfp-lock { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; color: var(--text-3); background: var(--surface-2); }
+
+/* The Agent and Review steps show their bot's face, with the step's icon on its corner. */
+.wfp-node-avatar { position: relative; width: 32px; height: 32px; flex: none; display: grid; place-items: center; }
+.wfp-node-avatar > img, .wfp-node-avatar > svg { width: 32px; height: 32px; border-radius: 10px; object-fit: cover; }
+.wfp-node-avatar > i { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 6px;
+  background: color-mix(in srgb, var(--wfp-c) 30%, var(--surface)); color: var(--wfp-c); box-shadow: 0 0 0 2px var(--surface); font-style: normal; }
+
+/* Field rows: the label left, the control right. */
+.wfp-field { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--text-3); font-size: 12px; }
+.wfp-well { display: grid; gap: 6px; padding: 8px; border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
+.wfp-input { transition: border-color var(--t-fast), background var(--t-fast); }
+.wfp-input:focus { background: var(--bg); }
+textarea.wfp-input { resize: vertical; min-height: 56px; line-height: 1.45; }
+
+/* The menu buttons on a step. */
+.wfp-pick { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; height: 30px; padding: 0 8px 0 8px; border-radius: 10px;
+  border: 1px solid transparent; background: var(--bg); color: var(--text); font-size: 12.5px; text-align: start;
+  transition: border-color var(--t-fast), background var(--t-fast); }
+.wfp-pick:hover:not(:disabled), .wfp-pick.open { border-color: var(--line-strong); }
+.wfp-pick.open { background: color-mix(in srgb, var(--text) 4%, var(--bg)); }
+.wfp-pick:disabled { opacity: .5; }
+.wfp-pick-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfp-pick-label.empty { color: var(--text-3); }
+.wfp-pick-chev { flex: none; color: var(--text-3); transition: transform 150ms; }
+.wfp-pick.open .wfp-pick-chev { transform: rotate(180deg); }
+.wfp-pick-icon { flex: none; display: grid; place-items: center; width: 18px; height: 18px; color: var(--text-2); }
+.wfp-pick-icon > img, .wfp-pick-icon > svg.avatar { width: 18px; height: 18px; border-radius: 6px; object-fit: cover; }
+
+/* The menu itself, drawn on the page at the button. */
+.wfp-pick-menu { position: fixed; z-index: 1000; display: flex; flex-direction: column; padding: 5px; border-radius: 12px;
+  background: light-dark(var(--popover, #fff), #232325); border: 1px solid var(--line-strong); color: var(--text); font: 13px/1.3 var(--font);
+  box-shadow: 0 14px 40px rgb(0 0 0 / .32), 0 1px 3px rgb(0 0 0 / .2); animation: wfp-pick-in 100ms ease-out; overscroll-behavior: contain; }
+@keyframes wfp-pick-in { from { opacity: 0; transform: translateY(-3px) scale(.98); } }
+.wfp-pick-search { display: flex; align-items: center; gap: 7px; height: 32px; margin-bottom: 4px; padding: 0 9px; border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-3); }
+.wfp-pick-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
+.wfp-pick-scroll { overflow: auto; min-height: 0; }
+.wfp-pick-group { display: flex; align-items: center; gap: 6px; padding: 9px 9px 4px; color: var(--text-3); font-size: 11px; font-weight: 600;
+  letter-spacing: .02em; }
+.wfp-pick-group:first-child { padding-top: 4px; }
+.wfp-pick-item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 5px 9px; border-radius: 7px; text-align: start; color: var(--text); }
+.wfp-pick-item:hover, .wfp-pick-item:focus-visible { background: var(--row-hover); outline: none; }
+.wfp-pick-item.on { background: color-mix(in srgb, var(--action-blue) 14%, transparent); }
+.wfp-pick-item.muted { color: var(--text-3); }
+.wfp-pick-item .wfp-pick-icon { width: 20px; height: 20px; }
+.wfp-pick-text { flex: 1; min-width: 0; display: grid; }
+.wfp-pick-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfp-pick-text small { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfp-pick-check { flex: none; color: var(--action-blue); }
+.wfp-pick-empty { margin: 0; padding: 10px; color: var(--text-3); font-size: 12px; }
+
+/* Brand marks: the size of an icon; single-colour marks follow the text colour (white on dark, black on light). */
+.wfp-logo { display: inline-grid; place-items: center; flex: none; color: var(--text); }
+.wfp-logo > svg { width: 100%; height: 100%; display: block; }
+.wfp-logo.fallback { color: var(--text-3); }
+
+/* A shape (aspect ratio) as a little outlined box. */
+.wfp-shape { display: block; border: 1.5px solid currentColor; border-radius: 3px; }
+
+/* By hand / Schedule. */
+.wfp-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: 11px; background: var(--bg); }
+.wfp-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border-radius: 8px;
+  color: var(--text-3); font-size: 12.5px; font-weight: 500; transition: background var(--t-fast), color var(--t-fast); }
+.wfp-seg button:hover { color: var(--text); }
+.wfp-seg button.on { background: var(--surface-2); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+.wfp-seg button.on svg { color: var(--wfp-c); }
+
+/* A time, and a number with its unit. */
+.wfp-time, .wfp-suffix { display: flex; align-items: center; gap: 6px; padding-left: 9px; border-radius: 10px; background: var(--bg); color: var(--text-3); }
+.wfp-time .wfp-input, .wfp-suffix .wfp-input { background: transparent; padding-left: 0; }
+.wfp-suffix { padding: 0 10px 0 0; }
+.wfp-suffix .wfp-input { padding-left: 9px; }
+.wfp-suffix small { color: var(--text-3); font-size: 12px; }
+
+/* The result, with its Copy button. */
+.wfp-result-head { display: flex; align-items: center; justify-content: space-between; color: var(--text-3); font-size: 11.5px; font-weight: 600; }
+.wfp-copy { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
+.wfp-copy:hover { background: var(--surface-2); color: var(--text); }
+.wfp-result.state-done { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 22%, transparent); }
+.wfp-result.state-failed { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 30%, transparent); }
+
+/* The toolbar over a selected step: drawn on the board, kept the same size at any zoom. */
+.wfp-steptools { position: absolute; left: 0; top: 0; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px;
+  transform-origin: 0 0; border-radius: 14px; border: 1px solid var(--line-strong);
+  background: light-dark(var(--popover, #fff), #1f1f21); box-shadow: 0 10px 30px -8px rgb(0 0 0 / .55); animation: wfp-tools-in 120ms ease-out; }
+@keyframes wfp-tools-in { from { opacity: 0; } }
+.wfp-tool { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; color: var(--text-2);
+  transition: background var(--t-fast), color var(--t-fast); }
+.wfp-tool:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.wfp-tool.on { color: var(--text); }
+.wfp-tool.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.wfp-tool:disabled { opacity: .35; }
+.wfp-tools-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line-strong); }
+.wfp-page .wfp-steptools [data-tip]:hover::after { top: auto; bottom: calc(100% + 10px); }
+
+/* The Add step menu: each step with its coloured icon tile. */
+.wfp-add-item { grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 10px; }
+.wfp-add-item > span { display: grid; gap: 2px; min-width: 0; }
+.wfp-add-icon { width: 30px; height: 30px; border-radius: 9px; }
+
+@media (prefers-reduced-motion: reduce) { .wfp-pick-menu, .wfp-steptools { animation: none; } }

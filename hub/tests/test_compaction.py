@@ -109,8 +109,10 @@ class CapContextTests(unittest.TestCase):
             "auxiliary": {"compression": {"provider": "openai-api", "model": "gpt-5-mini", "reasoning_effort": "low"}},
         }
         changed, out = self._run_cap(cfg, codex_auth=True)
-        self.assertFalse(changed)
-        self.assertEqual(out, cfg)
+        self.assertTrue(changed)  # only protect_last_n is added (KHA-95)
+        self.assertEqual(out["compression"]["protect_last_n"], abilities.PROTECT_LAST_N)
+        self.assertEqual({k: v for k, v in out["compression"].items() if k != "protect_last_n"}, cfg["compression"])
+        self.assertEqual(out["auxiliary"], cfg["auxiliary"])
 
     def test_leaves_provider_unset_when_codex_not_authenticated(self) -> None:
         cfg = {"model": {"provider": "openrouter", "default": "z-ai/glm-5.3-flash"}}
@@ -119,6 +121,16 @@ class CapContextTests(unittest.TestCase):
         self.assertNotIn("provider", out["auxiliary"]["compression"])
         self.assertNotIn("model", out["auxiliary"]["compression"])
         self.assertEqual(out["compression"]["proactive_prune_tokens"], abilities.PROACTIVE_PRUNE_TOKENS)
+
+    def test_moves_old_hub_and_hermes_trim_values_kha95(self) -> None:
+        cfg = {"model": {"provider": "openrouter", "default": "z-ai/glm-5.3-flash"},
+               "compression": {"threshold_tokens": 160000, "proactive_prune_tokens": 64000,
+                               "proactive_prune_min_result_chars": 8000, "protect_last_n": 20}}
+        changed, out = self._run_cap(cfg, codex_auth=False)
+        self.assertTrue(changed)
+        self.assertEqual(out["compression"], {"threshold_tokens": 160000, "proactive_prune_tokens": abilities.PROACTIVE_PRUNE_TOKENS,
+                                              "proactive_prune_min_result_chars": 1500, "protect_last_n": 8})
+        self.assertFalse(self._run_cap(out, codex_auth=False)[0])
 
 
 if __name__ == "__main__":

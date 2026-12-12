@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, history_pages
+from . import agent_bridge, approvals, chat_search, context_refresh, history_pages, send_ready
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -291,6 +291,11 @@ def _profile_meta(row: dict, seed: dict) -> dict:
 
 async def roster_rows(*, include_sessions: bool = True) -> list[dict]:
     listed = await link("default").call("profiles.list", {"include_sessions": include_sessions}, timeout=40)
+    return send_ready.ROSTER.remember(listed.get("profiles", []))
+
+
+async def _send_roster_fetch(timeout: float) -> list[dict]:
+    listed = await link("default").call("profiles.list", {"include_sessions": False}, timeout=timeout)
     return listed.get("profiles", [])
 
 
@@ -709,7 +714,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 67
+NOTES_VERSION = 70
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -792,13 +797,36 @@ WORKFLOW_NOTES = """### Workflows
 
 """
 
+# What the Canvas is and how a bot adds to it (KHA-40, 10 Dec 2026). The ```canvas block is read by
+# app/src/lib/canvasStory.ts on every app and never shows in the chat; bots were never told it exists.
+CANVAS_NOTES = """### Canvas
+- The app has a Canvas page: a live picture of the team at work. Each task is a row of the bots working on it, with lines between who asked whom. Each bot's card shows what it did (3 searches, 2 pages...), what it is doing now and what came out. Finished tasks become tiles Owner can open.
+- The Canvas fills itself from your steps and replies; you don't need to do anything for it.
+- For a longer task (several steps, or one with teammates), you can tell the Canvas in your own words with a canvas block at the end of a reply. It never shows in the chat, only on the Canvas. `doing:` is one short line of what you are doing now, `result:` one short line of what came out:
+```canvas
+doing: Comparing 3 gym plans
+result: The 249 AED plan fits best
+```
+- When the result is numbers worth seeing at a glance (prices, a total, progress), add a small chart to the same block: `chart:` is bar, line, pie or progress, then `title:`, `labels:` and `values:` (comma-separated, same count) and an optional `unit:`. For progress, `values: done, total`.
+```canvas
+result: The 249 AED plan fits best
+chart: bar
+title: Price per month
+labels: Basic, Plus, Pro
+values: 199, 249, 399
+unit: AED
+```
+- Use real numbers from your work only. Skip the block for quick answers and chat.
+
+"""
+
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
     folder = workspace_dir(profile)
     botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
     tag_image = f'"{abilities.PYTHON}" "{abilities.TAG_IMAGE_FILE}"'
-    workflows = WORKFLOW_NOTES
+    workflows = WORKFLOW_NOTES + CANVAS_NOTES
     return f"""{NOTES_START}
 <!-- Written by Ghost Hub (v{NOTES_VERSION}). Changes inside this block are replaced; write your own rules above it. -->
 ## Ghost Bot operating notes
@@ -813,6 +841,7 @@ def _operating_notes(profile: str) -> str:
 - If the work runs long (past ~30 seconds or many steps), drop one short progress line ("Still going — comparing three options."). Finish with a short, direct result as its own message. Keep these as separate short bubbles, not one long block.
 - Research, comparing or shopping: work like a sharp personal shopper. Search SEVERAL sources, not one. Open with a short verdict in one line ("Namshi has the best price; H&M the closest fit."). Then list the real options as cards, each with its link, the facts that matter (price, size, discount, rating) and a photo. End with ONE clear next-step question and buttons ("Which one, and what size?"). Never a wall of text: a verdict, the cards, one question. Send the "On it" line first, as always.
 - Plans, itineraries, how-tos and research answers (Owner, 9 Dec 2026): the reply itself is the full answer, never a summary of it. Open with one bold line that sums it up, then one bullet per step or item that starts with its time or name in bold and gives the real specifics (place, address, price, opening hours, what to order). Add a "pick one" or backup line when it helps. Back each fact from the web with a link to the page you read, written as the site's name right after it, like ([liveriga.com](https://www.liveriga.com/en/...)); only pages you actually opened. A page or file is an extra copy, never a reason to leave details out, so never write "the plan includes times and prices" without giving them. Never write citation markers like cite or turn0search1, never paste a file path (pages and files show as cards by themselves), and don't mention a preview or check you couldn't run unless the user has to do something about it.
+- Live or current facts (flight status, delays, prices, opening hours, news, "today"): search and read pages first (web_search, then web_extract on the best results), check at least two live sources such as the airport board and the airline, and cite them. Use today's date unless Owner names another; a date in your memory or an old booking is not today's. Don't stop at "check the app yourself" while a source you haven't read could answer it. Open the browser only when a page needs clicking, a sign-in or a form, or search can't reach it, or when a page you read comes back without the fact you need (hours, times, prices or a table that loads later): then open that page in the browser and read it there before you give up.
 - If Owner sends a new message while you work, read it first and follow it. It can change or stop the task.
 - If something changes your plan (a device is offline, a tool fails), say so in one short line and carry on another way.
 - Give one answer per turn. Never repeat yourself or add a second closing answer.
@@ -1097,6 +1126,32 @@ async def guard_every_bot() -> dict[str, str]:
 
 
 STEALTH_INIT_MARK = STATE_DIR / "browser-stealth-default-on.done"
+SAVED_BROWSER_MARK = STATE_DIR / "browser-saved-profile-default.done"
+
+
+async def saved_browser_once() -> dict[str, str]:
+    """KHA-93: every bot still on a throwaway ("fresh") browser moves to the saved Ghost Bot profile, once. Owner can
+    pick another mode for a bot afterwards in its abilities and that choice is kept; a bot on its own Chrome stays."""
+    if SAVED_BROWSER_MARK.is_file():
+        return {}
+    results: dict[str, str] = {}
+    failed = False
+    for row in [{"name": "default"}, *[r for r in await roster_rows() if r.get("name") and r["name"] != "default"]]:
+        profile = row["name"]
+        try:
+            if (await asyncio.to_thread(abilities.browser_state, profile))["mode"] == "fresh":
+                await asyncio.to_thread(abilities.set_browser, profile, "own")
+                results[profile] = "moved"
+            else:
+                results[profile] = "kept"
+        except Exception as exc:  # noqa: BLE001 - the next start tries again
+            results[profile] = f"failed: {exc}"[:200]
+            failed = True
+    log.info("saved browser profile: %s", results)
+    if not failed:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        SAVED_BROWSER_MARK.write_text(json.dumps(results), encoding="utf-8")
+    return results
 
 
 async def default_stealth_once() -> None:
@@ -1186,6 +1241,23 @@ async def refresh_operating_notes() -> dict[str, str]:
     log.info("operating notes: %s", results)
     return results
 
+
+async def web_search_every_bot() -> dict[str, str]:
+    """Give every bot a web search and page reader that work (abilities.ensure_web_search, KHA-92/94), once per hub start."""
+    results: dict[str, str] = {}
+    for row in await roster_rows():
+        profile = row["name"]
+        try:
+            changed = await asyncio.to_thread(abilities.ensure_web_search, profile)
+            results[profile] = "set" if changed else "kept"
+            if changed:  # the Firecrawl address may be new in its .env (KHA-94)
+                with contextlib.suppress(Exception):
+                    await link(profile).call("reload.env", {}, timeout=20)
+        except Exception as exc:  # noqa: BLE001 - one bot's config never stops the others
+            results[profile] = f"failed: {exc}"[:200]
+    log.info("web search: %s", results)
+    return results
+
 # Only a follow-up needs the continuity note. On a fresh question it made bots answer "There's no pending task"
 # on top of their real answer.
 FOLLOW_UP = re.compile(r"\b(that|this|those|them|these|again|instead|also|same|continue|retry|resume|finish|"
@@ -1263,6 +1335,9 @@ async def _create_bot(body: dict) -> tuple[dict, int]:
     setup_warnings = []
     try:
         await asyncio.to_thread(abilities.set_browser, profile, "own")
+        if await asyncio.to_thread(abilities.ensure_web_search, profile):
+            with contextlib.suppress(Exception):
+                await link(profile).call("reload.env", {}, timeout=20)
         hook = await asyncio.to_thread(abilities.set_guard, profile, True)
         if not hook["installed"]:
             raise RuntimeError(hook.get("error") or "the action guard was not registered")
@@ -2484,8 +2559,15 @@ async def chat_send(request: Request) -> Response:
     # "shared": files sent from the iPhone share sheet (the Ghost Bot shortcut) before a bot was picked.
     attachments = [a for a in (store.upload(str(i)) for i in body.get("attachments") or []) if a and a["profile"] in (profile, "shared")]
     forced = body.get("tier") if body.get("tier") in ("fast", "deep") else None
-    rows = await roster_rows(include_sessions=False)
     seed = load_seed()
+    # KHA-99: only this bot's own link may hold up its send, and only briefly; the bot list never waits on the main bot.
+    bot = link(profile)
+    if not await send_ready.link_ready(bot):
+        known = next((r for r in send_ready.ROSTER.rows or [] if r.get("name") == profile), None)
+        name = (_meta_for(known, seed).get("name") if known else None) or profile
+        log.warning("send to %s refused: link %s (%s)", profile, bot.state, bot.detail)
+        return JSONResponse({"error": send_ready.not_ready_message(name, bot)}, status_code=503)
+    rows = await send_ready.ROSTER.for_send(_send_roster_fetch, link("default").ready.is_set())
     row = next((r for r in rows if r["name"] == profile), None)
     meta = _meta_for(row, seed) if row else {}
     policy = meta.get("models") or {"mode": "single"}
@@ -2527,7 +2609,6 @@ async def chat_send(request: Request) -> Response:
     attachments += [a for a in (store.upload(i) for i in abilities.refs_note(text)[1])
                     if a and a["profile"] == profile and a["id"] not in picked]
     target = policy.get(tier) if tier else policy.get("fast") if mode == "single" else None
-    bot = link(profile)
     if target and target.get("model"):
         try:
             primary = policy.get("deep") if mode == "deep" else policy.get("fast")
@@ -2619,6 +2700,8 @@ async def chat_send(request: Request) -> Response:
             await HUB.send({"type": "threads"})
 
     async def submit() -> None:
+        if not in_thread(profile, session_id):  # KHA-96: never race a quiet-gap refresh of this Bot Chat
+            await context_refresh.REFRESHER.wait_ready(profile)
         try:
             await bot.call("prompt.submit", {"session_id": session_id, "input_id": input_id, "text": final,
                                              **({"attachments": images[:10]} if images else {})}, timeout=90)
@@ -2667,6 +2750,22 @@ async def reactions_view(request: Request) -> Response:
     profile = request.query_params.get("profile") or "default"
     return JSONResponse({"reactions": store.reactions(profile), "deleted": store.deleted(profile),
                          "deletedAt": store.deleted_at(profile)})
+
+
+@guard
+async def search_messages_view(request: Request) -> Response:
+    """KHA-102: every bot's Bot Chat and threads, searched in Hermes' own index. ?q=words[&profile=one bot]."""
+    query = chat_search.clean_query(request.query_params.get("q") or "")
+    only = request.query_params.get("profile") or ""
+    if len(query) < 2:
+        return JSONResponse({"hits": []})
+    if only and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", only):
+        return JSONResponse({"error": "Unknown bot."}, status_code=400)
+    rows = await send_ready.ROSTER.for_send(_send_roster_fetch, link("default").ready.is_set())
+    names = [only] if only else ([str(r["name"]) for r in rows if r.get("name")] or ["default"])
+    groups = await asyncio.gather(*(asyncio.to_thread(chat_search.search_bot, name, profile_home(name), query, THREADS.of(name))
+                                    for name in names if profile_home(name).is_dir()))
+    return JSONResponse({"hits": chat_search.merge(groups)})
 
 
 @guard
@@ -5535,7 +5634,7 @@ async def workflows_run(request: Request) -> Response:
     by = re.sub(r"[^\w.-]", "", str(body.get("by") or ""))[:64] or "you"
     try:
         WORKFLOWS.start_run(str(body.get("id") or ""), only=body.get("node") or None, by=by,
-                            reason="bot" if by != "you" else "manual")
+                            reason="bot" if by != "you" else "manual", start=str(body.get("from") or "") or None)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"ok": True})
@@ -6180,6 +6279,10 @@ async def lifespan(_app):
         with contextlib.suppress(Exception):
             await refresh_operating_notes()
         with contextlib.suppress(Exception):
+            await web_search_every_bot()
+        with contextlib.suppress(Exception):
+            await saved_browser_once()
+        with contextlib.suppress(Exception):
             await setup_skills_and_prompts()
         with contextlib.suppress(Exception):
             await repair_routines()
@@ -6262,6 +6365,12 @@ async def lifespan(_app):
             await asyncio.sleep(600)
     _BACKGROUND.add(keeper_task := asyncio.get_running_loop().create_task(keeper_loop()))
     keeper_task.add_done_callback(_BACKGROUND.discard)
+    # KHA-96: a quiet Bot Chat gets a fresh working context (Hermes' own in-place compaction) before the next question.
+    context_refresh.REFRESHER.clear_runway = lambda p, sid: context_refresh.clear_prune_runway(
+        str(profile_home(p)), sid)
+    refresh = context_refresh.refresh_loop(_chat_touched, TURNING, lambda p: link(p).call, lambda: bool(LOCAL.busy))
+    _BACKGROUND.add(refresh_task := asyncio.get_running_loop().create_task(refresh))
+    refresh_task.add_done_callback(_BACKGROUND.discard)
     _BACKGROUND.add(phone_task := asyncio.get_running_loop().create_task(phone_update_later()))
     phone_task.add_done_callback(_BACKGROUND.discard)
 
@@ -6373,6 +6482,7 @@ def create_app() -> Starlette:
             Route("/api/workflows/answer", workflows_answer, methods=["POST"]),
             Route("/api/workflows/stop", workflows_stop, methods=["POST"]),
 Route("/api/interim", interim_view),
+            Route("/api/search/messages", search_messages_view),
                         Route("/api/reactions", reactions_view),
             Route("/api/chat/reads", chat_reads, methods=["GET", "POST"]),
             Route("/api/reactions/toggle", reactions_toggle, methods=["POST"]),

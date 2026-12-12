@@ -11,12 +11,15 @@ import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { homeBot } from '@shared/lib/home'
-import { groupTasks, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask, type TaskSection } from '@shared/lib/tasks'
+import { warmProfiles } from '@shared/lib/startup'
+import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask, type TaskSection } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
 import { loadChat, useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvals'
 import { confirmDeleteThread, endThread, reopenThread, threadKey, useThreads } from '../lib/threads'
 import { haptic } from '../lib/haptics'
+import { whenIdle } from '../lib/idle'
+import { useTaskDismiss } from '../lib/taskDismiss'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { useDayTick } from '../lib/dayTick'
@@ -27,7 +30,11 @@ import { Icon } from './Icon'
 import { PressScale } from './Motion'
 import { UsageMeter } from './UsageMeter'
 import { DockBackdrop } from './TabBar'
+import { OptionalRecorder } from './Composer'
 import { size, themedStyles, useColors } from '../theme'
+
+/** Thread chats waiting in the background queue, so a list change doesn't queue them twice. */
+const queuedThreads = new Set<string>()
 
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
 
@@ -37,12 +44,26 @@ export function useThreadTasks(): BotTask[] {
   const chats = useGroove((s) => s.chats)
   const approvals = useApprovals((s) => s.list)
   const threads = useThreads((s) => s.byProfile)
+  const dismissed = useTaskDismiss((s) => s.keys)
   // Thread chats load in the background, so their state shows in the list (and on the dock's badge).
+  // Two at a time, once the first screen has settled: loading every thread at once at launch kept the phone busy
+  // for a moment, so the first taps and scrolls lagged (KHA-86, Owner, 10 Dec 2026: "kind of lags in the beginning").
   useEffect(() => {
-    for (const b of bots) for (const t of threads[b.profile] ?? []) {
-      const key = threadKey(b.profile, t.id)
+    const keys = bots.flatMap((b) => (threads[b.profile] ?? [])
       // Ended and archived threads load when you open them, so a long Done list costs nothing up front.
-      if (!t.archived && !t.done && !useGroove.getState().chats[key]) void loadChat(key)
+      .filter((t) => !t.archived && !t.done)
+      .map((t) => threadKey(b.profile, t.id)))
+      .filter((key) => !queuedThreads.has(key) && !useGroove.getState().chats[key])
+    if (!keys.length) return
+    keys.forEach((key) => queuedThreads.add(key))
+    let started = false
+    const cancel = whenIdle(() => {
+      started = true
+      void warmProfiles(keys, loadChat, 2).finally(() => keys.forEach((key) => queuedThreads.delete(key)))
+    })
+    return () => {
+      cancel()
+      if (!started) keys.forEach((key) => queuedThreads.delete(key))
     }
   }, [bots, threads])
   return useMemo(() => bots.filter((b) => !b.hidden).flatMap((b) => {
@@ -50,11 +71,12 @@ export function useThreadTasks(): BotTask[] {
     const own = threads[b.profile] ?? []
     // A hub approval ("send this email?") belongs to the thread that is working, else to the bot's chat.
     const busy = [...own].reverse().find((t) => BUSY.has(chats[threadKey(b.profile, t.id)]?.status ?? 'idle'))
-    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created },
+    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created, done: t.done },
       chats[threadKey(b.profile, t.id)], busy?.id === t.id ? waiting : 0))
     const main = taskOf(chats[b.profile], busy ? 0 : waiting)
-    return main ? [main, ...list] : list
-  }), [bots, chats, approvals, threads])
+    // "Don't answer" on the bot's own chat takes it off the list until a new message (KHA-89).
+    return main && !dismissed.has(main.key) ? [main, ...list] : list
+  }), [bots, chats, approvals, threads, dismissed])
 }
 
 /** Ended threads (Done on every device; the hub keeps `done`). A new message reopens one. */
@@ -91,15 +113,36 @@ function useArchived(): ReadonlySet<string> {
   }, [threads])
 }
 
+/** "Don't answer" (KHA-89): skips the bot's open questions so it stops waiting, then ends the thread (Done on every
+ *  device, stopping the bot if it is still on it), or takes a bot's own chat off the list on this phone. */
+function dontAnswer(task: BotTask) {
+  haptic('success')
+  const { answer, stop } = useGroove.getState()
+  for (const id of questionsToSkip(task)) void answer(task.chatKey, id, '')
+  if (task.chatKey === task.profile) { useTaskDismiss.getState().dismiss(task.key); return }
+  void endThread(task.chatKey, task.state === 'working' ? () => stop(task.chatKey) : undefined)
+    .catch((e: Error) => Alert.alert('Not changed', e.message))
+}
+
 function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: Bot; archived: boolean; ended: boolean; onOpen: (key: string) => void }) {
   useDayTick()
   const s = useStyles()
   const colors = useColors()
   const thread = task.chatKey !== task.profile
   const waits = task.state === 'approval' || task.state === 'question'
-  const status = taskStatusText(task)
+  // A working thread says what the bot is doing now (KHA-91), else the usual status words.
+  const status = task.live && !archived ? task.live : taskStatusText(task)
+  const skippable = canDismiss({ state: task.state, done: ended })
   const actions = () => {
-    if (!thread) return
+    if (!thread) {
+      if (!skippable) return
+      haptic('hold')
+      if (Platform.OS === 'ios') {
+        ActionSheetIOS.showActionSheetWithOptions({ options: ["Don't answer", 'Cancel'], cancelButtonIndex: 1, title: taskTitle(task, 60) },
+          (i) => { if (i === 0) dontAnswer(task) })
+      } else dontAnswer(task)
+      return
+    }
     const id = task.chatKey.slice(task.profile.length + 1)
     const store = useThreads.getState()
     const fail = (e: Error) => Alert.alert('Not changed', e.message)
@@ -111,16 +154,18 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
     const remove = () => confirmDeleteThread(task.chatKey)
     haptic('hold')
     if (Platform.OS === 'ios') {
+      const options = [...(skippable ? ["Don't answer"] : []), ended ? 'Reopen thread' : 'End thread', archived ? 'Unarchive' : 'Archive', 'Delete', 'Cancel']
+      const run = [...(skippable ? [() => dontAnswer(task)] : []), end, archive, remove]
       ActionSheetIOS.showActionSheetWithOptions({
-        options: [ended ? 'Reopen thread' : 'End thread', archived ? 'Unarchive' : 'Archive', 'Delete', 'Cancel'],
-        destructiveButtonIndex: 2, cancelButtonIndex: 3, title: taskTitle(task, 60),
-      }, (i) => { if (i === 0) end(); else if (i === 1) archive(); else if (i === 2) remove() })
+        options, destructiveButtonIndex: options.length - 2, cancelButtonIndex: options.length - 1, title: taskTitle(task, 60),
+      }, (i) => run[i]?.())
     } else end()
   }
   return (
-    <PressScale onPress={() => { haptic('selection'); onOpen(task.chatKey) }} onLongPress={thread ? actions : undefined} delayLongPress={380}
+    <PressScale onPress={() => { haptic('selection'); onOpen(task.chatKey) }} onLongPress={thread || skippable ? actions : undefined} delayLongPress={380}
       style={s.row} accessibilityRole="button" accessibilityLabel={`${taskTitle(task)}, ${bot.name}, ${status}`}
-      accessibilityActions={thread ? [{ name: 'longpress', label: 'End, archive or delete' }] : undefined}
+      accessibilityActions={thread ? [{ name: 'longpress', label: skippable ? "Don't answer, end, archive or delete" : 'End, archive or delete' }]
+        : skippable ? [{ name: 'longpress', label: "Don't answer" }] : undefined}
       onAccessibilityAction={actions}>
       <Avatar bot={bot} size={40} />
       <View style={s.rowBody}>
@@ -134,6 +179,11 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
           <Text style={[s.rowStatus, waits && s.rowWaits, task.state === 'failed' && s.rowFailed]} numberOfLines={1}>· {status}</Text>
         </View>
       </View>
+      {skippable && !archived && (
+        <Pressable onPress={() => dontAnswer(task)} hitSlop={10} style={s.skip} accessibilityRole="button" accessibilityLabel="Don't answer">
+          <Icon name="xmark" size={11} color={colors.text3} />
+        </Pressable>
+      )}
     </PressScale>
   )
 }
@@ -150,8 +200,10 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [height, setHeight] = useState(64)
-  const start = async () => {
-    const value = text.trim()
+  const [recording, setRecording] = useState(false)
+  // Typed, or spoken with the mic (KHA-87: voice can start a thread too).
+  const start = async (words = text) => {
+    const value = words.trim()
     if (!value || !bot || busy) return
     setBusy(true)
     haptic('light')
@@ -167,6 +219,7 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
       setBusy(false)
     }
   }
+  const typed = text.trim().length > 0
   if (!bot) return null
   return (
     <>
@@ -185,18 +238,29 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
             </ScrollView>
           )}
           <Glass style={s.startBox} interactive>
-            <Pressable onPress={() => { haptic('selection'); setChoosing(!choosing) }} style={s.chip} hitSlop={6}
-              accessibilityRole="button" accessibilityLabel={`Start the thread with ${bot.name}. Change bot`}>
-              <Avatar bot={bot} size={22} />
-              <Text style={s.chipName} numberOfLines={1}>{bot.name}</Text>
-              <Icon name={choosing ? 'chevron.down' : 'chevron.up'} size={10} color={colors.text3} />
-            </Pressable>
-            <TextInput style={s.startInput} value={text} onChangeText={setText} placeholder="Start a new thread" placeholderTextColor={colors.text4}
+            {!recording && (
+              <Pressable onPress={() => { haptic('selection'); setChoosing(!choosing) }} style={s.chip} hitSlop={6}
+                accessibilityRole="button" accessibilityLabel={`Start the thread with ${bot.name}. Change bot`}>
+                <Avatar bot={bot} size={22} />
+                <Text style={s.chipName} numberOfLines={1}>{bot.name}</Text>
+                <Icon name={choosing ? 'chevron.down' : 'chevron.up'} size={10} color={colors.text3} />
+              </Pressable>
+            )}
+            <TextInput style={[s.startInput, recording && s.startAway]} value={text} onChangeText={setText} placeholder="Start a new thread" placeholderTextColor={colors.text4}
               multiline keyboardAppearance={colors.scheme} submitBehavior="newline" accessibilityLabel="What do you want to get done?" />
-            <Pressable onPress={() => void start()} disabled={!text.trim() || busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Start thread"
-              style={[s.send, { backgroundColor: text.trim() && !busy ? colors.text : colors.subtle }]}>
-              <Icon name="arrow.up" size={16} color={text.trim() && !busy ? colors.bg : colors.text4} />
-            </Pressable>
+            {/* The mic until you type; then Send takes its place (KHA-87). The recorder stays mounted while it records. */}
+            {OptionalRecorder && (recording || !typed) && !busy ? (
+              <View style={recording ? s.recording : null}>
+                <OptionalRecorder accent={colors.text} onActive={setRecording}
+                  onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
+                  onSend={(t) => { setRecording(false); void start(t) }} />
+              </View>
+            ) : (
+              <Pressable onPress={() => void start()} disabled={!typed || busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Start thread"
+                style={[s.send, { backgroundColor: typed && !busy ? colors.text : colors.subtle }]}>
+                <Icon name="arrow.up" size={16} color={typed && !busy ? colors.bg : colors.text4} />
+              </Pressable>
+            )}
           </Glass>
         </View>
       </KeyboardStickyView>
@@ -279,6 +343,7 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   rowBot: { color: colors.text3, fontSize: 14, flexShrink: 0, maxWidth: '50%' },
   rowStatus: { color: colors.text3, fontSize: 14, flex: 1 },
   rowWaits: { color: colors.warn },
+  skip: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle },
   rowFailed: { color: '#f0605d' },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 80, fontSize: 15, paddingHorizontal: 32 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
@@ -288,6 +353,8 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   chipName: { color: colors.text, fontSize: 14, fontWeight: '500', flexShrink: 1 },
   startInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 36, maxHeight: 120, paddingTop: 8, paddingBottom: 8 },
   send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  startAway: { position: 'absolute', opacity: 0, width: 1, height: 1 },
+  recording: { flex: 1, flexDirection: 'row' },
   pickRow: { gap: 14, paddingHorizontal: 4, paddingVertical: 4 },
   pick: { alignItems: 'center', gap: 4, width: 58 },
   pickRing: { borderRadius: 26, borderWidth: 2, borderColor: 'transparent', padding: 2 },

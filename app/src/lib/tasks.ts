@@ -35,6 +35,8 @@ export interface BotTask {
   /** Hub approvals ("Needs your OK" cards) of this bot. */
   pending: number
   activity?: string
+  /** One sentence on what the bot is doing now, under a working row (KHA-91). */
+  live?: string
   error?: string
   /** Questions the bot wrote in its last answer, for Owner to answer (Owner, 9 Dec 2026: "it shouldn't be silent"). */
   questions: TextQuestion[]
@@ -73,7 +75,15 @@ function splitQuestion(sentence: string): string[] {
   return [capital(text)]
 }
 
-/** The questions a bot asked in an answer, in order, at most eight. */
+/**
+ * Small talk that ends in "?" but waits for nothing: "I'm good, how are you?", "Anything else I can help with?".
+ * KHA-85 (Owner, 10 Dec 2026): a thread where Dana just said hi back sat in Needs you as "Waits for you".
+ */
+const SMALL_TALK = /^(?:(?:and|so)\s+)?(?:how\s+(?:are|r)\s+(?:you|u)|how\s+about\s+you|and\s+you|you|how(?:'s|\s+is)\s+(?:it\s+going|your\s+(?:day|morning|evening|night|week|weekend)(?:\s+going)?)|how\s+have\s+you\s+been|what(?:'s|\s+is)\s+up|what(?:'s|\s+is)\s+new|(?:is\s+there\s+)?anything\s+else(?:\s+(?:i\s+can|you\s+need|you'd\s+like)\b.*)?|(?:what|how)\s+(?:else\s+)?can\s+i\s+(?:do|help)\b.*|need\s+anything\s+else|what(?:'s|\s+is)\s+on\s+your\s+mind|what\s+are\s+you\s+up\s+to(?:\s+today)?)\s*\?*$/i
+
+export const isSmallTalk = (question: string) => SMALL_TALK.test(question.replace(/[!.,\s]+$/g, '').replace(/^[\s*_]+|[\s*_]+$/g, '').trim())
+
+/** The questions a bot asked in an answer, in order, at most eight. Small talk is not a question to answer. */
 export function questionsIn(answer: string): TextQuestion[] {
   const text = answer.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, (m) => m.slice(1, -1))
   const sentences = text.split(/\n+/).flatMap((line) => line.split(/(?<=[.!?])\s+(?=[A-Z*"'(])/))
@@ -81,7 +91,7 @@ export function questionsIn(answer: string): TextQuestion[] {
   for (const sentence of sentences) {
     if (!sentence.trim().endsWith('?')) continue
     for (const q of splitQuestion(sentence.trim())) {
-      if (q.length < 4 || found.some((f) => f.text === q)) continue
+      if (q.length < 4 || isSmallTalk(q) || found.some((f) => f.text === q)) continue
       found.push({ text: q, choices: choicesOf(q) })
     }
   }
@@ -248,6 +258,7 @@ export function taskOf(chat: ChatState | undefined, pending = 0, whole = false):
     asks,
     pending,
     activity: state === 'working' ? (waitingOn.length && chat.status === 'idle' ? 'Waiting for teammates' : chat.activity) : undefined,
+    live: state === 'working' ? (waitingOn.length && chat.status === 'idle' ? 'Waiting for teammates to answer…' : chat.liveLine || 'Working…') : undefined,
     error: error?.kind === 'error' ? error.text : undefined,
     questions,
   }
@@ -265,8 +276,18 @@ export function groupTasks(tasks: BotTask[], archived: ReadonlySet<string> = new
 
 /** How many tasks wait for Owner to act (approve, answer), for the side column's badge. Answered ones don't count. */
 export function needsYouCount(tasks: BotTask[]): number {
-  return tasks.filter((t) => t.state === 'approval' || t.state === 'question').length
+  // An ended thread, or one Owner chose not to answer (KHA-89), waits for nothing.
+  return tasks.filter((t) => !t.done && (t.state === 'approval' || t.state === 'question')).length
 }
+
+/** "Don't answer" (KHA-89, Owner, 10 Dec 2026: "I want to have the option to not answer it or remove it in the
+ *  threads section"): the open questions to skip, so the bot stops waiting. Nothing is dismissed on its own. */
+export function questionsToSkip(task: Pick<BotTask, 'asks'>): string[] {
+  return task.asks.filter((a) => a.ask === 'clarify' && a.status === 'open').map((a) => a.id)
+}
+
+/** Whether a row offers "Don't answer": it waits for Owner and isn't done already. */
+export const canDismiss = (task: Pick<BotTask, 'state' | 'done'>) => !task.done && (task.state === 'approval' || task.state === 'question')
 
 /** A request cut to one line for the list. */
 export function taskTitle(task: Pick<BotTask, 'request' | 'answer'> & { title?: string }, max = 90): string {

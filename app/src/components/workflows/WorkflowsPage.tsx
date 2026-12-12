@@ -17,6 +17,7 @@ import { WorkflowBoard } from './WorkflowBoard'
 import { WorkflowList, workflowLine } from './WorkflowList'
 import { WORKFLOW_OPEN_EVENT, WORKFLOW_OPEN_KEY } from '../../lib/workflowNav'
 import '../../styles/workflows.css'
+import '../../styles/workflowSteps.css'
 
 const SAVE_MS = 600
 const UNDO_KEEP = 60
@@ -194,12 +195,13 @@ export default function WorkflowsPage() {
   }
   const [asking, setAsking] = useState(false)
   useEffect(() => setAsking(false), [openId])
-  const runNow = async (node?: string) => {
+  /** The whole workflow, one step (`node`), or one step and every step after it (`from`, KHA-84). */
+  const runNow = async (node?: string, from?: string) => {
     if (!current) return
     window.clearTimeout(timers.current.get(current.id))
     try {
       await hub.rest('/api/workflows/save', { workflow: current })
-      await hub.rest('/api/workflows/run', { id: current.id, node })
+      await hub.rest('/api/workflows/run', { id: current.id, node, ...(from ? { from } : {}) })
     } catch (e) { say(`Not started: ${(e as Error).message}`) }
   }
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -218,7 +220,7 @@ export default function WorkflowsPage() {
   }
   const running = !!(current && live[current.id])
   const shownBots = useMemo(() => bots.filter((b) => !b.hidden), [bots])
-  const botList = useMemo(() => shownBots.map((b) => ({ profile: b.profile, name: b.name })), [shownBots])
+  const botList = useMemo(() => shownBots.map((b) => ({ profile: b.profile, name: b.name, avatar: b.avatar, color: b.color, shape: b.shape, model: b.model })), [shownBots])
   const leadBot = current ? bots.find((b) => b.profile === current.lead) : undefined
   // A workflow kept open that was deleted elsewhere: back to the start page once the list is in.
   useEffect(() => { if (loaded && openId && !workflows.some((w) => w.id === openId)) setOpenId(undefined) }, [loaded, openId, workflows, setOpenId])
@@ -241,7 +243,7 @@ export default function WorkflowsPage() {
         {current ? (
           <div className="wfp-main">
             <WorkflowBoard workflow={current} run={run} running={running} bots={botList} accent={(leadBot && botTint(leadBot)) || undefined}
-              onChange={update} onRunStep={(node) => void runNow(node)}
+              onChange={update} onRunStep={(node) => void runNow(node)} onRunFrom={(node) => void runNow(undefined, node)}
               onAnswer={(node, approve) => run && void hub.rest('/api/workflows/answer', { run: run.id, node, approve })} />
             <div className="wfp-actions">
               <button className={`pill-btn wfp-state${current.active ? ' on' : ''}`} onClick={() => update({ ...current, active: !current.active })}
