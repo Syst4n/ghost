@@ -162,6 +162,8 @@ export interface ApprovalItem extends BaseItem {
   generation?: number
   title: string
   detail: string
+  /** The exact command behind a permission, for "Show the exact step" (13 Dec 2026). */
+  command?: string
   choices: string[]
   multi?: boolean
   answer?: string

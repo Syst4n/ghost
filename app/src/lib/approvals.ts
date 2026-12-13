@@ -12,6 +12,10 @@ export interface PendingApproval {
   profile: string
   /** Finishes "<Bot> wants to ...", e.g. "send or post in the browser". */
   action: string
+  /** What will run, in plain words ("download … to …, then …"), when the guard said it. */
+  step: string
+  /** Owner's message the bot is working on, so the card says why it asks. */
+  why: string
   /** The exact step (the command or page action), shortened by the hub. */
   detail: string
   /** Owner's own "Ask first" rule that matched, if any. */
@@ -38,6 +42,7 @@ export function approvalFrom(raw: unknown): PendingApproval | null {
   return {
     id, profile, kind,
     action: str(r.action).trim() || 'take an action that needs your OK',
+    step: str(r.step).trim(), why: str(r.why).trim(),
     detail: str(r.detail), rule: str(r.rule), tool: str(r.tool),
     ts: typeof r.ts === 'number' && Number.isFinite(r.ts) ? r.ts : Date.now() / 1000,
     inChat: r.inChat === true,
@@ -58,18 +63,56 @@ export function approvalHeadline(botName: string, item: Pick<PendingApproval, 'a
   return `${botName || 'A bot'} wants to ${item.action}`
 }
 
+/** The lines under the headline that say what will run and why: "It will download …" and "For your message: “…”". */
+export function approvalReason(item: Pick<PendingApproval, 'step' | 'why'>): string[] {
+  const lines: string[] = []
+  if (item.step) lines.push(`It will ${item.step.replace(/\.$/, '')}.`)
+  if (item.why) lines.push(`For your message: “${item.why}”`)
+  return lines
+}
+
 const GUARD = /^Ghost Bot: \S+ wants to (.+?)(?: \(matched "[^"]*"\))?\.(?: Your rule: "[^"]*"\.)?$/s
+const GUARD_LINE = /^(Step|For|Command): ?(.*)$/
 const SYNTHETIC = /^<[^>]+> \(plugin approval rule\)$/
 
-/** What the chat's own approval card shows: the real step, or "Wants to delete files" instead of Hermes' label
- * "<terminal> (plugin approval rule)". */
+/** The guard's question split up. Since 13 Dec 2026 its first line ("Ghost Bot: <bot> wants to …") is followed by
+ * "Step: …", "For: …" and "Command: …" lines (hub/groove_hub/guard.py `_ask`). */
+export function guardQuestion(description: unknown): { action: string; step: string; why: string; command: string } | null {
+  const desc = typeof description === 'string' ? description.trim() : ''
+  const [head, ...rest] = desc.split('\n')
+  const found = GUARD.exec(head.trim())
+  if (!found) return null
+  const out = { action: found[1], step: '', why: '', command: '' }
+  let key = ''
+  for (const line of rest) {
+    const hit = GUARD_LINE.exec(line)
+    if (hit) {
+      key = hit[1]
+      if (key === 'Step') out.step = hit[2].trim().replace(/\.$/, '')
+      else if (key === 'For') out.why = hit[2].trim()
+      else out.command = hit[2]
+    } else if (key === 'Command') out.command += `\n${line}`
+  }
+  out.command = out.command.trim()
+  return out
+}
+
+/** What the chat's own approval card shows: "Wants to delete files", what will run and for which message, instead
+ * of Hermes' label "<terminal> (plugin approval rule)"; Hermes' own checks show the real command. */
 export function approvalStep(command: unknown, description: unknown): string {
   const cmd = typeof command === 'string' ? command.trim() : ''
   const desc = typeof description === 'string' ? description.trim() : ''
+  const guard = guardQuestion(desc)
+  if (guard) return [`Wants to ${guard.action}`, ...approvalReason(guard)].join('\n')
   if (cmd && !SYNTHETIC.test(cmd)) return cmd
-  const guard = GUARD.exec(desc)
-  if (guard) return `Wants to ${guard[1]}`
   return desc || 'Run a sensitive action'
+}
+
+/** The exact command behind a chat approval, for "Show the exact step" ('' when the card has none). */
+export function approvalCommand(command: unknown, description: unknown): string {
+  const cmd = typeof command === 'string' ? command.trim() : ''
+  if (cmd && !SYNTHETIC.test(cmd)) return cmd
+  return guardQuestion(description)?.command ?? ''
 }
 
 /** A short word for the card's badge. */

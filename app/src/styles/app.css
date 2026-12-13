@@ -1037,6 +1037,32 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ask-show {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ask-show:hover { color: var(--text); }
+.ask-command {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
 .ask-choices {
   display: flex;
   flex-wrap: wrap;
