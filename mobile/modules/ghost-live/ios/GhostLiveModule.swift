@@ -14,6 +14,8 @@ struct GhostWorkAttributes: ActivityAttributes {
     var since: Date
     var more: Int
     var chat: String
+    var done: Int
+    var total: Int
   }
 }
 
@@ -28,11 +30,14 @@ struct GhostWorkRecord: Record {
   @Field var since: Double = 0
   @Field var more: Int = 0
   @Field var chat: String = ""
+  @Field var done: Int = 0
+  @Field var total: Int = 0
 
   var content: GhostWorkAttributes.ContentState {
     GhostWorkAttributes.ContentState(
       state: state, profile: profile, name: name, color: color, line: line,
-      since: since > 0 ? Date(timeIntervalSince1970: since / 1000) : Date(), more: more, chat: chat.isEmpty ? profile : chat)
+      since: since > 0 ? Date(timeIntervalSince1970: since / 1000) : Date(), more: more, chat: chat.isEmpty ? profile : chat,
+      done: done, total: total)
   }
 }
 
@@ -42,8 +47,10 @@ struct GhostWorkRecord: Record {
 public class GhostLiveModule: Module {
   /// How long an update stays current without a newer one.
   static let freshFor: TimeInterval = 4 * 60
+  /// How long the green check stays in the island before it closes.
+  static let checkFor: TimeInterval = 4
   /// How long an ended activity stays on the lock screen.
-  static let endedFor: TimeInterval = 2 * 60
+  static let endedFor: TimeInterval = 60
 
   public func definition() -> ModuleDefinition {
     Name("GhostLive")
@@ -69,17 +76,22 @@ public class GhostLiveModule: Module {
       return true
     }
 
-    /// Nothing is working: show the last state (done or failed) for a moment on the lock screen, then go.
-    /// Without a record, it goes at once.
+    /// Nothing is working. With a record (done or failed): show it in the island for a few seconds (the green
+    /// check), then end it, leaving it on the lock screen for a moment. Without a record, it goes at once.
     AsyncFunction("end") { (record: GhostWorkRecord?) async -> Void in
       guard #available(iOS 16.2, *) else { return }
+      let open = Activity<GhostWorkAttributes>.activities
+      guard let record else {
+        for activity in open { await activity.end(nil, dismissalPolicy: .immediate) }
+        return
+      }
+      let last = ActivityContent(state: record.content, staleDate: nil)
+      for activity in open { await activity.update(last) }
+      try? await Task.sleep(nanoseconds: UInt64(Self.checkFor * 1_000_000_000))
       for activity in Activity<GhostWorkAttributes>.activities {
-        if let record {
-          await activity.end(ActivityContent(state: record.content, staleDate: nil),
-                             dismissalPolicy: .after(Date().addingTimeInterval(Self.endedFor)))
-        } else {
-          await activity.end(nil, dismissalPolicy: .immediate)
-        }
+        // A new task may have started during the pause: leave it.
+        if activity.content.state.state != record.state || activity.content.state.chat != record.content.chat { continue }
+        await activity.end(last, dismissalPolicy: .after(Date().addingTimeInterval(Self.endedFor)))
       }
     }
 

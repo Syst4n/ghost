@@ -8,6 +8,7 @@ import { endLive, showLive, type LiveWork } from '../../modules/ghost-live'
 import type { BotTask } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
 import { finalOf, pickLive, sameWork } from './livePick'
+import { useGroove } from './store'
 
 /** At most one update this often: the live line changes with every step. */
 const THROTTLE_MS = 1500
@@ -31,7 +32,8 @@ export function useLiveActivity(tasks: BotTask[], bots: Bot[], ready: boolean) {
     const flush = () => {
       timer.current = null
       const { tasks: list, bots: all } = latest.current
-      const next = pickLive(list, all, seen, Date.now())
+      const chats = useGroove.getState().chats
+      const next = pickLive(list, all, seen, Date.now(), (key) => chats[key]?.todos)
       const prev = sent.current
       if (!next) {
         if (prev) void endLive(finalOf(prev, list))
