@@ -4,11 +4,16 @@ Branch `feat/kha-103-live-activity` (from `macbook`), draft PR. Not merged, not 
 
 ## What it does
 
-- While a bot works, the iPhone shows one Live Activity: the bot's avatar and a running clock in the compact island;
-  long-press for the bot's name, the KHA-91 live line ("Searching: riga hotels…") and "+N more working".
+- While a bot works, the iPhone shows one Live Activity: the bot's avatar on the left and a green loading ring on the
+  right of the island; long-press for the bot's name, "Working · 2 of 5", the KHA-91 live line ("Searching: riga
+  hotels…"), a green bar for the bot's plan (Hermes todo list) and "+N more working".
+- No clock: Owner found the first version's running seconds "like a call" (13 Dec) and asked for green loading.
+  The ring uses the system's symbol animation (`progress.indicator` with variableColor); if iOS draws it still, it is
+  a still green ring.
 - Something waiting for Owner (an approval or a question) beats a working task and shows orange.
 - The lock screen shows the same. A tap opens that chat or thread (`groovebot://chat/<key>`).
-- When the shown task ends: "Done" (or "Stopped with an error") stays on the lock screen for 2 minutes, then goes.
+- When the shown task ends: a green check (or red X) shows in the island for 4 seconds, then it closes; the lock
+  screen keeps it for 1 minute.
   A stopped task ends it at once.
 
 ## No paid Apple account: no push
@@ -30,11 +35,13 @@ hub send updates.
 
 ## Tested (13 Dec 2026)
 
-- `node mobile/tests/livePick.test.mjs`: 7/7. `npx tsc --noEmit` in `mobile/`: clean.
+- `node mobile/tests/livePick.test.mjs`: 8/8. `npx tsc --noEmit` in `mobile/`: clean.
 - Release build with `expo run:ios --configuration Release` succeeded and installed on Owner's iPhone 17 Pro over the
   cable; the app launched. The built app has `NSSupportsLiveActivities` and both the app and widget carry
   `GhostWorkAttributes`.
-- **Not yet seen on the phone:** the island itself with a bot working. Needs someone to send a bot a message on
+- Owner saw the first version (clock) work on the phone on 13 Dec. The new look was rebuilt and installed the same
+  morning.
+- **Not yet seen on the phone:** whether the green ring animates, and the island itself with a bot working. Needs someone to send a bot a message on
   the iPhone and look at the island and lock screen.
 
 ## Not done

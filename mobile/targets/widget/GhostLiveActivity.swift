@@ -2,6 +2,8 @@
 // The app starts, updates and ends it (modules/ghost-live). There is no push: a free Apple account can't send
 // Live Activity pushes, so it only changes while the app is open or just closed. After a few minutes without an
 // update it says so instead of showing an old step as if it were current.
+// Look (Owner, 13 Dec 2026: "like a call, with seconds… I want it to show that it's working, green loading"):
+// no clock. A green spinner while it works, an orange "!" when it needs you, a green check when it's done.
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -17,14 +19,19 @@ struct GhostWorkAttributes: ActivityAttributes {
     var color: String
     /// What the bot is doing now (the KHA-91 live line), or what it waits for.
     var line: String
-    /// When this piece of work started, for the running clock.
+    /// When this piece of work started (picks the newest task; not shown).
     var since: Date
     /// Other bots or threads working or waiting at the same time.
     var more: Int
     /// The chat to open on a tap: a bot's profile or a thread's key.
     var chat: String
+    /// The bot's own plan (Hermes todo list): steps finished and steps in all. 0 of 0 when it has none.
+    var done: Int
+    var total: Int
   }
 }
+
+private let workGreen = Color(red: 0.20, green: 0.84, blue: 0.42)
 
 struct GhostLiveActivity: Widget {
   var body: some WidgetConfiguration {
@@ -34,24 +41,26 @@ struct GhostLiveActivity: Widget {
         .activityBackgroundTint(nil)
     } dynamicIsland: { context in
       let s = context.state
+      let stale = context.isStale
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           LiveAvatar(state: s, side: 44).padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          Clock(state: s).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).padding(.trailing, 4)
+          StatusMark(state: s, stale: stale, side: 26).padding(.trailing, 6)
         }
         DynamicIslandExpandedRegion(.center) {
           VStack(alignment: .leading, spacing: 2) {
             Text(s.name).font(.headline).lineLimit(1)
-            Text(headline(s)).font(.caption).foregroundStyle(liveTint(s)).lineLimit(1)
+            Text(headline(s, stale: stale)).font(.caption.weight(.medium)).foregroundStyle(liveTint(s)).lineLimit(1)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(detail(s, stale: context.isStale)).font(.subheadline).lineLimit(2)
+          VStack(alignment: .leading, spacing: 6) {
+            Text(detail(s, stale: stale)).font(.subheadline).lineLimit(2)
               .frame(maxWidth: .infinity, alignment: .leading)
+            PlanBar(state: s)
             if s.more > 0 {
               Text(moreText(s.more)).font(.caption2).foregroundStyle(.secondary)
             }
@@ -61,12 +70,12 @@ struct GhostLiveActivity: Widget {
       } compactLeading: {
         LiveAvatar(state: s, side: 22)
       } compactTrailing: {
-        CompactTrailing(state: s)
+        StatusMark(state: s, stale: stale, side: 20)
       } minimal: {
-        LiveAvatar(state: s, side: 22)
+        StatusMark(state: s, stale: stale, side: 20)
       }
       .widgetURL(chatURL(s.chat))
-      .keylineTint(Color(hex: s.color))
+      .keylineTint(liveTint(s))
     }
   }
 }
@@ -83,24 +92,25 @@ private func liveTint(_ s: GhostWorkAttributes.ContentState) -> Color {
   switch s.state {
   case "approval", "question": return .orange
   case "failed": return .red
-  case "done": return .green
-  default: return Color(hex: s.color)
+  default: return workGreen
   }
 }
 
-private func headline(_ s: GhostWorkAttributes.ContentState) -> String {
+private func headline(_ s: GhostWorkAttributes.ContentState, stale: Bool) -> String {
   switch s.state {
   case "approval": return "Needs your OK"
   case "question": return "Waits for your answer"
   case "done": return "Done"
   case "failed": return "Stopped with an error"
-  default: return "Working"
+  default:
+    if stale || s.total == 0 { return "Working" }
+    return "Working · \(min(s.done + 1, s.total)) of \(s.total)"
   }
 }
 
 private func detail(_ s: GhostWorkAttributes.ContentState, stale: Bool) -> String {
   if stale && !ended(s) { return "Open Ghost Bot to see where it is." }
-  return s.line.isEmpty ? headline(s) : s.line
+  return s.line.isEmpty ? headline(s, stale: false) : s.line
 }
 
 private func moreText(_ n: Int) -> String { n == 1 ? "+1 more working" : "+\(n) more working" }
@@ -111,49 +121,63 @@ private struct LiveAvatar: View {
   let side: CGFloat
 
   var body: some View {
-    ZStack(alignment: .bottomTrailing) {
+    Group {
       if let bot = GhostBots.find(state.profile) {
         GhostAvatar(bot: bot, side: side)
       } else {
         Circle().fill(Color(hex: state.color)).frame(width: side, height: side)
-      }
-      if waits(state) {
-        Circle().fill(.orange).frame(width: side * 0.34, height: side * 0.34)
-          .overlay(Circle().stroke(.black, lineWidth: 1.5))
       }
     }
     .frame(width: side, height: side)
   }
 }
 
-/// Elapsed time while it works; a word when it waits or has ended.
-private struct Clock: View {
+/// Green spinner while it works, orange "!" when it needs you, green check when done, red when it failed.
+private struct StatusMark: View {
   let state: GhostWorkAttributes.ContentState
+  let stale: Bool
+  let side: CGFloat
 
   var body: some View {
-    if ended(state) || waits(state) {
-      Image(systemName: state.state == "done" ? "checkmark.circle.fill" : state.state == "failed" ? "xmark.octagon.fill" : "hand.raised.fill")
-        .foregroundStyle(liveTint(state))
-    } else {
-      Text(timerInterval: state.since...Date.distantFuture, countsDown: false)
-        .multilineTextAlignment(.trailing)
-        .frame(maxWidth: 64, alignment: .trailing)
+    Group {
+      switch state.state {
+      case "approval", "question":
+        Image(systemName: "exclamationmark.circle.fill").resizable().scaledToFit().foregroundStyle(.orange)
+      case "done":
+        Image(systemName: "checkmark.circle.fill").resizable().scaledToFit().foregroundStyle(workGreen)
+      case "failed":
+        Image(systemName: "xmark.circle.fill").resizable().scaledToFit().foregroundStyle(.red)
+      default:
+        if stale {
+          Image(systemName: "ellipsis.circle").resizable().scaledToFit().foregroundStyle(.secondary)
+        } else {
+          Spinner()
+        }
+      }
     }
+    .frame(width: side, height: side)
   }
 }
 
-private struct CompactTrailing: View {
+/// A green loading ring. Live Activities can't run custom animations, so this asks for the system's own symbol
+/// animation; where iOS draws it still, it is a green dotted ring, which still reads as "working".
+private struct Spinner: View {
+  var body: some View {
+    Image(systemName: "progress.indicator")
+      .resizable().scaledToFit()
+      .foregroundStyle(workGreen)
+      .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
+  }
+}
+
+/// "2 of 5" as a green bar when the bot has a plan.
+private struct PlanBar: View {
   let state: GhostWorkAttributes.ContentState
 
   var body: some View {
-    if ended(state) || waits(state) {
-      Clock(state: state)
-    } else {
-      Text(timerInterval: state.since...Date.distantFuture, countsDown: false)
-        .font(.caption2.monospacedDigit())
-        .foregroundStyle(Color(hex: state.color))
-        .multilineTextAlignment(.trailing)
-        .frame(maxWidth: 44)
+    if state.total > 0 && !waits(state) {
+      ProgressView(value: Double(state.state == "done" ? state.total : state.done), total: Double(state.total))
+        .tint(liveTint(state))
     }
   }
 }
@@ -165,18 +189,19 @@ private struct LockScreenView: View {
   var body: some View {
     HStack(alignment: .center, spacing: 12) {
       LiveAvatar(state: state, side: 44)
-      VStack(alignment: .leading, spacing: 3) {
+      VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 6) {
           Text(state.name).font(.headline).lineLimit(1)
-          Text(headline(state)).font(.caption.weight(.medium)).foregroundStyle(liveTint(state)).lineLimit(1)
+          Text(headline(state, stale: stale)).font(.caption.weight(.medium)).foregroundStyle(liveTint(state)).lineLimit(1)
           Spacer(minLength: 0)
-          Clock(state: state).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         Text(detail(state, stale: stale)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        PlanBar(state: state)
         if state.more > 0 {
           Text(moreText(state.more)).font(.caption2).foregroundStyle(.tertiary)
         }
       }
+      StatusMark(state: state, stale: stale, side: 28)
     }
     .padding(14)
   }

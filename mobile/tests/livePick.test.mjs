@@ -52,3 +52,11 @@ test('when the shown task ends it leaves done or failed on the lock screen; stop
   assert.equal(finalOf(last, [task({ state: 'failed' })]).state, 'failed')
   assert.equal(finalOf(last, [task({ state: 'stopped' })]), null)
 })
+
+test("the bot's plan shows as steps finished of steps in all", () => {
+  const plan = [{ text: 'a', status: 'completed' }, { text: 'b', status: 'in_progress' }, { text: 'c', status: 'pending' }]
+  const w = pickLive([task()], bots, new Map(), NOW, (key) => key === 'dana' ? plan : undefined)
+  assert.equal(w.done, 1)
+  assert.equal(w.total, 3)
+  assert.equal(finalOf(w, [task({ state: 'answered' })]).done, 3)
+})

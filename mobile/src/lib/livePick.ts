@@ -15,6 +15,9 @@ export interface LiveTask {
   ts?: number
 }
 
+/** A chat's plan (Hermes todo list), by chat key. */
+export type PlanOf = (chatKey: string) => { text: string; status: string }[] | undefined
+
 export interface LiveBot {
   profile: string
   name: string
@@ -43,7 +46,7 @@ function lineOf(task: LiveTask): string {
   return task.live || 'Working…'
 }
 
-export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, number>, now: number): LiveWork | null {
+export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, number>, now: number, planOf: PlanOf = () => undefined): LiveWork | null {
   const live = tasks.filter((t) => isLive(t.state))
   // Forget tasks that stopped, so a new request in the same chat starts its own clock.
   for (const key of [...seen.keys()]) if (!live.some((t) => t.key === key)) seen.delete(key)
@@ -51,6 +54,7 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
   const starts = new Map(live.map((t) => [t.key, startOf(t, seen, now)]))
   const top = [...live].sort((a, b) => RANK[a.state] - RANK[b.state] || starts.get(b.key)! - starts.get(a.key)!)[0]
   const bot = bots.find((b) => b.profile === top.profile)
+  const plan = planOf(top.chatKey) ?? []
   return {
     state: top.state as LiveState,
     profile: top.profile,
@@ -60,13 +64,15 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
     since: starts.get(top.key)!,
     more: live.length - 1,
     chat: top.chatKey,
+    done: plan.filter((t) => t.status === 'completed').length,
+    total: plan.length,
   }
 }
 
 /** The state to leave on the lock screen when the shown task stops: its answer, or its error. Null ends at once. */
 export function finalOf(last: LiveWork, tasks: LiveTask[]): LiveWork | null {
   const now = tasks.find((t) => t.chatKey === last.chat)
-  if (!now || now.state === 'answered') return { ...last, state: 'done', line: 'Answer ready. Tap to read it.', more: 0 }
+  if (!now || now.state === 'answered') return { ...last, state: 'done', line: 'Answer ready. Tap to read it.', more: 0, done: last.total }
   if (now.state === 'failed') return { ...last, state: 'failed', line: 'Tap to see what went wrong.', more: 0 }
   return null
 }

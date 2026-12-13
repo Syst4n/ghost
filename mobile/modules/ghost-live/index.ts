@@ -17,6 +17,9 @@ export interface LiveWork {
   more: number
   /** Chat to open on a tap: the profile, or a thread's key. */
   chat: string
+  /** The bot's plan: steps finished and steps in all (0 and 0 without one). */
+  done: number
+  total: number
 }
 
 const native = requireOptionalNativeModule<{
@@ -45,7 +48,7 @@ export async function showLive(work: LiveWork): Promise<boolean> {
   }
 }
 
-/** Ends the Live Activity; with `last` it shows that state on the lock screen for two minutes first. */
+/** Ends the Live Activity; with `last` it shows that state (the green check) for a few seconds first. */
 export async function endLive(last: LiveWork | null = null): Promise<void> {
   if (!native) return
   try {
