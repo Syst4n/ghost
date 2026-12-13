@@ -20,6 +20,8 @@ export interface LiveWork {
   /** The bot's plan: steps finished and steps in all (0 and 0 without one). */
   done: number
   total: number
+  /** Look: 'a' calm (breathing sparkle), 'b' busy (dots). */
+  style?: 'a' | 'b'
 }
 
 const native = requireOptionalNativeModule<{

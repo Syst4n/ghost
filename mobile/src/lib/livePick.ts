@@ -66,6 +66,8 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
     chat: top.chatKey,
     done: plan.filter((t) => t.status === 'completed').length,
     total: plan.length,
+    // Waiting says what it wants in the island ("Reply", "OK?"); style 'a' shows an icon instead.
+    style: 'b',
   }
 }
 

@@ -13,7 +13,7 @@ import { useGroove } from './store'
 /** At most one update this often: the live line changes with every step. */
 const THROTTLE_MS = 1500
 /** While something works, refresh this often so the activity doesn't go stale while the app is open. */
-const HEARTBEAT_MS = 90 * 1000
+const HEARTBEAT_MS = 60 * 1000
 
 const seen = new Map<string, number>()
 
