@@ -49,3 +49,19 @@ hub send updates.
 - Approve / Answer buttons inside the activity (needs App Intents calling the hub). Tap opens the chat instead.
 - The Mac notch island part of KHA-103.
 - Apple Watch (optional).
+
+## Look, round 3 (13 Dec 2026)
+
+Owner disliked the spinner and the "!". Tested in the iPhone 18 Pro simulator (iOS 27.2): SF Symbol effects
+(breathe, pulse, variable color) do **not** move in the Dynamic Island; the system timer ring
+(`ProgressView(timerInterval:)`) does, also with the app closed. So now:
+
+- Working: avatar on the left, a green ring on the right that fills once a minute (restarts on each app update).
+  Expanded: name, "Working · 3 of 4", live line, green plan bar.
+- Waiting: amber dot and the word "Reply" (question) or "OK?" (approval); expanded shows the question itself.
+  Style "a" (amber icon instead of the word) is kept in code for comparison.
+- Done: green check for 4 s, then it closes.
+- After 4 minutes without an update: a grey "zzz" and "Open Ghost Bot to see where it is."
+- `groovebot://island-demo?style=a|b&state=working|approval|question|done|end` shows a sample (for comparing looks).
+
+Installed on Owner's iPhone after the simulator check. Screenshots: `island-options.png` in the HANDOFF parent folder.

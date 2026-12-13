@@ -16,6 +16,7 @@ struct GhostWorkAttributes: ActivityAttributes {
     var chat: String
     var done: Int
     var total: Int
+    var style: String
   }
 }
 
@@ -32,12 +33,13 @@ struct GhostWorkRecord: Record {
   @Field var chat: String = ""
   @Field var done: Int = 0
   @Field var total: Int = 0
+  @Field var style: String = "a"
 
   var content: GhostWorkAttributes.ContentState {
     GhostWorkAttributes.ContentState(
       state: state, profile: profile, name: name, color: color, line: line,
       since: since > 0 ? Date(timeIntervalSince1970: since / 1000) : Date(), more: more, chat: chat.isEmpty ? profile : chat,
-      done: done, total: total)
+      done: done, total: total, style: style)
   }
 }
 

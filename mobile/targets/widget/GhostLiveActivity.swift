@@ -28,10 +28,13 @@ struct GhostWorkAttributes: ActivityAttributes {
     /// The bot's own plan (Hermes todo list): steps finished and steps in all. 0 of 0 when it has none.
     var done: Int
     var total: Int
+    /// Which look (a = calm, b = busy) while Owner compares them; see StatusMark.
+    var style: String
   }
 }
 
 private let workGreen = Color(red: 0.20, green: 0.84, blue: 0.42)
+private let amber = Color(red: 1.0, green: 0.72, blue: 0.22)
 
 struct GhostLiveActivity: Widget {
   var body: some WidgetConfiguration {
@@ -70,7 +73,7 @@ struct GhostLiveActivity: Widget {
       } compactLeading: {
         LiveAvatar(state: s, side: 22)
       } compactTrailing: {
-        StatusMark(state: s, stale: stale, side: 20)
+        CompactTrailing(state: s, stale: stale)
       } minimal: {
         StatusMark(state: s, stale: stale, side: 20)
       }
@@ -90,7 +93,7 @@ private func ended(_ s: GhostWorkAttributes.ContentState) -> Bool { s.state == "
 
 private func liveTint(_ s: GhostWorkAttributes.ContentState) -> Color {
   switch s.state {
-  case "approval", "question": return .orange
+  case "approval", "question": return amber
   case "failed": return .red
   default: return workGreen
   }
@@ -99,7 +102,7 @@ private func liveTint(_ s: GhostWorkAttributes.ContentState) -> Color {
 private func headline(_ s: GhostWorkAttributes.ContentState, stale: Bool) -> String {
   switch s.state {
   case "approval": return "Needs your OK"
-  case "question": return "Waits for your answer"
+  case "question": return "Needs your answer"
   case "done": return "Done"
   case "failed": return "Stopped with an error"
   default:
@@ -132,7 +135,10 @@ private struct LiveAvatar: View {
   }
 }
 
-/// Green spinner while it works, orange "!" when it needs you, green check when done, red when it failed.
+/// The look (Owner, 13 Dec 2026: didn't like the spinner or the "!"). Tested in the simulator: symbol effects
+/// (breathe, pulse, variable color) do not move in the island, so the only motion that runs without the app is the
+/// system's timer ring. Working: a green ring that keeps filling (WorkRing). Waiting: still amber marks, and in
+/// style "b" a word ("Reply", "OK?"). Changes between states morph with a symbol replace.
 private struct StatusMark: View {
   let state: GhostWorkAttributes.ContentState
   let stale: Bool
@@ -140,33 +146,71 @@ private struct StatusMark: View {
 
   var body: some View {
     Group {
-      switch state.state {
-      case "approval", "question":
-        Image(systemName: "exclamationmark.circle.fill").resizable().scaledToFit().foregroundStyle(.orange)
-      case "done":
-        Image(systemName: "checkmark.circle.fill").resizable().scaledToFit().foregroundStyle(workGreen)
-      case "failed":
-        Image(systemName: "xmark.circle.fill").resizable().scaledToFit().foregroundStyle(.red)
-      default:
-        if stale {
-          Image(systemName: "ellipsis.circle").resizable().scaledToFit().foregroundStyle(.secondary)
-        } else {
-          Spinner()
-        }
+      if stale && !ended(state) && !waits(state) {
+        mark("moon.zzz.fill", .secondary)
+      } else if state.style == "b" {
+        busy
+      } else {
+        calm
       }
     }
     .frame(width: side, height: side)
   }
+
+  @ViewBuilder private var calm: some View {
+    switch state.state {
+    case "approval": mark("hand.raised.fill", amber)
+    case "question": mark("bubble.left.and.text.bubble.right.fill", amber)
+    case "done": mark("checkmark.circle.fill", workGreen)
+    case "failed": mark("xmark.circle.fill", .red)
+    default: WorkRing(since: state.since)
+    }
+  }
+
+  @ViewBuilder private var busy: some View {
+    switch state.state {
+    case "approval", "question": mark("circle.fill", amber).scaleEffect(0.5)
+    case "done": mark("checkmark.circle.fill", workGreen)
+    case "failed": mark("xmark.circle.fill", .red)
+    default: WorkRing(since: state.since)
+    }
+  }
+
+  private func mark(_ name: String, _ color: some ShapeStyle) -> some View {
+    Image(systemName: name).resizable().scaledToFit().foregroundStyle(color)
+      .contentTransition(.symbolEffect(.replace))
+  }
 }
 
-/// A green loading ring. Live Activities can't run custom animations, so this asks for the system's own symbol
-/// animation; where iOS draws it still, it is a green dotted ring, which still reads as "working".
-private struct Spinner: View {
+/// Style "b" puts a word next to the amber pulse when it waits, so the island says what it wants.
+private struct CompactTrailing: View {
+  let state: GhostWorkAttributes.ContentState
+  let stale: Bool
+
   var body: some View {
-    Image(systemName: "progress.indicator")
-      .resizable().scaledToFit()
-      .foregroundStyle(workGreen)
-      .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
+    if state.style == "b" && waits(state) {
+      HStack(spacing: 3) {
+        StatusMark(state: state, stale: stale, side: 12)
+        Text(state.state == "approval" ? "OK?" : "Reply").font(.caption2.weight(.semibold)).foregroundStyle(amber)
+      }
+    } else {
+      StatusMark(state: state, stale: stale, side: 20)
+    }
+  }
+}
+
+/// A green ring the system fills on its own, also with the app closed: one turn a minute, starting again
+/// whenever the app sends an update in a new turn. The only motion iOS runs in the island without the app.
+private struct WorkRing: View {
+  let since: Date
+  private let turn: TimeInterval = 60
+
+  var body: some View {
+    let laps = max(0, floor(Date().timeIntervalSince(since) / turn))
+    let start = since.addingTimeInterval(laps * turn)
+    ProgressView(timerInterval: start...start.addingTimeInterval(turn), countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+      .progressViewStyle(.circular)
+      .tint(workGreen)
   }
 }
 
