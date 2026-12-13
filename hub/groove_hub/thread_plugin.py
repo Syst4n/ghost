@@ -12,6 +12,9 @@ log = logging.getLogger(__name__)
 NAME = "ghost-threads"
 SOURCE = Path(__file__).resolve().parent.parent / "hermes_plugins" / NAME
 FILES = ("plugin.yaml", "__init__.py")
+# Closes the browser a bot opened for a turn when the turn ends (hermes_plugins/ghost-browser).
+BROWSER_PLUGIN = "ghost-browser"
+BROWSER_SOURCE = SOURCE.parent / BROWSER_PLUGIN
 
 
 def homes(root: Path = HERMES_HOME) -> list[tuple[str, Path]]:
@@ -23,9 +26,9 @@ def homes(root: Path = HERMES_HOME) -> list[tuple[str, Path]]:
     return found
 
 
-def copy_into(home: Path, source: Path = SOURCE) -> bool:
+def copy_into(home: Path, source: Path = SOURCE, name: str = NAME) -> bool:
     """True when a file was new or different."""
-    target = home / "plugins" / NAME
+    target = home / "plugins" / name
     target.mkdir(parents=True, exist_ok=True)
     changed = False
     for name in FILES:
@@ -36,17 +39,18 @@ def copy_into(home: Path, source: Path = SOURCE) -> bool:
     return changed
 
 
-def install(run_hermes) -> bool:
-    """True when any bot got new files, so the gateway needs a restart to load them."""
+def install(run_hermes, name: str = NAME, source: Path = SOURCE) -> bool:
+    """True when any bot got new files, so the gateway needs a restart to load them. Also installs other tool-less
+    Ghost Bot plugins (BROWSER_PLUGIN) the same way."""
     changed_any = False
     for profile, home in homes():
         try:
-            if not copy_into(home):
+            if not copy_into(home, source, name):
                 continue
             changed_any = True
-            code, out = run_hermes("--profile", profile, "plugins", "enable", "--no-allow-tool-override", NAME, timeout=60)
+            code, out = run_hermes("--profile", profile, "plugins", "enable", "--no-allow-tool-override", name, timeout=60)
             if code:
-                log.warning("enabling %s for %s failed: %s", NAME, profile, out[-300:])
+                log.warning("enabling %s for %s failed: %s", name, profile, out[-300:])
         except OSError as exc:
-            log.warning("installing %s for %s failed: %s", NAME, profile, exc)
+            log.warning("installing %s for %s failed: %s", name, profile, exc)
     return changed_any
