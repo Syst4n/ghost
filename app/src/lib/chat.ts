@@ -640,6 +640,24 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
   return `Using ${name.replace(/^mcp_+/, '').replace(/_/g, ' ')}`
 }
 
+/**
+ * The live line of a running turn read back from its rows (KHA-91 follow-up), for a chat that was reloaded or opened
+ * on another device while the bot was already working: the events that set `liveLine` were missed there, so the
+ * Threads list said only "Working…". The newest step since Owner's last message wins: the bot's own commentary
+ * between steps, else the step in plain words. '' when the turn has neither yet.
+ */
+export function liveLineOf(items: Item[]): string {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if (it.kind === 'user') break
+    if (it.kind === 'tool') return asLiveLine(it.label || activityFor(it.name, it.args ?? {}))
+    if (it.kind === 'computer') return asLiveLine(it.description || 'Using the computer')
+    if (it.kind !== 'assistant' || !it.text.trim() || isSilent(it.text)) continue
+    return it.interim ? asLiveLine(firstSentence(it.text)) : 'Writing the answer…'
+  }
+  return ''
+}
+
 function describeComputer(name: string, args: any): string {
   const action = args?.action ?? args?.command ?? args?.app ?? ''
   const pretty = name.replace(/_/g, ' ')
