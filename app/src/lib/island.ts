@@ -6,7 +6,7 @@
  * on the island come back here and are sent like answers given in the app.
  */
 import type { ApprovalItem, Bot, ChatState } from '../types'
-import type { PendingApproval } from './approvals'
+import { approvalReason, type PendingApproval } from './approvals.ts'
 // tasks.ts has no imports of its own, so the island's tests can load it (tests/island.test.mjs).
 import { actionChoices, chatProfile, permissionLabel, taskOf, type TextQuestion } from './tasks.ts'
 import { choiceLabel, choiceText } from './choiceText.ts'
@@ -97,7 +97,7 @@ export function islandItems(
     if (!name || a.inChat) continue
     asks.push({
       id: a.id, kind: 'action', profile: a.profile, chatKey: a.profile, name, picture: pictureOf(a.profile),
-      title: `wants to ${a.action}`, detail: a.detail,
+      title: `wants to ${a.action}`, detail: [...approvalReason(a), a.detail].filter(Boolean).join('\n'),
       choices: actionChoices(a.kind).map((c) => ({ key: c.choice, label: c.label })),
       ts: a.ts,
     })
