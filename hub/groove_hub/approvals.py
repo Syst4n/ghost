@@ -25,6 +25,9 @@ CHOICES = ("once", "deny")
 KEEP_S = 24 * 3600  # a request nobody answered or withdrew in a day is dropped from the list
 DETAIL_MAX = 600
 GUARD_TEXT = re.compile(r'^Ghost Bot: \S+ wants to (?P<action>.+?)\.(?: Your rule: "(?P<rule>.*)"\.)?$', re.S)
+# Since 13 Dec 2026 the guard's question has more lines after the first: "Step: <what will run, in plain words>.",
+# "For: <Owner's message the bot is working on>" and "Command: <the exact command>".
+GUARD_LINE = re.compile(r"^(?P<key>Step|For|Command): ?(?P<value>.*)$")
 SYNTHETIC = re.compile(r"^<(?P<tool>[^>]+)> \(plugin approval rule\)$")  # Hermes' label, not the real step
 MATCHED = re.compile(r'\s*\(matched "(?P<word>[^"]*)"\)')
 KINDS = (("buy", re.compile(r"\b(pay|order|buy|purchase|checkout)\b", re.I)),
@@ -33,11 +36,27 @@ KINDS = (("buy", re.compile(r"\b(pay|order|buy|purchase|checkout)\b", re.I)),
 
 
 def describe(description: str, command: str) -> dict:
-    """What the card says: `action` finishes "<Bot> wants to ...", `detail` is the exact step, `rule` Owner's rule."""
+    """What the card says: `action` finishes "<Bot> wants to ...", `step` says what will run in plain words, `why` is
+    Owner's message the bot is working on, `detail` is the exact step, `rule` Owner's rule."""
     description = (description or "").strip()
     command = (command or "").strip()
     if SYNTHETIC.match(command):
         command = ""
+    extra = {"Step": "", "For": "", "Command": ""}
+    if description.startswith("Ghost Bot: ") and "\n" in description:
+        head, _, rest = description.partition("\n")
+        key = ""
+        for line in rest.split("\n"):
+            hit = GUARD_LINE.match(line)
+            if hit:
+                key = hit.group("key")
+                extra[key] = hit.group("value")
+            elif key == "Command":  # a command over several lines
+                extra[key] += "\n" + line
+        description = head.strip()
+        command = command or extra["Command"].strip()
+    step = extra["Step"].strip().rstrip(".")
+    why = extra["For"].strip()
     found = GUARD_TEXT.match(description)
     rule = ""
     if found:
@@ -51,7 +70,7 @@ def describe(description: str, command: str) -> dict:
     kind = next((name for name, pattern in KINDS if pattern.search(action)), "other")
     if detail and len(detail) > DETAIL_MAX:
         detail = detail[:DETAIL_MAX - 1].rstrip() + "…"
-    return {"action": action, "detail": detail, "rule": rule, "kind": kind}
+    return {"action": action, "detail": detail, "rule": rule, "kind": kind, "step": step[:300], "why": why[:200]}
 
 
 class Approvals:
