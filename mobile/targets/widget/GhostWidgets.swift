@@ -10,6 +10,7 @@ struct GhostWidgets: WidgetBundle {
     BotsWidget()
     AskControl()
     SpeakControl()
+    GhostLiveActivity()
   }
 }
 

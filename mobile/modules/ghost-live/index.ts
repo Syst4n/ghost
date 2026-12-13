@@ -1,0 +1,64 @@
+/**
+ * Ghost Bot's Live Activity (KHA-103): one working bot in the Dynamic Island and on the lock screen. Builds without
+ * the module (older installs, Android, web) get no-ops.
+ */
+import { requireOptionalNativeModule } from 'expo'
+
+export type LiveState = 'working' | 'approval' | 'question' | 'done' | 'failed'
+
+export interface LiveWork {
+  state: LiveState
+  profile: string
+  name: string
+  color: string
+  line: string
+  /** Epoch milliseconds the work started. */
+  since: number
+  more: number
+  /** Chat to open on a tap: the profile, or a thread's key. */
+  chat: string
+}
+
+const native = requireOptionalNativeModule<{
+  enabled(): boolean
+  show(work: LiveWork): Promise<boolean>
+  end(work: LiveWork | null): Promise<void>
+  count(): number
+}>('GhostLive')
+
+/** True when this build has Live Activities and they are on for Ghost Bot. */
+export function liveEnabled(): boolean {
+  try {
+    return !!native?.enabled()
+  } catch {
+    return false
+  }
+}
+
+export async function showLive(work: LiveWork): Promise<boolean> {
+  if (!native) return false
+  try {
+    return await native.show(work)
+  } catch (e) {
+    console.warn('Live Activity update failed', e)
+    return false
+  }
+}
+
+/** Ends the Live Activity; with `last` it shows that state on the lock screen for two minutes first. */
+export async function endLive(last: LiveWork | null = null): Promise<void> {
+  if (!native) return
+  try {
+    await native.end(last)
+  } catch (e) {
+    console.warn('Live Activity end failed', e)
+  }
+}
+
+export function liveCount(): number {
+  try {
+    return native?.count() ?? 0
+  } catch {
+    return 0
+  }
+}
