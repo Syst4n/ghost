@@ -64,3 +64,35 @@ test('a chat that was already running when it loaded says Working', () => {
   const task = taskOf({ ...empty(), status: 'thinking', activity: 'Working' }, 0, true)
   assert.equal(task.live, 'Working…')
 })
+
+// Live task status on working rows (KHA-91 follow-up): clock, progress, and the line after a reload.
+const { liveLineOf } = await import('../src/lib/chat.ts')
+const { workingStatus, elapsedText } = await import('../src/lib/tasks.ts')
+
+test('a working row shows its progress and how long it has run', () => {
+  assert.equal(elapsedText(12.7), '12s')
+  assert.equal(elapsedText(185), '3m')
+  assert.equal(elapsedText(3900), '1h 5m')
+  assert.equal(elapsedText(7200), '2h')
+  const chat = { ...empty(), status: 'thinking', thinking: true, items: [{ id: 'u1', kind: 'user', text: 'Find flights', ts: 1000 }],
+    todos: [{ text: 'a', status: 'completed' }, { text: 'b', status: 'in_progress' }, { text: 'c', status: 'pending' }, { text: 'd', status: 'cancelled' }] }
+  const task = taskOf(chat, 0, true)
+  assert.equal(task.startedAt, 1000)
+  assert.deepEqual(task.progress, { done: 1, total: 3 })
+  assert.equal(workingStatus(task, 1180), '1 of 3 · 3m')
+  // Two steps are not a plan; only the clock shows.
+  assert.equal(workingStatus(taskOf({ ...chat, todos: chat.todos.slice(0, 2) }, 0, true), 1030), '30s')
+  // An answered task has no clock.
+  assert.equal(taskOf({ ...chat, status: 'idle', thinking: false, todos: undefined, items: [...chat.items, { id: 'a1', kind: 'assistant', text: 'Done.' }] }, 0, true).startedAt, undefined)
+})
+
+test('the line is read back from the turn after a reload', () => {
+  const user = { id: 'u1', kind: 'user', text: 'Find flights' }
+  assert.equal(liveLineOf([user]), '')
+  assert.equal(liveLineOf([user, { id: 't1', kind: 'tool', callId: 'c', name: 'web_search', args: { query: 'kaunas riga' }, status: 'done' }]), 'Searching: kaunas riga…')
+  assert.equal(liveLineOf([user, { id: 't1', kind: 'tool', callId: 'c', name: 'browser_navigate', args: {}, status: 'running', label: 'Open the airport board' }]), 'Open the airport board…')
+  assert.equal(liveLineOf([user, { id: 'a1', kind: 'assistant', text: "I'll ask Connor now. Then compare.", interim: true }]), "I'll ask Connor now…")
+  assert.equal(liveLineOf([user, { id: 'a1', kind: 'assistant', text: 'Here are' }]), 'Writing the answer…')
+  // Nothing from an earlier request.
+  assert.equal(liveLineOf([{ id: 't0', kind: 'tool', callId: 'c', name: 'web_search', args: {}, status: 'done' }, user]), '')
+})

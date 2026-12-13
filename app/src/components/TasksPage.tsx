@@ -13,7 +13,7 @@ import { useApprovals } from '../lib/approvalsLive'
 import { useTaskArchive } from '../lib/taskArchive'
 import { useTaskDismiss } from '../lib/taskDismiss'
 import { useTaskHold, type HeldTask } from '../lib/taskHold'
-import { canDismiss, groupTasks, needsYouCount, ownChatListed, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, wantsThread, type BotTask } from '../lib/tasks'
+import { canDismiss, groupTasks, needsYouCount, ownChatListed, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, wantsThread, workingStatus, type BotTask } from '../lib/tasks'
 import { Avatar } from './Avatar'
 import { TaskIcon } from './TaskIcon'
 import { openTaskInChat, TaskThread } from './TaskThread'
@@ -198,12 +198,29 @@ export function dontAnswer(task: BotTask) {
   else useTaskDismiss.getState().dismiss(task.key)
 }
 
+/** Re-renders every second while `on`, for the clock on a working row. */
+function useSecondTick(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now() / 1000)
+  useEffect(() => {
+    if (!on) return
+    setNow(Date.now() / 1000)
+    const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000)
+    return () => window.clearInterval(timer)
+  }, [on])
+  return now
+}
+
 function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
   task: BotTask; bot?: Bot; open: boolean; archived: boolean; onOpen: () => void; onArchive: () => void
 }) {
   const blue = !archived && !task.done && (task.state === 'approval' || task.state === 'question')
   const phone = usePhoneLayout()
   const held = task.key.startsWith('held-')
+  const live = !!task.live && !archived
+  // A working row's status is live too: its progress through its own steps and how long it has been on it
+  // ("2 of 5 · 3m"); the line under the title says what it is doing, so the step isn't repeated here.
+  const now = useSecondTick(live)
+  const status = live ? workingStatus(task, now) || 'Working' : taskStatusText(task)
   // Right-click on the Mac and PC (KHA-74): open it, open it in the bot's chat, archive it.
   const menu = (e: React.MouseEvent) => {
     if (phone || held) return
@@ -217,16 +234,16 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
   }
   return (
     <div className="task-row-wrap">
-      <button className={`task-row${open ? ' open' : ''}${task.live && !archived ? ' live' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
+      <button className={`task-row${open ? ' open' : ''}${live ? ' live' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
         <TaskIcon state={task.state} />
-        {task.live && !archived ? (
+        {live ? (
           // What the bot is doing now, under the title of a working thread (KHA-91).
           <span className="task-row-text">
             <span className="task-row-title">{taskTitle(task)}</span>
             <span className="task-row-live" role="status" aria-live="polite">{task.live}</span>
           </span>
         ) : <span className="task-row-title">{taskTitle(task)}</span>}
-        <span className={`task-row-status${blue ? ' blue' : ''} state-${task.state}`}>{taskStatusText(task)}</span>
+        <span className={`task-row-status${blue ? ' blue' : ''} state-${task.state}${live ? ' clock' : ''}`}>{status}</span>
         {bot ? <Avatar bot={bot} size={18} rest /> : <span className="task-avatar-missing" />}
       </button>
       {!held && !archived && canDismiss(task) && (
