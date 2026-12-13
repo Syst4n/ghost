@@ -411,3 +411,31 @@ questions: "what adult price, from which page": 60 DKK, rundetaarn.dk/en/visit-u
    keeps every user message word for word plus digests. A shorter summary would need a Hermes setting or a hub-written
    summary.
 3. 15 minutes is a guess; a shorter gap refreshes more often (each refresh is one background summary call on luna).
+
+## Lazy or wrong answers: thinking off and no date (KHA-106, 13 Dec 2026)
+
+Branch `fix/kha-106-answer-quality` (draft PR into `macbook`). Not merged, not on any computer, hub not restarted.
+Found by reading the hub and Hermes code, not from new logs (no access to `agent.log` from the cloud).
+
+1. **Live-web questions ran with thinking off.** `router.simple_command` counts "weather", "status", "is the" and
+   "is it" as home commands, and `chat_send` then sets thinking to off even for a bot set to low or medium. So
+   "Copenhagen weather tomorrow" (benchmark question 1) and "is the museum open today?" ran at reasoning off; the rest
+   ran at the bot's level (Charles: low). OpenBot runs the same gpt-6-luna at medium. Fix: `router.lookup()`
+   (weather, open today, delayed, flights, prices, rates, scores, news, "check why/if..."; never home, music or
+   timers). Lookups are never simple, `thinking_for` gives them medium in auto, and `app.lookup_floor` raises an
+   unset, off or low level to medium for that message. A level picked in the composer for the message still wins;
+   the next ordinary message goes back to the bot's own level (`_apply_thinking` resets).
+2. **No reliable date.** Hermes keeps a Bot Chat's system prompt between rebuilds, and current upstream Hermes marks
+   Bot Chat prompts "timeless" (no date line at all, `agent/system_prompt.py` `_bot_mode_parts`; not checked against
+   the Mac's Hermes build). The memory note said "quote them exactly" with saved dated lines. Fix: `app.now_note()`
+   adds `[Groove now: Sunday 13 December 2026, 12:30 (+04), this computer's clock...]` to every message (after the
+   cached prefix, so no cache cost; the apps and search hide it like the other one-line notes). The memory note now
+   says a dated line is about its own date.
+
+Not changed: SOULs, notes version (still 70), models, configs. Tests: `hub/tests/test_answer_quality_kha106.py`; the
+whole `hub/tests` suite passes in the cloud against upstream Hermes source (225 passed), not the Mac's Hermes.
+
+**To check on the Mac after merge and a hub restart:** the message info shows thinking medium for a lookup; rerun the
+5-question benchmark and "why is my flight delayed today" on Charles, compare model calls per turn with OpenBot.
+
+**Next lever (needs khalil's OK, it changes the bots' prompts):** KHA-98, moving ~5K tokens of notes out of SOUL.md.
