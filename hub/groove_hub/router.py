@@ -41,6 +41,30 @@ SIMPLE = re.compile(
 )
 
 
+# Answer quality (KHA-106, 13 Dec 2026): a question whose answer lives on the live web (is it open, is the flight delayed, the
+# weather, a price, the news). SIMPLE above lists "weather", "status", "is the" and "is it" as home commands, so
+# "Copenhagen weather tomorrow" or "is the museum open today?" went out with thinking OFF and the bot stopped after one
+# search snippet. OpenBot runs the same model at medium. Home devices and music stay simple.
+LOOKUP = re.compile(
+    r"\b(weather|forecast|rain|news|headlines?|delay(ed|s)?|cancell?ed|on time|departures?|arrivals?|flights?|"
+    r"opening hours|open(ing)? times|hours today|closed|tickets?|traffic|prices?|cost(s)?|rates?|exchange|stock|"
+    r"scores?|results?|standings|who won|latest|look (it )?up|find out|search (for|the web)|"
+    r"check (if|whether|why|when|what|where|how|the)\b)"
+    r"|\b(is|are)\b.{1,40}\bopen\b",
+    re.IGNORECASE,
+)
+HOME = re.compile(
+    r"\b(lights?|lamp|bulb|plug|socket|thermostat|heating|aircon|fan|timer|alarm|reminder|volume|mute|music|song|"
+    r"track|playlist|playing|scene|dim|brightness|battery)\b",
+    re.IGNORECASE,
+)
+
+
+def lookup(text: str) -> bool:
+    """True for a question answered from live web facts, never for a home, music or timer command."""
+    return bool(LOOKUP.search(text)) and not HOME.search(text)
+
+
 def simple_command(text: str, attachments: int = 0) -> bool:
     """True for a short home / media / status / small-talk message that needs no memory recall and no hard
     reasoning — "are the lights on?", "set a timer for 5", "play some jazz", "hi". Conservative: anything with
@@ -49,6 +73,8 @@ def simple_command(text: str, attachments: int = 0) -> bool:
     if attachments or not s:
         return False
     if CODE.search(s) or DEEP_WORDS.search(s) or ACTIONS.match(s) or BROWSER_HANDOFF.search(s) or CHAINED.search(s):
+        return False
+    if lookup(s):
         return False
     if len(s.split()) > 12 or s.count("?") >= 3 or s.count("\n") >= 2:
         return False
@@ -104,6 +130,8 @@ def thinking_for(text: str, tier: str) -> tuple[str, str]:
         return "off", "small talk"
     if HARD.search(text):
         return "high", "asks to think hard"
+    if lookup(text):
+        return "medium", "checks live facts"
     return ("medium", "deep work") if tier == "deep" else ("low", "everyday task")
 
 
