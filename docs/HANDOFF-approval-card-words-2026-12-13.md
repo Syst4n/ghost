@@ -1,6 +1,6 @@
 # Handoff: approval cards say what the bot wants (13 Dec 2026)
 
-Branch `claude/project-thread-4nkcnz` from `macbook`, draft PR into `macbook`. Not merged, not released.
+Branch `claude/approval-card-detail` from `macbook`, draft PR into `macbook`. Not merged, not released.
 
 ## What happened
 
