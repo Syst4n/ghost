@@ -586,7 +586,9 @@ class Notifier:
         """A bot waits for Owner's OK (approvals.py). Every app already shows the card; like a message, the other
         alerts go out only while no device is in use. Muting a bot does not hide this: the bot is stuck until he answers."""
         title = f"{name} needs your OK"
-        body = clean(f"Wants to {entry['action']}", 180)
+        # What will run and which message it is for, so the alert alone says what is being asked (13 Dec 2026).
+        more = (f" It will {entry['step']}." if entry.get("step") else "") + (f" For: {entry['why']}" if entry.get("why") else "")
+        body = clean(f"Wants to {entry['action']}" + (f".{more}" if more else ""), 240)
         record = {"ts": time.time(), "profile": profile, "title": title, "body": body, "kind": "approval", "sent": []}
         active = self._active_device()
         if active:
