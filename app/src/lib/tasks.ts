@@ -37,6 +37,10 @@ export interface BotTask {
   activity?: string
   /** One sentence on what the bot is doing now, under a working row (KHA-91). */
   live?: string
+  /** When the bot started on Owner's latest request in it, in seconds: the clock on a working row. */
+  startedAt?: number
+  /** The bot's own task list for the running turn (Hermes todo tool): how many of its steps are done. */
+  progress?: { done: number; total: number }
   error?: string
   /** Questions the bot wrote in its last answer, for Owner to answer (Owner, 9 Dec 2026: "it shouldn't be silent"). */
   questions: TextQuestion[]
@@ -259,9 +263,47 @@ export function taskOf(chat: ChatState | undefined, pending = 0, whole = false):
     pending,
     activity: state === 'working' ? (waitingOn.length && chat.status === 'idle' ? 'Waiting for teammates' : chat.activity) : undefined,
     live: state === 'working' ? (waitingOn.length && chat.status === 'idle' ? 'Waiting for teammates to answer…' : chat.liveLine || 'Working…') : undefined,
+    startedAt: state === 'working' ? startOf(since, chat.sentAt) : undefined,
+    progress: state === 'working' ? progressOf(chat.todos) : undefined,
     error: error?.kind === 'error' ? error.text : undefined,
     questions,
   }
+}
+
+/** When the running request started: Owner's (or a teammate's) last message, else when the app sent it. */
+function startOf(items: Item[], sentAt?: number): number | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if ((it.kind === 'user' || it.kind === 'incoming') && it.ts) return it.ts
+  }
+  return sentAt ? sentAt / 1000 : undefined
+}
+
+/** "3 of 5" from the bot's own task list, only for a real multi-part job (as the chat's live steps: 3 or more). */
+function progressOf(todos: ChatState['todos']): BotTask['progress'] {
+  const list = (todos ?? []).filter((t) => !/cancel/.test(t.status))
+  if (list.length < 3) return undefined
+  return { done: list.filter((t) => /complete|done/.test(t.status)).length, total: list.length }
+}
+
+/** How long a bot has been on it: "12s", "4m", "1h 5m". */
+export function elapsedText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m`
+  const h = Math.floor(m / 60)
+  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
+}
+
+/** The status at the right of a working row (live task status, KHA-91 follow-up): the bot's own progress through its
+ *  task list and how long it has been working, "2 of 5 · 3m". The live line already says what it is doing, so the
+ *  step is not repeated here. Empty when neither is known. */
+export function workingStatus(task: Pick<BotTask, 'startedAt' | 'progress'>, now = Date.now() / 1000): string {
+  const parts: string[] = []
+  if (task.progress) parts.push(`${task.progress.done} of ${task.progress.total}`)
+  if (task.startedAt) parts.push(elapsedText(now - task.startedAt))
+  return parts.join(' · ')
 }
 
 /** Tasks in their groups (Needs you, Working, Waiting, Archived), newest first inside each; empty groups left out. */
