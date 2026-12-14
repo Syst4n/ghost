@@ -2478,6 +2478,25 @@ def _team_names(rows: list[dict], seed: dict) -> list[dict]:
     return [{"profile": r["name"], "name": _meta_for(r, seed).get("name") or r["name"]} for r in rows]
 
 
+def lookup_floor(level: str, picked_for_message: bool, text: str) -> str:
+    """At least medium thinking for a live-web question, unless a level was picked in the composer for this message."""
+    if not picked_for_message and level in ("", "off", "low") and router.lookup(text):
+        return "medium"
+    return level
+
+
+def now_note(now: float | None = None) -> str:
+    """Today's date and time on this computer, on every turn (KHA-106, 13 Dec 2026).
+
+    Hermes keeps a Bot Chat's system prompt for days (the cache), so its date can be the day the chat began or the last
+    rebuild, and some Hermes builds drop the date from Bot Chat prompts altogether. In the Kaunas flight test the bot
+    took a saved "December 20" booking for today's flight. The line rides on the message, after the cached prefix."""
+    stamp = time.localtime(now if now is not None else time.time())
+    zone = time.strftime("%Z", stamp) or time.strftime("UTC%z", stamp)
+    return (f"[Groove now: {time.strftime('%A', stamp)} {stamp.tm_mday} {time.strftime('%B %Y, %H:%M', stamp)} ({zone}), "
+            "this computer's clock. This is today; a date from memory, a saved booking or earlier in this chat is not.]")
+
+
 async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list[dict]) -> list[str]:
     settings = abilities.settings(profile)
     plan = force_plan or abilities.wants_plan(text, settings["planning"])
@@ -2489,6 +2508,7 @@ async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list
     browser = await asyncio.to_thread(abilities.browser_state, profile) if abilities.WEB.search(text) else {}
     notes, _files = abilities.turn_notes(profile, text, team, skills, connectors,
                                          "own" if browser.get("ours") else "", force_plan)
+    notes.insert(0, now_note())
     if team_line := abilities.team_note(profile, text, team_rows):
         notes.append(team_line)
     # Recall (24 Nov 2026): the saved lines that match this message go with it, so a bot answers from memory instead
@@ -2502,7 +2522,8 @@ async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list
             # One line, like every other hub note, so the apps hide it from the owner's bubble (25 Nov 2026: the
             # multi-line form showed up under "Hi ghost" on the phone).
             notes.append("[Groove memory: saved lines that may help with this message (from the knowledge pages; use "
-                         "them if they fit, quote them exactly, and open the page for more): " +
+                         "them if they fit, quote them exactly, and open the page for more; a dated line is about its own "
+                         "date, not today, so check live sources for anything happening now): " +
                          " | ".join(found) + "]")
     # Lyrics (25 Nov 2026): the hub builds the page before the turn, so any model, even a small local one, only
     # passes on a path. No lyrics are written by a model and no usage is spent on finding them.
@@ -2605,6 +2626,10 @@ async def chat_send(request: Request) -> Response:
     # a /plan request or any deep-work message (code, web/app task, several steps, "why/debug/analyze") is untouched.
     if thinking in ("low", "medium", "high") and not planned and router.simple_command(text, len(attachments)):
         thinking = "off"
+    # Answer quality (KHA-106, 13 Dec 2026): a question answered from the live web (open today, delayed, weather, prices, news)
+    # gets at least medium, the level OpenBot runs the same model at. At low or off the bot took the first search
+    # snippet and stopped ("check the airline's app"). A level picked in the composer for this message always wins.
+    thinking = lookup_floor(thinking, body.get("thinking") in THINKING[1:], text)
     picked = {a["id"] for a in attachments}
     attachments += [a for a in (store.upload(i) for i in abilities.refs_note(text)[1])
                     if a and a["profile"] == profile and a["id"] not in picked]
