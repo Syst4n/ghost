@@ -568,6 +568,7 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
   const step = useGroove((st) => (clarify ? stepLabel(askStep(st.chats[profile]?.items ?? [], item.id)) : ''))
   const folded = useGroove((st) => clarify && foldedQuestion(st.chats[profile]?.items ?? [], item.id))
   const [typed, setTyped] = useState('')
+  const [showCommand, setShowCommand] = useState(false)
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
   const said = item.answer ? (clarify ? choiceText(item.answer).label : label(item.answer)) : clarify && item.status === 'answered' ? 'Skipped' : item.status
@@ -592,6 +593,15 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
       {!!step && <Text style={s.askStep} accessibilityLabel={`Question ${step.replace('/', ' of ')}`}>{step}</Text>}
       <Text style={s.askTitle}>{item.title}</Text>
       {!!item.detail && <Text style={s.askDetail} selectable>{item.detail}</Text>}
+      {!!item.command && !settled && (
+        <>
+          <Pressable onPress={() => setShowCommand(!showCommand)} hitSlop={6} style={s.askShow}>
+            <Icon name={showCommand ? 'chevron.up' : 'chevron.down'} size={11} color={colors.text2} />
+            <Text style={s.askShowText}>{showCommand ? 'Hide the exact step' : 'Show the exact step'}</Text>
+          </Pressable>
+          {showCommand && <Text style={s.askCommand} selectable>{item.command}</Text>}
+        </>
+      )}
       {settled ? (
         <View style={s.askDone}>
           <Icon name={item.status === 'denied' ? 'xmark' : 'checkmark'} size={13} color={colors.text2} />
@@ -784,6 +794,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   ask: { backgroundColor: colors.surface, borderRadius: 18, padding: 14, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   askTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
   askDetail: { color: colors.text2, fontSize: 14, lineHeight: 20 },
+  askShow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, alignSelf: 'flex-start' },
+  askShowText: { color: colors.text2, fontSize: 13 },
+  askCommand: { marginTop: 6, padding: 8, borderRadius: 8, backgroundColor: colors.surface2, fontFamily: font.mono, fontSize: 11, lineHeight: 16, color: colors.code },
   askChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   choice: { backgroundColor: colors.surface2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
   choiceTall: { borderRadius: 14, gap: 2, maxWidth: '100%' },

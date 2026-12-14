@@ -9,7 +9,7 @@ import { Check, ChevronDown, X } from 'lucide-react'
 import { Avatar } from './Avatar'
 import { useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvalsLive'
-import { approvalAge, approvalBadge, approvalHeadline, type PendingApproval } from '../lib/approvals'
+import { approvalAge, approvalBadge, approvalHeadline, approvalReason, type PendingApproval } from '../lib/approvals'
 
 const SHOWN = 3
 const SWIPE_AWAY_PX = 90
@@ -96,6 +96,7 @@ export function ApprovalCardView({ item, floating = false }: { item: PendingAppr
           {floating
             ? <button className="approval-headline as-link" onClick={openChat}>{approvalHeadline(name, item)}</button>
             : <div className="approval-headline">{approvalHeadline(name, item)}</div>}
+          {approvalReason(item).map((line) => <div key={line} className="approval-rule selectable">{line}</div>)}
           {item.rule && <div className="approval-rule">Your rule: “{item.rule}”</div>}
         </div>
       </div>

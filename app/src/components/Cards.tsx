@@ -283,6 +283,7 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
   const step = useGroove((s) => (clarify ? stepLabel(askStep(s.chats[profile]?.items ?? [], item.id)) : ''))
   const folded = useGroove((s) => clarify && foldedQuestion(s.chats[profile]?.items ?? [], item.id))
   const [typed, setTyped] = useState('')
+  const [showCommand, setShowCommand] = useState(false)
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
   const said = item.answer ? (clarify ? choiceText(item.answer).label : label(item.answer)) : clarify && item.status === 'answered' ? 'Skipped' : item.status
@@ -306,6 +307,14 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
       {step && <div className="ask-step" aria-label={`Question ${step.replace('/', ' of ')}`}>{step}</div>}
       <div className="ask-title">{item.title}</div>
       {item.detail && <div className="ask-detail selectable">{item.detail}</div>}
+      {item.command && !settled && (
+        <>
+          <button type="button" className="ask-show" onClick={() => setShowCommand(!showCommand)} aria-expanded={showCommand}>
+            <ChevronRight size={13} style={{ transform: showCommand ? 'rotate(90deg)' : undefined }} /> {showCommand ? 'Hide the exact step' : 'Show the exact step'}
+          </button>
+          {showCommand && <pre className="ask-command selectable">{item.command}</pre>}
+        </>
+      )}
       {settled ? (
         <div className="ask-done">
           {item.status === 'denied' ? <X size={14} /> : <Check size={14} />}

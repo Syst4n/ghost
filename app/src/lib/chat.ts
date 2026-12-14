@@ -8,7 +8,7 @@ import type { HermesEvent } from './hub'
 import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem, RelayDelivery, ReplyRef, ToolItem, UserItem } from '../types'
 import { baseName, fileKind, mimeOf, uploadRef, withoutFileLines } from './files'
 import { standaloneLink } from './links'
-import { approvalStep } from './approvals'
+import { approvalCommand, approvalStep } from './approvals'
 import { asLiveLine, deltaText, firstSentence, keepReasoning, reasoningHeading } from './liveLine'
 
 let counter = 0
@@ -836,6 +836,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         generation: p.execution_generation ?? ev.execution_generation,
         title: isApproval ? 'Needs your approval' : String(p.question ?? 'Question'),
         detail: isApproval ? approvalStep(p.command, p.description) : '',
+        ...(isApproval && approvalCommand(p.command, p.description) !== approvalStep(p.command, p.description)
+          ? { command: approvalCommand(p.command, p.description) || undefined } : {}),
         choices: Array.isArray(p.choices) ? p.choices.map(String) : isApproval ? ['once', 'always', 'deny'] : [],
         multi: Boolean(p.multi_select),
         status: 'open',
