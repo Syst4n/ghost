@@ -23,6 +23,7 @@ import { useTaskDismiss } from '../lib/taskDismiss'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { useDayTick } from '../lib/dayTick'
+import { useLiveActivity } from '../lib/liveActivity'
 import { Avatar } from './Avatar'
 import { GlassButton } from './GlassButton'
 import { Glass } from './Glass'
@@ -294,6 +295,8 @@ export function ThreadsPage({ lift, onOpen }: { lift: number; onOpen: (key: stri
   const userName = useGroove((st) => st.userName)
   const loaded = useThreads((st) => st.loaded)
   const tasks = useThreadTasks()
+  // The working bot in the Dynamic Island and on the lock screen (KHA-103).
+  useLiveActivity(tasks, bots, useGroove((st) => st.startupReady))
   const archived = useArchived()
   const ended = useEnded()
   const groups = useMemo(() => groupWithDone(tasks, archived, ended), [tasks, archived, ended])
