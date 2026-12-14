@@ -439,3 +439,30 @@ whole `hub/tests` suite passes in the cloud against upstream Hermes source (225 
 5-question benchmark and "why is my flight delayed today" on Charles, compare model calls per turn with OpenBot.
 
 **Next lever (needs khalil's OK, it changes the bots' prompts):** KHA-98, moving ~5K tokens of notes out of SOUL.md.
+## Notes on demand (KHA-98, 13 Dec 2026)
+
+Branch `perf/kha-98-notes-on-demand` (draft PR into `macbook`, khalil: "do it but don't merge it"). Not merged, not on
+any computer, hub not restarted. Notes version 70 → 71.
+
+* **What moved:** the job-specific parts of the operating notes now live in guide files the hub writes beside each
+  bot's SOUL.md, in `<profile>/guides/`: `cards.md` (map, route, music, product, shortcut, pages, lyrics), `workflows.md`,
+  `canvas.md`, `browser-and-vault.md` (sign-in steps, stealth browser, take-over/PC control/snapshot, the whole vault
+  and payment section with the bot's saved items) and `team-setup.md` (botctl create/set-job...). The text is the
+  same as v70, moved word for word.
+* **What stayed in SOUL:** everything else (how to reply, layout, drafts, files, teammates, safety, knowledge pages,
+  owner facts and rules), plus a short pointer per guide that names what it covers and says to read it first.
+* **Turn pointer:** `guide_notes()` adds one hidden `[Groove guide: read before you start if you haven't in this chat
+  (...)]` line when a message looks like it needs a guide (a place, a product, a page, a sign-in, a payment, a
+  workflow, a new bot). The bot then reads the file with read_file: one extra tool call the first time in a chat.
+* **Size:** operating notes 39,064 → 23,854 characters, about 3,800 fewer tokens on every model call of every bot
+  (~9,800 → ~6,000). Not the full 5-6K estimate: knowledge pages, teammates and "how to reply" were left in SOUL
+  because they apply to most turns.
+* **Not done (needs a decision):** KHA-98 cuts 2 and 3, fewer tools for helper bots (terminal, patch, write_file,
+  skill_manage). Those change each bot's Hermes toolsets, and it is still open whether Charles or Connor should code.
+* **Risk to watch:** a bot writing a card or a sign-in step without reading the guide first (wrong block format, or
+  clicking a sign-in form itself). Check after a hub restart: send "find me Sony headphones under 1,000 AED" and a
+  sign-in request to Charles and confirm a read_file of the guide in `agent.log`, then rerun the 5-question benchmark
+  and compare first-call tokens on an empty chat with the ~25K before.
+
+Tests: `hub/tests/test_notes_on_demand_kha98.py`, `test_canvas_notes_kha40.py` updated (the canvas text is checked in
+its guide now). Whole `hub/tests` passes in the cloud against upstream Hermes source (224 passed), guard 73/73.

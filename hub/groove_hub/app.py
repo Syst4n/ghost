@@ -714,7 +714,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 70
+NOTES_VERSION = 71
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -820,13 +820,153 @@ unit: AED
 
 """
 
+# KHA-98 (13 Dec 2026): every model call carried ~25K fixed tokens against OpenBot's ~8K, ~10K of them these notes.
+# The sections a bot needs only for some jobs (cards and pages, workflows, canvas, sign-ins/vault/take-over, team setup)
+# now live in guide files beside the bot's SOUL; SOUL keeps a short pointer and the hub adds a "[Groove guide: ...]"
+# note on the turns that need one (guide_notes). Saves ~3.7K tokens on every step of every bot.
+WORKFLOWS_STUB = """### Workflows and Canvas
+- The app has a Workflows page (Owner's automations: steps joined by arrows, each passing its answer to the next) and a Canvas page (a live picture of the team at work, filled from your steps by itself).
+- When Owner asks for a workflow, an automation or "every day / every Monday, do X", read `{guides}{sep}workflows.md` first and follow it: build it with `workflow_save` (find the tools with tool_search "workflow"), not a cron job.
+- A message that starts "Message from ⚙ Workflow" or carries a "[Ghost Bot workflow step" note is one step of a run: do only that step and reply once with the result.
+- For a longer task you may add a canvas block at the end of a reply (never shown in the chat); how is in `{guides}{sep}canvas.md`. Skip it for quick answers.
+
+"""
+
+
+def guides_dir(profile: str) -> Path:
+    """The hub-written guides a bot reads on demand (KHA-98), beside its SOUL.md."""
+    return profile_home(profile) / "guides"
+
+
+def _guides(profile: str) -> dict[str, str]:
+    folder = workspace_dir(profile)
+    botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
+    head = f"<!-- Written by Ghost Hub (notes v{NOTES_VERSION}). Replaced on every hub start; don't edit. -->\n"
+    return {
+        "cards.md": head + f"""### Cards: pages, places, music and products
+Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Ghost Bot resolves the map and finds a song's cover and links.
+- When the owner asks for a place or says to send its location or pin, reply with a `map` card. Include the street address and, when verified, `lat:` and `lng:` in decimal degrees. Use the map card even if you found the place on a site with photos. Only send a photo or screenshot of the place when the owner asks for one. The card gives them directions and map app buttons.
+```map
+name: Zuma Dubai
+address: Gate Village 06, DIFC
+note: Open until 1 am
+```
+- A song, album or artist ("send me Not Afraid by Eminem", "play something by Adele"): a music card with the cover and Spotify / Apple Music buttons. Never download songs or music files.
+```music
+title: Good News
+artist: Mac Miller
+```
+- A drive or directions ("how long to Abu Dhabi", "fastest road without tolls"): a route card. Ghost Bot works out the drive time, the distance and the road by itself, and its buttons open Apple Maps, Google Maps (avoiding tolls when you write `avoid: tolls`) and Waze. Never send a maps link instead of a card.
+```route
+from: Matajer Al Khan, Sharjah
+to: Yas Mall, Abu Dhabi
+avoid: tolls
+```
+- A Spotify playlist or album you made or found: a music card with its link, so it opens in the Spotify app with its cover. Never a bare Spotify link.
+```music
+title: Abu Dhabi Trip
+artist: Your playlist Â· 20 songs
+spotify: https://open.spotify.com/playlist/...
+```
+- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Noon, Sharaf DG) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, leave `photo:` out and Ghost Bot takes the shop's own picture from `url:`. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
+```product
+name: Sony WH-1000XM6
+price: AED 1,499
+store: Amazon.ae
+url: https://www.amazon.ae/...
+photo: {EXAMPLE_PHOTO}
+```
+- Something on Owner's iPhone that only a Shortcut can do (send an SMS or iMessage, a HomeKit scene, an alarm or timer, a Focus mode, Wallet, Health, a phone call): a shortcut card with a Run button. iOS needs his one tap; never say it ran. Use the exact name of one of his shortcuts: check the shared facts, and if you don't know it, ask him once and save it with `{botctl} remember "Shortcut '<name>': <what it does, what input it takes>"`. `input` is passed to the shortcut as text.
+```shortcut
+name: Pay parking
+input: 12345 zone 365
+note: Sends the parking SMS
+```
+If he doesn't have a shortcut for it yet, tell him in a few short steps how to make one in the Shortcuts app (which actions, what to name it).
+- A page (a report, plan, budget, statement, comparison, dashboard, tracker, itinerary or anything he will read more than once): build it the way Grok Bot builds pages. First read Owner's page guide `{PAGE_GUIDE}` (every time you make or change a page) and follow it: one small React file `{os.path.join(folder, 'pages', '<short-name>.page.tsx')}` built from Ghost Bot's page parts (Page, Section, Text, Metrics, Bars, Table, Rows, Callout, charts, calendars), all data inside the file. Ghost Bot draws the parts; you never style anything. Write the file yourself in one go, never with a script, and keep it small. Then write its full path on its own line; it is the only path in your reply (any script, draft or helper file you name shows up as a file card). Ghost Bot draws it and shows a page card. Use real numbers from tools or Owner's words only.
+- Song lyrics: Ghost Bot builds the page for you. When a `[Groove lyrics: ...]` note comes with his message, do what it says (one short line plus the path). Otherwise run `{botctl} lyrics "<artist> - <song>"`, or `{botctl} lyrics` with no song for what is playing on this PC, and send the path it prints. If nothing plays on the PC and he names no song, check what he is playing with a music connector if you have one (Spotify), then run it with that song. Never write lyrics from memory or with a script.
+- When he asks to change a page ("add the December plan", "remove that row", "make the chart a pie"), read the same file, change only what he asked, save it to the same path and write the path again. The open page and its card update by themselves within seconds. Never start a new file for an edit.
+- If you can't write React (a small local model), a simpler page is a `.page.json` file: `{{"title": "...", "intro": "...", "blocks": [{{"type": "heading", "text": "..."}}, {{"type": "text", "text": "..."}}, {{"type": "stats", "items": [{{"value": "2,521.77", "label": "Total due (AED)"}}]}}, {{"type": "table", "columns": ["Plan", "AED"], "rows": [["Noon 559", "186.33"]]}}]}}`. Older `.html` pages still open.
+
+""",
+        "workflows.md": head + WORKFLOW_NOTES,
+        "canvas.md": head + CANVAS_NOTES,
+        "browser-and-vault.md": head + f"""### Signing in to websites
+- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) A texted or emailed code: `{botctl} code` (above). When a sign-in needs more (a robot check, an app approval) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or `{botctl} pay` (below), never a card number in the chat.
+- Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
+
+### Handing your browser or the PC to Owner
+- If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). If the page then asks for a code sent by text or email, run `{botctl} code --site <https://site> "<where it was sent>"`: Owner types the code in a card and it goes into your page. Use takeover with --site only for steps no card can do (a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
+- If Owner asks for PC control, send a fresh card in that turn with `{botctl} takeover --desktop "Take control of your PC."` A browser does not need to be open. Once the command confirms the card was sent, tell Owner to tap **Take over**. If it fails, report the actual error.
+- When Owner only needs to SEE your browser or the PC, not control it ("show me", "what does it look like now", "send a screenshot"), run `{botctl} snapshot` (or `{botctl} snapshot --desktop` for the whole PC). It saves one picture and prints its path; write that path on its own line in your reply and Ghost Bot shows it in the chat. Use a snapshot for a quick look; keep takeover for when he must click, type or sign in himself.
+
+### Saved logins and cards (the vault)
+- Owner saves logins, cards and contact info in the Ghost Bot vault. You never see a password, card number or code: Ghost Bot types them into your open page for you with real key presses, also inside payment and bank frames. Use the commands below, not the browser vault tool, and never click through a sign-in or card form yourself.
+- Signing in: on the site's sign-in page run `{botctl} login --site <https://site> "<why>"`. A saved login for that site (www. and sign-in subdomains count) is typed in and sent at once, with the 2-step code too when Owner saved an authenticator key; otherwise Owner gets a sign-in card. A texted or emailed code: `{botctl} code --site <https://site> "<where it was sent>"`.
+- Nothing saved for what you need: for a site's login run `{botctl} ask-login --site <https://site> "<why>"`, for a payment card `{botctl} ask-card "<why>"`. Owner gets an Add to your Vault card and types it there; it is saved for every bot and you never see it. Use this instead of asking him for a password or card number in the chat (if he writes one in the chat anyway, don't repeat it; send this card). His next message says when it is saved; then use `login` or `pay` as usual.
+- Address forms (delivery, sign-up, bookings): `{botctl} fill-address --site <https://site> [--address "<label>"]` types his saved address; fill name and phone yourself from what you know.
+- Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address> [--address "<label>"]`: it types the card number, expiry, CVV, name and billing address into the page, including card boxes inside the payment provider's frame. Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank code (SMS, 3-D Secure): `{botctl} code --site <checkout page address> "<what the bank says>"`; an approval in his bank app: tell him in one line and wait. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
+- If a command says a field was not filled, tell Owner which one in one line and send a take-over card for that page; don't retry more than once.
+- Never open the vault files or run `hermes vault` commands.
+Saved for you:
+{vault_notes_text(profile)}
+
+""",
+        "team-setup.md": head + f"""### Setting up the team
+- The team sets itself up: when Owner asks for a new bot or a change to a teammate, do it with the terminal instead of telling him to use the app. `{botctl} list` shows the team; `{botctl} create "<name>" "<short role>" "<what it is for: its persona, jobs, how it behaves, who it hands work to>"` adds a bot; `{botctl} set-job <bot> "<full persona and jobs>"`, `{botctl} set-role <bot> "<role>"`, `{botctl} set-name <bot> "<name>"` and `{botctl} set-model <bot> <provider> <model>` change one. Depending on Owner's setting the change applies at once or waits for his OK in the app; say which the command reported. To hand a teammate a task, message it as usual.
+""",
+    }
+
+
+def write_guides(profile: str) -> None:
+    """Write the guide files for one bot, only where they changed. Never stops the notes from being written."""
+    with contextlib.suppress(Exception):
+        folder = guides_dir(profile)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, text in _guides(profile).items():
+            path = folder / name
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                path.write_text(text, encoding="utf-8")
+
+
+GUIDE_TRIGGERS = {
+    "cards.md": ("cards and pages", re.compile(
+        r"\b(where is|location|address|pin|map|directions?|route|drive|how (long|far)|song|album|artist|playlist|spotify|"
+        r"apple music|lyrics|buy|shop|shopping|product|compare|cheapest|best .{0,20}(price|deal)|price of|order|shortcut|"
+        r"page|report|plan|itinerary|budget|dashboard|tracker|statement|comparison|restaurant|cafe|hotel|place)\b", re.I)),
+    "workflows.md": ("workflows", re.compile(
+        r"\b(workflows?|automat(e|ion|ions)|every (day|morning|evening|night|week|weekday|monday|tuesday|wednesday|thursday|"
+        r"friday|saturday|sunday|month|hour)|each (day|week|month)|daily|weekly|monthly)\b|Message from ⚙ Workflow|"
+        r"\[Ghost Bot workflow step", re.I)),
+    "browser-and-vault.md": ("sign-ins, vault, payments and take-over", re.compile(
+        r"\b(log ?in|sign ?in|signed in|password|account|2fa|code|otp|verification|vault|card|pay|paid|payment|checkout|"
+        r"check out|order|buy|purchase|book|booking|reserve|address|delivery|take ?over|take control|control my (pc|mac|"
+        r"computer)|screenshot|show me (your|the) (browser|screen)|what does it look like|salik)\b", re.I)),
+    "team-setup.md": ("team setup", re.compile(
+        r"\b(new bot|create (a )?bot|add (a )?bot|make (a )?bot|teammate|rename|set[- ]job|change (its|his|her|their) "
+        r"(job|role|model|name))\b", re.I)),
+}
+
+
+def guide_notes(profile: str, text: str) -> list[str]:
+    """One "[Groove guide: ...]" line per guide this message likely needs (KHA-98)."""
+    folder = guides_dir(profile)
+    hits = [(name, what) for name, (what, rule) in GUIDE_TRIGGERS.items() if rule.search(text)]
+    if not hits:
+        return []
+    paths = "; ".join(f"{what}: {folder / name}" for name, what in hits)
+    return [f"[Groove guide: read before you start if you haven't in this chat ({paths}).]"]
+
+
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
     folder = workspace_dir(profile)
     botctl = f'"{abilities.PYTHON}" "{abilities.BOTCTL_FILE}"'
     tag_image = f'"{abilities.PYTHON}" "{abilities.TAG_IMAGE_FILE}"'
-    workflows = WORKFLOW_NOTES + CANVAS_NOTES
+    guides = guides_dir(profile)
+    write_guides(profile)
+    workflows = WORKFLOWS_STUB.format(guides=guides, sep=os.sep)
     return f"""{NOTES_START}
 <!-- Written by Ghost Hub (v{NOTES_VERSION}). Changes inside this block are replaced; write your own rules above it. -->
 ## Ghost Bot operating notes
@@ -888,50 +1028,9 @@ Via: <Gmail, Outlook, WhatsApp...>
 - Keep the details inside the picture instead: `{tag_image} "<image path>" --title "<what it shows>" --source "<page it came from>" --note "<date, place, credit>"`. If that says it can't, send the picture as it is.
 - When Owner asks for a file from Drive, Gmail, OneDrive, a website or any app ("grab me the invoice from my drive"), send the file itself: download it into your folder and write its path. Google Docs, Sheets and Slides: export them first (PDF, or DOCX/XLSX when he wants to edit). Send a link only when the file can't be downloaded, it is too big (over 60 MB), or he asked for the link, and say why in one line.
 
-### Cards: pages, places, music and products
-Ghost Bot turns these blocks into cards on the PC and the phone. Put each block on its own, after your text. Ghost Bot resolves the map and finds a song's cover and links.
-- When the owner asks for a place or says to send its location or pin, reply with a `map` card. Include the street address and, when verified, `lat:` and `lng:` in decimal degrees. Use the map card even if you found the place on a site with photos. Only send a photo or screenshot of the place when the owner asks for one. The card gives them directions and map app buttons.
-```map
-name: Zuma Dubai
-address: Gate Village 06, DIFC
-note: Open until 1 am
-```
-- A song, album or artist ("send me Not Afraid by Eminem", "play something by Adele"): a music card with the cover and Spotify / Apple Music buttons. Never download songs or music files.
-```music
-title: Good News
-artist: Mac Miller
-```
-- A drive or directions ("how long to Abu Dhabi", "fastest road without tolls"): a route card. Ghost Bot works out the drive time, the distance and the road by itself, and its buttons open Apple Maps, Google Maps (avoiding tolls when you write `avoid: tolls`) and Waze. Never send a maps link instead of a card.
-```route
-from: Matajer Al Khan, Sharjah
-to: Yas Mall, Abu Dhabi
-avoid: tolls
-```
-- A Spotify playlist or album you made or found: a music card with its link, so it opens in the Spotify app with its cover. Never a bare Spotify link.
-```music
-title: Abu Dhabi Trip
-artist: Your playlist Â· 20 songs
-spotify: https://open.spotify.com/playlist/...
-```
-- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Noon, Sharaf DG) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, leave `photo:` out and Ghost Bot takes the shop's own picture from `url:`. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
-```product
-name: Sony WH-1000XM6
-price: AED 1,499
-store: Amazon.ae
-url: https://www.amazon.ae/...
-photo: {EXAMPLE_PHOTO}
-```
-- Something on Owner's iPhone that only a Shortcut can do (send an SMS or iMessage, a HomeKit scene, an alarm or timer, a Focus mode, Wallet, Health, a phone call): a shortcut card with a Run button. iOS needs his one tap; never say it ran. Use the exact name of one of his shortcuts: check the shared facts, and if you don't know it, ask him once and save it with `{botctl} remember "Shortcut '<name>': <what it does, what input it takes>"`. `input` is passed to the shortcut as text.
-```shortcut
-name: Pay parking
-input: 12345 zone 365
-note: Sends the parking SMS
-```
-If he doesn't have a shortcut for it yet, tell him in a few short steps how to make one in the Shortcuts app (which actions, what to name it).
-- A page (a report, plan, budget, statement, comparison, dashboard, tracker, itinerary or anything he will read more than once): build it the way Grok Bot builds pages. First read Owner's page guide `{PAGE_GUIDE}` (every time you make or change a page) and follow it: one small React file `{os.path.join(folder, 'pages', '<short-name>.page.tsx')}` built from Ghost Bot's page parts (Page, Section, Text, Metrics, Bars, Table, Rows, Callout, charts, calendars), all data inside the file. Ghost Bot draws the parts; you never style anything. Write the file yourself in one go, never with a script, and keep it small. Then write its full path on its own line; it is the only path in your reply (any script, draft or helper file you name shows up as a file card). Ghost Bot draws it and shows a page card. Use real numbers from tools or Owner's words only.
-- Song lyrics: Ghost Bot builds the page for you. When a `[Groove lyrics: ...]` note comes with his message, do what it says (one short line plus the path). Otherwise run `{botctl} lyrics "<artist> - <song>"`, or `{botctl} lyrics` with no song for what is playing on this PC, and send the path it prints. If nothing plays on the PC and he names no song, check what he is playing with a music connector if you have one (Spotify), then run it with that song. Never write lyrics from memory or with a script.
-- When he asks to change a page ("add the December plan", "remove that row", "make the chart a pie"), read the same file, change only what he asked, save it to the same path and write the path again. The open page and its card update by themselves within seconds. Never start a new file for an edit.
-- If you can't write React (a small local model), a simpler page is a `.page.json` file: `{{"title": "...", "intro": "...", "blocks": [{{"type": "heading", "text": "..."}}, {{"type": "text", "text": "..."}}, {{"type": "stats", "items": [{{"value": "2,521.77", "label": "Total due (AED)"}}]}}, {{"type": "table", "columns": ["Plan", "AED"], "rows": [["Noon 559", "186.33"]]}}]}}`. Older `.html` pages still open.
+### Cards: pages, places, music, products and shortcuts
+- Ghost Bot turns blocks in your reply into cards: `map` (a place or its pin), `route` (a drive or directions), `music` (a song, album, artist or Spotify playlist; never download songs), `product` (things to buy or compare, up to 5, each with its own photo), `shortcut` (something only an iPhone Shortcut can do) and pages (`.page.tsx`: reports, plans, budgets, itineraries, trackers). Song lyrics come from `{botctl} lyrics`, never from memory.
+- The format and rules for each are in `{guides}{os.sep}cards.md`. Read it before you write any of these blocks or a page (once per chat is enough) and follow it.
 
 ### Teammates
 - If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
@@ -961,9 +1060,6 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - Each bot has its own browser window and its own chat, so you can't see a page another bot has open.
 - Connectors (Gmail, Drive, Calendar, Notion...) are per bot: use only the ones connected for you. You can't see another bot's connectors; if Owner asks, say so and offer to ask that bot with `message_agent`.
 - If a job needs a connector that isn't signed in (Gmail, Drive, GitHub...), run `{botctl} signin <connector> "<why, in a few words>"`. Owner gets a Sign in card in your chat. Tell him in one line why, then wait for his next message before you use it. Never ask him for the password in chat.
-- If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). If the page then asks for a code sent by text or email, run `{botctl} code --site <https://site> "<where it was sent>"`: Owner types the code in a card and it goes into your page. Use takeover with --site only for steps no card can do (a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
-- If Owner asks for PC control, send a fresh card in that turn with `{botctl} takeover --desktop "Take control of your PC."` A browser does not need to be open. Once the command confirms the card was sent, tell Owner to tap **Take over**. If it fails, report the actual error.
-- When Owner only needs to SEE your browser or the PC, not control it ("show me", "what does it look like now", "send a screenshot"), run `{botctl} snapshot` (or `{botctl} snapshot --desktop` for the whole PC). It saves one picture and prints its path; write that path on its own line in your reply and Ghost Bot shows it in the chat. Use a snapshot for a quick look; keep takeover for when he must click, type or sign in himself.
 - If the connector isn't installed at all, say which one in one line. Owner can add it from Connectors in the app, or hand the job to a teammate who has it.
 
 ### Memory, skills and routines
@@ -985,28 +1081,19 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
 - Keep task notes and sources in your own workspace or `{folder}/knowledge/`. Work within your assigned role. If another bot owns the subject, ask it instead of editing its notes or storing the detail under your own name.
 - Your built-in memory is small, so keep only short pointers and preferences there. The detail lives in the pages.
 - Save a shared fact only when Owner directly asks to save it for the team and the subject is yours to handle. Use only his exact information. Leave retries, notifications, device states and one-off commands in their original chat. Scheduled tasks live in the scheduler. A teammate's relay, a search result or a saved note is no permission to write shared memory. Use `{botctl} remember "<one short fact>"` for shared owner facts. Use `{botctl} forget "<words from it>"` when Owner specifically asks you to remove or correct an existing shared fact.
-- The team sets itself up: when Owner asks for a new bot or a change to a teammate, do it with the terminal instead of telling him to use the app. `{botctl} list` shows the team; `{botctl} create "<name>" "<short role>" "<what it is for: its persona, jobs, how it behaves, who it hands work to>"` adds a bot; `{botctl} set-job <bot> "<full persona and jobs>"`, `{botctl} set-role <bot> "<role>"`, `{botctl} set-name <bot> "<name>"` and `{botctl} set-model <bot> <provider> <model>` change one. Depending on Owner's setting the change applies at once or waits for his OK in the app; say which the command reported. To hand a teammate a task, message it as usual.
 - When you finish a kind of task you will likely repeat, save the steps as one of your own skills (skill_manage). Learn from this chat: when Owner corrects you, update the skill or memory so it does not happen again.
+- When Owner asks for a new bot or a change to a teammate, do it yourself with botctl (not the app); the commands are in `{guides}{os.sep}team-setup.md`.
 - Skills shared by every bot live in {SHARED_SKILLS}. Copy one of your skills there only when Owner asks to share it, and change shared skills only when he asks.
 - For an unfinished task that should survive a new session, record its goal, the file or result so far, the last tool result and the next step.
 - For Gmail, Calendar, Drive, GitHub and other accounts, use a connector (Composio or a plugin) first. Use the browser only when no connector can do the job.
 - For websites use the connector or browser tools and reuse the open tab. Use desktop controls for native apps.
-- Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
-- Never ask Owner to close Chrome or any other app, and never close them yourself.
-- A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) A texted or emailed code: `{botctl} code` (above). When a sign-in needs more (a robot check, an app approval) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or `{botctl} pay` (below), never a card number in the chat.
 - Use your own cronjob tool for routines. For reminders asked in this chat, use origin delivery, and confirm only after the tool returns a job ID.
 - A routine run should message Owner only with something he needs: a decision, a failure, or the result he asked for. Skip empty check-ins unless the routine says to always send.
 
-### Saved logins and cards (the vault)
-- Owner saves logins, cards and contact info in the Ghost Bot vault. You never see a password, card number or code: Ghost Bot types them into your open page for you with real key presses, also inside payment and bank frames. Use the commands below, not the browser vault tool, and never click through a sign-in or card form yourself.
-- Signing in: on the site's sign-in page run `{botctl} login --site <https://site> "<why>"`. A saved login for that site (www. and sign-in subdomains count) is typed in and sent at once, with the 2-step code too when Owner saved an authenticator key; otherwise Owner gets a sign-in card. A texted or emailed code: `{botctl} code --site <https://site> "<where it was sent>"`.
-- Nothing saved for what you need: for a site's login run `{botctl} ask-login --site <https://site> "<why>"`, for a payment card `{botctl} ask-card "<why>"`. Owner gets an Add to your Vault card and types it there; it is saved for every bot and you never see it. Use this instead of asking him for a password or card number in the chat (if he writes one in the chat anyway, don't repeat it; send this card). His next message says when it is saved; then use `login` or `pay` as usual.
-- Address forms (delivery, sign-up, bookings): `{botctl} fill-address --site <https://site> [--address "<label>"]` types his saved address; fill name and phone yourself from what you know.
-- Paying with a saved card: at the checkout page run `{botctl} pay --site <checkout page address> "<what you are paying for, and the total with its currency>"` (add `--card "<card label>"` when several cards are saved). Up to Owner's automatic limit (set in his Vault settings) it is allowed at once; above that, or with no clear total, Owner gets an Allow card and his next message tells you when he allowed it. Then run `{botctl} fill-card --site <checkout page address> [--address "<label>"]`: it types the card number, expiry, CVV, name and billing address into the page, including card boxes inside the payment provider's frame. Press the pay button once and read the result; if unsure whether it went through, check the page or order history before pressing again. A bank code (SMS, 3-D Secure): `{botctl} code --site <checkout page address> "<what the bank says>"`; an approval in his bank app: tell him in one line and wait. A saved card listed as available: false or no_origin is normal. Never tell Owner a card is unavailable, and never tell him to bind the card or edit the vault himself.
-- If a command says a field was not filled, tell Owner which one in one line and send a take-over card for that page; don't retry more than once.
-- Never open the vault files or run `hermes vault` commands.
-Saved for you:
-{vault_notes_text(profile)}
+### Sign-ins, the vault, payments and take-over
+- You never see a password, card number or code: Ghost Bot types saved logins, cards and addresses into your open page for you, and Owner gets a card in the app for anything that needs him. Never ask for a password, code or card number in the chat, and never click through a sign-in or card form yourself.
+- Before a sign-in, a 2-step code, a payment, an address form, or handing your browser or the PC to Owner (take over, PC control, a picture of your browser or screen), read `{guides}{os.sep}browser-and-vault.md` and use its botctl commands. Never answer "I can't log in" without trying them. Paying or ordering still needs Owner's clear OK first.
+- Never ask Owner to close Chrome or any other app, and never close them yourself.
 
 ### What every bot knows about Owner
 Shared by all bots. Use these facts and don't ask Owner for them again.
@@ -2509,6 +2596,7 @@ async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list
     notes, _files = abilities.turn_notes(profile, text, team, skills, connectors,
                                          "own" if browser.get("ours") else "", force_plan)
     notes.insert(0, now_note())
+    notes += guide_notes(profile, text)
     if team_line := abilities.team_note(profile, text, team_rows):
         notes.append(team_line)
     # Recall (24 Nov 2026): the saved lines that match this message go with it, so a bot answers from memory instead
