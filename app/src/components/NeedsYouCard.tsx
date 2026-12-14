@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvalsLive'
-import { approvalHeadline, type PendingApproval } from '../lib/approvals'
+import { approvalHeadline, approvalReason, type PendingApproval } from '../lib/approvals'
 import { actionChoices, choiceAt, choiceLetter, permissionLabel } from '../lib/tasks'
 import { choiceText } from '../lib/choiceText'
 import { askStep, stepLabel } from '../lib/askSteps'
@@ -117,6 +117,7 @@ function ActionBody({ item, name }: { item: PendingApproval; name: string }) {
   return (
     <div className="needs-item">
       <div className="needs-title">{approvalHeadline(name, item)}</div>
+      {approvalReason(item).map((line) => <div key={line} className="needs-detail selectable">{line}</div>)}
       {item.rule && <div className="needs-detail">Your rule: “{item.rule}”</div>}
       {item.detail && (
         <>
