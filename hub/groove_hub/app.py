@@ -6361,6 +6361,9 @@ async def lifespan(_app):
         await asyncio.to_thread(workflow_plugin.install, run_hermes)
     with contextlib.suppress(Exception):
         await asyncio.to_thread(thread_plugin.install, run_hermes)
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(thread_plugin.install, run_hermes, thread_plugin.BROWSER_PLUGIN,
+                                thread_plugin.BROWSER_SOURCE)
 
     HUB.request_watchers.append(APPROVALS.on_request)
     HUB.connect_watchers.append(APPROVALS.resync)
