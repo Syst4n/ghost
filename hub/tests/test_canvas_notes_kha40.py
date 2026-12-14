@@ -15,9 +15,12 @@ from groove_hub import app  # noqa: E402
 
 
 def test_notes_explain_the_canvas_block() -> None:
+    # KHA-98: the Canvas details moved to a guide file the notes point to.
     notes = app._operating_notes("default")
-    assert "### Canvas" in notes
-    blocks = re.findall(r"```canvas\n(.*?)```", notes, re.S)
+    assert "Canvas" in notes and "canvas.md" in notes
+    guide = app._guides("default")["canvas.md"]
+    assert "### Canvas" in guide
+    blocks = re.findall(r"```canvas\n(.*?)```", guide, re.S)
     assert len(blocks) == 2
     chart = dict(line.split(": ", 1) for line in blocks[1].strip().splitlines())
     assert chart["chart"] in {"bar", "line", "pie", "progress"}
