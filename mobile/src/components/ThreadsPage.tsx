@@ -12,7 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { homeBot } from '@shared/lib/home'
 import { warmProfiles } from '@shared/lib/startup'
-import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, type BotTask, type TaskSection } from '@shared/lib/tasks'
+import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, workingStatus, type BotTask, type TaskSection } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
 import { loadChat, useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvals'
@@ -124,6 +124,18 @@ function dontAnswer(task: BotTask) {
     .catch((e: Error) => Alert.alert('Not changed', e.message))
 }
 
+/** Re-renders every second while `on`, for the clock on a working row. */
+function useSecondTick(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now() / 1000)
+  useEffect(() => {
+    if (!on) return
+    setNow(Date.now() / 1000)
+    const timer = setInterval(() => setNow(Date.now() / 1000), 1000)
+    return () => clearInterval(timer)
+  }, [on])
+  return now
+}
+
 function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: Bot; archived: boolean; ended: boolean; onOpen: (key: string) => void }) {
   useDayTick()
   const s = useStyles()
@@ -131,7 +143,12 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
   const thread = task.chatKey !== task.profile
   const waits = task.state === 'approval' || task.state === 'question'
   // A working thread says what the bot is doing now (KHA-91), else the usual status words.
-  const status = task.live && !archived ? task.live : taskStatusText(task)
+  const live = !!task.live && !archived
+  const status = live ? task.live! : taskStatusText(task)
+  // While it works, the corner shows its progress through its own steps and how long it has been on it
+  // ("2 of 5 · 3m") instead of when it started (live task status, KHA-91 follow-up).
+  const now = useSecondTick(live)
+  const clock = live ? workingStatus(task, now) : ''
   const skippable = canDismiss({ state: task.state, done: ended })
   const actions = () => {
     if (!thread) {
@@ -171,7 +188,7 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
       <View style={s.rowBody}>
         <View style={s.rowTop}>
           <Text style={s.rowTitle} numberOfLines={1}>{taskTitle(task)}</Text>
-          {task.ts ? <Text style={s.rowTime}>{shortWhen(task.ts)}</Text> : null}
+          {clock ? <Text style={[s.rowTime, s.rowClock]}>{clock}</Text> : task.ts ? <Text style={s.rowTime}>{shortWhen(task.ts)}</Text> : null}
         </View>
         <View style={s.rowBottom}>
           {!thread && <Icon name="bubble.left" size={11} color={colors.text4} />}
@@ -339,6 +356,7 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   rowTitle: { color: colors.text, fontSize: 16, fontWeight: '500', flex: 1 },
   rowTime: { color: colors.text4, fontSize: 12 },
+  rowClock: { fontVariant: ['tabular-nums'] },
   rowBottom: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   rowBot: { color: colors.text3, fontSize: 14, flexShrink: 0, maxWidth: '50%' },
   rowStatus: { color: colors.text3, fontSize: 14, flex: 1 },

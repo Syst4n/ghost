@@ -59,6 +59,7 @@
 .task-row-status.blue { color: var(--link); }
 .task-row-status.state-waiting { color: var(--text-3); }
 .task-row-status.state-failed { color: var(--danger); }
+.task-row-status.clock { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .task-row .avatar, .task-avatar-missing { flex: none; }
 /* A working thread's live line (KHA-91): what the bot is doing now, under the title. */
 .task-row.live { height: auto; min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
