@@ -232,6 +232,10 @@ async def _connect(url: str):
     return await connect(url, max_size=None, open_timeout=5, ping_interval=None)
 
 
+# A phone-sized page for a take-over from the iPhone: iPhone 15/16 points, 3x so text is sharp after the 1280 px cap.
+PHONE_METRICS = {"width": 393, "height": 760, "deviceScaleFactor": 3, "mobile": True}
+
+
 class Session:
     """One viewer driving one page of one bot's browser."""
 
@@ -241,8 +245,10 @@ class Session:
     front = True  # bring the page to the front when it opens (a watcher leaves the bot's tabs alone)
     idle_after = IDLE
 
-    def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False):
+    def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False,
+                 phone: bool = False):
         self.viewer, self.profile, self.port = viewer, profile, port
+        self.phone = phone
         self.page_id = page_id
         self.lease = action_guard.BROWSER_LEASE if shared else profile
         self.page_lock = asyncio.Lock()
@@ -291,6 +297,12 @@ class Session:
         if self.front:
             with contextlib.suppress(Exception):
                 await self.call("Page.bringToFront")
+        if self.phone:
+            # Taking over from the iPhone (KHA-114): the page lays out at phone size, so it reads like Safari instead of a
+            # tiny desktop page. The override belongs to this DevTools connection only: Chrome drops it when the viewer
+            # leaves, and the bot's page goes back to its normal size.
+            with contextlib.suppress(Exception):
+                await self.call("Emulation.setDeviceMetricsOverride", PHONE_METRICS)
         metrics = await self.call("Page.getLayoutMetrics")
         view = metrics.get("cssLayoutViewport") or metrics.get("layoutViewport") or {}
         self.size = (int(view.get("clientWidth") or 1280), int(view.get("clientHeight") or 800))
@@ -673,7 +685,8 @@ async def preview(profile: str, mode: str = "browser", big: bool = False, url: s
         main = (await asyncio.to_thread(desktop.screens))[0]
         jpeg, *_ = await asyncio.to_thread(desktop.grab, main, 1600 if big else 640, 75 if big else 55)
         return jpeg
-    port = await asyncio.to_thread(browser_port, profile)
+    # The shared Ghost Bot browser too, so the live preview in the chat shows it while this bot works there (KHA-114).
+    port = await asyncio.to_thread(browser_port, profile) or await asyncio.to_thread(shared_browser_port, profile)
     if not port:
         return None
     tabs = [t for t in await asyncio.to_thread(pages, port) if t["ws"]]

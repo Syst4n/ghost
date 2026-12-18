@@ -1,13 +1,16 @@
 import { copyText } from '../lib/nativeActions'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ClipboardCopy, ClipboardPaste, Eye, Globe, HelpCircle, Monitor, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, ClipboardCopy, ClipboardPaste, Eye, Globe, HelpCircle, Monitor, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { hub, computerWord, pasteKeys, isMacDesktop } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import {
   isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
-  type TakeoverIn, type TakeoverMode, type TakeoverStatus, type TakeoverTab,
+  type TakeoverIn, type TakeoverMode, type TakeoverTab,
 } from '../lib/takeover'
 import { Dialog } from './NewBotDialog'
+import { useBrowserOpen, useBrowserPanel } from '../lib/browserPanel'
+import { usePhoneLayout } from '../lib/phoneLayout'
 
 /**
  * A bot's own browser (or the whole PC), live. Click and type in the picture as in a normal browser: the hub passes
@@ -15,11 +18,20 @@ import { Dialog } from './NewBotDialog'
  * tools, for the whole PC) wait while this is open. After 2.5 minutes without input the stream pauses; Continue
  * picks it up. I'm done gives it back. Same features as the iPhone viewer.
  */
-export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initialMode = 'browser', watchOnly = false, onClose, onDone }: {
+export function TakeoverDialog(props: TakeoverProps) {
+  return <TakeoverView {...props} variant="dialog" />
+}
+
+type TakeoverProps = {
   profile: string; botName: string; fromCard: boolean; cardId?: string; site?: string; initialMode?: TakeoverMode
   /** Watch (KHA-114): only look, the bot keeps working; Take over switches to a normal take-over. */
   watchOnly?: boolean; onClose: () => void; onDone?: () => void
-}) {
+}
+
+/** The viewer itself. 'dialog': a window over the app (take-over cards, the phone layout). 'panel': the Mac's side panel
+ *  next to the chat (KHA-114), where I'm done goes back to watching instead of closing. */
+export function TakeoverView({ profile, botName, fromCard, cardId, site, initialMode = 'browser', watchOnly = false, onClose, onDone, variant }:
+  TakeoverProps & { variant: 'dialog' | 'panel' }) {
   const say = useGroove((s) => s.say)
   const [mode, setMode] = useState<TakeoverMode>(initialMode)
   const [watching, setWatching] = useState(watchOnly)
@@ -68,8 +80,20 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
     link.current?.finish()
     if (fromCard) void useGroove.getState().send(profile, TAKEOVER_DONE)
     onDone?.()
-    onClose()
+    if (variant === 'panel' && !fromCard) { setFrame(null); setZoom(1); setMode('browser'); setWatching(true) }
+    else onClose()
   }
+  // The same body in a window or in the Mac's side panel; the panel has its own slim head with a close button.
+  const shell = (title: string, body: React.ReactNode) => variant === 'panel' ? (
+    <section className="browser-panel" aria-label={title}>
+      <header className="browser-panel-head" data-tauri-drag-region>
+        <span className="browser-panel-live" aria-hidden="true" />
+        <strong>{title}</strong>
+        <button className="icon-btn ghost sm" onClick={onClose} aria-label="Close the browser panel"><X size={15} /></button>
+      </header>
+      {body}
+    </section>
+  ) : <Dialog title={title} onClose={onClose} wide>{body}</Dialog>
   const zoomBy = (f: number) => {
     if (zoom === 1 && img.current) base.current = img.current.clientWidth
     setZoom((z) => Math.min(4, Math.max(1, Math.round(z * f * 100) / 100)))
@@ -97,8 +121,7 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
     screen.current?.focus()
   }
 
-  if (watching) return (
-    <Dialog title={`${botName}'s browser`} onClose={onClose} wide>
+  if (watching) return shell(`${botName}'s browser`, (
       <div className="takeover watching">
         <div className="takeover-bar">
           {tabs.list.length > 1 ? (
@@ -127,11 +150,9 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
           <button className="pill-btn sm primary" onClick={() => { link.current?.finish(); setFrame(null); setWatching(false) }}>Take over</button>
         </div>
       </div>
-    </Dialog>
-  )
+  ))
 
-  return (
-    <Dialog title={`${botName}'s ${mode === 'desktop' ? computerWord() : 'browser'}`} onClose={onClose} wide>
+  return shell(`${botName}'s ${mode === 'desktop' ? computerWord() : 'browser'}`, (
       <div className="takeover">
         <div className="takeover-bar">
           {mode === 'browser' && <>
@@ -220,33 +241,30 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
           <button className="pill-btn sm primary" onClick={done}>I'm done</button>
         </div>
       </div>
-    </Dialog>
-  )
+  ))
 }
 
-const WATCH_POLL_MS = 3000
-
-/** "Watch" on a working bot's status line (KHA-114): shows up while its browser is open, and opens a live,
- *  look-only view of it in the app. The bots' Chrome runs without a window, so this is where it shows. */
+/** "Watch" on a working bot's status line (KHA-114): shows while its browser is open. On the Mac it opens the side
+ *  panel next to the chat (it also opens by itself when the bot starts browsing); in the phone layout a window. */
 export function WatchButton({ profile, botName }: { profile: string; botName: string }) {
-  const [open, setOpen] = useState(false)
+  const open = useBrowserOpen(profile, true)
+  const phone = usePhoneLayout()
+  const shown = useBrowserPanel((s) => s.shown === profile)
   const [viewing, setViewing] = useState(false)
-  useEffect(() => {
-    let alive = true
-    const look = () => hub.rest<TakeoverStatus>(`/api/takeover/status?profile=${encodeURIComponent(profile)}`)
-      .then((st) => { if (alive) setOpen(!!(st.watch ?? st.open)) }, () => { if (alive) setOpen(false) })
-    void look()
-    const timer = window.setInterval(() => void look(), WATCH_POLL_MS)
-    return () => { alive = false; window.clearInterval(timer) }
-  }, [profile])
   return (
     <>
-      {open && (
-        <button className="pill-btn sm ghost watch-btn" onClick={() => setViewing(true)} aria-label={`Watch ${botName}'s browser`}>
+      {open && !(shown && !phone) && (
+        <button className="pill-btn sm ghost watch-btn" aria-label={`Watch ${botName}'s browser`}
+          onClick={() => phone ? setViewing(true) : useBrowserPanel.getState().show(profile)}>
           <Eye size={13} /> Watch
         </button>
       )}
-      {viewing && <TakeoverDialog profile={profile} botName={botName} fromCard={false} watchOnly onClose={() => setViewing(false)} />}
+      {/* Portaled to the page: inside the transcript the window was placed in the chat column and ran off its right
+          edge (Owner, 18 Dec 2026). */}
+      {viewing && createPortal(
+        <TakeoverDialog profile={profile} botName={botName} fromCard={false} watchOnly onClose={() => setViewing(false)} />,
+        document.body,
+      )}
     </>
   )
 }
