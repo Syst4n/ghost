@@ -1129,7 +1129,7 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
             <RelayPill pair={relayOpen} onClose={() => set({ relay: undefined })} />
           ) : (
             <button className={`head-pill bot-title glass${phone ? '' : ' bot-hero'}`} onClick={() => set({ panelOpen: !panelOpen, phoneDetail: 'home' })} aria-expanded={panelOpen} aria-label={panelOpen ? 'Hide details' : 'Show details'}>
-              <HeadAvatar key={chatKey} bot={bot} chatKey={chatKey} size={phone ? 22 : 46} />
+              <HeadAvatar key={chatKey} bot={bot} chatKey={chatKey} size={phone ? 22 : 60} />
               <span className="bot-title-name">{bot.name}</span>
               {!phone && <ChevronRight className="bot-title-chevron" size={15} aria-hidden />}
             </button>

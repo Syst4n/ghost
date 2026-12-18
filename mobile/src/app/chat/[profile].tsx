@@ -26,7 +26,12 @@ import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
 import { AnimatedAvatar, GrowOnWork, useShownMode } from '../../components/WorkGlyph'
 
-const HERO = 70
+/** The bot at the top of the chat (KHA-121): a bigger avatar, then its name on a mirror-glass pill. The whole block
+ *  hangs below the status bar and Dynamic Island instead of growing up into them. */
+const HERO_AVATAR = 62
+const HERO_NAME = 28
+const HERO_SUB = 22
+const heroHeight = (sub: boolean) => HERO_AVATAR + 6 + HERO_NAME + (sub ? HERO_SUB : 0)
 import { isWorking, workMode } from '@shared/lib/workMode'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
@@ -117,8 +122,10 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const chat = useGroove((s) => s.chats[chatKey])
   const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
-  // The bot at the top is bigger now, with its name under it (KHA-120).
-  const header = insets.top + 6 + HERO + 10
+  // The bot at the top is bigger now, with its name under it (KHA-120), all of it under the safe area (KHA-121).
+  const heroTop = insets.top + 4
+  const header = heroTop + heroHeight(!!thread) + 10
+  const buttonTop = heroTop + (HERO_AVATAR - size.button) / 2
   const lift = home?.lift ?? dock?.lift ?? 0
   const since = home ? home.since : null
   const homeActive = home?.active ?? true
@@ -597,15 +604,20 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         </View>
       )}
       {home ? <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">{home.header}</View> : (
-      <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+      <View style={[s.head, { paddingTop: buttonTop }]} pointerEvents="box-none">
         <GlassButton icon="chevron.left" label="Back" onPress={() => (dock ? dock.onBack() : router.back())} />
-        <View style={s.headCenter} pointerEvents="box-none">
+        <View style={[s.headCenter, { top: heroTop }]} pointerEvents="box-none">
           <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
             {/* The bot, bigger, with its name under it; it acts out what it is doing and grows a little when you
                 send (Owner, 18 Dec 2026, KHA-120). */}
             <View style={s.hero}>
               <HeadBot key={chatKey} bot={bot} chatKey={chatKey} />
-              <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
+              {/* The name on mirror glass: Liquid Glass with a light sheen across its top half (KHA-121). */}
+              <Glass style={s.namePill}>
+                <LinearGradient colors={['rgba(255,255,255,0.28)', 'rgba(255,255,255,0.06)', 'rgba(255,255,255,0)']} locations={[0, 0.5, 0.51]}
+                  style={StyleSheet.absoluteFill} pointerEvents="none" />
+                <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
+              </Glass>
               {thread ? <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text> : null}
             </View>
           </Pressable>
@@ -655,14 +667,17 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   pullHint: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6 },
   pullHintText: { color: colors.text3, fontSize: 12, fontWeight: '500' },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
-  headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
+  headCenter: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: size.pill, borderRadius: size.pill / 2, paddingLeft: 7, paddingRight: 16, maxWidth: 220 },
   pillName: { color: colors.text, fontSize: 17, fontWeight: '600', flexShrink: 1 },
   pillText: { flexShrink: 1 },
   pillThread: { color: colors.text, fontSize: 15, fontWeight: '600' },
   pillSub: { color: colors.text3, fontSize: 12 },
-  hero: { alignItems: 'center', gap: 4, maxWidth: 240, paddingTop: 2 },
-  heroName: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
+  hero: { alignItems: 'center', gap: 6, maxWidth: 240 },
+  namePill: { height: HERO_NAME, borderRadius: HERO_NAME / 2, paddingHorizontal: 14, justifyContent: 'center', overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.35)' },
+  heroName: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center', letterSpacing: 0.2,
+    textShadowColor: 'rgba(255,255,255,0.35)', textShadowOffset: { width: 0, height: 0.5 }, textShadowRadius: 1 },
   found: { backgroundColor: 'rgba(245,165,36,0.14)', borderRadius: 24, margin: -4, padding: 4 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   findRow: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },
@@ -696,5 +711,5 @@ function HeadBot({ bot, chatKey }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar'
   const chat = useGroove((st) => st.chats[chatKey])
   const now = workMode(chat)
   const mode = useShownMode(now, true)
-  return <GrowOnWork up={isWorking(chat) || !!now}><AnimatedAvatar bot={bot} size={44} mode={mode} dots={false} /></GrowOnWork>
+  return <GrowOnWork up={isWorking(chat) || !!now}><AnimatedAvatar bot={bot} size={HERO_AVATAR} mode={mode} dots={false} /></GrowOnWork>
 }
