@@ -8,7 +8,7 @@ import { UsageMeter } from './UsageMeter'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { rowPreview } from '../lib/chat'
 import { Avatar, lookAt, lookAway } from './Avatar'
-import { WorkGlyph } from './WorkGlyph'
+import { AnimatedAvatar } from './WorkGlyph'
 import { MODE_WORD, workMode } from '../lib/workMode'
 import { openHomeSearch } from './SearchPalette'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
@@ -48,9 +48,8 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
     <button className={`row look${active ? ' active' : ''}`} onClick={() => void open(bot.profile)} aria-current={active}
       onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 120)}
       onPointerLeave={(e) => lookAway(e.currentTarget)}>
-      <span className={`row-avatar${mode ? ' is-working' : ''}`}>
-        <span className="work-breath"><Avatar bot={bot} size={36} /></span>
-        {mode === 'typing' && <span className="work-badge"><WorkGlyph mode="typing" /></span>}
+      <span className="row-avatar">
+        <AnimatedAvatar bot={bot} size={36} mode={mode} />
       </span>
       <span className="row-text">
         <span className="row-heading">
@@ -88,9 +87,8 @@ function Featured({ bot, active }: { bot: Bot; active: boolean }) {
       <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}
         onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 140)}
         onPointerLeave={(e) => lookAway(e.currentTarget)}>
-        <span className={`featured-avatar${mode ? ' is-working' : ''}`}>
-          <span className="work-breath"><Avatar bot={bot} size={60} /></span>
-          {mode === 'typing' && <span className="work-badge"><WorkGlyph mode="typing" /></span>}
+        <span className="featured-avatar">
+          <AnimatedAvatar bot={bot} size={60} mode={mode} />
           <span className="featured-star">
             <Star size={9} fill="currentColor" strokeWidth={0} />
           </span>

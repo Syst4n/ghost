@@ -24,7 +24,9 @@ import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
 import type { Item, ToolItem } from '@shared/types'
 import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
-import { BreathingAvatar } from '../../components/WorkGlyph'
+import { AnimatedAvatar, GrowOnWork } from '../../components/WorkGlyph'
+
+const HERO = 70
 import { isWorking, workMode } from '@shared/lib/workMode'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
@@ -37,7 +39,7 @@ import { GlassMenu } from '../../components/GlassMenu'
 import { DockBackdrop } from '../../components/TabBar'
 import { haptic } from '../../lib/haptics'
 import { useHubDown } from '../../lib/hubDown'
-import { accentFor, size, useColors, themedStyles } from '../../theme'
+import { size, useColors, themedStyles } from '../../theme'
 import { confirmDeleteThread, endThread, isThreadKey, profileOf, reopenThread, threadIdOf, useThreads } from '../../lib/threads'
 
 type Row = Item | SignInRow | ThreadRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
@@ -113,11 +115,10 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const thread = useThreads((st) => (isThreadKey(chatKey) ? st.byProfile[profile]?.find((t) => t.id === threadIdOf(chatKey)) : undefined))
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const chat = useGroove((s) => s.chats[chatKey])
-  // The working states take the bot's own color, lifted to read on the dark bubble (KHA-120).
-  const tint = accentFor(colors, bot).link
   const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
-  const header = insets.top + 6 + size.button + 12
+  // The bot at the top is bigger now, with its name under it (KHA-120).
+  const header = insets.top + 6 + HERO + 10
   const lift = home?.lift ?? dock?.lift ?? 0
   const since = home ? home.since : null
   const homeActive = home?.active ?? true
@@ -443,13 +444,13 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       case 'error':
         return <ErrorLine text={item.text} />
       case 'status':
-        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} mode={workMode(chatRef.current) ?? 'thinking'} tint={tint} todos={chatRef.current?.todos} profile={profile} />
+        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} mode={workMode(chatRef.current) ?? 'thinking'} todos={chatRef.current?.todos} profile={profile} />
       case 'computer':
         return <MetaLine item={{ id: item.id, kind: 'meta', variant: 'notice', text: item.description }} />
       default:
         return null
     }
-  }, [bot, s, chatKey, profile, tint])
+  }, [bot, s, chatKey, profile])
 
   if (!bot) return <View style={s.screen} />
 
@@ -600,15 +601,13 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         <GlassButton icon="chevron.left" label="Back" onPress={() => (dock ? dock.onBack() : router.back())} />
         <View style={s.headCenter} pointerEvents="box-none">
           <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
-            <Glass interactive style={s.pill}>
-              <BreathingAvatar working={isWorking(chat)} grow={1.14}><Avatar bot={bot} size={30} /></BreathingAvatar>
-              {thread ? (
-                <View style={s.pillText}>
-                  <Text style={s.pillThread} numberOfLines={1}>{thread.title}</Text>
-                  <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text>
-                </View>
-              ) : <Text style={s.pillName} numberOfLines={1}>{bot.name}</Text>}
-            </Glass>
+            {/* The bot, bigger, with its name under it; it acts out what it is doing and grows a little when you
+                send (Owner, 18 Dec 2026, KHA-120). */}
+            <View style={s.hero}>
+              <GrowOnWork up={isWorking(chat) || !!workMode(chat)}><AnimatedAvatar bot={bot} size={44} mode={workMode(chat)} /></GrowOnWork>
+              <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
+              {thread ? <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text> : null}
+            </View>
           </Pressable>
         </View>
         <GlassMenu icon="ellipsis" label="Chat actions" items={menu} />
@@ -662,6 +661,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   pillText: { flexShrink: 1 },
   pillThread: { color: colors.text, fontSize: 15, fontWeight: '600' },
   pillSub: { color: colors.text3, fontSize: 12 },
+  hero: { alignItems: 'center', gap: 4, maxWidth: 240, paddingTop: 2 },
+  heroName: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   found: { backgroundColor: 'rgba(245,165,36,0.14)', borderRadius: 24, margin: -4, padding: 4 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   findRow: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },
