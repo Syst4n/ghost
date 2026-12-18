@@ -558,5 +558,5 @@ const useStyles = themedStyles(colors => StyleSheet.create({
 /** A pinned bot's big avatar, acting out what it is doing (KHA-120). */
 function PinnedAvatar({ bot, size }: { bot: Bot; size: number }) {
   const mode = useGroove((st) => workMode(st.chats[bot.profile]))
-  return <AnimatedAvatar bot={bot} size={size} mode={mode} />
+  return <AnimatedAvatar bot={bot} size={size} mode={mode} dots={false} />
 }

@@ -119,3 +119,6 @@
   .fx-layer .fx { opacity: 1; }
   .head-avatar { transition: none; }
 }
+
+/* where a name sits right under the bot, the dots would sit on it: the nod and the eyes say it alone there */
+:is(.head-avatar, .featured-avatar) :is(.fx-dots, .fx-tick) { display: none; }
