@@ -18,6 +18,8 @@ import { usePhoneLayout } from '../lib/phoneLayout'
  * tools, for the whole PC) wait while this is open. After 2.5 minutes without input the stream pauses; Continue
  * picks it up. I'm done gives it back. Same features as the iPhone viewer.
  */
+const WATCH_RETRY_MS = 3000
+
 export function TakeoverDialog(props: TakeoverProps) {
   return <TakeoverView {...props} variant="dialog" />
 }
@@ -71,6 +73,13 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
     l.open()
     return () => l.finish()
   }, [profile, mode, cardId, site, tick, say, watching])
+
+  // Watching: the bot opens and closes its browser between steps, so a closed view looks again by itself.
+  useEffect(() => {
+    if (!watching || state !== 'closed' || paused) return
+    const t = window.setTimeout(() => setTick((n) => n + 1), WATCH_RETRY_MS)
+    return () => window.clearTimeout(t)
+  }, [watching, state, paused])
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = img.current?.getBoundingClientRect()
@@ -135,7 +144,7 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
         </div>
         <div className="takeover-screen" aria-label={`${botName}'s browser, live`}>
           {frame ? <img src={frame.src} alt="" draggable={false} onLoad={() => link.current?.send({ t: 'ack' })} />
-            : <div className="takeover-wait">{error || (state === 'closed' ? 'The connection closed.' : 'Opening the bot\'s browser…')}</div>}
+            : <div className="takeover-wait">{state === 'closed' || error ? `${botName} isn't in its browser right now. It shows here as soon as it opens a page.` : 'Opening the bot\'s browser…'}</div>}
           {paused && (
             <div className="takeover-paused">
               <strong>Paused</strong>
