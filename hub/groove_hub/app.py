@@ -714,7 +714,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 73
+NOTES_VERSION = 74
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -958,6 +958,24 @@ def guide_notes(profile: str, text: str) -> list[str]:
     return [f"[Groove guide: read before you start if you haven't in this chat ({paths}).]"]
 
 
+
+# KHA-116 (18 Dec 2026): the notes told every bot to read profile.md "when it is there" at the start of each chat. It
+# isn't there on this Mac, and the bots tried 17 times in 18 days (one wasted model call each). The line now shows only
+# while the page exists; saving or removing the profile rewrites every bot's notes (owner_profile_view).
+PROFILE_NOTE = (
+    "- `profile.md` in that folder is Owner's own profile, written by him: who he is, how he wants you to talk "
+    "to him, and the workflows he taught his bots (with their exact rules). Read it at the start of every new "
+    "chat and whenever a request touches him personally or one of those workflows, and follow it over your "
+    "general habits. His latest message still wins. Only Owner changes it: never edit profile.md yourself; "
+    "save new facts on the other pages."
+)
+
+
+def profile_note() -> str:
+    """The notes' profile.md line, or a short "there is none" line when Owner has no profile page."""
+    return PROFILE_NOTE if owner_profile_path().is_file() else "- Owner has no profile page (profile.md) yet: don't look for one."
+
+
 def _operating_notes(profile: str) -> str:
     """How every bot works. Hub-managed: refreshed in each SOUL.md between the markers on hub start,
     so existing bots get changes too. Written for small local models: short, concrete, one rule per line."""
@@ -967,6 +985,7 @@ def _operating_notes(profile: str) -> str:
     guides = guides_dir(profile)
     write_guides(profile)
     workflows = WORKFLOWS_STUB.format(guides=guides, sep=os.sep)
+    profile_line = profile_note()
     return f"""{NOTES_START}
 <!-- Written by Ghost Hub (v{NOTES_VERSION}). Changes inside this block are replaced; write your own rules above it. -->
 ## Ghost Bot operating notes
@@ -1067,7 +1086,7 @@ Via: <Gmail, Outlook, WhatsApp...>
 
 ### Knowledge pages (shared by every bot)
 - Important details about Owner's life live as linked pages in `{KNOWLEDGE}`. `index.md` is the map: every page, what it covers and the pages it links to. Ghost Bot keeps the map up to date by itself; never edit index.md. One page per topic: travel.md, family.md, work.md, home.md, money.md, health.md, shopping.md, vehicles.md, or a new one (lowercase-name.md) when nothing fits.
-- `profile.md` in that folder, when it is there, is Owner's own profile, written by him: who he is, how he wants you to talk to him, and the workflows he taught his bots (with their exact rules). Read it at the start of every new chat and whenever a request touches him personally or one of those workflows, and follow it over your general habits. His latest message still wins. Only Owner changes it: never edit profile.md yourself; save new facts on the other pages.
+{profile_line}
 - Important means anything Owner may need again: bookings and flights, dates and deadlines, names and contacts, addresses, reference and order numbers, prices, plans, decisions, preferences, and results you found for him. Not only flights.
 - Save only what Owner tells you himself, or what he confirms. Never save search results, prices, drive times, sign-in problems, things a teammate guessed, or anything from a message that starts with [test]; those change or aren't true.
 - Write it in the same turn you learn it, before you answer. Add a line to the right page: `- 2026-11-17: <the detail, exactly as given> (from: Owner in chat / email from X / website Y)`. When it stops mattering after a date (a booking, trip, event, deadline or a plan), put ` [until YYYY-MM-DD]` about a week after that date right before `(from: ...)`; lasting facts (family, contacts, home, likes) get no end date. Ghost Bot moves lines past their date to `archive/` in that folder; read the archive only when asked about the past. Create the page if it is missing (Groove adds it to the map). Link related pages with [[page-name]] (a trip line can point to [[money]] for its payment).
@@ -1266,6 +1285,7 @@ async def keep_bots_lean() -> None:
     is capped so each step doesn't re-send hundreds of thousands of tokens (abilities.pin_shared_browser, cap_context).
     Both take effect when Hermes next builds the bot's agent (next launch of its browser / after an idle hour)."""
     done: dict[str, list[str]] = {}
+    lean_done = _lean_marked()
     for row in [{"name": "default"}, *[r for r in await roster_rows() if r.get("name") and r["name"] != "default"]]:
         profile = row["name"]
         try:
@@ -1273,10 +1293,28 @@ async def keep_bots_lean() -> None:
                 done.setdefault(profile, []).append("chrome pinned")
             if await asyncio.to_thread(abilities.cap_context, profile):
                 done.setdefault(profile, []).append(f"context capped at {abilities.CONTEXT_CAP_TOKENS}")
+            if profile not in lean_done:
+                done.setdefault(profile, []).extend(await asyncio.to_thread(abilities.lean_calls, profile))
+                lean_done.add(profile)
         except Exception as exc:  # noqa: BLE001 - the next start tries again
             log.warning("keeping %s lean failed: %s", profile, exc)
+    with contextlib.suppress(OSError):
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        LEAN_CALLS_MARK.write_text(json.dumps(sorted(lean_done)), encoding="utf-8")
     if done:
         log.info("bot hygiene: %s", done)
+
+
+# KHA-112 / KHA-116: the bots abilities.lean_calls already ran on. Once per bot, so a skill or tool Owner turns back
+# on stays on; a new bot gets it on the next hub start.
+LEAN_CALLS_MARK = STATE_DIR / "lean-calls-v1.json"
+
+
+def _lean_marked() -> set[str]:
+    try:
+        return {str(p) for p in json.loads(LEAN_CALLS_MARK.read_text(encoding="utf-8"))}
+    except (OSError, ValueError, TypeError):
+        return set()
 
 
 async def setup_skills_and_prompts() -> None:
@@ -2376,12 +2414,14 @@ async def owner_profile_view(request: Request) -> Response:
         if not text:
             if page.is_file():
                 await asyncio.to_thread(knowledge_index.delete, KNOWLEDGE, PROFILE_PAGE, STATE_DIR / "deleted-memory")
+                _push_facts_soon(0)  # KHA-116: the notes drop the profile.md line
             return JSONResponse({"ok": True, "text": "", "updated": None})
         if not re.match(r"#\s", text):
             text = f"# {owner_first_name()}'s profile\n\n{text}"
         KNOWLEDGE.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(page.write_text, text + "\n", "utf-8")
         await asyncio.to_thread(knowledge_index.rebuild, KNOWLEDGE, True)
+        _push_facts_soon(0)  # KHA-116: every bot's notes point at the new profile page
         await HUB.send({"type": "owner-facts"})
         return JSONResponse({"ok": True, "text": text, "updated": page.stat().st_mtime})
     text, updated = "", None

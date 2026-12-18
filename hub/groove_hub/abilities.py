@@ -447,6 +447,55 @@ def cap_context(profile: str) -> bool:
     return bool(changed)
 
 
+
+# What every model call re-sends (KHA-112, KHA-116, 18 Dec 2026). Measured on Charles: a 42,600-character system
+# prompt and 20 tools (37,800 characters) on every step.
+#   - grounded-citations: Hermes' skill list says "err on the side of loading", so this 16K-character skill was loaded
+#     53 times in 18 days (about 4K tokens and one extra model call each), and reloaded after every trim. Its ledger
+#     script was never run, and its numbered-citation style clashes with the notes' own rule (link the site's name).
+#   - delegation (delegate_task, 4,500 characters): never called; teammates get work through message_agent.
+#   - Hermes tells a hub chat it is "a plain terminal (CLI)" where "Markdown does NOT render", which is untrue in
+#     Ghost Bot and fights the layout rules in the notes. Replaced for the cli platform only.
+# Applied once per bot (the hub keeps a list of bots done, app.LEAN_CALLS_MARK); a skill or toolset Owner turns back
+# on later stays on.
+LEAN_SKILLS_OFF = ("grounded-citations",)
+LEAN_TOOLSETS_OFF = ("delegation",)
+GHOST_CLI_HINT = (
+    "You are talking to Owner through the Ghost Bot app (Mac, PC, web and iPhone). It renders Markdown (bold, "
+    "lists, links, tables and code fences) and turns a file's full path on its own line into a file card. Follow the "
+    "Ghost Bot operating notes for layout."
+)
+
+
+def _with_items(value, items: tuple[str, ...]) -> list[str] | None:
+    """The list with `items` added, or None when nothing is missing. Accepts Hermes' JSON-string list form."""
+    from agent.skill_utils import parse_config_string_list
+    current = [str(v) for v in parse_config_string_list(value or [])]
+    missing = [i for i in items if i not in current]
+    return [*current, *missing] if missing else None
+
+
+def lean_calls(profile: str) -> list[str]:
+    """Turn off what every call carries but no bot uses. Returns what changed (empty when all was in place)."""
+    changed: list[str] = []
+
+    def change(cfg: dict) -> None:
+        skills = dict(cfg.get("skills") or {})
+        if (off := _with_items(skills.get("disabled"), LEAN_SKILLS_OFF)) is not None:
+            cfg["skills"] = {**skills, "disabled": off}
+            changed.append("citation skill off")
+        agent = dict(cfg.get("agent") or {})
+        if (off := _with_items(agent.get("disabled_toolsets"), LEAN_TOOLSETS_OFF)) is not None:
+            cfg["agent"] = {**agent, "disabled_toolsets": off}
+            changed.append("delegate_task off")
+        hints = dict(cfg.get("platform_hints") or {})
+        if "cli" not in hints:
+            cfg["platform_hints"] = {**hints, "cli": {"replace": GHOST_CLI_HINT}}
+            changed.append("Ghost Bot hint")
+
+    _edit_config(profile, change)
+    return changed
+
 def _installed_chrome() -> str | None:
     roots = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
     for root in filter(None, roots):
