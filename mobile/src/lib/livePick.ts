@@ -50,8 +50,11 @@ function lineOf(task: LiveTask): string {
   return task.live || 'Working…'
 }
 
+/** What a chat's bot is doing now (lib/workMode), by chat key. */
+export type ModeOf = (chatKey: string) => string | null | undefined
+
 export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, number>, now: number, planOf: PlanOf = () => undefined,
-  askOf: AskOf = () => undefined): LiveWork | null {
+  askOf: AskOf = () => undefined, modeOf: ModeOf = () => undefined): LiveWork | null {
   const live = tasks.filter((t) => isLive(t.state))
   // Forget tasks that stopped, so a new request in the same chat starts its own clock.
   for (const key of [...seen.keys()]) if (!live.some((t) => t.key === key)) seen.delete(key)
@@ -61,6 +64,7 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
   const bot = bots.find((b) => b.profile === top.profile)
   const plan = planOf(top.chatKey) ?? []
   const ask = top.state === 'approval' ? askOf(top.profile) : undefined
+  const mode = top.state === 'working' ? modeOf(top.chatKey) : undefined
   return {
     state: top.state as LiveState,
     profile: top.profile,
@@ -75,6 +79,7 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
     // Waiting says what it wants in the island ("Reply", "OK?"); style 'a' shows an icon instead.
     style: 'b',
     ...(ask ? { ask: ask.id, allow: ask.allow, deny: ask.deny } : {}),
+    ...(mode ? { mode } : {}),
   }
 }
 

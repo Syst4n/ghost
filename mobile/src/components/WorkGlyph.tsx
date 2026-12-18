@@ -1,16 +1,17 @@
 /**
  * The animated working states on the iPhone (KHA-120): the bot itself acts out what it is doing, the same moves as
  * the Mac (app/src/styles/work.css). Owner picked them on 18 Dec 2026: the alive bot (eyes and body move), an
- * orbiting light while it browses, a hop toward a teammate, a "?" when it asks you, a patient glance while it
- * waits, a nod with rising dots while it writes. Everything follows Reduce Motion.
+ * orbiting light while it browses, a hop toward a teammate, a "?" when it asks you, an hourglass while it waits,
+ * a nod with rising dots while it writes, a droop and a red "!" when it is stuck, a happy hop when it is done and
+ * a wake-up hello when its chat opens. Everything follows Reduce Motion.
  */
-import { memo, useEffect, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import Animated, { Easing, Extrapolation, FadeIn, interpolate, ReduceMotion, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
+import Animated, { Easing, Extrapolation, FadeIn, ZoomIn, interpolate, ReduceMotion, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import Svg, { G, Path, Rect } from 'react-native-svg'
 import { Image } from 'expo-image'
 import { PATHS, TILT, eyeColor, isPale } from '@shared/lib/avatarShapes'
-import { MODE_WORD, type WorkMode } from '@shared/lib/workMode'
+import { AFTERGLOW_MS, MODE_WORD, afterglow, type WorkMode } from '@shared/lib/workMode'
 import type { Bot } from '@shared/types'
 import { hub } from '../lib/hub'
 import { useColors, themedStyles } from '../theme'
@@ -18,7 +19,7 @@ import { useColors, themedStyles } from '../theme'
 const RM = ReduceMotion.System
 const TAU = Math.PI * 2
 /** One round of each state's motion, in ms (the Mac's keyframe lengths). */
-const ROUND: Record<WorkMode, number> = { thinking: 3600, browsing: 2200, asking: 1800, question: 2400, waiting: 6800, typing: 1800, working: 3400 }
+const ROUND: Record<WorkMode, number> = { thinking: 3600, browsing: 2200, asking: 1800, question: 2400, waiting: 3000, typing: 1800, working: 3400, stuck: 3200, done: 1300, hello: 2600 }
 
 /** A clock going 0 → 1 over and over, `ms` per round; still at 0 when `ms` is 0. */
 function useClock(ms: number): SharedValue<number> {
@@ -42,7 +43,10 @@ function bodyAt(mode: WorkMode | null, t: number): [number, number, number, numb
     case 'thinking': return [-5 * Math.cos(TAU * t), 0, 0, 1]
     case 'asking': return [kf(t, [0, 0.2, 0.4, 1], [0, 6, 2, 0]), kf(t, [0, 0.2, 0.4, 1], [0, 5, 3, 0]), kf(t, [0, 0.2, 0.4, 1], [0, -9, 0, 0]), 1]
     case 'question': return [kf(t, [0, 0.15, 0.8, 1], [0, -7, -7, 0]), 0, kf(t, [0, 0.15, 0.35, 0.8, 1], [0, -6, -2, -2, 0]), 1]
-    case 'waiting': return [0, 0, 0, 1 + 0.02 * (1 - Math.cos(2 * TAU * t))]
+    case 'waiting': return [kf(t, [0, 0.8, 0.88, 1], [3, 3, -2, 3]), 0, kf(t, [0, 0.8, 0.88, 1], [0, 0, -3, 0]), 1]
+    case 'stuck': return [kf(t, [0, 0.55, 0.62, 0.68, 0.74, 0.8, 1], [-5, -5, -1, -8, -3, -5, -5]), 0, 4, 1]
+    case 'done': return [0, 0, kf(t, [0, 0.18, 0.42, 0.66, 0.82, 1], [0, 3, -12, 0, 0, 0]), kf(t, [0, 0.18, 0.42, 0.66, 1], [1, 0.95, 1.02, 1, 1])]
+    case 'hello': return [0, 0, kf(t, [0, 0.25, 0.55, 1], [4, -6, 0, 0]), kf(t, [0, 0.25, 0.55, 1], [0.9, 1.06, 1, 1])]
     case 'typing': return [1 - Math.cos(2 * TAU * t), 0, 1.5 * (1 - Math.cos(2 * TAU * t)), 1]
     default: return [0, 0, 0, 1]
   }
@@ -56,7 +60,9 @@ function eyesAt(mode: WorkMode | null, t: number): [number, number] {
     case 'browsing': case 'working': return [7 * Math.sin(TAU * t), -6 * Math.cos(TAU * t)]
     case 'asking': return [8, 0]
     case 'question': return [0, -3]
-    case 'waiting': return [kf(t, [0, 0.2, 0.28, 0.45, 0.53, 0.7, 0.78, 1], [0, 0, -7, -7, 7, 7, 0, 0]), 2]
+    case 'waiting': return [8, kf(t, [0, 0.75, 0.86, 1], [-2, 5, -5, -2])]
+    case 'stuck': return [-3, 7]
+    case 'hello': return [kf(t, [0, 0.4, 0.55, 0.75, 1], [0, 0, -4, -4, 0]), 0]
     case 'typing': return [0, 6]
     default: return [0, 0]
   }
@@ -66,6 +72,9 @@ function eyesAt(mode: WorkMode | null, t: number): [number, number] {
 function lidsAt(mode: WorkMode | null, t: number, blink: number): number {
   'worklet'
   if (mode === 'question') return kf(t, [0, 0.1, 0.2, 0.78, 0.84, 0.88, 0.92, 0.96, 1], [1, 1, 1.18, 1.18, 0.1, 1.18, 0.1, 1, 1])
+  if (mode === 'stuck') return 0.62 - 0.08 * Math.sin(TAU * t)
+  if (mode === 'done') return 0.35
+  if (mode === 'hello') return kf(t, [0, 0.08, 0.27, 0.5, 1], [0.1, 0.1, 1.15, 1, 1])
   if (!mode) return 1
   return kf(blink, [0, 0.44, 0.47, 0.5, 1], [1, 1, 0.1, 1, 1])
 }
@@ -169,28 +178,50 @@ function Effects({ mode, size, t, dots }: { mode: WorkMode; size: number; t: Sha
         <Text style={{ color: colors.bg, fontSize: 18 * s + 3, fontWeight: '700', lineHeight: 18 * s + 6 }}>?</Text>
       </Animated.View>
     )
-  } else if (dots && (mode === 'waiting' || mode === 'typing')) {
-    // waiting: three dots tick like a slow clock; typing: three dots rising in turn.
+  } else if (mode === 'waiting') {
+    fx = <Hourglass t={t} size={size} />
+  } else if (mode === 'stuck') {
+    const d = 26 * s + 4
+    fx = (
+      <Animated.View entering={ZoomIn.springify().reduceMotion(RM)} style={{ position: 'absolute', right: -12 * s, top: -10 * s, width: d, height: d, borderRadius: d / 2, backgroundColor: '#e0745f', alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#1a0f0c', fontSize: 16 * s + 3, fontWeight: '800', lineHeight: 16 * s + 6 }}>!</Text>
+      </Animated.View>
+    )
+  } else if (mode === 'done') {
+    const rays: [number, number][] = [[-58, -40], [58, -40], [-66, 10], [66, 10], [0, -66]]
+    fx = <>{rays.map(([x, y], i) => (
+      <Bit key={i} t={t} size={size} style={[dot(7), { left: '50%', top: '50%', marginLeft: -3.5 * s, marginTop: -3.5 * s }]}
+        at={[0, 0.25, 0.35, 0.75, 1]} opacity={[0, 0, 1, 0, 0]} x={[0, 0, x * 0.25, x, x]} y={[0, 0, y * 0.25, y, y]} scale={[1, 1, 1, 0.4, 0.4]} />
+    ))}</>
+  } else if (dots && mode === 'typing') {
     fx = (
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: -16 * s - 3, flexDirection: 'row', justifyContent: 'center', gap: 5 * s + 1 }}>
-        {[0, 1, 2].map((i) => mode === 'waiting'
-          ? <Tick key={i} t={t} size={size} phase={i / 3} />
-          : <Rise key={i} t={t} size={size} phase={i * 0.083} />)}
+        {[0, 1, 2].map((i) => <Rise key={i} t={t} size={size} phase={i * 0.083} />)}
       </View>
     )
   }
   return <Animated.View entering={FadeIn.duration(260).reduceMotion(RM)} style={StyleSheet.absoluteFill} pointerEvents="none">{fx}</Animated.View>
 }
 
-function Tick({ t, size, phase }: { t: SharedValue<number>; size: number; phase: number }) {
+/** Waiting: an hourglass beside the bot; its sand runs down, then it flips with a little spring. */
+function Hourglass({ t, size }: { t: SharedValue<number>; size: number }) {
   const colors = useColors()
   const s = size / 96
-  // The waiting clock is 6.8 s; each dot glows once every 2.4 s, a third of that apart from the next.
-  const anim = useAnimatedStyle(() => {
-    const p = ((t.value * 2.83) + 1 - phase) % 1
-    return { opacity: kf(p, [0, 0.3, 1], [0.15, 0.85, 0.15]) }
+  const w = 16 * s + 2
+  const h = 13 * s + 1.5
+  const flip = useAnimatedStyle(() => ({ transform: [{ rotate: `${kf(t.value, [0, 0.8, 0.9, 0.95, 1], [0, 0, 195, 180, 180])}deg` }] }))
+  const top = useAnimatedStyle(() => ({ opacity: kf(t.value, [0, 0.8, 1], [1, 0.3, 0.3]) }))
+  const bottom = useAnimatedStyle(() => ({ opacity: kf(t.value, [0, 0.8, 1], [0.3, 1, 1]) }))
+  const tri = (up: boolean) => ({
+    width: 0, height: 0, borderLeftWidth: w / 2, borderRightWidth: w / 2, borderLeftColor: 'transparent', borderRightColor: 'transparent',
+    ...(up ? { borderBottomWidth: h, borderBottomColor: colors.text } : { borderTopWidth: h, borderTopColor: colors.text }),
   })
-  return <Animated.View style={[{ width: 7 * s + 1, height: 7 * s + 1, borderRadius: 8, backgroundColor: colors.text2 }, anim]} />
+  return (
+    <Animated.View style={[{ position: 'absolute', right: -22 * s - 2, top: '50%', marginTop: -h, width: w, height: h * 2 }, flip]}>
+      <Animated.View style={[tri(false), top]} />
+      <Animated.View style={[tri(true), bottom]} />
+    </Animated.View>
+  )
 }
 
 function Rise({ t, size, phase }: { t: SharedValue<number>; size: number; phase: number }) {
@@ -202,6 +233,27 @@ function Rise({ t, size, phase }: { t: SharedValue<number>; size: number; phase:
     return { opacity: kf(p, [0, 0.3, 0.6, 1], [0.35, 1, 0.35, 0.35]), transform: [{ translateY: kf(p, [0, 0.3, 0.6, 1], [0, -4 * s - 1, 0, 0]) }] }
   })
   return <Animated.View style={[{ width: 7 * s + 1, height: 7 * s + 1, borderRadius: 8, backgroundColor: colors.text2 }, anim]} />
+}
+
+/**
+ * The mode to show: workMode's, plus a moment of done when a turn ends, and of hello when `hello` is set as the
+ * avatar first appears (the chat's title, so it says hello each time a chat opens).
+ */
+export function useShownMode(now: WorkMode | null, hello = false): WorkMode | null {
+  const prev = useRef<WorkMode | null>(now)
+  const [glow, setGlow] = useState<WorkMode | null>(() => (afterglow(null, now, hello) === 'hello' ? 'hello' : null))
+  useEffect(() => {
+    const next = afterglow(prev.current, now, false)
+    prev.current = now
+    if (now) setGlow(null)
+    else if (next === 'done') setGlow('done')
+  }, [now])
+  useEffect(() => {
+    if (!glow) return
+    const timer = setTimeout(() => setGlow(null), AFTERGLOW_MS)
+    return () => clearTimeout(timer)
+  }, [glow])
+  return now ?? glow
 }
 
 /** Grows a little with a soft spring while `up` is set: the bot at the top of the chat when Owner sends. */

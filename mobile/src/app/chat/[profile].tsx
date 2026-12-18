@@ -21,10 +21,10 @@ import { placeThreads, type ThreadRow } from '@shared/lib/threadRows'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
 import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
-import type { Item, ToolItem } from '@shared/types'
+import type { Bot, Item, ToolItem } from '@shared/types'
 import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
-import { AnimatedAvatar, GrowOnWork } from '../../components/WorkGlyph'
+import { AnimatedAvatar, GrowOnWork, useShownMode } from '../../components/WorkGlyph'
 
 const HERO = 70
 import { isWorking, workMode } from '@shared/lib/workMode'
@@ -604,7 +604,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
             {/* The bot, bigger, with its name under it; it acts out what it is doing and grows a little when you
                 send (Owner, 18 Dec 2026, KHA-120). */}
             <View style={s.hero}>
-              <GrowOnWork up={isWorking(chat) || !!workMode(chat)}><AnimatedAvatar bot={bot} size={44} mode={workMode(chat)} dots={false} /></GrowOnWork>
+              <HeadBot key={chatKey} bot={bot} chatKey={chatKey} />
               <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
               {thread ? <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text> : null}
             </View>
@@ -688,4 +688,13 @@ const useStyles = themedStyles(colors => StyleSheet.create({
 export default function Chat() {
   const { profile, find } = useLocalSearchParams<{ profile: string; find?: string }>()
   return <ChatView profile={profile} find={find} />
+}
+
+/** The bot at the top of the chat: acts out what it is doing, says hello when the chat opens, hops when it is done,
+ *  and grows a little when you send (KHA-120). */
+function HeadBot({ bot, chatKey }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar'>; chatKey: string }) {
+  const chat = useGroove((st) => st.chats[chatKey])
+  const now = workMode(chat)
+  const mode = useShownMode(now, true)
+  return <GrowOnWork up={isWorking(chat) || !!now}><AnimatedAvatar bot={bot} size={44} mode={mode} dots={false} /></GrowOnWork>
 }

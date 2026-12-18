@@ -1,13 +1,13 @@
 /**
  * The animated working states (KHA-120): the bot itself acts out what it is doing. Owner, 18 Dec 2026: "focus on
  * the animations, not the words", then picked from three previews: the alive bot (eyes and body move), with an
- * orbiting light while it browses, plus asking you and waiting. All motion is CSS (styles/work.css) and stops
+ * orbiting light while it browses, plus asking you, waiting (an hourglass), stuck, done and hello. All motion is CSS (styles/work.css) and stops
  * under reduce motion.
  */
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Bot } from '../types'
 import { Avatar } from './Avatar'
-import { MODE_WORD, type WorkMode } from '../lib/workMode'
+import { AFTERGLOW_MS, MODE_WORD, afterglow, type WorkMode } from '../lib/workMode'
 
 const DOTS = <span className="fx fx-dots"><i /><i /><i /></span>
 
@@ -17,9 +17,33 @@ const FX: Record<WorkMode, ReactNode> = {
   browsing: <span className="fx fx-orbit" />,
   asking: <><span className="fx fx-spark" /><span className="fx fx-mate"><i /><i /></span></>,
   question: <span className="fx fx-ask">?</span>,
-  waiting: <span className="fx fx-tick"><i /><i /><i /></span>,
+  waiting: <span className="fx fx-glass" />,
   typing: DOTS,
   working: <span className="fx fx-orbit slow" />,
+  stuck: <span className="fx fx-bang">!</span>,
+  done: <span className="fx fx-burst"><i /><i /><i /><i /><i /></span>,
+  hello: null,
+}
+
+/**
+ * The mode to show: workMode's, plus a moment of done when a turn ends, and of hello when `hello` is set as the
+ * avatar first appears (the chat's title, keyed by chat, so it says hello each time a chat opens).
+ */
+export function useShownMode(now: WorkMode | null, hello = false): WorkMode | null {
+  const prev = useRef<WorkMode | null>(now)
+  const [glow, setGlow] = useState<WorkMode | null>(() => (afterglow(null, now, hello) === 'hello' ? 'hello' : null))
+  useEffect(() => {
+    const next = afterglow(prev.current, now, false)
+    prev.current = now
+    if (now) setGlow(null)
+    else if (next === 'done') setGlow('done')
+  }, [now])
+  useEffect(() => {
+    if (!glow) return
+    const t = setTimeout(() => setGlow(null), AFTERGLOW_MS)
+    return () => clearTimeout(t)
+  }, [glow])
+  return now ?? glow
 }
 
 type AvatarBot = Pick<Bot, 'color' | 'shape' | 'avatar' | 'name'>
@@ -30,7 +54,7 @@ export function AnimatedAvatar({ bot, size, mode, rest }: { bot: AvatarBot; size
   return (
     <span className={`bot-anim${mode ? ` m-${mode}` : ''}`} style={style}>
       <Avatar bot={bot} size={size} rest={rest} />
-      {mode && <span key={mode} className="fx-layer" aria-hidden="true">{FX[mode]}</span>}
+      {mode && FX[mode] && <span key={mode} className="fx-layer" aria-hidden="true">{FX[mode]}</span>}
     </span>
   )
 }

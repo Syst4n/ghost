@@ -10,6 +10,7 @@ import { useApprovals } from './approvals'
 import type { BotTask } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
 import { finalOf, oldestAsk, pickLive, sameWork } from './livePick'
+import { workMode } from '@shared/lib/workMode'
 import { useGroove } from './store'
 
 /** At most one update this often: the live line changes with every step. */
@@ -42,7 +43,7 @@ export function useLiveActivity(tasks: BotTask[], bots: Bot[], ready: boolean) {
       const { tasks: list, bots: all } = latest.current
       const chats = useGroove.getState().chats
       const next = pickLive(list, all, seen, Date.now(), (key) => chats[key]?.todos,
-        oldestAsk(useApprovals.getState().list, askLabels))
+        oldestAsk(useApprovals.getState().list, askLabels), (key) => workMode(chats[key]))
       const prev = sent.current
       if (!next) {
         if (prev) void endLive(finalOf(prev, list))

@@ -15,6 +15,7 @@ import { fileTarget, isWorking } from './quickAsk'
 import { openWhenListed, useGroove } from './store'
 import { useApprovals } from './approvalsLive'
 import type { ApprovalChoice } from './approvals'
+import { workMode } from './workMode'
 import { TEXT_QUESTION, islandItems, islandWorking, type IslandAnswer } from './island'
 
 const UPDATE_DELAY_MS = 300
@@ -142,9 +143,13 @@ function islandSnapshot() {
   const s = useGroove.getState()
   const pictures = new Map(s.bots.map((b) => [b.profile, pictureOf(b)]))
   const picture = (p: string) => pictures.get(p) ?? ''
+  // How each bot looks and what it is doing, so the island draws it acting out its state (KHA-120).
+  const looks = new Map(s.bots.map((b) => [b.profile, { color: b.color, shape: b.shape, ...(b.avatar ? { avatar: b.avatar } : {}) }]))
   return {
-    items: islandItems(s.chats, s.bots, useApprovals.getState().list, picture),
-    working: islandShowsWorking() ? islandWorking(s.chats, s.bots, picture) : [],
+    items: islandItems(s.chats, s.bots, useApprovals.getState().list, picture)
+      .map((item) => ({ ...item, look: looks.get(item.profile), mode: item.kind === 'question' ? 'question' : 'stuck' })),
+    working: (islandShowsWorking() ? islandWorking(s.chats, s.bots, picture) : [])
+      .map((work) => ({ ...work, look: looks.get(work.profile), mode: workMode(s.chats[work.chatKey]) ?? 'thinking' })),
   }
 }
 

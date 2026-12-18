@@ -6,8 +6,11 @@
  */
 
 export type WorkMode = 'thinking' | 'browsing' | 'asking' | 'question' | 'waiting' | 'typing' | 'working'
+  /** Owner picked these three on 18 Dec 2026: a permission or an error that needs him, a turn just finished, and
+   *  a still chat just opened. done and hello last a moment (afterglow, AFTERGLOW_MS). */
+  | 'stuck' | 'done' | 'hello'
 
-interface ToolLike { kind: string; name?: string; status?: string }
+interface ToolLike { kind: string; name?: string; status?: string; ask?: string }
 interface ChatLike { status: string; thinking?: boolean; activity?: string; items?: readonly ToolLike[] }
 
 const BROWSING = /^browser_|web_|search|fetch|crawl|scrape|extract|url/i
@@ -37,9 +40,13 @@ export function workMode(chat: ChatLike | undefined): WorkMode | null {
     if (it.kind === 'user') break
     recent.push(it)
   }
-  // A question or approval card waiting for Owner: the bot asks you, even between turns.
-  if (recent.some((it) => it.kind === 'approval' && it.status === 'open')) return 'question'
-  if (!isWorking(chat)) return null
+  // A card waiting for Owner, even between turns: a question is the bot asking you; a permission means it is stuck
+  // until you answer.
+  const open = recent.filter((it) => it.kind === 'approval' && it.status === 'open')
+  if (open.some((it) => it.ask !== 'approval')) return 'question'
+  if (open.length) return 'stuck'
+  // The turn ended on an error: stuck until Owner writes again.
+  if (!isWorking(chat)) return recent[0]?.kind === 'error' ? 'stuck' : null
   if (/^Waiting/.test(chat.activity ?? '')) return 'waiting'
   for (const it of recent) {
     if (it.kind === 'tool' && it.status === 'running' && it.name) return modeOfTool(it.name)
@@ -47,6 +54,21 @@ export function workMode(chat: ChatLike | undefined): WorkMode | null {
   }
   if (chat.status === 'streaming') return 'typing'
   return 'thinking'
+}
+
+/** How long done and hello play, in ms. */
+export const AFTERGLOW_MS = 2600
+
+/**
+ * The mode to show, given the one before: a turn that just ended plays done for a moment, and a still chat that was
+ * just opened plays hello. `prev` is the last mode shown, `now` what workMode says, `opened` true right after the
+ * chat appeared.
+ */
+export function afterglow(prev: WorkMode | null, now: WorkMode | null, opened: boolean): WorkMode | null {
+  if (now) return now
+  if (opened) return 'hello'
+  const busy: (WorkMode | null)[] = ['thinking', 'browsing', 'asking', 'waiting', 'typing', 'working']
+  return busy.includes(prev) ? 'done' : null
 }
 
 /** The one short word shown beside the motion. */
@@ -58,4 +80,7 @@ export const MODE_WORD: Record<WorkMode, string> = {
   waiting: 'Waiting',
   typing: 'Writing',
   working: 'Working',
+  stuck: 'Needs you',
+  done: 'Done',
+  hello: 'Hi',
 }

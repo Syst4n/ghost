@@ -37,7 +37,13 @@ export interface IslandItem {
   choices: IslandChoice[]
   /** Questions the bot wrote in its answer, each answered in its own box; the reply goes as a message. */
   questions?: TextQuestion[]
+  /** How the bot looks and what it is doing, so the island draws it acting it out (KHA-120). */
+  look?: IslandLook
+  mode?: string
 }
+
+/** A bot's mascot (color, shape) or photo, for the island's animated avatar. */
+export interface IslandLook { color: string; shape: string; avatar?: string }
 
 /** Ids of written questions start with this: their answer is sent as a message, not as a Hermes answer. */
 export const TEXT_QUESTION = 'text:'
@@ -121,6 +127,8 @@ export interface IslandWork {
   total?: number
   /** Seconds since 1970, when it started on the request (newest first). */
   startedAt?: number
+  look?: IslandLook
+  mode?: string
 }
 
 /** Every chat whose bot is working on Owner's request now, newest first. Hidden bots are left out. */

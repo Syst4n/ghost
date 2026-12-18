@@ -154,7 +154,7 @@ def test_alert_stays_quiet_while_a_device_is_in_use():
             notifier.ntfy = AsyncMock(return_value=[])
             await notifier.alert_approval("chef", "Chef", entry)  # muted bots still ask: it is waiting on Owner
             shown.assert_awaited_once_with("chef", "Chef needs your OK", "Wants to send or post in the browser",
-                                           approve="abcdefgh12345678")
+                                           approve="abcdefgh12345678", pose="stuck")
             notifier.set_presence(object(), {"device": "desktop", "visible": True, "focused": True})
             shown.reset_mock()
             await notifier.alert_approval("chef", "Chef", entry)

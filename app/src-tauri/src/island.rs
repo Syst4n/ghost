@@ -25,6 +25,16 @@ const MAX_H: f64 = 560.0;
 const MAX_ITEMS: usize = 12;
 const MAX_TEXT: usize = 2_000;
 
+/// How the bot looks, so the island can draw it acting out its state (KHA-120): its mascot's color and shape, or
+/// its photo.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct IslandLook {
+    pub color: String,
+    pub shape: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+}
+
 /// One thing a bot waits on, as the main window describes it (lib/island.ts).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +54,11 @@ pub struct IslandItem {
     /// Questions the bot wrote in its answer (lib/tasks.ts `questionsIn`).
     #[serde(default)]
     pub questions: Vec<IslandQuestion>,
+    /// How the bot looks, and what it is doing ("question", "stuck", "browsing", …) for its animation (KHA-120).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<IslandLook>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -74,6 +89,11 @@ pub struct IslandWork {
     pub total: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<f64>,
+    /// How the bot looks, and what it is doing ("question", "stuck", "browsing", …) for its animation (KHA-120).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<IslandLook>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 /// An answer given on the island, for the main window to send.

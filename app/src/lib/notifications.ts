@@ -94,7 +94,13 @@ export async function syncNotificationIcons(bots: Bot[]) {
   if (!isTauri() || hub.demo) return
   const jobs: [string, string, boolean][] = [['app', '/icon-256.png', false]]
   // Photo avatars are cropped by the hub itself; mascots exist only as SVG here.
-  for (const bot of bots) if (!bot.avatar) jobs.push([bot.profile, avatarSvg(bot), true])
+  // Notifications cannot move, so each mascot also gets a still pose for the bot being done or stuck (KHA-120);
+  // the hub picks "<profile>.done" for a message and "<profile>.stuck" for an OK it waits on.
+  for (const bot of bots) {
+    if (bot.avatar) continue
+    jobs.push([bot.profile, avatarSvg(bot), true])
+    for (const pose of ['done', 'stuck'] as const) jobs.push([`${bot.profile}.${pose}`, avatarSvg(bot, 96, pose), true])
+  }
   for (const [profile, src, svg] of jobs) {
     const key = `${profile}|${src.length}|${src.slice(-40)}`
     if (sentIcons.has(key)) continue
