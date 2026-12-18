@@ -322,15 +322,20 @@ def pin_shared_browser(profile: str) -> str | None:
 #   KHA-96 (11 Dec 2026): from 32K to 16K. Hermes waits for the chat to regrow by the trigger (or by what the last trim
 #   freed, if more) before it trims again, so 32K let a chat saw-tooth between ~45K and ~90K in a run of questions.
 #   With 16K it re-trims after about 16K of new tool output. Quiet chats also get a fresh context (context_refresh.py).
+#   KHA-123 (18 Dec 2026, Owner: "no sacrifice in quality"): the trim while the chat is busy is off again (0, Hermes'
+#   default). Each such trim rewrote old history and broke the prompt cache, so the next call re-sent the whole chat
+#   at full price: 21 trims since 11 Dec, about 5 to 7 credits a week, mostly on Sol. Hermes still trims old tool
+#   output at the start of a question once the provider cache has gone cold (nothing left to break), and the bot sees
+#   more of its chat, never less. Bots on 16000 (KHA-96) are moved to 0; hand-set values are kept.
 #   3. When ChatGPT Codex is authenticated, auxiliary.compression routes to a dedicated accurate model (gpt-6-luna)
 #      instead of letting small cheap/local models summarize themselves. Explicit user choices are kept.
 CONTEXT_CAP_TOKENS = 160000
 OLD_CAPS = (64000, 128000)
-PROACTIVE_PRUNE_TOKENS = 16000
+PROACTIVE_PRUNE_TOKENS = 0  # 0 = no warm (cache-breaking) trim; cold trims stay on (KHA-123)
 PROACTIVE_PRUNE_MIN_CHARS = 1500
 PROTECT_LAST_N = 8
 # Earlier hub values and Hermes' own defaults: replaced by the ones above.
-OLD_COMPRESSION = {"threshold_tokens": OLD_CAPS, "proactive_prune_tokens": (64000, 32000),
+OLD_COMPRESSION = {"threshold_tokens": OLD_CAPS, "proactive_prune_tokens": (64000, 32000, 16000),
                    "proactive_prune_min_result_chars": (4000, 8000), "protect_last_n": (20,)}
 COMPRESSION_DEFAULTS = {"threshold_tokens": CONTEXT_CAP_TOKENS, "proactive_prune_tokens": PROACTIVE_PRUNE_TOKENS,
                         "proactive_prune_min_result_chars": PROACTIVE_PRUNE_MIN_CHARS, "protect_last_n": PROTECT_LAST_N}
@@ -338,8 +343,14 @@ COMPRESSION_DEFAULTS = {"threshold_tokens": CONTEXT_CAP_TOKENS, "proactive_prune
 
 def _compression_changes(section: dict) -> dict:
     """The compression values to (re)write: missing ones and ones the hub or Hermes wrote before."""
-    return {key: value for key, value in COMPRESSION_DEFAULTS.items()
-            if not section.get(key) or section.get(key) in OLD_COMPRESSION[key]}
+    def stale(key: str) -> bool:
+        value = section.get(key)
+        if value is None or value == "":
+            return True
+        # 0 is a real choice only where the hub's own value is 0 (the warm trim, KHA-123).
+        return (not value and COMPRESSION_DEFAULTS[key] != 0) or value in OLD_COMPRESSION[key]
+
+    return {key: value for key, value in COMPRESSION_DEFAULTS.items() if stale(key)}
 CODEX_SUMMARY_PROVIDER = "openai-codex"
 CODEX_SUMMARY_MODEL = "gpt-6-luna"
 
