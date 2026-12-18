@@ -135,15 +135,61 @@ fn window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .visible(false)
         .build()
         .inspect(crate::quick_ask::platform::style_island)
+        .inspect(|window| {
+            // Whatever moves it (macOS after a screen change, a resize that keeps the bottom edge), it goes straight
+            // back onto the notch (KHA-121: Owner saw it jump to the middle of the screen while using the app).
+            let moved = window.clone();
+            window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                    keep_on_notch(&moved);
+                }
+            });
+        })
+}
+
+/// The screen with the menu bar (and the notch), in logical points: its top-left corner and width.
+fn notch_screen(window: &tauri::WebviewWindow) -> Option<(f64, f64, f64)> {
+    let screen = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.available_monitors().ok().and_then(|all| all.into_iter().next()))?;
+    let scale = screen.scale_factor();
+    let size = screen.size().to_logical::<f64>(scale);
+    let origin = screen.position().to_logical::<f64>(scale);
+    Some((origin.x, origin.y, size.width))
+}
+
+/// Where the island's top-left corner belongs for a window `width` points wide: top centre of that screen.
+pub fn notch_origin(screen: (f64, f64, f64), width: f64) -> (f64, f64) {
+    let (x, y, screen_width) = screen;
+    (x + (screen_width - width) / 2.0, y)
 }
 
 /// Top centre of the screen with the menu bar, where the notch is.
 fn place(window: &tauri::WebviewWindow, width: f64) {
-    let Ok(Some(screen)) = window.primary_monitor() else { return };
-    let scale = screen.scale_factor();
-    let size = screen.size().to_logical::<f64>(scale);
-    let origin = screen.position().to_logical::<f64>(scale);
-    let _ = window.set_position(tauri::LogicalPosition::new(origin.x + (size.width - width) / 2.0, origin.y));
+    let Some(screen) = notch_screen(window) else { return };
+    let (x, y) = notch_origin(screen, width);
+    let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+}
+
+/// How far (points) the island may sit from its place before it is put back.
+const DRIFT: f64 = 1.5;
+
+/// Whether a window at `at` is off its place on the notch.
+pub fn drifted(at: (f64, f64), want: (f64, f64)) -> bool {
+    (at.0 - want.0).abs() > DRIFT || (at.1 - want.1).abs() > DRIFT
+}
+
+/// Put the island back on the notch if it is anywhere else, keeping its size.
+fn keep_on_notch(window: &tauri::WebviewWindow) {
+    let (Ok(at), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else { return };
+    let (at, size) = (at.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+    let Some(screen) = notch_screen(window) else { return };
+    let want = notch_origin(screen, size.width);
+    if drifted((at.x, at.y), want) {
+        let _ = window.set_position(tauri::LogicalPosition::new(want.0, want.1));
+    }
 }
 
 /// Whether anything waits, or a bot works, that wasn't put away with Later.
@@ -226,6 +272,13 @@ fn watch_pointer(app: &AppHandle) {
             }
             let (Ok(top), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else { continue };
             let (top, size) = (top.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+            // A move macOS made without telling the window (no Moved event) is caught here too (KHA-121).
+            if let Some(screen) = notch_screen(&window) {
+                if drifted((top.x, top.y), notch_origin(screen, size.width)) {
+                    let back = window.clone();
+                    let _ = app.run_on_main_thread(move || keep_on_notch(&back));
+                }
+            }
             let Some((x, y)) = crate::quick_ask::platform::mouse_location() else { continue };
             let now = x >= top.x && x <= top.x + size.width && y >= top.y && y <= top.y + size.height;
             // Said again on every look while the pointer is on it, so a page that missed the first word still opens.
@@ -296,4 +349,24 @@ pub fn island_answer(app: AppHandle, answer: IslandAnswer) -> Result<(), String>
 pub fn island_open(app: AppHandle, profile: String, chat_key: String) {
     crate::show_main(&app);
     let _ = app.emit_to("main", "groove-island-open", serde_json::json!({ "profile": profile, "chatKey": chat_key }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drifted, notch_origin};
+
+    #[test]
+    fn island_sits_top_centre() {
+        assert_eq!(notch_origin((0.0, 0.0, 1470.0), 420.0), (525.0, 0.0));
+        assert_eq!(notch_origin((-1920.0, 0.0, 1920.0), 620.0), (-1270.0, 0.0));
+    }
+
+    #[test]
+    fn a_jump_to_the_middle_counts_as_drift() {
+        let want = notch_origin((0.0, 0.0, 1470.0), 420.0);
+        assert!(!drifted((525.0, 0.0), want));
+        assert!(!drifted((526.0, 0.5), want));
+        assert!(drifted((525.0, 446.0), want));
+        assert!(drifted((0.0, 0.0), want));
+    }
 }
