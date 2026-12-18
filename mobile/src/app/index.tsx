@@ -24,6 +24,8 @@ import { setMainOpener } from '../lib/mainScreen'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Avatar } from '../components/Avatar'
+import { BreathingAvatar, TypingBadge, WorkingAvatar } from '../components/WorkGlyph'
+import { MODE_WORD, workMode } from '@shared/lib/workMode'
 import { BotMenu, hideBot, pinBot } from '../components/BotMenu'
 import { GroupMenu } from '../components/GroupMenu'
 import { GlassButton } from '../components/GlassButton'
@@ -196,7 +198,8 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
   const s = useStyles()
   const unread = useGroove((s) => s.unread[bot.profile])
   const chat = useGroove((s) => s.chats[bot.profile])
-  const busy = chat?.status === 'thinking' || chat?.status === 'streaming' || chat?.status === 'sending'
+  // What the bot is doing shows as motion on its avatar, with one soft word (KHA-120).
+  const mode = workMode(chat)
   const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
   const lastActive = latest.ts ?? bot.lastActive
   // A swipe must never also open the chat (the web preview fires a press on mouse-up).
@@ -216,14 +219,17 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
     <PressScale onPress={() => Date.now() - swiped.current > 400 && open(bot.profile)} style={s.row}
       onLongPress={(e) => { if (Date.now() - swiped.current > 400) { haptic('hold'); heldAt(e, setHeld) } }} delayLongPress={380} accessibilityRole="button" accessibilityLabel={bot.name}
       accessibilityActions={[{ name: 'mark', label: unread ? 'Mark as read' : 'Mark as unread' }]} onAccessibilityAction={mark}>
-      <Avatar bot={bot} size={52} />
+      <View>
+        <BreathingAvatar working={!!mode}><Avatar bot={bot} size={52} /></BreathingAvatar>
+        {mode === 'typing' && <TypingBadge />}
+      </View>
       <View style={s.rowBody}>
         <View style={s.rowTop}>
           <Text style={s.rowName} numberOfLines={1}>{bot.name}</Text>
           {lastActive ? <Text style={[s.rowTime, unread && s.rowTimeUnread]}>{shortWhen(lastActive)}</Text> : null}
         </View>
         <View style={s.rowBottom}>
-          <Text style={[s.rowPreview, unread && s.rowPreviewUnread]} numberOfLines={1}>{busy ? 'Working…' : latest.text ?? bot.role}</Text>
+          <Text style={[s.rowPreview, unread && s.rowPreviewUnread]} numberOfLines={1}>{mode ? MODE_WORD[mode] : latest.text ?? bot.role}</Text>
           {unread && <View style={s.dot} />}
         </View>
       </View>
@@ -316,7 +322,7 @@ function BotsPage({ search }: { search: () => void }) {
                     onLongPress={(e) => { haptic('hold'); heldAt(e, (at) => setHeldFeatured({ profile: b.profile, at })) }}
                     accessibilityRole="button" accessibilityLabel={b.name}>
                     <View>
-                      <Avatar bot={b} size={big} />
+                      <WorkingAvatar profile={b.profile} badgeLeft><Avatar bot={b} size={big} /></WorkingAvatar>
                       <View style={[s.star, big < 100 && s.starSmall]}><Icon name="star.fill" size={big < 100 ? 10 : 12} color="#fff" /></View>
                     </View>
                     <Text style={[s.featuredName, { maxWidth: big + 24 }]} numberOfLines={1}>{b.name}</Text>

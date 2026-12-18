@@ -1,7 +1,7 @@
 /** The rows of a chat transcript: message bubbles, step rows, meta lines, question cards, errors. */
 import { createContext, memo, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type SharedValue } from 'react-native-reanimated'
+import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Image } from 'expo-image'
@@ -18,6 +18,8 @@ import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { WatchChip } from './WatchChip'
+import { WorkIndicator } from './WorkGlyph'
+import type { WorkMode } from '@shared/lib/workMode'
 import { DocIcon } from './DocIcon'
 import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
@@ -659,52 +661,16 @@ export function ErrorLine({ text }: { text: string }) {
   )
 }
 
-/** "Thinking", "Searching the web": what the bot is doing while a turn runs, with its own steps. */
-function Dot({ phase }: { phase: SharedValue<number> }) {
-  const s = useStyles()
-  const style = useAnimatedStyle(() => ({ opacity: 0.35 + 0.65 * phase.value, transform: [{ translateY: -3 * phase.value }] }))
-  return <Animated.View style={[s.dot, style]} />
-}
-
-/** Three dots that bounce in turn, in a small bubble, while the bot is thinking. */
-export function TypingDots() {
-  const s = useStyles()
-  const a = useSharedValue(0)
-  const b = useSharedValue(0)
-  const c = useSharedValue(0)
-  useEffect(() => {
-    const beat = (v: SharedValue<number>, delay: number) => {
-      v.value = withDelay(delay, withRepeat(withSequence(
-        withTiming(1, { duration: 300, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }),
-        withTiming(0, { duration: 300 }),
-      ), -1, false, undefined, ReduceMotion.System))
-    }
-    beat(a, 0)
-    beat(b, 150)
-    beat(c, 300)
-  }, [a, b, c])
-  return (
-    <View style={s.typing} accessibilityLabel="Thinking">
-      <Dot phase={a} /><Dot phase={b} /><Dot phase={c} />
-    </View>
-  )
-}
-
-export function StatusLine({ text, todos, profile }: { text: string; todos?: { text: string; status: string }[]; profile?: string }) {
+/** "Thinking", "Browsing": what the bot is doing while a turn runs, with its own steps. */
+export function StatusLine({ text, mode = 'thinking', tint, todos, profile }: { text: string; mode?: WorkMode; tint?: string; todos?: { text: string; status: string }[]; profile?: string }) {
   const colors = useColors()
   const s = useStyles()
-  const thinking = /^thinking/i.test(text) && !todos?.length
+  // Motion says what kind of work it is, with one short word; a long wait keeps its words (KHA-120). One line:
+  // a status that wrapped changed the row's height and the list re-laid out under you (Owner, 22 Nov).
+  const note = /^(Summarizing|Waiting)/.test(text) ? text : undefined
   return (
     <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={s.status}>
-      {thinking ? <TypingDots /> : (
-        <View style={s.statusRow}>
-          <ActivityIndicator size="small" color={colors.text3} />
-          {/* One line: a status that wrapped to two or three lines as the bot moved between tools changed the
-              row's height every few seconds, and the list re-laid out under you (Owner, 22 Nov: flicker, jumps). */}
-          <Text style={[s.statusText, { flexShrink: 1 }]} numberOfLines={1}>{text}</Text>
-        </View>
-      )}
+      <WorkIndicator mode={mode} color={tint} note={note} />
       {profile ? <WatchChip profile={profile} /> : null}
       {(todos?.length ?? 0) > 2 && todos?.map((t, i) => {
         const done = /complete|done/.test(t.status)
@@ -739,11 +705,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fileText: { flexShrink: 1, gap: 1 },
   fileName: { color: colors.text, fontSize: 15, fontWeight: '500' },
   fileSub: { color: colors.text3, fontSize: 12 },
-  typing: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', height: 38, paddingHorizontal: 15, borderRadius: 19,
-    backgroundColor: colors.bubbleTop, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.bubbleBorder,
-  },
-  dot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.text2 },
   swipe: { maxWidth: '86%' },
   swipeInline: { alignSelf: 'flex-start', maxWidth: '100%' },
   swipeInlineMine: { alignSelf: 'flex-end', maxWidth: '100%' },
@@ -839,8 +800,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   error: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', paddingHorizontal: 4 },
   errorText: { color: colors.danger, fontSize: 14, flexShrink: 1 },
   status: { alignSelf: 'flex-start', gap: 6, paddingLeft: 4 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusText: { color: colors.text2, fontSize: 14 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 },
   stepMark: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.text4, alignItems: 'center', justifyContent: 'center' },
   stepDone: { backgroundColor: colors.text3, borderColor: colors.text3 },

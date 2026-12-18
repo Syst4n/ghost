@@ -10,6 +10,7 @@ import { foldRelays, isSilent } from '../lib/chat'
 import { accentVars } from './Avatar'
 import { ApprovalCard, ComputerCard, MetaLine, ToolRow } from './Cards'
 import { Bubble, groupItems, StatusLine } from './ChatView'
+import { workMode } from '../lib/workMode'
 import { QuestionsCard } from './QuestionsCard'
 import { NeedsYouCard } from './NeedsYouCard'
 import { addWords, DictateMic, useDictation } from './DictateMic'
@@ -77,7 +78,7 @@ function Transcript({ task, bot }: { task: BotTask; bot: Bot }) {
           }
           return <Fragment key={it.id}>{row}</Fragment>
         })}
-        {working && <StatusLine text={task.state === 'waiting' ? 'Waiting' : chat?.activity ?? 'Thinking'} todos={chat?.todos} profile={task.profile} botName={bot.name} />}
+        {working && <StatusLine text={task.state === 'waiting' ? 'Waiting' : chat?.activity ?? 'Thinking'} mode={task.state === 'waiting' ? 'asking' : workMode(chat) ?? 'thinking'} todos={chat?.todos} profile={task.profile} botName={bot.name} />}
       </div>
     </div>
   )
