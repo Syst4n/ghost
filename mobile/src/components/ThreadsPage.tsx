@@ -11,6 +11,7 @@ import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { homeBot } from '@shared/lib/home'
+import { plain } from '@shared/lib/chat'
 import { warmProfiles } from '@shared/lib/startup'
 import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, workingStatus, type BotTask, type TaskSection } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
@@ -31,6 +32,9 @@ import { Glass } from './Glass'
 import { Icon } from './Icon'
 import { PressScale } from './Motion'
 import { UsageMeter } from './UsageMeter'
+import { PullHint, usePullToSearch } from './PullSearch'
+import { GhostLogo } from './GhostLogo'
+import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
 import { DockBackdrop } from './TabBar'
 import { OptionalRecorder } from './Composer'
 import { size, themedStyles, useColors } from '../theme'
@@ -156,6 +160,7 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
   // A working thread says what the bot is doing now (KHA-91), else the usual status words.
   const live = !!task.live && !archived
   const status = live ? task.live! : taskStatusText(task)
+  const preview = task.answer ? plain(task.answer).replace(/\s+/g, ' ').trim().slice(0, 160) : ''
   // While it works, the corner shows its progress through its own steps and how long it has been on it
   // ("2 of 5 · 3m") instead of when it started (live task status, KHA-91 follow-up).
   const now = useSecondTick(live)
@@ -206,6 +211,8 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
           <Text style={s.rowBot} numberOfLines={1}>{bot.name}</Text>
           <Text style={[s.rowStatus, waits && s.rowWaits, task.state === 'failed' && s.rowFailed]} numberOfLines={1}>· {status}</Text>
         </View>
+        {/* The answer's first words, so a finished thread says what came of it (khalil, 18 Dec 2026). */}
+        {!live && preview ? <Text style={s.rowPreview} numberOfLines={1}>{preview}</Text> : null}
       </View>
       {skippable && !archived && (
         <Pressable onPress={() => dontAnswer(task)} hitSlop={10} style={s.skip} accessibilityRole="button" accessibilityLabel="Don't answer">
@@ -296,7 +303,30 @@ function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStar
   )
 }
 
-export function ThreadsPage({ lift, onOpen }: { lift: number; onOpen: (key: string) => void }) {
+/** Done work by day, newest first: Today, Yesterday, This week, then Earlier (folded). */
+const DAY_ORDER = ['Today', 'Yesterday', 'This week', 'Earlier'] as const
+type Day = (typeof DAY_ORDER)[number]
+function dayOf(ts: number | undefined, now = new Date()): Day {
+  if (!ts) return 'Earlier'
+  const date = new Date(ts * 1000)
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  if (date.getTime() >= start) return 'Today'
+  if (date.getTime() >= start - 86400000) return 'Yesterday'
+  if (date.getTime() >= start - 6 * 86400000) return 'This week'
+  return 'Earlier'
+}
+
+/** The line under the big title: what is going on right now, in a few words. */
+function summaryOf(groups: { section: Section; tasks: BotTask[] }[]): string {
+  const n = (section: Section) => groups.find((g) => g.section === section)?.tasks.length ?? 0
+  const parts = [n('needs') && `${n('needs')} need${n('needs') === 1 ? 's' : ''} you`, n('working') && `${n('working')} working`,
+    n('waiting') && `${n('waiting')} waiting`].filter(Boolean)
+  return parts.length ? parts.join(' · ') : 'All caught up'
+}
+
+type Block = { id: string; label: string; tasks: BotTask[]; fold: boolean; accent?: 'warn' | 'live' }
+
+export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: (key: string) => void; onSearch: () => void }) {
   const s = useStyles()
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -306,6 +336,7 @@ export function ThreadsPage({ lift, onOpen }: { lift: number; onOpen: (key: stri
   const loaded = useThreads((st) => st.loaded)
   const tasks = useThreadTasks()
   const chats = useGroove((st) => st.chats)
+  useDayTick()
   useEffect(() => {
     // A working state isn't kept: after a restart the turn is over, and the chat's own load says what it became.
     keepThreadStates(Object.fromEntries(tasks.filter((t) => t.chatKey !== t.profile && chats[t.chatKey]?.loaded && t.state !== 'working')
@@ -316,47 +347,90 @@ export function ThreadsPage({ lift, onOpen }: { lift: number; onOpen: (key: stri
   const archived = useArchived()
   const ended = useEnded()
   const groups = useMemo(() => groupWithDone(tasks, archived, ended), [tasks, archived, ended])
-  // Done and Archived start folded (a count and a chevron); a tap opens them. Kept while the app stays open.
-  const [unfolded, setUnfolded] = useState<ReadonlySet<Section>>(new Set())
-  const foldable = (section: Section) => section === 'done' || section === 'archived'
-  const toggle = (section: Section) => {
+  // khalil, 18 Dec 2026: everything sat folded under one "Done 25" row and the page looked empty. Now what is going
+  // on sits on top, finished work follows by day (open), and only Earlier and Archived fold.
+  const blocks = useMemo<Block[]>(() => {
+    const out: Block[] = []
+    for (const g of groups) {
+      if (g.section === 'done') {
+        for (const day of DAY_ORDER) {
+          const list = g.tasks.filter((t) => dayOf(t.ts) === day)
+          if (list.length) out.push({ id: `day-${day}`, label: day, tasks: list, fold: day === 'Earlier' })
+        }
+      } else {
+        out.push({ id: g.section, label: g.section === 'archived' ? 'Archived' : SECTION_LABEL[g.section as TaskSection], tasks: g.tasks,
+          fold: g.section === 'archived', accent: g.section === 'needs' ? 'warn' : g.section === 'working' ? 'live' : undefined })
+      }
+    }
+    return out
+  }, [groups])
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) => {
     haptic('selection')
-    setUnfolded((v) => { const next = new Set(v); if (next.has(section)) next.delete(section); else next.add(section); return next })
+    setUnfolded((v) => { const next = new Set(v); if (next.has(id)) next.delete(id); else next.add(id); return next })
   }
+  const { pull, scroll } = usePullToSearch(onSearch)
   const visible = useMemo(() => bots.filter((b) => !b.hidden), [bots])
   const byProfile = useMemo(() => new Map(bots.map((b) => [b.profile, b])), [bots])
-  const label = (section: Section, n: number) => `${section === 'done' ? DONE_LABEL : SECTION_LABEL[section]}${n ? ` ${n}` : ''}`
+  const waitingForList = conn === 'connecting' || (!loaded && conn === 'open')
   return (
     <View style={s.screen}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
-        keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-        {groups.map((g) => {
-          const fold = foldable(g.section)
-          const open = !fold || unfolded.has(g.section)
-          return (
-            <View key={g.section}>
-              <Pressable onPress={fold ? () => toggle(g.section) : undefined}
-                style={s.sectionHead} accessibilityRole={fold ? 'button' : 'header'}
-                accessibilityState={fold ? { expanded: open } : undefined}>
-                <Text style={s.sectionName}>{label(g.section, g.tasks.length)}</Text>
-                {fold && <Icon name={open ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />}
-              </Pressable>
-              {open && g.tasks.map((t) => {
-                const bot = byProfile.get(t.profile)
-                return bot ? <TaskRow key={t.key} task={t} bot={bot} archived={archived.has(t.key)} ended={ended.has(t.key)} onOpen={onOpen} /> : null
-              })}
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 58, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...scroll}>
+        <View style={s.hero}>
+          <Text style={s.bigTitle} accessibilityRole="header">Threads</Text>
+          {blocks.length > 0 && <Text style={s.summary}>{summaryOf(groups)}</Text>}
+        </View>
+        {/* One fade for the whole list once it is known, instead of rows arriving and moving one by one. */}
+        {blocks.length > 0 && (
+          <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
+            {blocks.map((g) => {
+              const open = !g.fold || unfolded.has(g.id)
+              return (
+                <View key={g.id} style={s.block}>
+                  <Pressable onPress={g.fold ? () => toggle(g.id) : undefined} style={s.sectionHead}
+                    accessibilityRole={g.fold ? 'button' : 'header'} accessibilityState={g.fold ? { expanded: open } : undefined}>
+                    {g.accent && <View style={[s.dot, { backgroundColor: g.accent === 'warn' ? colors.warn : colors.success }]} />}
+                    <Text style={s.sectionName}>{g.label}</Text>
+                    <Text style={s.sectionCount}>{g.tasks.length}</Text>
+                    {g.fold && <Icon name={open ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />}
+                  </Pressable>
+                  {open && (
+                    <View style={s.card}>
+                      {g.tasks.map((t, i) => {
+                        const bot = byProfile.get(t.profile)
+                        return bot ? (
+                          <View key={t.key}>
+                            {i > 0 && <View style={s.separator} />}
+                            <TaskRow task={t} bot={bot} archived={archived.has(t.key)} ended={ended.has(t.key)} onOpen={onOpen} />
+                          </View>
+                        ) : null
+                      })}
+                    </View>
+                  )}
+                </View>
+              )
+            })}
+          </Animated.View>
+        )}
+        {!blocks.length && (
+          waitingForList ? <Text style={s.empty}>Loading threads…</Text> : (
+            <View style={s.emptyBox}>
+              <GhostLogo size={56} />
+              <Text style={s.emptyTitle}>No threads yet</Text>
+              <Text style={s.emptyText}>Ask a bot something below and it shows up here, with what it is doing while it works.</Text>
             </View>
           )
-        })}
-        {!groups.length && (
-          <Text style={s.empty}>{conn === 'connecting' || (!loaded && conn === 'open') ? 'Loading threads…' : 'No threads yet. Ask a bot something below to start one.'}</Text>
         )}
       </ScrollView>
       <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
+      <PullHint pull={pull} top={insets.top + 58} />
       <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
-        <Text style={s.title} accessibilityRole="header">Threads</Text>
-        <UsageMeter />
+        <View style={s.topRight}>
+          <GlassButton icon="magnifyingglass" label="Search chats and bots" onPress={() => { haptic('selection'); onSearch() }} />
+          <UsageMeter />
+        </View>
       </View>
       <StartBox lift={lift} bots={visible} onStarted={onOpen} />
     </View>
@@ -366,11 +440,22 @@ export function ThreadsPage({ lift, onOpen }: { lift: number; onOpen: (key: stri
 const useStyles = themedStyles((colors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingBottom: 8 },
-  title: { color: colors.text, fontSize: 17, fontWeight: '600' },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  hero: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 6, gap: 2 },
+  bigTitle: { color: colors.text, fontSize: 32, fontWeight: '700', letterSpacing: 0.2 },
+  summary: { color: colors.text3, fontSize: 15 },
+  block: { marginTop: 14 },
+  card: { marginHorizontal: 14, borderRadius: 18, backgroundColor: colors.group, overflow: 'hidden' },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.groupLine, marginLeft: 66 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  sectionCount: { color: colors.text4, fontSize: 13, fontVariant: ['tabular-nums'] },
+  emptyBox: { alignItems: 'center', gap: 10, marginTop: 90, paddingHorizontal: 40 },
+  emptyTitle: { color: colors.text, fontSize: 18, fontWeight: '600', marginTop: 6 },
+  emptyText: { color: colors.text3, fontSize: 15, textAlign: 'center', lineHeight: 21 },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6 },
-  sectionName: { color: colors.text3, fontSize: 14, flex: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 9, minHeight: 62, backgroundColor: colors.bg },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 22, paddingBottom: 7 },
+  sectionName: { color: colors.text2, fontSize: 14, fontWeight: '600', flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 11, minHeight: 64 },
   rowBody: { flex: 1, gap: 3 },
   rowTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   rowTitle: { color: colors.text, fontSize: 16, fontWeight: '500', flex: 1 },
@@ -382,6 +467,7 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   rowWaits: { color: colors.warn },
   skip: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle },
   rowFailed: { color: '#f0605d' },
+  rowPreview: { color: colors.text4, fontSize: 14, lineHeight: 19 },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 80, fontSize: 15, paddingHorizontal: 32 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   startWrap: { paddingHorizontal: size.edge, paddingTop: 8, gap: 8 },
