@@ -3,7 +3,8 @@
  * the Mac (app/src/styles/work.css). Owner picked them on 18 Dec 2026: the alive bot (eyes and body move), an
  * orbiting light while it browses, a hop toward a teammate, a "?" when it asks you, an hourglass while it waits,
  * a nod with rising dots while it writes, a droop and a red "!" when it is stuck, a happy hop when it is done and
- * a wake-up hello when its chat opens. Everything follows Reduce Motion.
+ * a wake-up hello when its chat opens. The bot's own acting keeps playing with Reduce Motion on (owner's call,
+ * 18 Dec 2026: with it frozen the bots looked dead on the iPhone); fades and springs around it still follow it.
  */
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
@@ -17,6 +18,8 @@ import { hub } from '../lib/hub'
 import { useColors, themedStyles } from '../theme'
 
 const RM = ReduceMotion.System
+/** The acting loops play even with Reduce Motion on: they are small, slow moves in one small spot. */
+const ACT = ReduceMotion.Never
 const TAU = Math.PI * 2
 /** One round of each state's motion, in ms (the Mac's keyframe lengths). */
 const ROUND: Record<WorkMode, number> = { thinking: 3600, browsing: 2200, asking: 1800, question: 2400, waiting: 3000, typing: 1800, working: 3400, stuck: 3200, done: 1300, hello: 2600 }
@@ -26,7 +29,7 @@ function useClock(ms: number): SharedValue<number> {
   const t = useSharedValue(0)
   useEffect(() => {
     t.value = 0
-    if (ms) t.value = withRepeat(withTiming(1, { duration: ms, easing: Easing.linear }), -1, false, undefined, RM)
+    if (ms) t.value = withRepeat(withTiming(1, { duration: ms, easing: Easing.linear }), -1, false, undefined, ACT)
   }, [t, ms])
   return t
 }
