@@ -10,6 +10,9 @@ While someone watches, a lease file (see guard.TAKEOVER_DIR) makes the bot's own
 It is renewed while the viewer is connected, kept a few minutes after a drop (switching to an authenticator app
 on the phone closes the connection), and removed when Owner taps Done.
 
+With ?watch=1 the viewer only watches (WatchSession, KHA-114): no lease, the bot keeps going, input is ignored and
+the picture follows the page the bot is on. On a Mac the bots' Chrome runs hidden, so this is where Owner sees it.
+
 With ?mode=desktop the same viewer drives the whole Windows desktop instead (desktop.py), and every bot's
 computer tools wait while their screenshots still work, so a bot can look at what Owner did.
 
@@ -43,6 +46,7 @@ from .config import profile_home
 RENEW = 300  # seconds the lease lasts from the viewer's last sign of life
 GRACE = 180  # how long a dropped viewer keeps the browser (switching apps on the phone drops it)
 IDLE = 150  # no tap, key or scroll for this long: the stream stops
+WATCH_IDLE = 600  # a watch-only view stops after this long, so a forgotten window doesn't stream all day
 # What "Copy to Phone" takes: the selected text, or in a text field its selection (or all of it).
 COPY_JS = """(() => { const s = String(window.getSelection() || ''); if (s) return s;
   const el = document.activeElement; if (!el || typeof el.value !== 'string') return '';
@@ -234,6 +238,8 @@ class Session:
     mode = "browser"
     active_leases: set[str] = set()
     IN_FLIGHT = 2
+    front = True  # bring the page to the front when it opens (a watcher leaves the bot's tabs alone)
+    idle_after = IDLE
 
     def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False):
         self.viewer, self.profile, self.port = viewer, profile, port
@@ -282,8 +288,9 @@ class Session:
             self.browser = await asyncio.to_thread(browser_name, self.port)
         self.cdp = await _connect(page["ws"])
         self.tasks.append(asyncio.create_task(self._read_cdp(self.cdp)))
-        with contextlib.suppress(Exception):
-            await self.call("Page.bringToFront")
+        if self.front:
+            with contextlib.suppress(Exception):
+                await self.call("Page.bringToFront")
         metrics = await self.call("Page.getLayoutMetrics")
         view = metrics.get("cssLayoutViewport") or metrics.get("layoutViewport") or {}
         self.size = (int(view.get("clientWidth") or 1280), int(view.get("clientHeight") or 800))
@@ -377,7 +384,7 @@ class Session:
         """Stop streaming to a viewer nobody is using (a phone left on the take-over screen)."""
         while True:
             await asyncio.sleep(5)
-            if time.time() - self.last_input > IDLE:
+            if time.time() - self.last_input > self.idle_after:
                 self.idled = True
                 with contextlib.suppress(Exception):
                     await self.tell({"type": "idle", "text": "Paused because nothing was tapped for a while."})
@@ -503,6 +510,73 @@ class Session:
                 release(self.lease)
             else:
                 hold(self.lease, GRACE, owner=self.profile)  # a dropped or idle phone comes back within a few minutes, or the lease ends
+
+
+class WatchSession(Session):
+    """Owner only watches the bot's browser (KHA-114): the bot's Chrome runs hidden, so this is where he sees it.
+    No lease, so the bot keeps working; taps and keys are ignored (Take over in the app opens a normal Session);
+    the view follows the page the bot is on, a new tab included. Any number of viewers can watch at once."""
+
+    front = False
+    idle_after = WATCH_IDLE
+    FOLLOW = 1.5  # seconds between looks at which tabs the bot has open
+
+    async def _follow(self) -> None:
+        seen = {p["id"] for p in await asyncio.to_thread(pages, self.port)}
+        while True:
+            await asyncio.sleep(self.FOLLOW)
+            try:
+                tabs = [p for p in await asyncio.to_thread(pages, self.port) if p["ws"]]
+            except OSError:
+                continue
+            new = [p for p in tabs if p["id"] not in seen]
+            seen |= {p["id"] for p in tabs}
+            if new:
+                await self.open_page(new[-1]["id"])
+            elif tabs and not any(p["id"] == self.page.get("id") for p in tabs):
+                await self.open_page(tabs[0]["id"])
+
+    async def _recover_page(self, cdp) -> None:
+        await asyncio.sleep(0.35)
+        async with self.page_lock:
+            if cdp is not self.cdp:
+                return
+            try:
+                await self._open_page(self.page.get("id"))
+            except Exception:  # noqa: BLE001 - the browser closed at the end of the bot's turn
+                with contextlib.suppress(Exception):
+                    await self.tell({"type": "info", "text": "The bot closed its browser."})
+                with contextlib.suppress(Exception):
+                    await self.viewer.close(code=4000)
+
+    async def run(self) -> None:
+        self.last_input = time.time()
+        self.tasks += [asyncio.create_task(self._send_frames()), asyncio.create_task(self._follow()),
+                       asyncio.create_task(self._idle())]
+        try:
+            await self.start()
+            while True:
+                try:
+                    msg = json.loads(await self.viewer.receive_text())
+                except ValueError:
+                    continue
+                except Exception:
+                    break
+                if not isinstance(msg, dict):
+                    continue
+                t = msg.get("t")
+                if t == "ack":
+                    self.unacked = 0
+                    self.viewer_ready.set()
+                elif t == "done":
+                    break
+                elif t == "tab":
+                    with contextlib.suppress(RuntimeError, asyncio.TimeoutError, OSError):
+                        await self.open_page(str(msg.get("id") or ""))
+        finally:
+            for task in self.tasks:
+                task.cancel()
+            await self.close_cdp()
 
 
 # --------------------------------------------------------------------------- the whole PC

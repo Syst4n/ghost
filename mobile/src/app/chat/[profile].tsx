@@ -439,7 +439,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       case 'error':
         return <ErrorLine text={item.text} />
       case 'status':
-        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} todos={chatRef.current?.todos} />
+        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} todos={chatRef.current?.todos} profile={profile} />
       case 'computer':
         return <MetaLine item={{ id: item.id, kind: 'meta', variant: 'notice', text: item.description }} />
       default:

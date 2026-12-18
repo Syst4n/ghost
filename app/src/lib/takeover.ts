@@ -38,9 +38,9 @@ export const TAKEOVER_SKIP = "I'll skip that for now. Carry on without it, or te
 
 /** The WebSocket address for one bot's browser, or for the whole PC. The card's site goes along so a card opened
  *  after a hub restart still opens the page it was for. */
-export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string) =>
+export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string, watch = false) =>
   `/api/takeover?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}${card ? '&card=' + encodeURIComponent(card) : ''}` +
-  (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '')
+  (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '') + (watch && mode === 'browser' ? '&watch=1' : '')
 
 /** What Owner typed in the viewer's address bar, as an address the hub will open (https:// added), or '' if unusable. */
 export function typedAddress(text: string): string {
@@ -60,7 +60,8 @@ export const takeoverPreviewPath = (profile: string, mode: TakeoverMode = 'brows
   `/api/takeover/preview?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}`
 
 /** desktopWhy: why the whole computer can't be shown (a permission it still needs), or empty. */
-export interface TakeoverStatus { open: boolean; held: boolean; browser?: string; desktop?: boolean; desktopWhy?: string; desktopHeld?: boolean }
+/** watch: the bot's browser (or the shared one it works in) is open, so Watch can show it (KHA-114). */
+export interface TakeoverStatus { open: boolean; watch?: boolean; held: boolean; browser?: string; desktop?: boolean; desktopWhy?: string; desktopHeld?: boolean }
 
 /** "Chrome · github.com" for the viewer's header. */
 export function takeoverWhere(browser: string | undefined, url: string | undefined, mode: TakeoverMode): string {

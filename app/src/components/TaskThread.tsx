@@ -77,7 +77,7 @@ function Transcript({ task, bot }: { task: BotTask; bot: Bot }) {
           }
           return <Fragment key={it.id}>{row}</Fragment>
         })}
-        {working && <StatusLine text={task.state === 'waiting' ? 'Waiting' : chat?.activity ?? 'Thinking'} todos={chat?.todos} />}
+        {working && <StatusLine text={task.state === 'waiting' ? 'Waiting' : chat?.activity ?? 'Thinking'} todos={chat?.todos} profile={task.profile} botName={bot.name} />}
       </div>
     </div>
   )
