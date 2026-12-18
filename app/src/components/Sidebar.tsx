@@ -8,6 +8,8 @@ import { UsageMeter } from './UsageMeter'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { rowPreview } from '../lib/chat'
 import { Avatar, lookAt, lookAway } from './Avatar'
+import { WorkGlyph } from './WorkGlyph'
+import { MODE_WORD, workMode } from '../lib/workMode'
 import { openHomeSearch } from './SearchPalette'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { SwipeRow } from './SwipeRow'
@@ -37,7 +39,8 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
   const unread = useGroove((s) => s.unread[bot.profile])
   const routines = useGroove((s) => s.routines[bot.profile])
   const scheduled = routines?.filter((routine) => routine.enabled).length ?? 0
-  const busy = chat && (chat.status === 'thinking' || chat.status === 'streaming' || chat.status === 'sending')
+  // What the bot is doing shows as motion on its avatar, with one soft word under its name (KHA-120).
+  const mode = workMode(chat)
   const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
   const preview = latest.text ?? bot.role
   const lastActive = latest.ts ?? bot.lastActive
@@ -45,15 +48,16 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
     <button className={`row look${active ? ' active' : ''}`} onClick={() => void open(bot.profile)} aria-current={active}
       onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 120)}
       onPointerLeave={(e) => lookAway(e.currentTarget)}>
-      <span className="row-avatar">
-        <Avatar bot={bot} size={36} />
+      <span className={`row-avatar${mode ? ' is-working' : ''}`}>
+        <span className="work-breath"><Avatar bot={bot} size={36} /></span>
+        {mode === 'typing' && <span className="work-badge"><WorkGlyph mode="typing" /></span>}
       </span>
       <span className="row-text">
         <span className="row-heading">
           <span className="row-name">{bot.name}</span>
           {lastActive ? <span className="row-time">{lastActiveLabel(lastActive)}</span> : null}
         </span>
-        <span className="row-preview">{busy && chat?.status !== 'streaming' ? <span className="shimmer">{chat?.activity ?? 'Thinking'}</span> : busy ? 'Typing…' : preview}</span>
+        <span className="row-preview">{mode ? <span className="work-word-soft">{MODE_WORD[mode]}</span> : preview}</span>
       </span>
       {scheduled > 0 && <span className="row-routines" aria-label={`${scheduled} scheduled ${scheduled === 1 ? 'routine' : 'routines'}`}><Clock size={12} /> {scheduled}</span>}
       {unread && !active && <span className="row-unread" />}
@@ -78,13 +82,15 @@ function Featured({ bot, active }: { bot: Bot; active: boolean }) {
   const [hover, setHover] = useState(false)
   const hold = useBotHoldMenu(bot)
   const preview = rowPreview(chat, bot).text
+  const mode = workMode(chat)
   return (
     <div className="featured-wrap" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}
         onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 140)}
         onPointerLeave={(e) => lookAway(e.currentTarget)}>
-        <span className="featured-avatar">
-          <Avatar bot={bot} size={60} />
+        <span className={`featured-avatar${mode ? ' is-working' : ''}`}>
+          <span className="work-breath"><Avatar bot={bot} size={60} /></span>
+          {mode === 'typing' && <span className="work-badge"><WorkGlyph mode="typing" /></span>}
           <span className="featured-star">
             <Star size={9} fill="currentColor" strokeWidth={0} />
           </span>

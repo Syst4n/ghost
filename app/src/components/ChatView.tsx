@@ -9,6 +9,8 @@ import { profileOf, threadKey, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
 import { newThreadWith, ThreadBar, ThreadCard } from './ThreadParts'
 import { WatchButton } from './Takeover'
+import { WorkIndicator } from './WorkGlyph'
+import { isWorking, workMode, type WorkMode } from '../lib/workMode'
 import { BrowserCard } from './BrowserPanel'
 import { foldHandOffs } from '../lib/handOffs'
 import { openContextMenu, wantsSystemMenu } from '../lib/contextMenu'
@@ -514,12 +516,12 @@ export const Bubble = memo(function Bubble({ item, bot, animate, chatKey }: {
 })
 
 /** Live activity derived from gateway events, with the bot's own step list when it keeps one. */
-export function StatusLine({ text, todos, profile, botName }: { text: string; todos?: { text: string; status: string }[]; profile?: string; botName?: string }) {
+export function StatusLine({ text, mode = 'thinking', todos, profile, botName }: { text: string; mode?: WorkMode; todos?: { text: string; status: string }[]; profile?: string; botName?: string }) {
   return (
-    <div className="status-block" role="status" aria-live="polite">
+    <div className="status-block" aria-live="polite">
       <div className="status-line">
-        <span className="status-dots" aria-hidden="true"><i /><i /><i /></span>
-        <span className="shimmer">{text}</span>
+        {/* Motion says what kind of work it is; words only for a rare long wait (KHA-120). */}
+        <WorkIndicator mode={mode} note={statusNote(text)} />
         {profile && <WatchButton profile={profile} botName={botName ?? 'The bot'} />}
       </div>
       {/* A plan shows only for a real multi-part job, not a one- or two-step task. */}
@@ -535,6 +537,21 @@ export function StatusLine({ text, todos, profile, botName }: { text: string; to
       )}
     </div>
   )
+}
+
+/** The bot's avatar in the chat's title: grows a little when Owner sends and breathes while the bot works (KHA-120). */
+function HeadAvatar({ bot, chatKey }: { bot: Bot; chatKey: string }) {
+  const working = useGroove((s) => isWorking(s.chats[chatKey]))
+  return (
+    <span className={`head-avatar${working ? ' is-working' : ''}`}>
+      <span className="work-breath"><Avatar bot={bot} size={22} rest /></span>
+    </span>
+  )
+}
+
+/** A status worth words: a long chat being summarized, or a wait on another bot's GPU. The usual states show as motion. */
+function statusNote(text: string): string | undefined {
+  return /^(Summarizing|Waiting)/.test(text) ? text : undefined
 }
 
 /** Consecutive tool calls collapse into a steps row (lib/chat groupSteps). */
@@ -950,7 +967,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
             </Fragment>
           ))}
           </LatestPages.Provider>
-          {showThinking && <StatusLine text={chat?.activity ?? 'Thinking'} todos={chat?.todos} profile={bot.profile} botName={bot.name} />}
+          {showThinking && <StatusLine text={chat?.activity ?? 'Thinking'} mode={workMode(chat) ?? 'thinking'} todos={chat?.todos} profile={bot.profile} botName={bot.name} />}
           <SecureAsks profile={bot.profile} />
           <ChatApprovals profile={bot.profile} />
         </div>
@@ -1109,7 +1126,7 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
             <RelayPill pair={relayOpen} onClose={() => set({ relay: undefined })} />
           ) : (
             <button className="head-pill bot-title glass" onClick={() => set({ panelOpen: !panelOpen, phoneDetail: 'home' })} aria-expanded={panelOpen} aria-label={panelOpen ? 'Hide details' : 'Show details'}>
-              <Avatar bot={bot} size={22} rest />
+              <HeadAvatar bot={bot} chatKey={chatKey} />
               <span className="bot-title-name">{bot.name}</span>
               {!phone && <ChevronRight className="bot-title-chevron" size={15} aria-hidden />}
             </button>

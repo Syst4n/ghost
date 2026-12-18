@@ -1,0 +1,177 @@
+/* Animated working states (KHA-120). Motion first, words kept to one. Subtle: small sizes, soft easing, the bot's
+   own color at low strength. */
+
+:root {
+  --work-ease: cubic-bezier(0.45, 0, 0.55, 1);
+  --work-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+/* ---- the indicator row in the chat ---- */
+.work-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 28px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--bubble-border);
+  color: var(--accent, var(--text-2));
+  animation: work-in 260ms var(--work-spring) both;
+}
+.work-word {
+  font-size: var(--fs-sm, 12.5px);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--text-3);
+  animation: work-word-in 220ms ease-out both;
+}
+@keyframes work-in { from { opacity: 0; transform: scale(0.9); } }
+@keyframes work-word-in { from { opacity: 0; transform: translateY(2px); } }
+
+/* ---- the glyph box ---- */
+.work-glyph {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 14px;
+  color: var(--accent, var(--text-2));
+  animation: work-glyph-in 240ms ease-out both;
+}
+.work-glyph i { position: absolute; display: block; }
+@keyframes work-glyph-in { from { opacity: 0; transform: scale(0.7); } }
+
+/* thinking: orb + halo */
+.wg-thinking .wg-orb,
+.wg-thinking .wg-halo {
+  left: 50%; top: 50%;
+  width: 8px; height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.wg-thinking .wg-orb { animation: wg-breathe 1.8s var(--work-ease) infinite; }
+.wg-thinking .wg-halo { opacity: 0; animation: wg-halo 1.8s ease-out infinite; }
+@keyframes wg-breathe { 0%, 100% { transform: scale(0.78); opacity: 0.75; } 50% { transform: scale(1.05); opacity: 1; } }
+@keyframes wg-halo { 0% { transform: scale(0.9); opacity: 0.35; } 100% { transform: scale(2.3); opacity: 0; } }
+
+/* browsing: a turning globe */
+.wg-browsing .wg-ring,
+.wg-browsing .wg-meridian {
+  left: 50%; top: 50%;
+  width: 13px; height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  box-sizing: border-box;
+}
+.wg-browsing .wg-ring { opacity: 0.9; }
+.wg-browsing .wg-meridian { opacity: 0.65; animation: wg-turn 1.6s linear infinite; }
+.wg-browsing .wg-equator {
+  left: 50%; top: 50%;
+  width: 13px; height: 1.5px;
+  margin: -0.75px 0 0 -6.5px;
+  background: currentColor;
+  opacity: 0.45;
+}
+@keyframes wg-turn {
+  0% { transform: scaleX(1); }
+  50% { transform: scaleX(0.08); }
+  100% { transform: scaleX(1); }
+}
+
+/* asking: two nodes and a spark between them */
+.wg-asking .wg-node {
+  top: 50%;
+  width: 5px; height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+.wg-asking .wg-node.a { left: 0; animation: wg-node 1.6s var(--work-ease) infinite; }
+.wg-asking .wg-node.b { right: 0; animation: wg-node 1.6s var(--work-ease) infinite 0.8s; }
+.wg-asking .wg-spark {
+  top: 50%; left: 0;
+  width: 4px; height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+  animation: wg-spark 1.6s var(--work-ease) infinite;
+}
+@keyframes wg-spark {
+  0% { transform: translateX(0.5px); opacity: 0; }
+  12% { opacity: 1; }
+  45% { transform: translateX(15.5px); opacity: 1; }
+  50% { transform: translateX(15.5px); opacity: 0; }
+  62% { opacity: 1; }
+  95% { transform: translateX(0.5px); opacity: 1; }
+  100% { transform: translateX(0.5px); opacity: 0; }
+}
+@keyframes wg-node { 0%, 100% { opacity: 0.45; transform: scale(1); } 45% { opacity: 1; transform: scale(1.25); } }
+
+/* typing: three rising dots */
+.wg-typing { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.wg-typing .wg-dot {
+  position: static;
+  width: 4px; height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+  animation: wg-rise 1.2s var(--work-ease) infinite;
+}
+.wg-typing .wg-dot:nth-child(2) { animation-delay: 0.15s; }
+.wg-typing .wg-dot:nth-child(3) { animation-delay: 0.3s; }
+@keyframes wg-rise { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-3px); opacity: 1; } }
+
+/* working: an arc going round */
+.wg-working .wg-arc {
+  left: 50%; top: 50%;
+  width: 12px; height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  animation: wg-spin 0.9s linear infinite;
+}
+@keyframes wg-spin { to { transform: rotate(360deg); } }
+
+/* ---- bot list: the avatar breathes while the bot works; dots on it while it writes ---- */
+.work-breath { display: block; width: 100%; height: 100%; transform-origin: 50% 60%; }
+.work-breath > :is(.avatar, .avatar-img) { display: block; }
+.is-working .work-breath { animation: work-breathe 2.6s var(--work-ease) infinite; }
+@keyframes work-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+.row-avatar .work-badge,
+.featured-avatar .work-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: var(--r-full);
+  background: var(--surface, #222);
+  box-shadow: 0 0 0 1.5px var(--sidebar-bg, var(--bg));
+  color: var(--text-2);
+  animation: work-in 240ms var(--work-spring) both;
+}
+.work-badge .work-glyph { width: 16px; height: 8px; }
+.work-badge .wg-typing { gap: 2px; }
+.work-badge .wg-typing .wg-dot { width: 3px; height: 3px; }
+.featured-avatar .work-badge { left: -2px; right: auto; bottom: -1px; height: 16px; padding: 0 4px; }
+.row-preview .work-word-soft { color: var(--text-3); }
+
+/* ---- chat header: the avatar grows a little when Owner sends, and stays up while the bot works ---- */
+.head-avatar { display: inline-flex; transition: transform 420ms var(--work-spring); transform-origin: 50% 50%; }
+.head-avatar.is-working { transform: scale(1.2); }
+.head-avatar.is-working .work-breath { animation-duration: 2.2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .work-indicator, .work-word, .work-glyph, .work-glyph i, .work-badge, .is-working .work-breath { animation: none !important; }
+  .head-avatar { transition: none; }
+  .wg-thinking .wg-halo { display: none; }
+  .wg-asking .wg-spark { left: 50%; margin-left: -2px; opacity: 1; }
+}

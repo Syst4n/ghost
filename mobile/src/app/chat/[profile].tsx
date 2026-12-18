@@ -24,6 +24,8 @@ import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
 import type { Item, ToolItem } from '@shared/types'
 import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
+import { BreathingAvatar } from '../../components/WorkGlyph'
+import { isWorking, workMode } from '@shared/lib/workMode'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
 import { ThreadCard } from '../../components/ThreadCard'
@@ -35,7 +37,7 @@ import { GlassMenu } from '../../components/GlassMenu'
 import { DockBackdrop } from '../../components/TabBar'
 import { haptic } from '../../lib/haptics'
 import { useHubDown } from '../../lib/hubDown'
-import { size, useColors, themedStyles } from '../../theme'
+import { accentFor, size, useColors, themedStyles } from '../../theme'
 import { confirmDeleteThread, endThread, isThreadKey, profileOf, reopenThread, threadIdOf, useThreads } from '../../lib/threads'
 
 type Row = Item | SignInRow | ThreadRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
@@ -111,6 +113,8 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const thread = useThreads((st) => (isThreadKey(chatKey) ? st.byProfile[profile]?.find((t) => t.id === threadIdOf(chatKey)) : undefined))
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const chat = useGroove((s) => s.chats[chatKey])
+  // The working states take the bot's own color, lifted to read on the dark bubble (KHA-120).
+  const tint = accentFor(colors, bot).link
   const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
   const header = insets.top + 6 + size.button + 12
@@ -439,13 +443,13 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       case 'error':
         return <ErrorLine text={item.text} />
       case 'status':
-        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} todos={chatRef.current?.todos} profile={profile} />
+        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} mode={workMode(chatRef.current) ?? 'thinking'} tint={tint} todos={chatRef.current?.todos} profile={profile} />
       case 'computer':
         return <MetaLine item={{ id: item.id, kind: 'meta', variant: 'notice', text: item.description }} />
       default:
         return null
     }
-  }, [bot, s, chatKey, profile])
+  }, [bot, s, chatKey, profile, tint])
 
   if (!bot) return <View style={s.screen} />
 
@@ -518,7 +522,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           ListHeaderComponent={olderHeader}
           alwaysBounceVertical
           ListFooterComponent={<><SecureAsks profile={profile} /><ChatApprovals profile={profile} /></>}
-          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}|${approvalsHere}`}
+          extraData={`${chat?.activity ?? ''}|${workMode(chat) ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}|${approvalsHere}`}
         />
         </Animated.View>
         </ClampAnchor.Provider>
@@ -597,7 +601,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         <View style={s.headCenter} pointerEvents="box-none">
           <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
             <Glass interactive style={s.pill}>
-              <Avatar bot={bot} size={30} />
+              <BreathingAvatar working={isWorking(chat)} grow={1.14}><Avatar bot={bot} size={30} /></BreathingAvatar>
               {thread ? (
                 <View style={s.pillText}>
                   <Text style={s.pillThread} numberOfLines={1}>{thread.title}</Text>
