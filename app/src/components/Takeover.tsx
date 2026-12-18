@@ -1,11 +1,11 @@
 import { copyText } from '../lib/nativeActions'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ClipboardCopy, ClipboardPaste, Globe, HelpCircle, Monitor, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeft, ClipboardCopy, ClipboardPaste, Eye, Globe, HelpCircle, Monitor, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
 import { hub, computerWord, pasteKeys, isMacDesktop } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import {
   isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
-  type TakeoverIn, type TakeoverMode, type TakeoverTab,
+  type TakeoverIn, type TakeoverMode, type TakeoverStatus, type TakeoverTab,
 } from '../lib/takeover'
 import { Dialog } from './NewBotDialog'
 
@@ -15,11 +15,14 @@ import { Dialog } from './NewBotDialog'
  * tools, for the whole PC) wait while this is open. After 2.5 minutes without input the stream pauses; Continue
  * picks it up. I'm done gives it back. Same features as the iPhone viewer.
  */
-export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initialMode = 'browser', onClose, onDone }: {
-  profile: string; botName: string; fromCard: boolean; cardId?: string; site?: string; initialMode?: TakeoverMode; onClose: () => void; onDone?: () => void
+export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initialMode = 'browser', watchOnly = false, onClose, onDone }: {
+  profile: string; botName: string; fromCard: boolean; cardId?: string; site?: string; initialMode?: TakeoverMode
+  /** Watch (KHA-114): only look, the bot keeps working; Take over switches to a normal take-over. */
+  watchOnly?: boolean; onClose: () => void; onDone?: () => void
 }) {
   const say = useGroove((s) => s.say)
   const [mode, setMode] = useState<TakeoverMode>(initialMode)
+  const [watching, setWatching] = useState(watchOnly)
   const [frame, setFrame] = useState<{ src: string; w: number; h: number } | null>(null)
   const [tabs, setTabs] = useState<{ list: TakeoverTab[]; current: string; browser: string }>({ list: [], current: '', browser: '' })
   const [state, setState] = useState<'connecting' | 'open' | 'closed'>('connecting')
@@ -40,7 +43,7 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
     setFrame(null)
     setPaused('')
     setError('')
-    const l = new TakeoverLink(hub.socket(takeoverPath(profile, mode, cardId, site)), {
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, mode, cardId, site, watching)), {
       message: (m: TakeoverIn) => {
         if (m.type === 'frame') setFrame({ src: `data:image/jpeg;base64,${m.data}`, w: m.w, h: m.h })
         else if (m.type === 'tabs') setTabs({ list: m.tabs, current: m.current, browser: m.browser ?? '' })
@@ -48,14 +51,14 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
           if (m.text) void copyText(m.text).then(() => say('Copied.'), () => say('Could not copy.'))
           else say('Nothing is selected on the page.')
         } else if (m.type === 'idle') setPaused(m.text)
-        else if (m.type === 'error') setError(m.text)
+        else if (m.type === 'error' || (m.type === 'info' && watching)) setError(m.text)
       },
       state: setState,
     })
     link.current = l
     l.open()
     return () => l.finish()
-  }, [profile, mode, cardId, site, tick, say])
+  }, [profile, mode, cardId, site, tick, say, watching])
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = img.current?.getBoundingClientRect()
@@ -93,6 +96,39 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
     setEditing(false)
     screen.current?.focus()
   }
+
+  if (watching) return (
+    <Dialog title={`${botName}'s browser`} onClose={onClose} wide>
+      <div className="takeover watching">
+        <div className="takeover-bar">
+          {tabs.list.length > 1 ? (
+            <select className="field takeover-tabs" value={tabs.current} aria-label="Page"
+              onChange={(e) => link.current?.send({ t: 'tab', id: e.target.value })}>
+              {tabs.list.map((t) => <option key={t.id} value={t.id}>{t.title || pageHost(t.url)}</option>)}
+            </select>
+          ) : (
+            <span className="takeover-host"><Globe size={13} /> {where}</span>
+          )}
+        </div>
+        <div className="takeover-screen" aria-label={`${botName}'s browser, live`}>
+          {frame ? <img src={frame.src} alt="" draggable={false} onLoad={() => link.current?.send({ t: 'ack' })} />
+            : <div className="takeover-wait">{error || (state === 'closed' ? 'The connection closed.' : 'Opening the bot\'s browser…')}</div>}
+          {paused && (
+            <div className="takeover-paused">
+              <strong>Paused</strong>
+              <span>{paused}</span>
+              <button className="pill-btn sm primary" onClick={() => setTick((t) => t + 1)}>Continue</button>
+            </div>
+          )}
+        </div>
+        {frame && error && <div className="takeover-note">{error}</div>}
+        <div className="takeover-foot">
+          <small>Watching. {botName} keeps working.</small>
+          <button className="pill-btn sm primary" onClick={() => { link.current?.finish(); setFrame(null); setWatching(false) }}>Take over</button>
+        </div>
+      </div>
+    </Dialog>
+  )
 
   return (
     <Dialog title={`${botName}'s ${mode === 'desktop' ? computerWord() : 'browser'}`} onClose={onClose} wide>
@@ -185,5 +221,32 @@ export function TakeoverDialog({ profile, botName, fromCard, cardId, site, initi
         </div>
       </div>
     </Dialog>
+  )
+}
+
+const WATCH_POLL_MS = 3000
+
+/** "Watch" on a working bot's status line (KHA-114): shows up while its browser is open, and opens a live,
+ *  look-only view of it in the app. The bots' Chrome runs without a window, so this is where it shows. */
+export function WatchButton({ profile, botName }: { profile: string; botName: string }) {
+  const [open, setOpen] = useState(false)
+  const [viewing, setViewing] = useState(false)
+  useEffect(() => {
+    let alive = true
+    const look = () => hub.rest<TakeoverStatus>(`/api/takeover/status?profile=${encodeURIComponent(profile)}`)
+      .then((st) => { if (alive) setOpen(!!(st.watch ?? st.open)) }, () => { if (alive) setOpen(false) })
+    void look()
+    const timer = window.setInterval(() => void look(), WATCH_POLL_MS)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [profile])
+  return (
+    <>
+      {open && (
+        <button className="pill-btn sm ghost watch-btn" onClick={() => setViewing(true)} aria-label={`Watch ${botName}'s browser`}>
+          <Eye size={13} /> Watch
+        </button>
+      )}
+      {viewing && <TakeoverDialog profile={profile} botName={botName} fromCard={false} watchOnly onClose={() => setViewing(false)} />}
+    </>
   )
 }

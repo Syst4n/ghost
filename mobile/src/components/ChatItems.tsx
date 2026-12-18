@@ -17,6 +17,7 @@ import { haptic } from '../lib/haptics'
 import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
+import { WatchChip } from './WatchChip'
 import { DocIcon } from './DocIcon'
 import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
@@ -690,7 +691,7 @@ export function TypingDots() {
   )
 }
 
-export function StatusLine({ text, todos }: { text: string; todos?: { text: string; status: string }[] }) {
+export function StatusLine({ text, todos, profile }: { text: string; todos?: { text: string; status: string }[]; profile?: string }) {
   const colors = useColors()
   const s = useStyles()
   const thinking = /^thinking/i.test(text) && !todos?.length
@@ -704,6 +705,7 @@ export function StatusLine({ text, todos }: { text: string; todos?: { text: stri
           <Text style={[s.statusText, { flexShrink: 1 }]} numberOfLines={1}>{text}</Text>
         </View>
       )}
+      {profile ? <WatchChip profile={profile} /> : null}
       {(todos?.length ?? 0) > 2 && todos?.map((t, i) => {
         const done = /complete|done/.test(t.status)
         const active = /progress|active/.test(t.status)

@@ -8,6 +8,7 @@ import { HOME_SINCE, loadChat, loadOlderHistory, useGroove, type LiveWorkflowRun
 import { profileOf, threadKey, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
 import { newThreadWith, ThreadBar, ThreadCard } from './ThreadParts'
+import { WatchButton } from './Takeover'
 import { foldHandOffs } from '../lib/handOffs'
 import { openContextMenu, wantsSystemMenu } from '../lib/contextMenu'
 import { homeBot, homeGreeting, visitRows } from '../lib/home'
@@ -512,12 +513,13 @@ export const Bubble = memo(function Bubble({ item, bot, animate, chatKey }: {
 })
 
 /** Live activity derived from gateway events, with the bot's own step list when it keeps one. */
-export function StatusLine({ text, todos }: { text: string; todos?: { text: string; status: string }[] }) {
+export function StatusLine({ text, todos, profile, botName }: { text: string; todos?: { text: string; status: string }[]; profile?: string; botName?: string }) {
   return (
     <div className="status-block" role="status" aria-live="polite">
       <div className="status-line">
         <span className="status-dots" aria-hidden="true"><i /><i /><i /></span>
         <span className="shimmer">{text}</span>
+        {profile && <WatchButton profile={profile} botName={botName ?? 'The bot'} />}
       </div>
       {/* A plan shows only for a real multi-part job, not a one- or two-step task. */}
       {todos && todos.length > 2 && (
@@ -938,7 +940,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
             </Fragment>
           ))}
           </LatestPages.Provider>
-          {showThinking && <StatusLine text={chat?.activity ?? 'Thinking'} todos={chat?.todos} />}
+          {showThinking && <StatusLine text={chat?.activity ?? 'Thinking'} todos={chat?.todos} profile={bot.profile} botName={bot.name} />}
           <SecureAsks profile={bot.profile} />
           <ChatApprovals profile={bot.profile} />
         </div>

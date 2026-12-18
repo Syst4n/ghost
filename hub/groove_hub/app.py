@@ -4998,7 +4998,9 @@ async def takeover_status(request: Request) -> Response:
         return JSONResponse({"error": "Unknown bot."}, status_code=400)
     port = await asyncio.to_thread(takeover.browser_port, profile)
     browser = await asyncio.to_thread(takeover.browser_name, port) if port else ""
-    return JSONResponse({"open": bool(port), "held": takeover.held(profile), "browser": browser,
+    # Watch (KHA-114) also shows the shared Ghost Bot browser while this bot works in it.
+    watch = bool(port) or bool(await asyncio.to_thread(takeover.shared_browser_port, profile))
+    return JSONResponse({"open": bool(port), "watch": watch, "held": takeover.held(profile), "browser": browser,
                          "desktop": not (why := await asyncio.to_thread(desktop.problem)), "desktopWhy": why,
                          "desktopHeld": takeover.held(action_guard.DESKTOP_LEASE)})
 
@@ -5047,6 +5049,17 @@ async def takeover_ws(ws: WebSocket) -> None:
         if ws.query_params.get("mode") == "desktop":
             action_guard.audit(profile, "takeover", "started", "Owner took over the whole PC")
             await takeover.DesktopSession(ws, profile).run()
+            return
+        if ws.query_params.get("watch") == "1":
+            port = await asyncio.to_thread(takeover.browser_port, profile) or \
+                await asyncio.to_thread(takeover.shared_browser_port, profile)
+            if not port:
+                await ws.send_text(json.dumps({"type": "info", "text": "The bot's browser isn't open right now."}))
+                return
+            page_id = None
+            with contextlib.suppress(Exception):
+                page_id = await asyncio.to_thread(takeover.pick_page, port, last_page(profile))
+            await takeover.WatchSession(ws, profile, port, page_id).run()
             return
         card_id = ws.query_params.get("card") or ""
         card = next((c for c in SIGNINS if c["id"] == card_id and c["profile"] == profile
