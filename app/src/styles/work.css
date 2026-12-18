@@ -141,8 +141,12 @@
   .bot-hero .bot-title-name {
     position: relative;
     overflow: hidden;
-    padding: 5px 14px;
-    border-radius: 999px;
+    z-index: 0;
+    min-width: 128px;
+    margin-top: -21px;
+    padding: 20px 18px 7px;
+    border-radius: 18px;
+    text-align: center;
     font-size: 13px; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em;
     color: var(--text);
     background:
@@ -155,6 +159,8 @@
     text-shadow: 0 0.5px 1px rgb(255 255 255 / 0.25);
   }
   .bot-hero .bot-title-chevron { display: none; }
+  /* the bot sits over the pill's top edge, lifted by a soft shadow (KHA-121) */
+  .bot-hero .head-avatar { position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.45)); }
   .app main.chat .transcript-inner { padding-top: 130px; }
   .app main.chat:has(.thread-bar) .transcript-inner { padding-top: 164px; }
   .app main.chat .thread-bar { top: 112px; }
