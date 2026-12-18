@@ -1,6 +1,7 @@
 /**
  * groovebot://island-demo?style=a|b&state=working|approval|question|done|end: shows a sample Live Activity, so the
- * island's looks can be compared without a bot running (KHA-103). Changes nothing else.
+ * island's looks can be compared without a bot running (KHA-103). Changes nothing else. The approval sample has
+ * Approve / Deny buttons for a made-up ask, so pressing one only says it couldn't be answered.
  */
 import { useEffect } from 'react'
 import { View } from 'react-native'
@@ -25,6 +26,7 @@ export default function IslandDemo() {
       state: kind as LiveState, profile: bot?.profile ?? 'demo', name: bot?.name ?? 'Dana White', color: bot?.color ?? '#905AFB',
       line: LINES[kind] ?? LINES.working, since: Date.now(), more: 1, chat: bot?.profile ?? 'demo',
       done: kind === 'done' ? 4 : 2, total: 4, style: style === 'b' ? 'b' : 'a',
+      ...(kind === 'approval' ? { ask: 'demo', allow: 'Send it', deny: "Don't send" } : {}),
     })
     if (router.canGoBack()) router.back()
     else router.replace('/')

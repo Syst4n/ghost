@@ -1,4 +1,4 @@
-import { pickLive, finalOf, startOf } from '../src/lib/livePick.ts'
+import { pickLive, finalOf, startOf, oldestAsk } from '../src/lib/livePick.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -59,4 +59,34 @@ test("the bot's plan shows as steps finished of steps in all", () => {
   assert.equal(w.done, 1)
   assert.equal(w.total, 3)
   assert.equal(finalOf(w, [task({ state: 'answered' })]).done, 3)
+})
+
+// Approve / Deny on the activity (KHA-103): the oldest hub approval of the bot that waits, worded for what it does.
+const labels = (kind) => (kind === 'send' ? { allow: 'Send it', deny: "Don't send" } : { allow: 'Approve', deny: 'Deny' })
+const approvals = [
+  { id: 'late', profile: 'dana', ts: 20, kind: 'other' },
+  { id: 'first', profile: 'dana', ts: 10, kind: 'send' },
+  { id: 'other-bot', profile: 'charles', ts: 1, kind: 'other' },
+]
+
+test('a waiting approval carries the oldest ask of its bot and the right words', () => {
+  const w = pickLive([task({ state: 'approval', title: 'Send the email?' })], bots, new Map(), NOW, undefined, oldestAsk(approvals, labels))
+  assert.equal(w.ask, 'first')
+  assert.equal(w.allow, 'Send it')
+  assert.equal(w.deny, "Don't send")
+})
+
+test('working tasks and questions get no buttons', () => {
+  const askOf = oldestAsk(approvals, labels)
+  assert.equal(pickLive([task()], bots, new Map(), NOW, undefined, askOf).ask, undefined)
+  assert.equal(pickLive([task({ state: 'question' })], bots, new Map(), NOW, undefined, askOf).ask, undefined)
+  assert.equal(pickLive([task({ state: 'approval', profile: 'nobody', chatKey: 'nobody' })], bots, new Map(), NOW, undefined, askOf).ask, undefined)
+})
+
+test('the last state left on the lock screen has no buttons', () => {
+  const w = pickLive([task({ state: 'approval' })], bots, new Map(), NOW, undefined, oldestAsk(approvals, labels))
+  const last = finalOf(w, [])
+  assert.equal(last.state, 'done')
+  assert.equal(last.ask, undefined)
+  assert.equal(last.allow, undefined)
 })

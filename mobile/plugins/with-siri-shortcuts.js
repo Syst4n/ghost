@@ -1,24 +1,28 @@
-// Adds native/GhostShortcuts.swift (the Siri and Shortcuts actions) to the app target and starts it at launch.
+// Adds native/GhostShortcuts.swift (the Siri and Shortcuts actions) and native/GhostLiveIntents.swift (Approve / Deny
+// on the Live Activity, KHA-103) to the app target and starts the shortcuts at launch.
 // It runs on every `expo prebuild`, so a rebuild from scratch keeps the actions.
 const fs = require('fs')
 const path = require('path')
 const { withAppDelegate, withDangerousMod, withXcodeProject, IOSConfig } = require('expo/config-plugins')
 
-const FILE = 'GhostShortcuts.swift'
+const FILES = ['GhostShortcuts.swift', 'GhostLiveIntents.swift']
 const START = 'GhostShortcuts.start()'
 
 function withShortcutsFile(config) {
   config = withDangerousMod(config, ['ios', (cfg) => {
     const name = IOSConfig.XcodeUtils.getProjectName(cfg.modRequest.projectRoot)
-    const target = path.join(cfg.modRequest.platformProjectRoot, name, FILE)
-    fs.copyFileSync(path.join(cfg.modRequest.projectRoot, 'native', FILE), target)
+    for (const file of FILES) {
+      fs.copyFileSync(path.join(cfg.modRequest.projectRoot, 'native', file), path.join(cfg.modRequest.platformProjectRoot, name, file))
+    }
     return cfg
   }])
   return withXcodeProject(config, (cfg) => {
     const name = IOSConfig.XcodeUtils.getProjectName(cfg.modRequest.projectRoot)
     const project = cfg.modResults
-    if (!project.hasFile(`${name}/${FILE}`)) {
-      IOSConfig.XcodeUtils.addBuildSourceFileToGroup({ filepath: `${name}/${FILE}`, groupName: name, project })
+    for (const file of FILES) {
+      if (!project.hasFile(`${name}/${file}`)) {
+        IOSConfig.XcodeUtils.addBuildSourceFileToGroup({ filepath: `${name}/${file}`, groupName: name, project })
+      }
     }
     return cfg
   })

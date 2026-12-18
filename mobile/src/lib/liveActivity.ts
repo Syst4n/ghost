@@ -5,9 +5,11 @@
 import { useEffect, useRef } from 'react'
 import { AppState, Platform } from 'react-native'
 import { endLive, showLive, type LiveWork } from '../../modules/ghost-live'
+import { actionChoices } from '@shared/lib/tasks'
+import { useApprovals } from './approvals'
 import type { BotTask } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
-import { finalOf, pickLive, sameWork } from './livePick'
+import { finalOf, oldestAsk, pickLive, sameWork } from './livePick'
 import { useGroove } from './store'
 
 /** At most one update this often: the live line changes with every step. */
@@ -16,6 +18,12 @@ const THROTTLE_MS = 1500
 const HEARTBEAT_MS = 60 * 1000
 
 const seen = new Map<string, number>()
+
+/** The buttons' words for a hub approval, as the app's own cards say them. */
+function askLabels(kind: string) {
+  const [yes, no] = actionChoices(kind === 'send' || kind === 'buy' || kind === 'delete' ? kind : 'other')
+  return { allow: yes.label, deny: no.label }
+}
 
 export function useLiveActivity(tasks: BotTask[], bots: Bot[], ready: boolean) {
   const sent = useRef<LiveWork | null>(null)
@@ -33,7 +41,8 @@ export function useLiveActivity(tasks: BotTask[], bots: Bot[], ready: boolean) {
       timer.current = null
       const { tasks: list, bots: all } = latest.current
       const chats = useGroove.getState().chats
-      const next = pickLive(list, all, seen, Date.now(), (key) => chats[key]?.todos)
+      const next = pickLive(list, all, seen, Date.now(), (key) => chats[key]?.todos,
+        oldestAsk(useApprovals.getState().list, askLabels))
       const prev = sent.current
       if (!next) {
         if (prev) void endLive(finalOf(prev, list))
