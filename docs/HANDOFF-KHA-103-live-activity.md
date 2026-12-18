@@ -44,10 +44,25 @@ hub send updates.
 - **Not yet seen on the phone:** whether the green ring animates, and the island itself with a bot working. Needs someone to send a bot a message on
   the iPhone and look at the island and lock screen.
 
+## Built 18 Dec 2026
+
+- **Approve / Deny on the activity:** when the shown bot waits on a hub approval, the expanded island and the lock
+  screen show two buttons with the app's words (Send it / Don't send, Pay / Don't pay, Approve / Deny). They run
+  `AnswerLiveIntent` (a LiveActivityIntent: iOS runs it in the app's process). The app copy in
+  `mobile/native/GhostLiveIntents.swift` (added to the app target by `plugins/with-siri-shortcuts.js`) calls
+  `GhostLiveAnswer` in the ghost-live module, which posts to `/api/approvals/answer` and says on the activity what
+  happened. The widget has a twin with the same name that only draws the button.
+- The hub address and pairing code are copied into the app's keychain (`ghost.live.hub`, readable only while
+  unlocked, this device only) by `setLiveHub` in `mobile/src/lib/hub.ts`. A locked phone says "Unlock your iPhone,
+  then tap again." Questions still open the chat (they need typing).
+- **Mac notch:** when nothing waits, the island shows the bots at work (green ring, "Working" / "N working"; open:
+  live line and plan per bot, a click opens the chat). Switch in Settings > This Mac. Code: `app/src/lib/island.ts`
+  (`islandWorking`), `Island.tsx`, `island.rs` (`island_working`).
+- Checked: tests, iPhone release build, simulator (buttons show; a press runs the intent in the app).
+
 ## Not done
 
-- Approve / Answer buttons inside the activity (needs App Intents calling the hub). Tap opens the chat instead.
-- The Mac notch island part of KHA-103.
+- Real-device test with a bot working and an approval (iPhone), and the Mac part in a new Mac app build.
 - Apple Watch (optional).
 
 ## Look, round 3 (13 Dec 2026)
