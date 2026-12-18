@@ -60,9 +60,11 @@ export function UsageMeter() {
         <Svg width={26} height={26} viewBox="0 0 24 24">
           {half(TOP_ARC, halves.top)}
           {half(BOTTOM_ARC, halves.bottom)}
-          <Svg x={5.5} y={5.5} width={13} height={13} viewBox="0 0 512 512">
+          {/* The ghost centred in the ring (khalil, 18 Dec 2026: it sat off-centre). A nested Svg's x / y can be dropped
+              on iOS, which left it in the corner; a plain transform places it the same as on the Mac. */}
+          <G transform={`translate(${GHOST_AT} ${GHOST_AT}) scale(${GHOST_SIDE / 512})`}>
             <Path d={GHOST_PATH} fill={colors.text} fillRule="evenodd" />
-          </Svg>
+          </G>
         </Svg>
       </Glass>
     </Pressable>
@@ -72,6 +74,9 @@ export function UsageMeter() {
 // The Mac's two half-circles (r 9 around 12,12, a small gap at 3 and 9 o'clock), both drawn from the left.
 const TOP_ARC = 'M3.27 9.82 A9 9 0 0 1 20.73 9.82'
 const BOTTOM_ARC = 'M3.27 14.18 A9 9 0 0 0 20.73 14.18'
+// The ghost inside the ring: 13 of the meter's 24 units, centred on 12,12.
+const GHOST_SIDE = 13
+const GHOST_AT = 12 - GHOST_SIDE / 2
 // Length of one half arc (angle 2 * acos(2.18 / 9) on r 9): react-native-svg has no pathLength, so the dash is in units.
 const ARC_LEN = 9 * 2 * Math.acos(2.18 / 9)
 
