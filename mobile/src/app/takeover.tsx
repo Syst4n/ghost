@@ -28,6 +28,7 @@ import { font, useColors, themedStyles } from '../theme'
 
 const KEYS: { key: TakeoverKey; label: string }[] = [{ key: 'Enter', label: 'Enter' }, { key: 'Backspace', label: 'Delete' }, { key: 'Tab', label: 'Tab' }]
 const HOLD_MS = 550
+const WATCH_RETRY_MS = 3000
 
 export default function Takeover() {
   const colors = useColors()
@@ -99,6 +100,15 @@ export default function Takeover() {
     return () => { sub.remove(); link.current?.finish() }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile])
+
+  // Watching: the bot opens and closes its browser between steps (and closes it when its turn ends), so a closed view
+  // looks again every few seconds by itself instead of sitting on "isn't open" with Try again (khalil, 18 Dec 2026).
+  useEffect(() => {
+    if (!watching || state !== 'closed' || paused) return
+    const t = setTimeout(() => connect(), WATCH_RETRY_MS)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watching, state, paused])
 
   const switchMode = (m: TakeoverMode) => {
     haptic('selection')
@@ -257,9 +267,11 @@ export default function Takeover() {
           </ScrollView>
         ) : (
           <View style={s.wait}>
-            {state === 'connecting' && !error ? <ActivityIndicator color={colors.text2} /> : null}
-            <Text style={s.waitText}>{error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? 'Opening the PC\'s screen…' : `Opening ${name}'s browser…`)}</Text>
-            {state === 'closed' && !paused && (
+            {state === 'connecting' || watching ? <ActivityIndicator color={colors.text2} /> : null}
+            <Text style={s.waitText}>{watching && (state === 'closed' || !!error)
+              ? `${name} isn't in its browser right now. It shows here as soon as ${name} opens a page.`
+              : error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? 'Opening the PC\'s screen…' : `Opening ${name}'s browser…`)}</Text>
+            {state === 'closed' && !paused && !watching && (
               <Pressable onPress={() => connect()} style={s.chip} accessibilityRole="button"><Text style={s.chipText}>Try again</Text></Pressable>
             )}
           </View>
