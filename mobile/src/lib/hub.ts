@@ -11,6 +11,7 @@ import type { Attachment } from '@shared/types'
 import { DemoBackend } from '@shared/lib/demo'
 import type { HubMessage, RpcError, ConnState } from '@shared/lib/hub'
 import { getItem, setItem } from './storage'
+import { setLiveHub } from '../../modules/ghost-live'
 
 export type { HubMessage, ConnState }
 
@@ -91,6 +92,7 @@ export class HubClient {
     }
     this.base = base
     this.token = token
+    setLiveHub(base, token)
     this.connect()
   }
 
@@ -109,6 +111,7 @@ export class HubClient {
     this.demo = null
     this.base = base
     this.token = token
+    setLiveHub(base, token)
     this.connect()
   }
 
@@ -116,6 +119,7 @@ export class HubClient {
     await Promise.all([setItem(URL_KEY, null), setItem(TOKEN_KEY, null)])
     this.token = ''
     this.base = ''
+    setLiveHub('', '')
     this.useDemo()
   }
 

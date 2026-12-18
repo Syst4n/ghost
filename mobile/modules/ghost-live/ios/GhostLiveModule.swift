@@ -17,6 +17,10 @@ struct GhostWorkAttributes: ActivityAttributes {
     var done: Int
     var total: Int
     var style: String
+    /// The hub approval the Approve / Deny buttons answer, and their words (nil: no buttons).
+    var ask: String?
+    var allow: String?
+    var deny: String?
   }
 }
 
@@ -34,12 +38,17 @@ struct GhostWorkRecord: Record {
   @Field var done: Int = 0
   @Field var total: Int = 0
   @Field var style: String = "a"
+  /// The hub approval to answer from the activity, and the buttons' words ("" for none).
+  @Field var ask: String = ""
+  @Field var allow: String = ""
+  @Field var deny: String = ""
 
   var content: GhostWorkAttributes.ContentState {
     GhostWorkAttributes.ContentState(
       state: state, profile: profile, name: name, color: color, line: line,
       since: since > 0 ? Date(timeIntervalSince1970: since / 1000) : Date(), more: more, chat: chat.isEmpty ? profile : chat,
-      done: done, total: total, style: style)
+      done: done, total: total, style: style,
+      ask: ask.isEmpty ? nil : ask, allow: allow.isEmpty ? nil : allow, deny: deny.isEmpty ? nil : deny)
   }
 }
 
@@ -95,6 +104,11 @@ public class GhostLiveModule: Module {
         if activity.content.state.state != record.state || activity.content.state.chat != record.content.chat { continue }
         await activity.end(last, dismissalPolicy: .after(Date().addingTimeInterval(Self.endedFor)))
       }
+    }
+
+    /// The hub to answer approvals from the activity; empty values forget it (the phone was unpaired).
+    Function("setHub") { (base: String, token: String) in
+      GhostLiveHub.save(base: base, token: token)
     }
 
     /// How many Ghost Bot Live Activities are open (for tests on the phone).

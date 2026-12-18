@@ -22,6 +22,10 @@ export interface LiveWork {
   total: number
   /** Look: 'a' calm (breathing sparkle), 'b' busy (dots). */
   style?: 'a' | 'b'
+  /** A hub approval to answer with the activity's Approve / Deny buttons, and their words. */
+  ask?: string
+  allow?: string
+  deny?: string
 }
 
 const native = requireOptionalNativeModule<{
@@ -29,7 +33,18 @@ const native = requireOptionalNativeModule<{
   show(work: LiveWork): Promise<boolean>
   end(work: LiveWork | null): Promise<void>
   count(): number
+  setHub?(base: string, token: string): void
 }>('GhostLive')
+
+/** Lets the activity's Approve / Deny reach the hub (kept in the keychain, readable only while unlocked). Empty
+ *  values forget it. Older builds without the function ignore it. */
+export function setLiveHub(base: string, token: string) {
+  try {
+    native?.setHub?.(base, token)
+  } catch (e) {
+    console.warn('Live Activity hub not saved', e)
+  }
+}
 
 /** True when this build has Live Activities and they are on for Ghost Bot. */
 export function liveEnabled(): boolean {

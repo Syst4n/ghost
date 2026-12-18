@@ -30,6 +30,10 @@ struct GhostWorkAttributes: ActivityAttributes {
     var total: Int
     /// Which look (a = calm, b = busy) while Owner compares them; see StatusMark.
     var style: String
+    /// The hub approval the Approve / Deny buttons answer, and their words (nil: no buttons, a tap opens the chat).
+    var ask: String?
+    var allow: String?
+    var deny: String?
   }
 }
 
@@ -64,6 +68,7 @@ struct GhostLiveActivity: Widget {
             Text(detail(s, stale: stale)).font(.subheadline).lineLimit(2)
               .frame(maxWidth: .infinity, alignment: .leading)
             PlanBar(state: s)
+            AnswerButtons(state: s)
             if s.more > 0 {
               Text(moreText(s.more)).font(.caption2).foregroundStyle(.secondary)
             }
@@ -226,6 +231,29 @@ private struct PlanBar: View {
   }
 }
 
+/// Approve / Deny for a hub approval, answered without opening the app (AnswerLiveIntent). The answer needs an
+/// unlocked iPhone: locked, the activity says to unlock and tap again.
+private struct AnswerButtons: View {
+  let state: GhostWorkAttributes.ContentState
+
+  var body: some View {
+    if #available(iOS 17.0, *), state.state == "approval", let ask = state.ask {
+      HStack(spacing: 8) {
+        Button(intent: AnswerLiveIntent(ask: ask, choice: "deny")) {
+          Text(state.deny ?? "Deny").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .tint(.gray)
+        Button(intent: AnswerLiveIntent(ask: ask, choice: "once")) {
+          Text(state.allow ?? "Approve").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+        }
+        .tint(amber)
+      }
+      .buttonStyle(.borderedProminent)
+      .padding(.top, 2)
+    }
+  }
+}
+
 private struct LockScreenView: View {
   let state: GhostWorkAttributes.ContentState
   let stale: Bool
@@ -241,6 +269,7 @@ private struct LockScreenView: View {
         }
         Text(detail(state, stale: stale)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
         PlanBar(state: state)
+        AnswerButtons(state: state)
         if state.more > 0 {
           Text(moreText(state.more)).font(.caption2).foregroundStyle(.tertiary)
         }

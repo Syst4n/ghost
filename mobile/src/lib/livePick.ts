@@ -15,6 +15,10 @@ export interface LiveTask {
   ts?: number
 }
 
+/** The hub approval a bot waits on, for the activity's Approve / Deny buttons, with their words. */
+export interface LiveAsk { id: string; allow: string; deny: string }
+export type AskOf = (profile: string) => LiveAsk | undefined
+
 /** A chat's plan (Hermes todo list), by chat key. */
 export type PlanOf = (chatKey: string) => { text: string; status: string }[] | undefined
 
@@ -46,7 +50,8 @@ function lineOf(task: LiveTask): string {
   return task.live || 'Working…'
 }
 
-export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, number>, now: number, planOf: PlanOf = () => undefined): LiveWork | null {
+export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, number>, now: number, planOf: PlanOf = () => undefined,
+  askOf: AskOf = () => undefined): LiveWork | null {
   const live = tasks.filter((t) => isLive(t.state))
   // Forget tasks that stopped, so a new request in the same chat starts its own clock.
   for (const key of [...seen.keys()]) if (!live.some((t) => t.key === key)) seen.delete(key)
@@ -55,6 +60,7 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
   const top = [...live].sort((a, b) => RANK[a.state] - RANK[b.state] || starts.get(b.key)! - starts.get(a.key)!)[0]
   const bot = bots.find((b) => b.profile === top.profile)
   const plan = planOf(top.chatKey) ?? []
+  const ask = top.state === 'approval' ? askOf(top.profile) : undefined
   return {
     state: top.state as LiveState,
     profile: top.profile,
@@ -68,14 +74,26 @@ export function pickLive(tasks: LiveTask[], bots: LiveBot[], seen: Map<string, n
     total: plan.length,
     // Waiting says what it wants in the island ("Reply", "OK?"); style 'a' shows an icon instead.
     style: 'b',
+    ...(ask ? { ask: ask.id, allow: ask.allow, deny: ask.deny } : {}),
+  }
+}
+
+/** The oldest hub approval of a bot, worded for what it does ("Send it" / "Don't send"). */
+export function oldestAsk<T extends { id: string; profile: string; ts: number; kind: string }>(
+  approvals: T[], label: (kind: string) => { allow: string; deny: string },
+): AskOf {
+  return (profile) => {
+    const first = approvals.filter((a) => a.profile === profile).sort((a, b) => a.ts - b.ts)[0]
+    return first ? { id: first.id, ...label(first.kind) } : undefined
   }
 }
 
 /** The state to leave on the lock screen when the shown task stops: its answer, or its error. Null ends at once. */
 export function finalOf(last: LiveWork, tasks: LiveTask[]): LiveWork | null {
   const now = tasks.find((t) => t.chatKey === last.chat)
-  if (!now || now.state === 'answered') return { ...last, state: 'done', line: 'Answer ready. Tap to read it.', more: 0, done: last.total }
-  if (now.state === 'failed') return { ...last, state: 'failed', line: 'Tap to see what went wrong.', more: 0 }
+  const { ask: _ask, allow: _allow, deny: _deny, ...rest } = last
+  if (!now || now.state === 'answered') return { ...rest, state: 'done', line: 'Answer ready. Tap to read it.', more: 0, done: last.total }
+  if (now.state === 'failed') return { ...rest, state: 'failed', line: 'Tap to see what went wrong.', more: 0 }
   return null
 }
 
