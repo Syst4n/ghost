@@ -604,7 +604,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
             {/* The bot, bigger, with its name under it; it acts out what it is doing and grows a little when you
                 send (Owner, 18 Dec 2026, KHA-120). */}
             <View style={s.hero}>
-              <GrowOnWork up={isWorking(chat) || !!workMode(chat)}><AnimatedAvatar bot={bot} size={44} mode={workMode(chat)} /></GrowOnWork>
+              <GrowOnWork up={isWorking(chat) || !!workMode(chat)}><AnimatedAvatar bot={bot} size={44} mode={workMode(chat)} dots={false} /></GrowOnWork>
               <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
               {thread ? <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text> : null}
             </View>

@@ -73,7 +73,11 @@ function lidsAt(mode: WorkMode | null, t: number, blink: number): number {
 type AvatarBot = Pick<Bot, 'color' | 'shape' | 'avatar'>
 
 /** A bot's avatar that acts out its working state; a still avatar when `mode` is null. */
-export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode }: { bot: AvatarBot; size: number; mode: WorkMode | null }) {
+export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode, dots = true }: {
+  bot: AvatarBot; size: number; mode: WorkMode | null
+  /** false where a name sits right under the bot: the dots would sit on it, and the nod says it alone. */
+  dots?: boolean
+}) {
   const colors = useColors()
   const t = useClock(mode ? ROUND[mode] : 0)
   const blink = useClock(mode ? 3600 : 0)
@@ -112,7 +116,7 @@ export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode }: 
           </>
         )}
       </Animated.View>
-      {mode && <Effects key={mode} mode={mode} size={size} t={t} />}
+      {mode && <Effects key={mode} mode={mode} size={size} t={t} dots={dots} />}
     </View>
   )
 })
@@ -130,7 +134,7 @@ function Bit({ t, size, style, at, opacity, x, y, scale }: {
 }
 
 /** What appears around the bot in each state. Sizes are for a 96 pt avatar and scale with it. */
-function Effects({ mode, size, t }: { mode: WorkMode; size: number; t: SharedValue<number> }) {
+function Effects({ mode, size, t, dots }: { mode: WorkMode; size: number; t: SharedValue<number>; dots: boolean }) {
   const colors = useColors()
   const s = size / 96
   const dot = (d: number) => ({ position: 'absolute' as const, width: d * s + 1, height: d * s + 1, borderRadius: d, backgroundColor: colors.text2 })
@@ -165,7 +169,7 @@ function Effects({ mode, size, t }: { mode: WorkMode; size: number; t: SharedVal
         <Text style={{ color: colors.bg, fontSize: 18 * s + 3, fontWeight: '700', lineHeight: 18 * s + 6 }}>?</Text>
       </Animated.View>
     )
-  } else if (mode === 'waiting' || mode === 'typing') {
+  } else if (dots && (mode === 'waiting' || mode === 'typing')) {
     // waiting: three dots tick like a slow clock; typing: three dots rising in turn.
     fx = (
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: -16 * s - 3, flexDirection: 'row', justifyContent: 'center', gap: 5 * s + 1 }}>
