@@ -6,6 +6,8 @@ use tauri::WebviewWindowBuilder;
 const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
 const IGNORES_CYCLE: usize = 1 << 6;
 const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+/// NSWindowCollectionBehaviorStationary: Spaces and Mission Control leave the window where it is (the island).
+const STATIONARY: usize = 1 << 4;
 /// NSWindowStyleMaskNonactivatingPanel: the box takes the keyboard without making Ghost Bot the active app.
 const NONACTIVATING_PANEL: usize = 1 << 7;
 /// NSStatusWindowLevel: above full-screen apps, like a menu-bar popover.
@@ -88,13 +90,44 @@ pub fn style_island(window: &tauri::WebviewWindow) {
         objc2::ffi::object_setClass(ns_window, panel);
         let mask: usize = msg_send![ns_window, styleMask];
         let _: () = msg_send![ns_window, setStyleMask: mask | NONACTIVATING_PANEL];
-        let behavior = CAN_JOIN_ALL_SPACES | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY;
+        let behavior = CAN_JOIN_ALL_SPACES | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY | STATIONARY;
         let _: () = msg_send![ns_window, setCollectionBehavior: behavior];
         let _: () = msg_send![ns_window, setLevel: ISLAND_LEVEL];
         let _: () = msg_send![ns_window, setFloatingPanel: true];
         let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
         let _: () = msg_send![ns_window, setAcceptsMouseMovedEvents: true];
     }
+}
+
+/// Size and place the island in one step: top-left corner at (`x`, `y`) points from the top-left of the screen with
+/// the menu bar, as window positions are. Main thread only. Tauri's set_size keeps the bottom edge and its
+/// set_position comes later, so in between the pill sat where its bottom had been: mid-screen when the card closed
+/// (KHA-122).
+pub fn island_frame(window: &tauri::WebviewWindow, x: f64, y: f64, width: f64, height: f64) {
+    use crate::mac_shell::Rect;
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    let (Ok(ns_window), Some(screen)) = (window.ns_window(), AnyClass::get(c"NSScreen")) else { return };
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let screens: *mut AnyObject = msg_send![screen, screens];
+        if screens.is_null() {
+            return;
+        }
+        let count: usize = msg_send![screens, count];
+        if count == 0 {
+            return;
+        }
+        let first: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
+        let menu_bar_screen: Rect = msg_send![first, frame];
+        let frame = Rect { x, y: appkit_y(menu_bar_screen.height, y, height), width, height };
+        let _: () = msg_send![ns_window.cast::<AnyObject>(), setFrame: frame, display: Bool::YES];
+    })
+}
+
+/// A window's bottom edge as AppKit counts it (up from the bottom of the menu-bar screen), from its top edge `top`
+/// counted down from the top of that screen.
+pub fn appkit_y(screen_height: f64, top: f64, height: f64) -> f64 {
+    screen_height - top - height
 }
 
 /// Above the menu bar and its icons (NSPopUpMenuWindowLevel), so the pill sits on the notch and takes the clicks.

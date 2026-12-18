@@ -136,8 +136,7 @@ fn window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .build()
         .inspect(crate::quick_ask::platform::style_island)
         .inspect(|window| {
-            // Whatever moves it (macOS after a screen change, a resize that keeps the bottom edge), it goes straight
-            // back onto the notch (KHA-121: Owner saw it jump to the middle of the screen while using the app).
+            // Whatever else moves it (macOS after a screen change), it goes straight back onto the notch (KHA-121).
             let moved = window.clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
@@ -166,11 +165,26 @@ pub fn notch_origin(screen: (f64, f64, f64), width: f64) -> (f64, f64) {
     (x + (screen_width - width) / 2.0, y)
 }
 
-/// Top centre of the screen with the menu bar, where the notch is.
-fn place(window: &tauri::WebviewWindow, width: f64) {
-    let Some(screen) = notch_screen(window) else { return };
-    let (x, y) = notch_origin(screen, width);
-    let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+/// Size the island and set it on the notch, top centre of the screen with the menu bar, in one step on the main
+/// thread; then put it on screen if `show`, above the menu bar, and give it the keyboard if `key` (the open card).
+/// Size and place used to be two queued steps, and macOS keeps the bottom edge on a resize: closing the card left
+/// the pill mid-screen until the move came, and a first show came before the move (KHA-122).
+fn put(window: &tauri::WebviewWindow, width: f64, height: f64, show: bool, key: bool) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Some(screen) = notch_screen(&target) {
+            let (x, y) = notch_origin(screen, width);
+            crate::quick_ask::platform::island_frame(&target, x, y, width, height);
+        }
+        if show {
+            let _ = target.show();
+        }
+        crate::quick_ask::platform::island_front(&target);
+        if key {
+            crate::quick_ask::platform::bring_forward(&target);
+            crate::quick_ask::platform::island_front(&target);
+        }
+    });
 }
 
 /// How far (points) the island may sit from its place before it is put back.
@@ -188,7 +202,7 @@ fn keep_on_notch(window: &tauri::WebviewWindow) {
     let Some(screen) = notch_screen(window) else { return };
     let want = notch_origin(screen, size.width);
     if drifted((at.x, at.y), want) {
-        let _ = window.set_position(tauri::LogicalPosition::new(want.0, want.1));
+        put(window, size.width, size.height, false, false);
     }
 }
 
@@ -240,12 +254,11 @@ pub fn island_update(app: AppHandle, items: Vec<IslandItem>, working: Option<Vec
     let Ok(window) = window(&app) else { return };
     let _ = app.emit_to(WINDOW, "island-items", &items);
     let _ = app.emit_to(WINDOW, "island-working", &working);
-    if !window.is_visible().unwrap_or(false) {
-        let _ = window.set_size(tauri::LogicalSize::new(CLOSED_W, CLOSED_H));
-        place(&window, CLOSED_W);
-        let _ = window.show();
+    if window.is_visible().unwrap_or(false) {
+        crate::quick_ask::platform::island_front(&window);
+    } else {
+        put(&window, CLOSED_W, CLOSED_H, true, false);
     }
-    crate::quick_ask::platform::island_front(&window);
     watch_pointer(&app);
 }
 
@@ -308,13 +321,7 @@ pub fn island_fit(app: AppHandle, width: f64, height: f64) {
     let Some(window) = app.get_webview_window(WINDOW) else { return };
     let width = if width.is_finite() { width.clamp(CLOSED_W, MAX_W) } else { CLOSED_W };
     let height = if height.is_finite() { height.clamp(CLOSED_H, MAX_H) } else { CLOSED_H };
-    let _ = window.set_size(tauri::LogicalSize::new(width, height));
-    place(&window, width);
-    crate::quick_ask::platform::island_front(&window);
-    if height > CLOSED_H {
-        crate::quick_ask::platform::bring_forward(&window);
-        crate::quick_ask::platform::island_front(&window);
-    }
+    put(&window, width, height, false, height > CLOSED_H);
 }
 
 /// "Later": hide until a new ask comes or another bot starts working.
@@ -368,5 +375,14 @@ mod tests {
         assert!(!drifted((526.0, 0.5), want));
         assert!(drifted((525.0, 446.0), want));
         assert!(drifted((0.0, 0.0), want));
+    }
+
+    /// The pill and the open card both hang from the top of a 956-point screen, never from the middle (KHA-122).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn island_frame_hangs_from_the_top() {
+        use crate::quick_ask::platform::appkit_y;
+        assert_eq!(appkit_y(956.0, 0.0, 32.0), 924.0);
+        assert_eq!(appkit_y(956.0, 0.0, 560.0), 396.0);
     }
 }
