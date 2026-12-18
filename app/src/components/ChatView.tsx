@@ -9,6 +9,7 @@ import { profileOf, threadKey, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
 import { newThreadWith, ThreadBar, ThreadCard } from './ThreadParts'
 import { WatchButton } from './Takeover'
+import { BrowserCard } from './BrowserPanel'
 import { foldHandOffs } from '../lib/handOffs'
 import { openContextMenu, wantsSystemMenu } from '../lib/contextMenu'
 import { homeBot, homeGreeting, visitRows } from '../lib/home'
@@ -720,6 +721,13 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
     }
     return map
   }, [grouped])
+  // The step where the bot started browsing in this run gets the live browser card under it (KHA-114, Mac).
+  const browserAt = useMemo(() => {
+    if (phone) return ''
+    const lastUser = grouped.map((it) => it.kind).lastIndexOf('user')
+    const row = grouped.slice(lastUser + 1).find((it) => it.kind === 'tools' && it.tools.some((t) => t.name.startsWith('browser_')))
+    return row?.id ?? ''
+  }, [grouped, phone])
   let firstNew = newSince === undefined ? -1 : grouped.findIndex((item) =>
     ((item.kind === 'assistant' && !item.streaming && (item.text.trim() || item.image)) || item.kind === 'incoming') &&
     item.ts !== undefined && item.ts > newSince,
@@ -899,7 +907,9 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
       case 'thread':
         return <ThreadCard bot={bot} thread={it.thread} />
       case 'tools':
-        return <ToolRow tools={it.tools} />
+        return it.id === browserAt
+          ? <><ToolRow tools={it.tools} /><BrowserCard profile={bot.profile} botName={bot.name} /></>
+          : <ToolRow tools={it.tools} />
       case 'computer':
         return <ComputerCard item={it} />
       case 'approval':
