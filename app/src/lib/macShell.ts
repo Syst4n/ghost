@@ -15,7 +15,7 @@ import { fileTarget, isWorking } from './quickAsk'
 import { openWhenListed, useGroove } from './store'
 import { useApprovals } from './approvalsLive'
 import type { ApprovalChoice } from './approvals'
-import { TEXT_QUESTION, islandItems, type IslandAnswer } from './island'
+import { TEXT_QUESTION, islandItems, islandWorking, type IslandAnswer } from './island'
 
 const UPDATE_DELAY_MS = 300
 
@@ -123,11 +123,29 @@ function snapshot(): { bots: ShellBot[]; unread: number } {
   return { bots, unread: bots.filter((b) => b.unread).length }
 }
 
-/** What waits for Owner, for the island at the top of the screen (island.rs). */
+/** Settings > This Mac: whether the island also shows bots at work when nothing waits (KHA-103). On by default. */
+const ISLAND_WORKING_KEY = 'ghost.islandWorking'
+/** Fired on the window when that setting changes, so the island updates at once. */
+export const ISLAND_WORKING_EVENT = 'groove:island-working'
+
+export function islandShowsWorking(): boolean {
+  try { return localStorage.getItem(ISLAND_WORKING_KEY) !== 'off' } catch { return true }
+}
+
+export function setIslandShowsWorking(on: boolean) {
+  try { localStorage.setItem(ISLAND_WORKING_KEY, on ? 'on' : 'off') } catch { /* blocked storage: this session only */ }
+  window.dispatchEvent(new Event(ISLAND_WORKING_EVENT))
+}
+
+/** What waits for Owner, and who is working, for the island at the top of the screen (island.rs). */
 function islandSnapshot() {
   const s = useGroove.getState()
   const pictures = new Map(s.bots.map((b) => [b.profile, pictureOf(b)]))
-  return islandItems(s.chats, s.bots, useApprovals.getState().list, (p) => pictures.get(p) ?? '')
+  const picture = (p: string) => pictures.get(p) ?? ''
+  return {
+    items: islandItems(s.chats, s.bots, useApprovals.getState().list, picture),
+    working: islandShowsWorking() ? islandWorking(s.chats, s.bots, picture) : [],
+  }
 }
 
 /** An answer, Allow or Deny given on the island: sent as if given in the app. */
@@ -177,18 +195,19 @@ export function startMacShell(): () => void {
   let lastIsland = ''
   const pushIsland = () => {
     if (!mac) return
-    const items = islandSnapshot()
-    const key = JSON.stringify(items)
+    const next = islandSnapshot()
+    const key = JSON.stringify(next)
     if (key === lastIsland) return
     lastIsland = key
     void import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke('island_update', { items }))
+      .then(({ invoke }) => invoke('island_update', next))
       .catch((e) => console.warn('Island update failed', e))
   }
   const schedule = () => { if (!timer) timer = window.setTimeout(() => { push(); pushIsland() }, UPDATE_DELAY_MS) }
 
   const offStore = useGroove.subscribe(schedule)
   const offApprovals = useApprovals.subscribe(schedule)
+  window.addEventListener(ISLAND_WORKING_EVENT, schedule)
   schedule()
   let offIsland: (() => void)[] = []
   if (mac) void import('@tauri-apps/api/event')
@@ -247,6 +266,7 @@ export function startMacShell(): () => void {
     disposed = true
     offStore()
     offApprovals()
+    window.removeEventListener(ISLAND_WORKING_EVENT, schedule)
     offIsland.forEach((off) => off())
     offMenu?.()
     offReply?.()

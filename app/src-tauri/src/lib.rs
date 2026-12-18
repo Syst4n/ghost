@@ -509,6 +509,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             island::island_items,
             #[cfg(target_os = "macos")]
+            island::island_working,
+            #[cfg(target_os = "macos")]
             island::island_fit,
             #[cfg(target_os = "macos")]
             island::island_later,

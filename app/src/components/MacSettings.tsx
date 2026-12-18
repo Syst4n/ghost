@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { isMacDesktop, isTauri, isWindowsDesktop } from '../lib/hub'
 import { shortcutLabel } from '../lib/quickAsk'
 import { useGroove } from '../lib/store'
+import { islandShowsWorking, setIslandShowsWorking } from '../lib/macShell'
 
 /** defaultBot "" means the box offers the bot asked last. */
 interface QuickAskSettings { shortcut: string; enabled: boolean; defaultBot: string; answerInBox?: boolean }
@@ -23,6 +24,7 @@ export function MacSettings() {
   const [startup, setStartup] = useState<MacStartup | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [islandWork, setIslandWork] = useState(islandShowsWorking)
   const bots = useGroove((s) => s.bots).filter((bot) => !bot.hidden)
 
   useEffect(() => {
@@ -124,6 +126,14 @@ export function MacSettings() {
             </div>
             <button className="switch" role="switch" aria-checked={startup?.openAtLogin ?? false} aria-label="Open at login"
               disabled={busy || !startup} onClick={() => void toggleLogin()} />
+          </div>
+          <div className="local-models-head">
+            <div>
+              <div className="tile-title">Working bots at the notch</div>
+              <div className="tile-desc">When nothing waits for you, the island shows which bots are working.</div>
+            </div>
+            <button className="switch" role="switch" aria-checked={islandWork} aria-label="Working bots at the notch"
+              onClick={() => { setIslandShowsWorking(!islandWork); setIslandWork(!islandWork) }} />
           </div>
           <div className="form-row">
             <span className="label">Hub service</span>

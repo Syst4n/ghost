@@ -4,6 +4,9 @@
  * The main window holds the hub connection, so it works out what waits for Owner (a bot's question, a permission
  * for a command, an action the hub holds such as an email to send) and sends that list to the shell. Answers given
  * on the island come back here and are sent like answers given in the app.
+ *
+ * When nothing waits, the island shows the bots that are working (KHA-103): who, the live line (KHA-91) and the
+ * bot's plan ("2 of 5"). Asks always come first.
  */
 import type { ApprovalItem, Bot, ChatState } from '../types'
 import { approvalReason, type PendingApproval } from './approvals.ts'
@@ -103,4 +106,54 @@ export function islandItems(
     })
   }
   return asks.sort((a, b) => a.ts - b.ts).map(({ ts: _ts, ...item }) => item)
+}
+
+/** A bot at work, for the island when nothing waits (KHA-103). */
+export interface IslandWork {
+  chatKey: string
+  profile: string
+  name: string
+  picture: string
+  /** What it is doing now (the KHA-91 live line). */
+  line: string
+  /** The bot's plan: steps done and steps in all, when it has one. */
+  done?: number
+  total?: number
+  /** Seconds since 1970, when it started on the request (newest first). */
+  startedAt?: number
+}
+
+/** Every chat whose bot is working on Owner's request now, newest first. Hidden bots are left out. */
+export function islandWorking(
+  chats: Record<string, ChatState | undefined>,
+  bots: Pick<Bot, 'profile' | 'name' | 'hidden'>[],
+  pictureOf: (profile: string) => string,
+): IslandWork[] {
+  const shown = new Map(bots.filter((b) => !b.hidden).map((b) => [b.profile, b.name]))
+  const work: IslandWork[] = []
+  for (const [chatKey, chat] of Object.entries(chats)) {
+    const profile = chatProfile(chatKey)
+    const name = shown.get(profile)
+    if (!name || !chat) continue
+    const task = taskOf(chat, 0, chatKey.includes('~'))
+    if (task?.state !== 'working') continue
+    work.push({
+      chatKey, profile, name, picture: pictureOf(profile),
+      line: (task.live || 'Working…').replace(/\s+/g, ' ').trim().slice(0, 160),
+      ...(task.progress ? { done: task.progress.done, total: task.progress.total } : {}),
+      ...(task.startedAt ? { startedAt: task.startedAt } : {}),
+    })
+  }
+  return work.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
+}
+
+/** The chip on the closed pill while bots work: "Working" or "3 working". */
+export function islandWorkChip(work: unknown[]): string {
+  if (!work.length) return ''
+  return work.length === 1 ? 'Working' : `${work.length} working`
+}
+
+/** "2 of 5" under a working bot, when its plan has steps. */
+export function islandWorkSteps(work: Pick<IslandWork, 'done' | 'total'>): string {
+  return work.total ? `${work.done ?? 0} of ${work.total}` : ''
 }

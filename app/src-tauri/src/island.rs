@@ -6,6 +6,9 @@
 //! island's page (Island.tsx, a window labelled `island` on the same page) draws it and sends answers back through
 //! here to the main window (`groove-island-answer`, `groove-island-open`). "Later" hides the island until something
 //! new waits.
+//!
+//! When nothing waits, it shows the bots at work instead (KHA-103): the bot and a green "Working" chip, opening to
+//! each working bot's live line and plan. Asks always come first. "Later" hides it until another bot starts.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -56,6 +59,23 @@ pub struct IslandChoice {
     pub label: String,
 }
 
+/// A bot at work, as the main window describes it (lib/island.ts `islandWorking`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandWork {
+    pub chat_key: String,
+    pub profile: String,
+    pub name: String,
+    pub picture: String,
+    pub line: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<f64>,
+}
+
 /// An answer given on the island, for the main window to send.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +87,9 @@ pub struct IslandAnswer {
 }
 
 static ITEMS: Mutex<Vec<IslandItem>> = Mutex::new(Vec::new());
-/// Asks put away with "Later": the island stays hidden until one not in here waits.
+static WORKING: Mutex<Vec<IslandWork>> = Mutex::new(Vec::new());
+/// Asks (by id) and working chats (by chat key) put away with "Later": the island stays hidden until one not in
+/// here waits or starts working.
 static LATER: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 fn clip(text: &str) -> String {
@@ -104,15 +126,21 @@ fn place(window: &tauri::WebviewWindow, width: f64) {
     let _ = window.set_position(tauri::LogicalPosition::new(origin.x + (size.width - width) / 2.0, origin.y));
 }
 
-/// Whether anything waits that wasn't put away with Later.
-fn worth_showing(items: &[IslandItem]) -> bool {
+/// Whether anything waits, or a bot works, that wasn't put away with Later.
+fn worth_showing(items: &[IslandItem], working: &[IslandWork]) -> bool {
     let later = LATER.lock().ok().and_then(|l| l.clone()).unwrap_or_default();
-    items.iter().any(|item| !later.contains(&item.id))
+    items.iter().any(|item| !later.contains(&item.id)) || working.iter().any(|work| !later.contains(&work.chat_key))
 }
 
-/// The main window's list of what waits: show the island, refresh it, or put it away.
+/// The main window's list of what waits and who works: show the island, refresh it, or put it away.
 #[tauri::command]
-pub fn island_update(app: AppHandle, items: Vec<IslandItem>) {
+pub fn island_update(app: AppHandle, items: Vec<IslandItem>, working: Option<Vec<IslandWork>>) {
+    let working: Vec<IslandWork> = working
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_ITEMS)
+        .map(|work| IslandWork { line: clip(&work.line), ..work })
+        .collect();
     let items: Vec<IslandItem> = items
         .into_iter()
         .take(MAX_ITEMS)
@@ -124,8 +152,8 @@ pub fn island_update(app: AppHandle, items: Vec<IslandItem>) {
         })
         .collect();
     if let Ok(mut later) = LATER.lock() {
-        // Forget put-away asks that are answered, so the set doesn't grow.
-        let ids: HashSet<&String> = items.iter().map(|item| &item.id).collect();
+        // Forget put-away asks that are answered and chats that stopped working, so the set doesn't grow.
+        let ids: HashSet<&String> = items.iter().map(|item| &item.id).chain(working.iter().map(|work| &work.chat_key)).collect();
         if let Some(set) = later.as_mut() {
             set.retain(|id| ids.contains(id));
         }
@@ -133,7 +161,10 @@ pub fn island_update(app: AppHandle, items: Vec<IslandItem>) {
     if let Ok(mut stored) = ITEMS.lock() {
         *stored = items.clone();
     }
-    let show = worth_showing(&items);
+    if let Ok(mut stored) = WORKING.lock() {
+        *stored = working.clone();
+    }
+    let show = worth_showing(&items, &working);
     if !show {
         if let Some(window) = app.get_webview_window(WINDOW) {
             let _ = window.hide();
@@ -142,6 +173,7 @@ pub fn island_update(app: AppHandle, items: Vec<IslandItem>) {
     }
     let Ok(window) = window(&app) else { return };
     let _ = app.emit_to(WINDOW, "island-items", &items);
+    let _ = app.emit_to(WINDOW, "island-working", &working);
     if !window.is_visible().unwrap_or(false) {
         let _ = window.set_size(tauri::LogicalSize::new(CLOSED_W, CLOSED_H));
         place(&window, CLOSED_W);
@@ -191,6 +223,12 @@ pub fn island_items() -> Vec<IslandItem> {
     ITEMS.lock().map(|items| items.clone()).unwrap_or_default()
 }
 
+/// The island's page asks who is working when it loads.
+#[tauri::command]
+pub fn island_working() -> Vec<IslandWork> {
+    WORKING.lock().map(|working| working.clone()).unwrap_or_default()
+}
+
 /// The page opened or closed: size the window to it, still centred on the notch.
 #[tauri::command]
 pub fn island_fit(app: AppHandle, width: f64, height: f64) {
@@ -206,10 +244,11 @@ pub fn island_fit(app: AppHandle, width: f64, height: f64) {
     }
 }
 
-/// "Later": hide until a new ask comes.
+/// "Later": hide until a new ask comes or another bot starts working.
 #[tauri::command]
 pub fn island_later(app: AppHandle) {
-    let ids: HashSet<String> = ITEMS.lock().map(|items| items.iter().map(|item| item.id.clone()).collect()).unwrap_or_default();
+    let mut ids: HashSet<String> = ITEMS.lock().map(|items| items.iter().map(|item| item.id.clone()).collect()).unwrap_or_default();
+    ids.extend(WORKING.lock().map(|working| working.iter().map(|work| work.chat_key.clone()).collect::<Vec<_>>()).unwrap_or_default());
     if let Ok(mut later) = LATER.lock() {
         later.get_or_insert_with(HashSet::new).extend(ids);
     }

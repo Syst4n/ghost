@@ -3,12 +3,13 @@
  * Closed, it shows the bot on the left of the notch and a chip on the right. Hovering or clicking opens it to the
  * ask: a question is answered with a pick or a typed answer, a permission or a held action with its buttons.
  * "Later" puts it away until something new waits; "Open in Ghost Bot" opens the chat the ask is in.
+ * When nothing waits it shows who is working (KHA-103): a green ring, opening to each bot's live line and plan.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ArrowUp, CircleHelp, ShieldCheck } from 'lucide-react'
-import { islandChip, islandHeading, type IslandItem } from '../lib/island'
+import { islandChip, islandHeading, islandWorkChip, islandWorkSteps, type IslandItem, type IslandWork } from '../lib/island'
 import { replyToQuestions } from '../lib/tasks'
 
 /** The open island's width; the shell keeps it centred on the notch. */
@@ -65,8 +66,30 @@ function Written({ item, onSend }: { item: IslandItem; onSend: (reply: string) =
   )
 }
 
+/** The bots at work, open: each one's live line and plan; a click opens its chat or thread. */
+function Working({ work, onOpen }: { work: IslandWork[]; onOpen: (w: IslandWork) => void }) {
+  return (
+    <div className="island-working-list">
+      {work.map((w) => {
+        const steps = islandWorkSteps(w)
+        return (
+          <button key={w.chatKey} type="button" className="island-work" onClick={() => onOpen(w)}>
+            <img src={w.picture} alt="" />
+            <span className="island-work-text">
+              <span className="island-work-name">{w.name}{steps && <small>{steps}</small>}</span>
+              <span className="island-work-line">{w.line}</span>
+              {w.total ? <span className="island-work-bar"><span style={{ width: `${Math.round(((w.done ?? 0) / w.total) * 100)}%` }} /></span> : null}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function Island() {
   const [items, setItems] = useState<IslandItem[]>([])
+  const [working, setWorking] = useState<IslandWork[]>([])
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(0)
   const [text, setText] = useState('')
@@ -76,13 +99,16 @@ export function Island() {
 
   useEffect(() => {
     void invoke<IslandItem[]>('island_items').then(setItems).catch(() => {})
+    void invoke<IslandWork[]>('island_working').then(setWorking).catch(() => {})
     const off = listen<IslandItem[]>('island-items', (e) => setItems(e.payload))
-    return () => { void off.then((unlisten) => unlisten()) }
+    const offWork = listen<IslandWork[]>('island-working', (e) => setWorking(e.payload))
+    return () => { void off.then((unlisten) => unlisten()); void offWork.then((unlisten) => unlisten()) }
   }, [])
 
   const item = items[Math.min(at, items.length - 1)]
   useEffect(() => { setError(''); setText('') }, [item?.id])
-  useEffect(() => { if (!items.length) setOpen(false) }, [items.length])
+  const showsWork = !item && working.length > 0
+  useEffect(() => { if (!items.length && !working.length) setOpen(false) }, [items.length, working.length])
   // The shell watches the pointer (island.rs): a window in the background gets no mouse-over events of its own.
   const hover = useRef<(over: boolean) => void>(() => {})
   useEffect(() => {
@@ -99,9 +125,9 @@ export function Island() {
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [open, item?.id])
+  }, [open, item?.id, showsWork, working.length])
 
-  if (!item) return null
+  if (!item && !showsWork) return null
 
   const show = () => { window.clearTimeout(closeTimer.current); setOpen(true) }
   // Leaving closes it after a moment, unless an answer is half typed.
@@ -117,14 +143,41 @@ export function Island() {
     else if (!open) show()
     else window.clearTimeout(closeTimer.current)
   }
+  const later = () => { setOpen(false); setAt(0); void invoke('island_later').catch(() => {}) }
+  const openChat = (profile: string, chatKey: string) => { setOpen(false); void invoke('island_open', { profile, chatKey }).catch(() => {}) }
+
+  if (!item) {
+    const first = working[0]
+    return (
+      <div ref={root} className={`island${open ? ' open' : ''}`} onMouseEnter={show} onMouseLeave={hideSoon}>
+        {!open ? (
+          <button type="button" className="island-pill" onClick={show} aria-label={`${first.name} is working: open`}>
+            <span className="island-who">
+              <img src={first.picture} alt="" />
+              <span>{first.name}</span>
+            </span>
+            <span className="island-chip working"><span className="island-ring" aria-hidden="true" />{islandWorkChip(working)}</span>
+          </button>
+        ) : (
+          <div className="island-card" role="dialog" aria-label="Bots at work">
+            <Working work={working} onOpen={(w) => openChat(w.profile, w.chatKey)} />
+            <div className="island-foot">
+              <button type="button" className="island-later" onClick={later}>Later</button>
+              <button type="button" className="island-open-app" onClick={() => openChat(first.profile, first.chatKey)}>Open in Ghost Bot</button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const send = (value: string) => {
     if (!value.trim()) return
     void invoke('island_answer', { answer: { id: item.id, kind: item.kind, chatKey: item.chatKey, value: value.trim() } })
       .then(() => { setText(''); setOpen(false); setAt(0) })
       .catch((e) => setError(String(e)))
   }
-  const later = () => { setOpen(false); setAt(0); void invoke('island_later').catch(() => {}) }
-  const openApp = () => { setOpen(false); void invoke('island_open', { profile: item.profile, chatKey: item.chatKey }).catch(() => {}) }
+  const openApp = () => openChat(item.profile, item.chatKey)
   const Icon = item.kind === 'question' ? CircleHelp : ShieldCheck
 
   return (
