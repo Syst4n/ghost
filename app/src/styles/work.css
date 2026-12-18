@@ -1,177 +1,121 @@
-/* Animated working states (KHA-120). Motion first, words kept to one. Subtle: small sizes, soft easing, the bot's
-   own color at low strength. */
+/* Animated working states (KHA-120): the bot itself acts out what it is doing. Owner picked the "alive" style on
+   18 Dec 2026 (eyes and body move), with an orbiting light for browsing, plus asking-you and waiting.
+   Sizes are for a 96 px avatar and scale with --s (size / 96), set by AnimatedAvatar. */
 
 :root {
   --work-ease: cubic-bezier(0.45, 0, 0.55, 1);
   --work-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
 }
 
-/* ---- the indicator row in the chat ---- */
-.work-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 28px;
-  padding: 0 12px 0 8px;
-  border-radius: var(--r-full);
-  background: var(--surface);
-  border: 1px solid var(--bubble-border);
-  color: var(--accent, var(--text-2));
-  animation: work-in 260ms var(--work-spring) both;
-}
-.work-word {
-  font-size: var(--fs-sm, 12.5px);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: var(--text-3);
-  animation: work-word-in 220ms ease-out both;
-}
-@keyframes work-in { from { opacity: 0; transform: scale(0.9); } }
+.bot-anim { position: relative; display: inline-block; flex: none; line-height: 0; vertical-align: middle; }
+.bot-anim > :is(.avatar, .avatar-img) { display: block; width: 100%; height: 100%; overflow: visible; }
+.bot-anim .anim-body { transform-box: fill-box; transform-origin: 50% 78%; }
+.bot-anim :is(.anim-eyes, .anim-lids) { transform-box: fill-box; transform-origin: 50% 50%; }
+.bot-anim > .avatar-img { transform-origin: 50% 78%; }
+.fx-layer { position: absolute; inset: 0; pointer-events: none; animation: fx-in 260ms ease-out both; }
+.fx { position: absolute; display: block; }
+@keyframes fx-in { from { opacity: 0; } }
+
+/* every state blinks now and then */
+.bot-anim[class*=' m-'] .anim-lids { animation: wk-blink 3.6s ease-in-out infinite; }
+@keyframes wk-blink { 0%, 44%, 50%, 100% { transform: scaleY(1); } 47% { transform: scaleY(0.1); } }
+
+/* thinking: looks up one way then the other, head tilting, thought bubbles rising */
+.m-thinking .anim-body, .m-thinking > .avatar-img { animation: wk-tilt 3.6s ease-in-out infinite; }
+.m-thinking .anim-eyes { animation: wk-ponder 3.6s ease-in-out infinite; }
+@keyframes wk-tilt { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes wk-ponder { 0%, 38% { transform: translate(-5px, -6px); } 50%, 88% { transform: translate(5px, -7px); } 100% { transform: translate(-5px, -6px); } }
+.fx-bub { width: calc(9px * var(--s)); height: calc(9px * var(--s)); border-radius: 50%; background: var(--text-2); opacity: 0; }
+.fx-bub.one { right: calc(-4px * var(--s)); top: calc(-2px * var(--s)); animation: wk-bub 3.6s ease-out infinite; }
+.fx-bub.two { right: calc(-16px * var(--s)); top: calc(-18px * var(--s)); width: calc(12px * var(--s)); height: calc(12px * var(--s)); animation: wk-bub 3.6s ease-out infinite 0.45s; }
+@keyframes wk-bub { 0% { opacity: 0; transform: translateY(6px) scale(0.5); } 25% { opacity: 0.85; transform: none; } 60%, 100% { opacity: 0; transform: translateY(-8px) scale(1.1); } }
+
+/* browsing: eyes follow a light that circles the bot */
+.m-browsing .anim-eyes { animation: wk-follow 2.2s linear infinite; }
+.fx-orbit { inset: calc(-14px * var(--s)); border-radius: 50%; border: calc(1.5px * var(--s) + 0.5px) solid color-mix(in srgb, var(--text) 14%, transparent); animation: wk-orbit 2.2s linear infinite; }
+.fx-orbit::after { content: ''; position: absolute; top: calc(-5px * var(--s)); left: 50%; width: calc(10px * var(--s) + 2px); height: calc(10px * var(--s) + 2px); margin-left: calc(-5px * var(--s) - 1px); border-radius: 50%; background: var(--text); box-shadow: 0 0 calc(12px * var(--s)) var(--text); }
+.fx-orbit.slow { animation-duration: 3.4s; border-color: transparent; }
+@keyframes wk-orbit { to { transform: rotate(360deg); } }
+@keyframes wk-follow { 0% { transform: translate(0, -6px); } 25% { transform: translate(7px, 0); } 50% { transform: translate(0, 6px); } 75% { transform: translate(-7px, 0); } 100% { transform: translate(0, -6px); } }
+.m-working .anim-eyes { animation: wk-follow 3.4s linear infinite; }
+
+/* asking a teammate: hops toward a small teammate who hops back, a spark between them */
+.m-asking .anim-body, .m-asking > .avatar-img { animation: wk-hop 1.8s cubic-bezier(0.34, 1.3, 0.64, 1) infinite; }
+.m-asking .anim-eyes { transform: translateX(8px); }
+@keyframes wk-hop { 0%, 100% { transform: translate(0, 0) rotate(0); } 20% { transform: translate(5px, -9px) rotate(6deg); } 40% { transform: translate(3px, 0) rotate(2deg); } }
+.fx-mate { right: calc(-30px * var(--s)); bottom: calc(4px * var(--s)); width: calc(34px * var(--s)); height: calc(34px * var(--s)); border-radius: 50%; background: #8b6cf0; display: flex; align-items: center; justify-content: center; gap: calc(5px * var(--s)); animation: wk-reply 1.8s cubic-bezier(0.34, 1.3, 0.64, 1) infinite 0.9s; }
+.fx-mate i { display: block; width: calc(4px * var(--s)); height: calc(9px * var(--s)); border-radius: 9px; background: #1a1030; }
+@keyframes wk-reply { 0%, 100% { transform: translateY(0); } 20% { transform: translateY(-7px); } 40% { transform: translateY(0); } }
+.fx-spark { right: calc(-6px * var(--s)); top: 44%; width: calc(6px * var(--s) + 1px); height: calc(6px * var(--s) + 1px); border-radius: 50%; background: #c9b8ff; box-shadow: 0 0 calc(10px * var(--s)) #a78bfa; animation: wk-spark 1.8s ease-in-out infinite; }
+@keyframes wk-spark { 0% { opacity: 0; transform: translateX(0); } 15% { opacity: 1; } 45% { opacity: 1; transform: translateX(calc(10px * var(--s))); } 55%, 100% { opacity: 0; transform: translateX(calc(10px * var(--s))); } }
+
+/* asking you: perks up, tilts its head, eyes wide, a question mark pops up */
+.m-question .anim-body, .m-question > .avatar-img { animation: wk-perk 2.4s cubic-bezier(0.34, 1.4, 0.64, 1) infinite; }
+.m-question .anim-eyes { transform: translateY(-3px); }
+.bot-anim.m-question .anim-lids { animation: wk-wide 2.4s ease-in-out infinite; }
+@keyframes wk-perk { 0%, 100% { transform: translateY(0) rotate(0); } 15% { transform: translateY(-6px) rotate(-7deg); } 35%, 80% { transform: translateY(-2px) rotate(-7deg); } }
+@keyframes wk-wide { 0%, 10% { transform: scaleY(1); } 20%, 78% { transform: scaleY(1.18); } 84% { transform: scaleY(0.1); } 88% { transform: scaleY(1.18); } 92% { transform: scaleY(0.1); } 96%, 100% { transform: scaleY(1); } }
+.fx-ask { right: calc(-14px * var(--s)); top: calc(-14px * var(--s)); width: calc(30px * var(--s) + 4px); height: calc(30px * var(--s) + 4px); border-radius: 50% 50% 50% 18%; background: var(--text); color: var(--bg); font: 700 calc(18px * var(--s) + 3px) / 1 var(--font, system-ui), sans-serif; display: flex; align-items: center; justify-content: center; animation: wk-pop 420ms cubic-bezier(0.34, 1.6, 0.64, 1) both, wk-bob 2.4s ease-in-out 420ms infinite; }
+@keyframes wk-pop { from { opacity: 0; transform: scale(0.3) translateY(6px); } }
+@keyframes wk-bob { 0%, 100% { transform: none; } 50% { transform: translateY(calc(-3px * var(--s) - 1px)) rotate(-6deg); } }
+
+/* waiting: slow breath, glances left and right, three dots tick like a slow clock */
+.m-waiting .anim-body, .m-waiting > .avatar-img { animation: wk-breathe 3.4s ease-in-out infinite; }
+.m-waiting .anim-eyes { animation: wk-glance 6s ease-in-out infinite; }
+@keyframes wk-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04, 1.03); } }
+@keyframes wk-glance { 0%, 20% { transform: translate(0, 2px); } 28%, 45% { transform: translate(-7px, 2px); } 53%, 70% { transform: translate(7px, 2px); } 78%, 100% { transform: translate(0, 2px); } }
+:is(.fx-tick, .fx-dots) { left: 50%; bottom: calc(-16px * var(--s) - 3px); transform: translateX(-50%); display: flex; gap: calc(5px * var(--s) + 1px); }
+:is(.fx-tick, .fx-dots) i { display: block; width: calc(7px * var(--s) + 1px); height: calc(7px * var(--s) + 1px); border-radius: 50%; background: var(--text-2); }
+.fx-tick i { opacity: 0.15; animation: wk-tick 2.4s ease-in-out infinite; }
+.fx-tick i:nth-child(2) { animation-delay: 0.8s; }
+.fx-tick i:nth-child(3) { animation-delay: 1.6s; }
+@keyframes wk-tick { 0%, 100% { opacity: 0.15; } 30% { opacity: 0.85; } }
+
+/* writing: eyes down, nodding along, dots rising under it */
+.m-typing .anim-body, .m-typing > .avatar-img { animation: wk-nod 0.9s ease-in-out infinite; }
+.m-typing .anim-eyes { transform: translateY(6px); }
+@keyframes wk-nod { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(3px) rotate(2deg); } }
+.fx-dots i { opacity: 0.35; animation: wk-dot 1.1s ease-in-out infinite; }
+.fx-dots i:nth-child(2) { animation-delay: 0.15s; }
+.fx-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes wk-dot { 0%, 60%, 100% { transform: none; opacity: 0.35; } 30% { transform: translateY(calc(-4px * var(--s) - 1px)); opacity: 1; } }
+
+/* ---- the status row under the messages: the bot, small, acting it out, and one word ---- */
+.work-indicator { display: inline-flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 4px 4px 2px; animation: work-in 260ms var(--work-spring) both; }
+.work-indicator .bot-anim { margin: 3px 4px 6px; }
+.work-word { font-size: var(--fs-sm, 13px); font-weight: 500; color: var(--text-3); animation: work-word-in 220ms ease-out both; }
+@keyframes work-in { from { opacity: 0; transform: scale(0.92); } }
 @keyframes work-word-in { from { opacity: 0; transform: translateY(2px); } }
-
-/* ---- the glyph box ---- */
-.work-glyph {
-  position: relative;
-  display: inline-block;
-  flex: none;
-  width: 20px;
-  height: 14px;
-  color: var(--accent, var(--text-2));
-  animation: work-glyph-in 240ms ease-out both;
-}
-.work-glyph i { position: absolute; display: block; }
-@keyframes work-glyph-in { from { opacity: 0; transform: scale(0.7); } }
-
-/* thinking: orb + halo */
-.wg-thinking .wg-orb,
-.wg-thinking .wg-halo {
-  left: 50%; top: 50%;
-  width: 8px; height: 8px;
-  margin: -4px 0 0 -4px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.wg-thinking .wg-orb { animation: wg-breathe 1.8s var(--work-ease) infinite; }
-.wg-thinking .wg-halo { opacity: 0; animation: wg-halo 1.8s ease-out infinite; }
-@keyframes wg-breathe { 0%, 100% { transform: scale(0.78); opacity: 0.75; } 50% { transform: scale(1.05); opacity: 1; } }
-@keyframes wg-halo { 0% { transform: scale(0.9); opacity: 0.35; } 100% { transform: scale(2.3); opacity: 0; } }
-
-/* browsing: a turning globe */
-.wg-browsing .wg-ring,
-.wg-browsing .wg-meridian {
-  left: 50%; top: 50%;
-  width: 13px; height: 13px;
-  margin: -6.5px 0 0 -6.5px;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  box-sizing: border-box;
-}
-.wg-browsing .wg-ring { opacity: 0.9; }
-.wg-browsing .wg-meridian { opacity: 0.65; animation: wg-turn 1.6s linear infinite; }
-.wg-browsing .wg-equator {
-  left: 50%; top: 50%;
-  width: 13px; height: 1.5px;
-  margin: -0.75px 0 0 -6.5px;
-  background: currentColor;
-  opacity: 0.45;
-}
-@keyframes wg-turn {
-  0% { transform: scaleX(1); }
-  50% { transform: scaleX(0.08); }
-  100% { transform: scaleX(1); }
-}
-
-/* asking: two nodes and a spark between them */
-.wg-asking .wg-node {
-  top: 50%;
-  width: 5px; height: 5px;
-  margin-top: -2.5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.55;
-}
-.wg-asking .wg-node.a { left: 0; animation: wg-node 1.6s var(--work-ease) infinite; }
-.wg-asking .wg-node.b { right: 0; animation: wg-node 1.6s var(--work-ease) infinite 0.8s; }
-.wg-asking .wg-spark {
-  top: 50%; left: 0;
-  width: 4px; height: 4px;
-  margin-top: -2px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 6px currentColor;
-  animation: wg-spark 1.6s var(--work-ease) infinite;
-}
-@keyframes wg-spark {
-  0% { transform: translateX(0.5px); opacity: 0; }
-  12% { opacity: 1; }
-  45% { transform: translateX(15.5px); opacity: 1; }
-  50% { transform: translateX(15.5px); opacity: 0; }
-  62% { opacity: 1; }
-  95% { transform: translateX(0.5px); opacity: 1; }
-  100% { transform: translateX(0.5px); opacity: 0; }
-}
-@keyframes wg-node { 0%, 100% { opacity: 0.45; transform: scale(1); } 45% { opacity: 1; transform: scale(1.25); } }
-
-/* typing: three rising dots */
-.wg-typing { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
-.wg-typing .wg-dot {
-  position: static;
-  width: 4px; height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.4;
-  animation: wg-rise 1.2s var(--work-ease) infinite;
-}
-.wg-typing .wg-dot:nth-child(2) { animation-delay: 0.15s; }
-.wg-typing .wg-dot:nth-child(3) { animation-delay: 0.3s; }
-@keyframes wg-rise { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-3px); opacity: 1; } }
-
-/* working: an arc going round */
-.wg-working .wg-arc {
-  left: 50%; top: 50%;
-  width: 12px; height: 12px;
-  margin: -6px 0 0 -6px;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-top-color: currentColor;
-  animation: wg-spin 0.9s linear infinite;
-}
-@keyframes wg-spin { to { transform: rotate(360deg); } }
-
-/* ---- bot list: the avatar breathes while the bot works; dots on it while it writes ---- */
-.work-breath { display: block; width: 100%; height: 100%; transform-origin: 50% 60%; }
-.work-breath > :is(.avatar, .avatar-img) { display: block; }
-.is-working .work-breath { animation: work-breathe 2.6s var(--work-ease) infinite; }
-@keyframes work-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-.row-avatar .work-badge,
-.featured-avatar .work-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -3px;
-  display: inline-flex;
-  align-items: center;
-  height: 13px;
-  padding: 0 3px;
-  border-radius: var(--r-full);
-  background: var(--surface, #222);
-  box-shadow: 0 0 0 1.5px var(--sidebar-bg, var(--bg));
-  color: var(--text-2);
-  animation: work-in 240ms var(--work-spring) both;
-}
-.work-badge .work-glyph { width: 16px; height: 8px; }
-.work-badge .wg-typing { gap: 2px; }
-.work-badge .wg-typing .wg-dot { width: 3px; height: 3px; }
-.featured-avatar .work-badge { left: -2px; right: auto; bottom: -1px; height: 16px; padding: 0 4px; }
 .row-preview .work-word-soft { color: var(--text-3); }
 
-/* ---- chat header: the avatar grows a little when Owner sends, and stays up while the bot works ---- */
-.head-avatar { display: inline-flex; transition: transform 420ms var(--work-spring); transform-origin: 50% 50%; }
-.head-avatar.is-working { transform: scale(1.2); }
-.head-avatar.is-working .work-breath { animation-duration: 2.2s; }
+/* ---- the bot at the top of the chat: bigger, its name under it, grows a little when Owner sends ---- */
+.head-avatar { display: inline-flex; transition: transform 460ms var(--work-spring); transform-origin: 50% 60%; }
+.head-avatar.is-working { transform: scale(1.12); }
+
+@media (min-width: 721px) {
+  .chat-head { height: 96px; }
+  .head-center .bot-title.bot-hero {
+    flex-direction: column;
+    height: auto;
+    gap: 5px;
+    padding: 8px 14px 6px;
+    border-radius: 16px;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .head-center .bot-title.bot-hero:is(:hover, :focus-visible) { background: light-dark(var(--focus), #1c1c1c); }
+  .bot-hero .bot-title-name { font-size: 13px; font-weight: 600; line-height: 1.1; }
+  .bot-hero .bot-title-chevron { display: none; }
+  .app main.chat .transcript-inner { padding-top: 112px; }
+  .app main.chat:has(.thread-bar) .transcript-inner { padding-top: 146px; }
+  .app main.chat .thread-bar { top: 94px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .work-indicator, .work-word, .work-glyph, .work-glyph i, .work-badge, .is-working .work-breath { animation: none !important; }
+  .bot-anim *, .bot-anim > .avatar-img, .fx-layer, .work-indicator, .work-word { animation: none !important; }
+  .fx-layer .fx { opacity: 1; }
   .head-avatar { transition: none; }
-  .wg-thinking .wg-halo { display: none; }
-  .wg-asking .wg-spark { left: 50%; margin-left: -2px; opacity: 1; }
 }

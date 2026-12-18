@@ -13,6 +13,7 @@ import { useDayTick } from '../lib/dayTick'
 import type { ApprovalItem, AssistantItem, Bot, IncomingItem, MetaItem, ToolItem, UserItem } from '@shared/types'
 import { router } from 'expo-router'
 import { useGroove } from '../lib/store'
+import { profileOf } from '../lib/threads'
 import { haptic } from '../lib/haptics'
 import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
@@ -662,15 +663,16 @@ export function ErrorLine({ text }: { text: string }) {
 }
 
 /** "Thinking", "Browsing": what the bot is doing while a turn runs, with its own steps. */
-export function StatusLine({ text, mode = 'thinking', tint, todos, profile }: { text: string; mode?: WorkMode; tint?: string; todos?: { text: string; status: string }[]; profile?: string }) {
+export function StatusLine({ text, mode = 'thinking', todos, profile }: { text: string; mode?: WorkMode; todos?: { text: string; status: string }[]; profile?: string }) {
   const colors = useColors()
   const s = useStyles()
   // Motion says what kind of work it is, with one short word; a long wait keeps its words (KHA-120). One line:
   // a status that wrapped changed the row's height and the list re-laid out under you (Owner, 22 Nov).
   const note = /^(Summarizing|Waiting)/.test(text) ? text : undefined
+  const who = useGroove((st) => (profile ? st.bots.find((b) => b.profile === profileOf(profile)) : undefined))
   return (
     <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={s.status}>
-      <WorkIndicator mode={mode} color={tint} note={note} />
+      <WorkIndicator bot={who} mode={mode} note={note} />
       {profile ? <WatchChip profile={profile} /> : null}
       {(todos?.length ?? 0) > 2 && todos?.map((t, i) => {
         const done = /complete|done/.test(t.status)

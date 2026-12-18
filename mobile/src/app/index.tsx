@@ -23,8 +23,7 @@ import type { Bot } from '@shared/types'
 import { setMainOpener } from '../lib/mainScreen'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
-import { Avatar } from '../components/Avatar'
-import { BreathingAvatar, TypingBadge, WorkingAvatar } from '../components/WorkGlyph'
+import { AnimatedAvatar } from '../components/WorkGlyph'
 import { MODE_WORD, workMode } from '@shared/lib/workMode'
 import { BotMenu, hideBot, pinBot } from '../components/BotMenu'
 import { GroupMenu } from '../components/GroupMenu'
@@ -219,10 +218,7 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
     <PressScale onPress={() => Date.now() - swiped.current > 400 && open(bot.profile)} style={s.row}
       onLongPress={(e) => { if (Date.now() - swiped.current > 400) { haptic('hold'); heldAt(e, setHeld) } }} delayLongPress={380} accessibilityRole="button" accessibilityLabel={bot.name}
       accessibilityActions={[{ name: 'mark', label: unread ? 'Mark as read' : 'Mark as unread' }]} onAccessibilityAction={mark}>
-      <View>
-        <BreathingAvatar working={!!mode}><Avatar bot={bot} size={52} /></BreathingAvatar>
-        {mode === 'typing' && <TypingBadge />}
-      </View>
+      <AnimatedAvatar bot={bot} size={52} mode={mode} />
       <View style={s.rowBody}>
         <View style={s.rowTop}>
           <Text style={s.rowName} numberOfLines={1}>{bot.name}</Text>
@@ -322,7 +318,7 @@ function BotsPage({ search }: { search: () => void }) {
                     onLongPress={(e) => { haptic('hold'); heldAt(e, (at) => setHeldFeatured({ profile: b.profile, at })) }}
                     accessibilityRole="button" accessibilityLabel={b.name}>
                     <View>
-                      <WorkingAvatar profile={b.profile} badgeLeft><Avatar bot={b} size={big} /></WorkingAvatar>
+                      <PinnedAvatar bot={b} size={big} />
                       <View style={[s.star, big < 100 && s.starSmall]}><Icon name="star.fill" size={big < 100 ? 10 : 12} color="#fff" /></View>
                     </View>
                     <Text style={[s.featuredName, { maxWidth: big + 24 }]} numberOfLines={1}>{b.name}</Text>
@@ -558,3 +554,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
 }))
+
+/** A pinned bot's big avatar, acting out what it is doing (KHA-120). */
+function PinnedAvatar({ bot, size }: { bot: Bot; size: number }) {
+  const mode = useGroove((st) => workMode(st.chats[bot.profile]))
+  return <AnimatedAvatar bot={bot} size={size} mode={mode} />
+}

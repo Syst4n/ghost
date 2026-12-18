@@ -447,7 +447,7 @@
   }
   .sidebar .featured-avatar > :is(.avatar, .avatar-img),
   .sidebar .row-avatar > :is(.avatar, .avatar-img),
-  .sidebar :is(.featured-avatar, .row-avatar) > .work-breath > :is(.avatar, .avatar-img) {
+  .sidebar :is(.featured-avatar, .row-avatar) > .bot-anim {
     width: 100%;
     height: 100%;
   }

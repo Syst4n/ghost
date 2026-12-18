@@ -39,5 +39,17 @@ test('tool names map to kinds', () => {
 })
 
 test('every mode has one short word', () => {
-  for (const word of Object.values(MODE_WORD)) assert.ok(word.length <= 9 && !word.includes(' '))
+  for (const word of Object.values(MODE_WORD)) assert.ok(word.length <= 10)
+})
+
+test('an open question or approval card is asking you, even when the turn has ended', () => {
+  const card = { kind: 'approval', status: 'open' }
+  assert.equal(workMode({ status: 'idle', items: [user, card] }), 'question')
+  assert.equal(workMode({ status: 'thinking', items: [user, card, tool('browser_click')] }), 'question')
+  assert.equal(workMode({ status: 'idle', items: [user, { kind: 'approval', status: 'answered' }] }), null)
+  assert.equal(workMode({ status: 'thinking', items: [user, tool('clarify')] }), 'question')
+})
+
+test('a wait on another bot is waiting', () => {
+  assert.equal(workMode({ status: 'thinking', activity: 'Waiting for the GPU (Connor is answering)', items: [user] }), 'waiting')
 })

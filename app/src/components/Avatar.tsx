@@ -19,13 +19,18 @@ export function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 
   const eyes = { '--el': String(room.l), '--er': String(room.r), '--eu': String(room.u), '--ed': String(room.d) } as CSSProperties
   return (
     <svg className={`avatar look-body${isPale(bot.color) ? ' pale' : ''}`} width={size} height={size} viewBox="0 0 100 100" style={eyes} aria-hidden>
+      {/* anim-body / anim-eyes / anim-lids: the working states move the body and eyes (styles/work.css, KHA-120). */}
+      <g className="anim-body">
       <g transform={tilt ? `rotate(${tilt} 50 50)` : undefined}>
         <path className="avatar-shape" d={d} fill={bot.color} />
         {/* Bigger eyes (Owner, 29 Nov 2026). */}
         <g className="look-eyes" fill={eye}>
-          <rect x="33" y="41" width="11" height="23" rx="5" transform="rotate(-9 39 52)" />
-          <rect x="54" y="41" width="11" height="23" rx="5" transform="rotate(-9 60 52)" />
+          <g className="anim-eyes"><g className="anim-lids">
+            <rect x="33" y="41" width="11" height="23" rx="5" transform="rotate(-9 39 52)" />
+            <rect x="54" y="41" width="11" height="23" rx="5" transform="rotate(-9 60 52)" />
+          </g></g>
         </g>
+      </g>
       </g>
     </svg>
   )
