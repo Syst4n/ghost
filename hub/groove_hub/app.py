@@ -893,7 +893,7 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
         "canvas.md": head + CANVAS_NOTES,
         "browser-and-vault.md": head + f"""### Signing in to websites
 - A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) A texted or emailed code: `{botctl} code` (above). When a sign-in needs more (a robot check, an app approval) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or `{botctl} pay` (below), never a card number in the chat.
-- Your browser can run in a stealth mode (headed Chrome with the automation flag off) that shops like noon, namshi and zara no longer block; Owner turns it on in Settings > Bots. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a shop still refuses your browser and stealth is off, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
+- Your browser can run in a stealth mode that shops like noon, namshi and zara don't block; Owner turns it on in Settings > Bots. On a Mac it runs hidden (no window on his screen); he can watch it or take over in the app. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a site still blocks it ("Access denied", a check that never ends), send a take over card for that page instead of giving up. If stealth is off and a shop refuses your browser, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
 
 ### Handing your browser or the PC to Owner
 - If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). If the page then asks for a code sent by text or email, run `{botctl} code --site <https://site> "<where it was sent>"`: Owner types the code in a card and it goes into your page. Use takeover with --site only for steps no card can do (a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
@@ -1853,11 +1853,31 @@ async def provider_key_save(request: Request) -> Response:
 
 
 # Stealth browsing. The bots browse through Hermes' real Chrome, which runs headless by default; many shops
-# (noon, namshi, zara...) block headless browsers outright. Running Chrome headed with the automation flag off
-# makes those sites load normally, keeps webdriver=false, and leaves take-over, snapshots and saved logins exactly
-# as they were. The off-screen window keeps it out of Owner's way. Written into every bot's own Hermes config.
+# (noon, namshi, zara...) block headless browsers outright. On Windows, stealth runs Chrome headed with the
+# automation flag off and its window parked off-screen. macOS always pulls a window back onto a screen, so there
+# the bots' Chrome popped up and took focus (KHA-114). The blocks came from the "HeadlessChrome" name in the
+# browser's user agent (tested 18 Dec 2026 on Chrome 159: zara answered "Access Denied", with a normal user agent
+# zara, noon and kayak load), so on a Mac stealth stays headless with a normal Chrome user agent: no window ever,
+# and Owner watches or takes over through the in-app stream (takeover.py). Written into every bot's Hermes config.
 STEALTH_ARGS = ["--disable-blink-features=AutomationControlled",
                 "--window-position=-32000,-32000", "--window-size=1280,900"]
+HIDDEN_ARGS = ["--disable-blink-features=AutomationControlled", "--window-size=1280,900"]
+BROWSER_HIDDEN_MARK = STATE_DIR / "browser-hidden-mac.done"
+
+
+def _stealth_hidden() -> bool:
+    """Whether stealth browsing runs hidden (headless with a normal user agent) on this computer: on a Mac."""
+    return sys.platform == "darwin"
+
+
+def _stealth_settings(on: bool) -> tuple[bool, list[str]]:
+    """(headed, chromium_args) for stealth on or off on this computer."""
+    if not on:
+        return False, []
+    if _stealth_hidden():
+        agent = abilities.chrome_user_agent()
+        return False, [*HIDDEN_ARGS, *([f"--user-agent={agent}"] if agent else [])]
+    return True, list(STEALTH_ARGS)
 
 
 def _browser_headed(profile: str = "default") -> bool:
@@ -1874,8 +1894,8 @@ def _browser_headed(profile: str = "default") -> bool:
 
 def _set_browser_stealth(profile: str, on: bool) -> str | None:
     """Turn stealth browsing on/off for one bot profile. Returns the profile name on failure, else None."""
-    args_json = json.dumps(STEALTH_ARGS) if on else "[]"
-    for key, value in (("browser.headed", "true" if on else "false"), ("browser.chromium_args", args_json)):
+    headed, args = _stealth_settings(on)
+    for key, value in (("browser.headed", "true" if headed else "false"), ("browser.chromium_args", json.dumps(args))):
         code, out = run_hermes(*_p(profile), "config", "set", key, value, timeout=60)
         if code != 0:
             log.warning("browser stealth %s failed for %s: %s", "on" if on else "off", profile, out[-200:])
@@ -1883,18 +1903,52 @@ def _set_browser_stealth(profile: str, on: bool) -> str | None:
     return None
 
 
+def _stealth_on(profile: str) -> bool:
+    """Stealth is on when the browser is headed (the old and Windows way) or headless with our user agent (Mac)."""
+    from hermes_cli.config import read_user_config_raw
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+    token = set_hermes_home_override(str(profile_home(profile)))
+    try:
+        section = (read_user_config_raw() or {}).get("browser") or {}
+    finally:
+        reset_hermes_home_override(token)
+    args = section.get("chromium_args") or []
+    return bool(section.get("headed")) or any(str(a).startswith("--user-agent=") for a in args)
+
+
+async def hide_browser_once() -> None:
+    """KHA-114: on a Mac, move every bot already in (headed) stealth mode to the hidden one, once. Sign-ins carry
+    over through login_keeper: the hidden Chrome can't read cookies the headed one saved, and the keeper puts back
+    what a reopened browser lost from its own backup."""
+    if not _stealth_hidden() or BROWSER_HIDDEN_MARK.is_file():
+        return
+    results: dict[str, str] = {}
+    for row in [{"name": "default"}, *[r for r in await roster_rows() if r.get("name") and r["name"] != "default"]]:
+        profile = row["name"]
+        if not await asyncio.to_thread(_browser_headed, profile):
+            results[profile] = "left as it was"
+            continue
+        bad = await asyncio.to_thread(_set_browser_stealth, profile, True)
+        results[profile] = "failed" if bad else "hidden"
+    log.info("bots' browser hidden on this Mac: %s", results)
+    if "failed" not in results.values():
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        BROWSER_HIDDEN_MARK.write_text(json.dumps(results), encoding="utf-8")
+
+
 @guard
 async def browser_stealth_view(request: Request) -> Response:
     """GET: whether the bots' browser is in stealth mode. POST {on}: set it for every bot profile. Settings -> Bots."""
     if request.method == "GET":
-        return JSONResponse({"on": await asyncio.to_thread(_browser_headed, "default")})
+        return JSONResponse({"on": await asyncio.to_thread(_stealth_on, "default"), "hidden": _stealth_hidden()})
     body = await request.json()
     on = bool(body.get("on"))
     profiles = ["default", *[r["name"] for r in await roster_rows() if r.get("name") and r["name"] != "default"]]
     results = await asyncio.gather(*(asyncio.to_thread(_set_browser_stealth, p, on) for p in profiles))
     failed = [p for p in results if p]
     # Chrome reads browser.headed/chromium_args when it next launches, so there's nothing to restart here.
-    return JSONResponse({"ok": not failed, "on": on, "bots": len(profiles) - len(failed), "failed": failed})
+    return JSONResponse({"ok": not failed, "on": on, "bots": len(profiles) - len(failed), "failed": failed,
+                         "hidden": _stealth_hidden()})
 
 
 SECRET_LIKE = re.compile(r"\b(sk|pk|rk)-[A-Za-z0-9_\-]{8,}|\b[A-Za-z0-9_\-]{32,}\b")
@@ -6406,6 +6460,8 @@ async def lifespan(_app):
             await guard_every_bot()
         with contextlib.suppress(Exception):
             await default_stealth_once()
+        with contextlib.suppress(Exception):
+            await hide_browser_once()
         with contextlib.suppress(Exception):
             await keep_bots_lean()
         with contextlib.suppress(Exception):

@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urlsplit
@@ -287,6 +289,13 @@ def pin_shared_browser(profile: str) -> str | None:
         # The bots' Chrome is a real window parked off-screen (stealth mode). Windows reports such a window as
         # hidden, and Chrome then stops painting it: take-over pictures froze on "Opening..." and timers slowed.
         args = section.get("chromium_args")
+        # The hidden browser's user agent names the Chrome build (KHA-114): keep it in step after a Chrome update.
+        agent = chrome_user_agent()
+        if isinstance(args, list) and agent and any(str(a).startswith("--user-agent=") for a in args):
+            fresh = [f"--user-agent={agent}" if str(a).startswith("--user-agent=") else a for a in args]
+            if fresh != args:
+                section["chromium_args"] = args = fresh
+                changed.append("user agent")
         if isinstance(args, list) and section.get("headed"):
             missing = [a for a in KEEP_PAINTING if a not in args]
             if missing:
@@ -445,6 +454,25 @@ def _installed_chrome() -> str | None:
             return str(Path(root) / "Google/Chrome/Application/chrome.exe")
     mac = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
     return str(mac) if mac.is_file() else shutil.which("google-chrome")
+
+
+def chrome_user_agent() -> str | None:
+    """The user agent a normal (headed) Chrome of the installed build sends on a Mac, for the hidden browser
+    (KHA-114): headless Chrome says "HeadlessChrome", which shops like zara refuse. Chrome freezes the Mac part at
+    10_15_7 and the version at MAJOR.0.0.0 (user agent reduction), so only the major version changes."""
+    chrome = _installed_chrome()
+    if not chrome or sys.platform != "darwin":
+        return None
+    try:
+        with open(Path(chrome).parents[1] / "Info.plist", "rb") as fh:
+            version = str(plistlib.load(fh).get("CFBundleShortVersionString") or "")
+    except (OSError, plistlib.InvalidFileException):
+        return None
+    major = version.split(".")[0]
+    if not major.isdigit():
+        return None
+    return (f"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+            f"Chrome/{major}.0.0.0 Safari/537.36")
 
 
 def _chromium() -> str | None:
