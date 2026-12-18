@@ -42,6 +42,9 @@ function AskBody({ item, profile, active, step: command }: {
   const answer = useGroove((s) => s.answer)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [typed, setTyped] = useState('')
+  const [open, setOpen] = useState(false)
+  // The exact command: the chat's own copy of it (KHA-109), else the step that is running now.
+  const exact = item.command || command
   // "2/4": where this question stands in the bot's set (KHA-88).
   const step = useGroove((s) => (item.ask === 'clarify' ? stepLabel(askStep(s.chats[profile]?.items ?? [], item.id)) : ''))
   const sendTyped = () => {
@@ -87,7 +90,14 @@ function AskBody({ item, profile, active, step: command }: {
       {step && <div className="needs-step" aria-label={`Question ${step.replace('/', ' of ')}`}>{step}</div>}
       <div className="needs-title selectable">{item.title}</div>
       {item.detail && <div className="needs-detail selectable">{item.detail}</div>}
-      {permission && command && command !== item.detail && <pre className="needs-code selectable">{command}</pre>}
+      {permission && exact && exact !== item.detail && (
+        <>
+          <button type="button" className="needs-show" onClick={() => setOpen(!open)} aria-expanded={open}>
+            <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} /> {open ? 'Hide the exact step' : 'Show the exact step'}
+          </button>
+          {open && <pre className="needs-code selectable">{exact}</pre>}
+        </>
+      )}
       {options.length > 0 && <Letters options={options} picked={picked} onPick={pick} />}
       {!permission && (
         <>
