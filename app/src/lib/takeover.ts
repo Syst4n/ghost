@@ -38,9 +38,11 @@ export const TAKEOVER_SKIP = "I'll skip that for now. Carry on without it, or te
 
 /** The WebSocket address for one bot's browser, or for the whole PC. The card's site goes along so a card opened
  *  after a hub restart still opens the page it was for. */
-export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string, watch = false) =>
+export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string, watch = false, phone = false) =>
   `/api/takeover?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}${card ? '&card=' + encodeURIComponent(card) : ''}` +
-  (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '') + (watch && mode === 'browser' ? '&watch=1' : '')
+  (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '') + (watch && mode === 'browser' ? '&watch=1' : '') +
+  // phone: a take-over from the iPhone lays the page out at phone size (KHA-114).
+  (phone && !watch && mode === 'browser' ? '&phone=1' : '')
 
 /** What Owner typed in the viewer's address bar, as an address the hub will open (https:// added), or '' if unusable. */
 export function typedAddress(text: string): string {

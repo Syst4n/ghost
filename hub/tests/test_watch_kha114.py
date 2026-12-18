@@ -88,3 +88,43 @@ def test_watch_streams_follows_a_new_tab_and_takes_no_lease() -> None:
         finally:
             proc.terminate()
             proc.wait(10)
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Google Chrome")
+def test_phone_takeover_lays_the_page_out_at_phone_size_and_leaves_it_after() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        proc, port = _chrome(str(Path(tmp) / "chrome"))
+        leases = Path(tmp) / "leases"
+        try:
+            async def width() -> int:
+                tab = next(p for p in takeover.pages(port) if p["ws"])
+                cdp = await takeover._connect(tab["ws"])
+                try:
+                    await cdp.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": "innerWidth"}}))
+                    async for raw in cdp:
+                        msg = json.loads(raw)
+                        if msg.get("id") == 1:
+                            return int(msg["result"]["result"]["value"])
+                finally:
+                    await cdp.close()
+                return 0
+
+            async def scenario() -> tuple[tuple[int, int], int, int]:
+                before = await width()
+                viewer = Viewer([])
+                session = takeover.Session(viewer, "phone-test", port, phone=True)
+                run = asyncio.create_task(session.run())
+                await asyncio.sleep(2.0)
+                size = session.size
+                viewer.inbox.put_nowait(json.dumps({"t": "done"}))
+                await asyncio.wait_for(run, 10)
+                await asyncio.sleep(0.5)
+                return size, before, await width()
+
+            with patch.object(takeover.action_guard, "TAKEOVER_DIR", leases):
+                size, before, after = asyncio.run(scenario())
+            assert size[0] == takeover.PHONE_METRICS["width"], size
+            assert after == before, "the page must go back to its own size when Owner is done"
+        finally:
+            proc.terminate()
+            proc.wait(10)

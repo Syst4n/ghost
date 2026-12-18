@@ -73,7 +73,7 @@ export default function Takeover() {
     link.current?.close()
     setPaused('')
     setError('')
-    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site, live.current.watching)), {
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site, live.current.watching, true)), {
       message: (msg) => {
         if (msg.type === 'frame') { setFrame({ uri: `data:image/jpeg;base64,${msg.data}`, w: msg.w, h: msg.h }); setError('') }
         else if (msg.type === 'tabs') setTabs({ list: msg.tabs, current: msg.current, browser: msg.browser ?? '' })

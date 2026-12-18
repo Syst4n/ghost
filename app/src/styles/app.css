@@ -5029,3 +5029,32 @@ button.card-face:hover { transform: translateY(-2px); }
 /* KHA-114: Watch the bot's hidden browser from its status line. */
 .status-line .watch-btn { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .takeover.watching .takeover-screen img { cursor: default; }
+
+/* KHA-114: the bot's browser, live, in a panel next to the chat on the Mac. */
+.stage-chat > .browser-slot {
+  /* It gives way before the chat does: the chat keeps at least 340 px, the browser 280 px. */
+  flex: 0 1 clamp(360px, 44%, 760px);
+  height: 100%;
+  min-width: 280px;
+  border-left: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+  background: var(--bg);
+  display: flex;
+  animation: browser-slot-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes browser-slot-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .stage-chat > .browser-slot { animation: none; } }
+/* With the details panel open too, the browser sits left of it and the chat gives up only the browser's width. */
+.stage-chat:has(> .browser-slot) > .chat { min-width: 340px; }
+.stage-chat[data-panel-open='true']:has(> .browser-slot) > .chat { margin-right: 0; }
+.stage-chat[data-panel-open='true'] > .browser-slot { margin-right: var(--panel-w); }
+.browser-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.browser-panel-head { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px 0 16px; flex: none; }
+.browser-panel-head strong { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-panel-live { width: 8px; height: 8px; border-radius: 50%; background: var(--danger, #ff453a); flex: none; animation: browser-live 1.6s ease-in-out infinite; }
+@keyframes browser-live { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .browser-panel-live { animation: none; } }
+.browser-panel .takeover { flex: 1; min-height: 0; padding: 0 12px 12px; }
+.browser-panel .takeover-screen { flex: 1; min-height: 0; max-height: none; }
+.browser-panel .takeover-screen img { max-height: 100%; }
+.browser-panel .takeover-screen.zoomed img { max-height: none; }
+.browser-panel .takeover-foot small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

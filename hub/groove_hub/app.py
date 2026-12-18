@@ -5126,7 +5126,7 @@ async def takeover_ws(ws: WebSocket) -> None:
             return
         action_guard.audit(profile, "takeover", "started", "Owner took over the browser")
         shared = (await asyncio.to_thread(takeover.shared_browser_port, profile)) == port
-        await takeover.Session(ws, profile, port, page_id, shared=shared).run()
+        await takeover.Session(ws, profile, port, page_id, shared=shared, phone=ws.query_params.get("phone") == "1").run()
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # noqa: BLE001 - tell the viewer, keep the hub up
