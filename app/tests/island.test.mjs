@@ -1,4 +1,4 @@
-import { islandChip, islandHeading, islandItems } from '../src/lib/island.ts'
+import { islandChip, islandHeading, islandItems, islandWorkChip, islandWorkSteps, islandWorking } from '../src/lib/island.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -40,4 +40,34 @@ test('a permission gets the app\'s labels and a held action its own words', () =
 
 test('a held action a chat already shows is not doubled', () => {
   assert.deepEqual(islandItems({}, bots, [action({ inChat: true })], pic), [])
+})
+
+// KHA-103: bots at work show on the island when nothing waits.
+const user = (extra = {}) => ({ id: 'u1', kind: 'user', text: 'Find hotels in Riga', ts: 100, ...extra })
+
+test('a working bot shows with its live line and plan, newest first', () => {
+  const chats = {
+    chef: { profile: 'chef', status: 'thinking', liveLine: 'Searching: riga hotels', items: [user()], todos: [
+      { text: 'a', status: 'completed' }, { text: 'b', status: 'in_progress' }, { text: 'c', status: 'pending' }] },
+    'chef~t2': { profile: 'chef~t2', status: 'streaming', items: [user({ id: 'u2', ts: 200 })] },
+  }
+  const work = islandWorking(chats, bots, pic)
+  assert.deepEqual(work.map((w) => w.chatKey), ['chef~t2', 'chef'])
+  assert.equal(work[1].line, 'Searching: riga hotels')
+  assert.equal(work[1].picture, 'pic:chef')
+  assert.equal(islandWorkSteps(work[1]), '1 of 3')
+  assert.equal(work[0].line, 'Working…')
+  assert.equal(islandWorkSteps(work[0]), '')
+  assert.equal(islandWorkChip(work), '2 working')
+  assert.equal(islandWorkChip([work[0]]), 'Working')
+  assert.equal(islandWorkChip([]), '')
+})
+
+test('idle chats, hidden bots and a bot waiting for Owner are not "working"', () => {
+  const chats = {
+    chef: { profile: 'chef', status: 'idle', items: [user(), { id: 'a1', kind: 'assistant', text: 'Done.', ts: 120 }] },
+    spy: { profile: 'spy', status: 'thinking', items: [user()] },
+    'chef~t3': { profile: 'chef~t3', status: 'thinking', items: [user(), ask()] },
+  }
+  assert.deepEqual(islandWorking(chats, bots, pic), [])
 })
