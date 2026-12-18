@@ -8,7 +8,7 @@ import { UsageMeter } from './UsageMeter'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { rowPreview } from '../lib/chat'
 import { Avatar, lookAt, lookAway } from './Avatar'
-import { AnimatedAvatar } from './WorkGlyph'
+import { AnimatedAvatar, useShownMode } from './WorkGlyph'
 import { MODE_WORD, workMode } from '../lib/workMode'
 import { openHomeSearch } from './SearchPalette'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
@@ -40,7 +40,7 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
   const routines = useGroove((s) => s.routines[bot.profile])
   const scheduled = routines?.filter((routine) => routine.enabled).length ?? 0
   // What the bot is doing shows as motion on its avatar, with one soft word under its name (KHA-120).
-  const mode = workMode(chat)
+  const mode = useShownMode(workMode(chat))
   const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
   const preview = latest.text ?? bot.role
   const lastActive = latest.ts ?? bot.lastActive
@@ -81,7 +81,7 @@ function Featured({ bot, active }: { bot: Bot; active: boolean }) {
   const [hover, setHover] = useState(false)
   const hold = useBotHoldMenu(bot)
   const preview = rowPreview(chat, bot).text
-  const mode = workMode(chat)
+  const mode = useShownMode(workMode(chat))
   return (
     <div className="featured-wrap" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}

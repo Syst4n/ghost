@@ -34,6 +34,8 @@ struct GhostWorkAttributes: ActivityAttributes {
     var ask: String?
     var allow: String?
     var deny: String?
+    /// What a working bot is doing, for its pose (KHA-120); nil from older apps.
+    var mode: String?
   }
 }
 
@@ -123,6 +125,17 @@ private func detail(_ s: GhostWorkAttributes.ContentState, stale: Bool) -> Strin
 
 private func moreText(_ n: Int) -> String { n == 1 ? "+1 more working" : "+\(n) more working" }
 
+/// The bot's pose for its state (KHA-120): the island can't run the app's looping animations, so the bot takes a
+/// pose for what it is doing and moves into the next one when the app sends an update.
+private func pose(_ s: GhostWorkAttributes.ContentState) -> String {
+  switch s.state {
+  case "approval", "failed": return "stuck"
+  case "question": return "question"
+  case "done": return "done"
+  default: return s.mode ?? "thinking"
+  }
+}
+
 /// The bot's own avatar from the App Group, else a dot in its color.
 private struct LiveAvatar: View {
   let state: GhostWorkAttributes.ContentState
@@ -131,7 +144,7 @@ private struct LiveAvatar: View {
   var body: some View {
     Group {
       if let bot = GhostBots.find(state.profile) {
-        GhostAvatar(bot: bot, side: side)
+        GhostAvatar(bot: bot, side: side, pose: pose(state))
       } else {
         Circle().fill(Color(hex: state.color)).frame(width: side, height: side)
       }

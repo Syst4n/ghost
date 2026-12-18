@@ -23,7 +23,7 @@ import type { Bot } from '@shared/types'
 import { setMainOpener } from '../lib/mainScreen'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
-import { AnimatedAvatar } from '../components/WorkGlyph'
+import { AnimatedAvatar, useShownMode } from '../components/WorkGlyph'
 import { MODE_WORD, workMode } from '@shared/lib/workMode'
 import { BotMenu, hideBot, pinBot } from '../components/BotMenu'
 import { GroupMenu } from '../components/GroupMenu'
@@ -198,7 +198,7 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
   const unread = useGroove((s) => s.unread[bot.profile])
   const chat = useGroove((s) => s.chats[bot.profile])
   // What the bot is doing shows as motion on its avatar, with one soft word (KHA-120).
-  const mode = workMode(chat)
+  const mode = useShownMode(workMode(chat))
   const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
   const lastActive = latest.ts ?? bot.lastActive
   // A swipe must never also open the chat (the web preview fires a press on mouse-up).
@@ -557,6 +557,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
 
 /** A pinned bot's big avatar, acting out what it is doing (KHA-120). */
 function PinnedAvatar({ bot, size }: { bot: Bot; size: number }) {
-  const mode = useGroove((st) => workMode(st.chats[bot.profile]))
+  const mode = useShownMode(useGroove((st) => workMode(st.chats[bot.profile])))
   return <AnimatedAvatar bot={bot} size={size} mode={mode} dots={false} />
 }

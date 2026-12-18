@@ -9,7 +9,7 @@ import { profileOf, threadKey, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
 import { newThreadWith, ThreadBar, ThreadCard } from './ThreadParts'
 import { WatchButton } from './Takeover'
-import { AnimatedAvatar, WorkIndicator } from './WorkGlyph'
+import { AnimatedAvatar, WorkIndicator, useShownMode } from './WorkGlyph'
 import { isWorking, workMode, type WorkMode } from '../lib/workMode'
 import { BrowserCard } from './BrowserPanel'
 import { foldHandOffs } from '../lib/handOffs'
@@ -543,9 +543,10 @@ export function StatusLine({ text, mode = 'thinking', todos, profile, botName }:
 /** The bot in the chat's title: acts out what it is doing, and grows a little when Owner sends (KHA-120). */
 function HeadAvatar({ bot, chatKey, size }: { bot: Bot; chatKey: string; size: number }) {
   const chat = useGroove((s) => s.chats[chatKey])
-  const mode = workMode(chat)
+  const now = workMode(chat)
+  const mode = useShownMode(now, true)
   return (
-    <span className={`head-avatar${isWorking(chat) || mode ? ' is-working' : ''}`}>
+    <span className={`head-avatar${isWorking(chat) || now ? ' is-working' : ''}`}>
       <AnimatedAvatar bot={bot} size={size} mode={mode} rest />
     </span>
   )
@@ -1128,7 +1129,7 @@ export function ChatView({ covered = false }: { covered?: boolean }) {
             <RelayPill pair={relayOpen} onClose={() => set({ relay: undefined })} />
           ) : (
             <button className={`head-pill bot-title glass${phone ? '' : ' bot-hero'}`} onClick={() => set({ panelOpen: !panelOpen, phoneDetail: 'home' })} aria-expanded={panelOpen} aria-label={panelOpen ? 'Hide details' : 'Show details'}>
-              <HeadAvatar bot={bot} chatKey={chatKey} size={phone ? 22 : 46} />
+              <HeadAvatar key={chatKey} bot={bot} chatKey={chatKey} size={phone ? 22 : 46} />
               <span className="bot-title-name">{bot.name}</span>
               {!phone && <ChevronRight className="bot-title-chevron" size={15} aria-hidden />}
             </button>

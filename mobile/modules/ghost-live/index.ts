@@ -26,6 +26,9 @@ export interface LiveWork {
   ask?: string
   allow?: string
   deny?: string
+  /** What a working bot is doing (lib/workMode: thinking, browsing, asking, waiting, typing, working), so the
+   *  island draws the bot in that pose (KHA-120). */
+  mode?: string
 }
 
 const native = requireOptionalNativeModule<{

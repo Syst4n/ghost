@@ -21,6 +21,8 @@ struct GhostWorkAttributes: ActivityAttributes {
     var ask: String?
     var allow: String?
     var deny: String?
+    /// What a working bot is doing, for its pose in the island (KHA-120); nil from older apps.
+    var mode: String?
   }
 }
 
@@ -42,13 +44,16 @@ struct GhostWorkRecord: Record {
   @Field var ask: String = ""
   @Field var allow: String = ""
   @Field var deny: String = ""
+  /// thinking | browsing | asking | waiting | typing | working ("" when not working).
+  @Field var mode: String = ""
 
   var content: GhostWorkAttributes.ContentState {
     GhostWorkAttributes.ContentState(
       state: state, profile: profile, name: name, color: color, line: line,
       since: since > 0 ? Date(timeIntervalSince1970: since / 1000) : Date(), more: more, chat: chat.isEmpty ? profile : chat,
       done: done, total: total, style: style,
-      ask: ask.isEmpty ? nil : ask, allow: allow.isEmpty ? nil : allow, deny: deny.isEmpty ? nil : deny)
+      ask: ask.isEmpty ? nil : ask, allow: allow.isEmpty ? nil : allow, deny: deny.isEmpty ? nil : deny,
+      mode: mode.isEmpty ? nil : mode)
   }
 }
 

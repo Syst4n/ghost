@@ -1,4 +1,4 @@
-import { isWorking, modeOfTool, workMode, MODE_WORD } from '../src/lib/workMode.ts'
+import { afterglow, isWorking, modeOfTool, workMode, MODE_WORD } from '../src/lib/workMode.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -52,4 +52,25 @@ test('an open question or approval card is asking you, even when the turn has en
 
 test('a wait on another bot is waiting', () => {
   assert.equal(workMode({ status: 'thinking', activity: 'Waiting for the GPU (Connor is answering)', items: [user] }), 'waiting')
+})
+
+test('a permission waiting for Owner, or an error after his message, is stuck', () => {
+  assert.equal(workMode({ status: 'thinking', items: [user, { kind: 'approval', ask: 'approval', status: 'open' }] }), 'stuck')
+  assert.equal(workMode({ status: 'idle', items: [user, { kind: 'error', text: 'x' }] }), 'stuck')
+  assert.equal(workMode({ status: 'idle', items: [{ kind: 'error', text: 'x' }, user] }), null)
+  assert.equal(workMode({ status: 'idle', items: [user, { kind: 'error', text: 'x' }, { kind: 'assistant' }] }), null)
+})
+
+test('a question still wins over stuck', () => {
+  assert.equal(workMode({ status: 'idle', items: [user, { kind: 'approval', ask: 'clarify', status: 'open' }] }), 'question')
+})
+
+test('done shows for a moment after a turn ends, hello when a still chat opens', () => {
+  assert.equal(afterglow('thinking', null, false), 'done')
+  assert.equal(afterglow('typing', null, false), 'done')
+  assert.equal(afterglow('typing', 'stuck', false), 'stuck')
+  assert.equal(afterglow(null, null, true), 'hello')
+  assert.equal(afterglow(null, 'thinking', true), 'thinking')
+  assert.equal(afterglow(null, null, false), null)
+  assert.equal(afterglow('question', null, false), null)
 })

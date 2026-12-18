@@ -11,6 +11,16 @@ import { listen } from '@tauri-apps/api/event'
 import { ArrowUp, CircleHelp, ShieldCheck } from 'lucide-react'
 import { islandChip, islandHeading, islandWorkChip, islandWorkSteps, type IslandItem, type IslandWork } from '../lib/island'
 import { replyToQuestions } from '../lib/tasks'
+import type { WorkMode } from '../lib/workMode'
+import type { Bot } from '../types'
+import { AnimatedAvatar } from './WorkGlyph'
+
+/** The bot on the island, acting out what it is doing (KHA-120); a photo bot shows its photo. */
+function IslandBot({ of, size }: { of: Pick<IslandItem, 'picture' | 'look' | 'mode' | 'name'>; size: number }) {
+  if (!of.look || of.look.avatar) return <img src={of.picture} alt="" />
+  const bot = { name: of.name, color: of.look.color, shape: of.look.shape, avatar: null } as Pick<Bot, 'color' | 'shape' | 'avatar' | 'name'>
+  return <span className="island-bot"><AnimatedAvatar bot={bot} size={size} mode={(of.mode as WorkMode | undefined) ?? null} rest /></span>
+}
 
 /** The open island's width; the shell keeps it centred on the notch. */
 const OPEN_WIDTH = 560
@@ -74,7 +84,7 @@ function Working({ work, onOpen }: { work: IslandWork[]; onOpen: (w: IslandWork)
         const steps = islandWorkSteps(w)
         return (
           <button key={w.chatKey} type="button" className="island-work" onClick={() => onOpen(w)}>
-            <img src={w.picture} alt="" />
+            <IslandBot of={w} size={30} />
             <span className="island-work-text">
               <span className="island-work-name">{w.name}{steps && <small>{steps}</small>}</span>
               <span className="island-work-line">{w.line}</span>
@@ -153,7 +163,7 @@ export function Island() {
         {!open ? (
           <button type="button" className="island-pill" onClick={show} aria-label={`${first.name} is working: open`}>
             <span className="island-who">
-              <img src={first.picture} alt="" />
+              <IslandBot of={first} size={18} />
               <span>{first.name}</span>
             </span>
             <span className="island-chip working"><span className="island-ring" aria-hidden="true" />{islandWorkChip(working)}</span>
@@ -185,7 +195,7 @@ export function Island() {
       {!open ? (
         <button type="button" className="island-pill" onClick={show} aria-label={`${islandHeading(item)}: open`}>
           <span className="island-who">
-            <img src={item.picture} alt="" />
+            <IslandBot of={item} size={18} />
             <span>{item.name}</span>
           </span>
           <span className={`island-chip ${item.kind}`}><Icon size={12} aria-hidden="true" />{islandChip(items)}</span>
@@ -193,7 +203,7 @@ export function Island() {
       ) : (
         <div className="island-card" role="dialog" aria-label={islandHeading(item)}>
           <div className="island-ask">
-            <img src={item.picture} alt="" />
+            <IslandBot of={item} size={30} />
             <div>
               <div className="island-heading">
                 {islandHeading(item)}
