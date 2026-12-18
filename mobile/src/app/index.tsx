@@ -35,6 +35,7 @@ import { PressScale } from '../components/Motion'
 import { BAR_H, DOCK_GAP, DockBackdrop, TabBar, dockPad, dockTop } from '../components/TabBar'
 import { UsageMeter } from '../components/UsageMeter'
 import { SearchPage } from '../components/SearchPage'
+import { PullHint, usePullToSearch } from '../components/PullSearch'
 import { CanvasPage } from '../components/CanvasPage'
 import { startFlows, useUnseenTasks } from '../lib/flows'
 import { useHubDown } from '../lib/hubDown'
@@ -273,19 +274,7 @@ function BotsPage({ search }: { search: () => void }) {
   useEffect(() => setTallest(0), [bots.length, sections])
 
   const [heldFeatured, setHeldFeatured] = useState<{ profile: string; at: number } | null>(null)
-  // Pull the list down past PULL_SEARCH and let go to open Search (Owner, 8 Dec 2026). A magnifier fades in as
-  // you pull, with a tick when letting go would open it.
-  const pull = useSharedValue(0)
-  const armed = useRef(false)
-  const onPull = (y: number) => {
-    pull.value = Math.max(0, -y)
-    const over = -y > PULL_SEARCH
-    if (over !== armed.current) { armed.current = over; if (over) haptic('selection') }
-  }
-  const pullHint = useAnimatedStyle(() => ({
-    opacity: interpolate(pull.value, [16, PULL_SEARCH], [0, 1], 'clamp'),
-    transform: [{ scale: interpolate(pull.value, [16, PULL_SEARCH], [0.6, 1], 'clamp') }],
-  }))
+  const { pull, scroll } = usePullToSearch(search)
   const { pinned, groups } = useMemo(() => {
     const visible = bots.filter((b) => !b.hidden)
     // Several bots can be pinned; they sit side by side at the top, in their saved order.
@@ -305,11 +294,7 @@ function BotsPage({ search }: { search: () => void }) {
             above stay where they are instead of the page dropping down (most visible with the bottom group). */}
         <ScrollView contentContainerStyle={{ paddingTop: insets.top + 70, paddingBottom: Math.max(insets.bottom, 12) + BAR_H + 40, minHeight: tallest || undefined }}
           onContentSizeChange={(_w, h) => { if (h > tallest) setTallest(h) }} showsVerticalScrollIndicator={false}
-          alwaysBounceVertical scrollEventThrottle={16} onScroll={(e) => onPull(e.nativeEvent.contentOffset.y)}
-          onScrollEndDrag={(e) => {
-            if (-e.nativeEvent.contentOffset.y > PULL_SEARCH) search()
-            armed.current = false
-          }}>
+          {...scroll}>
           {conn === 'demo' && (
             <PressScale onPress={() => router.push('/settings')} style={s.banner}>
               <Icon name="desktopcomputer" size={15} color={colors.text2} />
@@ -349,9 +334,7 @@ function BotsPage({ search }: { search: () => void }) {
         </ScrollView>
         {/* The round buttons float over the list, as on Grok Bot; rows fade out under them. */}
         <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
-        <Animated.View style={[s.pullHint, { top: insets.top + 62 }, pullHint]} pointerEvents="none">
-          <Icon name="magnifyingglass" size={18} color={colors.text2} />
-        </Animated.View>
+        <PullHint pull={pull} top={insets.top + 62} />
         <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
           <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
           <UsageMeter />
@@ -362,8 +345,6 @@ function BotsPage({ search }: { search: () => void }) {
   )
 }
 
-/** How far the Bots list is pulled down before letting go opens Search. */
-const PULL_SEARCH = 76
 // Threads, Bots and Canvas, in the dock's order. Search opens by pulling the Bots list down; the swipe to the right
 // that pulled it out of the first page is gone (KHA-79).
 type Page = 0 | 1 | 2
@@ -501,7 +482,7 @@ export default function Main() {
       <PageSwipe.Provider value={pager}>
         <GestureDetector gesture={pager}>
           <Animated.View style={[s.pages, { width: width * 3 }, row]}>
-            {pageView(0, <ThreadsPage lift={lift} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
+            {pageView(0, <ThreadsPage lift={lift} onSearch={() => showLayer({ kind: 'search' })} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
             {pageView(1, seen[1] && <BotsPage search={() => showLayer({ kind: 'search' })} />)}
             {pageView(2, seen[2] && <CanvasPage active={page === 2 && !layer} />)}
           </Animated.View>
@@ -569,6 +550,5 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   layer: { backgroundColor: colors.bg },
   barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   fadeTop: { position: 'absolute', top: 0, left: 0, right: 0 },
-  pullHint: { position: 'absolute', alignSelf: 'center', left: 0, right: 0, alignItems: 'center' },
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
 }))
