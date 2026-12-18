@@ -20,6 +20,7 @@ import { confirmDeleteThread, endThread, reopenThread, threadKey, useThreads } f
 import { haptic } from '../lib/haptics'
 import { whenIdle } from '../lib/idle'
 import { useTaskDismiss } from '../lib/taskDismiss'
+import { keepThreadStates, useThreadStates } from '../lib/threadStates'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { useDayTick } from '../lib/dayTick'
@@ -46,6 +47,7 @@ export function useThreadTasks(): BotTask[] {
   const approvals = useApprovals((s) => s.list)
   const threads = useThreads((s) => s.byProfile)
   const dismissed = useTaskDismiss((s) => s.keys)
+  const kept = useThreadStates((s) => s.states)
   // Thread chats load in the background, so their state shows in the list (and on the dock's badge).
   // Two at a time, once the first screen has settled: loading every thread at once at launch kept the phone busy
   // for a moment, so the first taps and scrolls lagged (KHA-86, Owner, 10 Dec 2026: "kind of lags in the beginning").
@@ -72,12 +74,16 @@ export function useThreadTasks(): BotTask[] {
     const own = threads[b.profile] ?? []
     // A hub approval ("send this email?") belongs to the thread that is working, else to the bot's chat.
     const busy = [...own].reverse().find((t) => BUSY.has(chats[threadKey(b.profile, t.id)]?.status ?? 'idle'))
-    const list = own.map((t) => threadTaskOf({ key: threadKey(b.profile, t.id), title: t.title, created: t.created, done: t.done },
-      chats[threadKey(b.profile, t.id)], busy?.id === t.id ? waiting : 0))
+    const list = own.map((t) => {
+      const key = threadKey(b.profile, t.id)
+      const task = threadTaskOf({ key, title: t.title, created: t.created, done: t.done }, chats[key], busy?.id === t.id ? waiting : 0)
+      // Not loaded yet: the state it had last time, so it starts in its own group instead of Waiting.
+      return !chats[key]?.loaded && kept[key] ? { ...task, state: kept[key] } : task
+    })
     const main = taskOf(chats[b.profile], busy ? 0 : waiting)
     // "Don't answer" on the bot's own chat takes it off the list until a new message (KHA-89).
     return main && !dismissed.has(main.key) ? [main, ...list] : list
-  }), [bots, chats, approvals, threads, dismissed])
+  }), [bots, chats, approvals, threads, dismissed, kept])
 }
 
 /** Ended threads (Done on every device; the hub keeps `done`). A new message reopens one. */
@@ -96,8 +102,12 @@ type Section = TaskSection | 'done'
 const DONE_LABEL = 'Done'
 function groupWithDone(tasks: BotTask[], archived: ReadonlySet<string>, ended: ReadonlySet<string>) {
   const isDone = (t: BotTask) => ended.has(t.key) && t.state !== 'working'
-  const rest: { section: Section; tasks: BotTask[] }[] = groupTasks(tasks.filter((t) => !isDone(t)), archived)
-  const done = tasks.filter(isDone).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
+  const grouped: { section: Section; tasks: BotTask[] }[] = groupTasks(tasks.filter((t) => !isDone(t)), archived)
+  // Answered threads and ended ones share the one Done group: two groups both keyed 'done' drew two Done headings and
+  // made the list redraw rows in the wrong places (khalil, 18 Dec 2026: "they start disappearing one by one").
+  const answered = grouped.find((g) => g.section === 'done')?.tasks ?? []
+  const rest = grouped.filter((g) => g.section !== 'done')
+  const done = [...answered, ...tasks.filter(isDone)].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
   if (!done.length) return rest
   const at = rest.findIndex((g) => g.section === 'archived')
   const group = { section: 'done' as Section, tasks: done }
@@ -295,6 +305,12 @@ export function ThreadsPage({ lift, onOpen }: { lift: number; onOpen: (key: stri
   const userName = useGroove((st) => st.userName)
   const loaded = useThreads((st) => st.loaded)
   const tasks = useThreadTasks()
+  const chats = useGroove((st) => st.chats)
+  useEffect(() => {
+    // A working state isn't kept: after a restart the turn is over, and the chat's own load says what it became.
+    keepThreadStates(Object.fromEntries(tasks.filter((t) => t.chatKey !== t.profile && chats[t.chatKey]?.loaded && t.state !== 'working')
+      .map((t) => [t.chatKey, t.state])))
+  }, [tasks, chats])
   // The working bot in the Dynamic Island and on the lock screen (KHA-103).
   useLiveActivity(tasks, bots, useGroove((st) => st.startupReady))
   const archived = useArchived()
