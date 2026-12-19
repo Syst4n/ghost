@@ -6,6 +6,7 @@ import { Markdown } from './Markdown'
 import { relayLines } from '../lib/relay'
 import { agentBot, findBot } from '../lib/agents'
 import { AHEAD_SCREENS, initialHidden, rowsForScreens } from '../lib/chatWindow'
+import { followsBottom } from '../lib/followBottom'
 
 export interface RelayPair {
   a: string
@@ -40,6 +41,7 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const lastTop = useRef(0)
   const [hidden, setHidden] = useState<number | null>(null)
   const start = Math.min(hidden ?? initialHidden(lines.length), lines.length)
   const rendered = start ? lines.slice(start) : lines
@@ -90,7 +92,8 @@ export function RelayView({ pair, onClose }: { pair: RelayPair; onClose: () => v
   const onScroll = () => {
     const el = scroller.current
     if (!el) return
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    stick.current = followsBottom(stick.current, lastTop.current, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight)
+    lastTop.current = el.scrollTop
     loadOlder()
   }
 

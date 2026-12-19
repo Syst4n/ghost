@@ -40,6 +40,7 @@ import type { AssistantItem, Bot, IncomingItem, Item, Reaction, ToolItem, UserIt
 import { ask } from '../lib/ask'
 import { markDeniedSteps } from '../lib/tasks'
 import { choiceText } from '../lib/choiceText'
+import { followsBottom } from '../lib/followBottom'
 
 const OWN_STEP_SLACK_S = 0.5
 
@@ -705,6 +706,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const lastTop = useRef(0)
   const mounted = useRef(false)
   const phone = usePhoneLayout()
   const [away, setAway] = useState(false)
@@ -902,7 +904,8 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
     const el = scroller.current
     if (!el) return
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
-    stick.current = gap < 80
+    stick.current = followsBottom(stick.current, lastTop.current, el.scrollTop, gap)
+    lastTop.current = el.scrollTop
     if (stick.current && unseen) setUnseen(0)
     const far = gap > 400
     if (far !== away) setAway(far)

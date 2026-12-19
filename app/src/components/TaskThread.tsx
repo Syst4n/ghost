@@ -23,6 +23,7 @@ import { Avatar } from './Avatar'
 import { Sauron } from './Sauron'
 import { deleteThread, endThread } from './ThreadParts'
 import type { Bot } from '../types'
+import { followsBottom } from '../lib/followBottom'
 
 function dayLine(ts?: number): string {
   if (!ts) return ''
@@ -84,6 +85,7 @@ function Transcript({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bot
   // (Owner, 19 Dec 2026: "i need to scroll down to see it"). A reply arrives whole, so the row count can stay the
   // same while the page grows: the inner box's size is what's watched.
   const stick = useRef(true)
+  const lastTop = useRef(0)
   const inner = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     stick.current = true
@@ -111,7 +113,9 @@ function Transcript({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bot
   }, [])
   const onScroll = () => {
     const el = scroller.current
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    if (!el) return
+    stick.current = followsBottom(stick.current, lastTop.current, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight)
+    lastTop.current = el.scrollTop
   }
   return (
     <div className="task-thread scroll" ref={scroller} onScroll={onScroll}>
