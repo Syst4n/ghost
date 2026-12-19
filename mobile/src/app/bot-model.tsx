@@ -18,6 +18,7 @@ import { modelPrice } from '@shared/lib/models'
 import { groupOpen, toggleGroup } from '@shared/lib/modelGroups'
 import { seesPictures } from '@shared/lib/vision'
 import { rememberModel } from '../lib/recentModels'
+import { CapCard, useCaps } from '../components/CapCard'
 import type { ModelProvider } from '@shared/types'
 
 /** The hub names local engines "(this PC)"; on the phone that PC is yours, not this device (KHA-62). */
@@ -51,6 +52,7 @@ export default function BotModel() {
   const [slot, setSlot] = useState<'fast' | 'deep'>('fast')
   const [filter, setFilter] = useState('')
   const [, redraw] = useState(0)
+  const [caps, setCaps] = useCaps()
   // The long model lists are drawn once the sheet has slid up, so it opens smoothly (Owner, 8 Dec 2026: switching
   // models felt slow and laggy); a spinner holds their place for that moment.
   const [settled, setSettled] = useState(false)
@@ -147,6 +149,10 @@ export default function BotModel() {
           </View>
         )
       })}
+      {/* Dollar cap for pay-per-use models only (KHA-124). */}
+      <View style={s.section}>
+        <CapCard bot={bot} caps={caps} onCaps={setCaps} />
+      </View>
       <View style={s.section}>
         <Label>{routed ? 'Change a model' : 'Change model'}</Label>
         {routed && (

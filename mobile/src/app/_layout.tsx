@@ -73,6 +73,7 @@ function Navigation() {
               <Stack.Screen name="takeover" options={{ title: 'Browser', presentation: 'fullScreenModal', headerShown: false, gestureEnabled: false, contentStyle: { backgroundColor: colors.bg } }} />
               <Stack.Screen name="versions" options={{ title: 'Version history', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="usage" options={{ title: 'Usage and costs', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="routing" options={{ title: 'Routing', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="memory" options={{ title: 'What the bots know', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="memory-page" options={{ title: 'Memory page', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               {/* The bots' own conversation is a page that slides in, like a chat (read-only), not a sheet. */}
