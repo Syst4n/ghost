@@ -263,8 +263,8 @@ function useSecondTick(on: boolean): number {
   return now
 }
 
-function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
-  task: BotTask; bot?: Bot; open: boolean; archived: boolean; onOpen: () => void; onArchive: () => void
+function TaskRow({ task, bot, open, archived, onOpen, onArchive, side }: {
+  task: BotTask; bot?: Bot; open: boolean; archived: boolean; onOpen: () => void; onArchive: () => void; side?: boolean
 }) {
   const blue = !archived && !task.done && (task.state === 'approval' || task.state === 'question')
   const phone = usePhoneLayout()
@@ -287,7 +287,16 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
   }
   return (
     <div className="task-row-wrap">
-      <button className={`task-row${open ? ' open' : ''}${live ? ' live' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
+      {side ? (
+        // The left column (design Thread-Mac): the bot's face, the title, then "Bot · state".
+        <button className={`thread-item${open ? ' open' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
+          {bot ? <Avatar bot={bot} size={30} rest /> : <span className="task-avatar-missing" />}
+          <span className="thread-item-text">
+            <span className="thread-item-title">{taskTitle(task)}</span>
+            <span className={`thread-item-sub${blue ? ' blue' : ''}`}>{bot ? `${bot.name.split(/\s+/)[0]} · ` : ''}{live ? task.live || status : status.toLowerCase()}</span>
+          </span>
+        </button>
+      ) : <button className={`task-row${open ? ' open' : ''}${live ? ' live' : ''}`} onClick={onOpen} onContextMenu={menu} aria-current={open ? 'true' : undefined}>
         <TaskIcon state={task.state} />
         {live ? (
           // What the bot is doing now, under the title of a working thread (KHA-91).
@@ -298,7 +307,7 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive }: {
         ) : <span className="task-row-title">{taskTitle(task)}</span>}
         <span className={`task-row-status${blue ? ' blue' : ''} state-${task.state}${live ? ' clock' : ''}`}>{status}</span>
         {bot ? <Avatar bot={bot} size={18} rest /> : <span className="task-avatar-missing" />}
-      </button>
+      </button>}
       {!held && !archived && canDismiss(task) && (
         <button type="button" className="task-row-skip" onClick={() => dontAnswer(task)} aria-label={`Don't answer: ${taskTitle(task, 60)}`}
           title="Don't answer (moves it to Done)"><X size={13} /></button>
@@ -338,36 +347,44 @@ export function TasksPage() {
   }, [current])
   const empty = !groups.length
   const set = useGroove((s) => s.set)
+  const list = groups.map((g) => (
+    <section key={g.section} className="tasks-group" aria-label={SECTION_LABEL[g.section]}>
+      <h3 className="tasks-group-title">{SECTION_LABEL[g.section]} <span>{g.tasks.length}</span></h3>
+      {g.tasks.map((t) => (
+        <TaskRow key={t.key} task={t} bot={bots.find((b) => b.profile === t.profile)}
+          open={t.chatKey === current?.chatKey && !t.key.startsWith('held-')} archived={g.section === 'archived'}
+          onOpen={() => { if (!t.key.startsWith('held-')) { setOpenKey(t.chatKey); void loadChat(t.chatKey) } }}
+          onArchive={() => toggleArchive(t)} side />
+      ))}
+    </section>
+  ))
+  // Design (Thread-Mac, Owner 19 Dec 2026): the threads on the left, the router or the open thread on the right.
   return (
     <div className={`tasks-page${current ? ' with-panel' : ''}`}>
-      <div className="tasks-main scroll">
-        {/* The phone has no side column: a back button to the bots. */}
-        <header className="tasks-phone-head">
-          <button className="icon-btn" onClick={() => set({ page: 'chat', mobileView: 'list' })} aria-label="Back to bots"><ChevronLeft size={20} /></button>
+      <aside className="threads-list scroll" aria-label="Threads">
+        <header className="threads-list-head drag" data-tauri-drag-region>
+          <button className="icon-btn tasks-phone-back" onClick={() => set({ page: 'chat', mobileView: 'list' })} aria-label="Back to bots"><ChevronLeft size={20} /></button>
+          <Sauron size={18} label={routerName} />
           <h2>Threads</h2>
+          <button type="button" className="threads-new" onClick={() => setOpenKey(undefined)} title="New task">New</button>
         </header>
-        <div className={`tasks-col${empty ? ' empty' : ''}`}>
-          <div className="router-hero">
-            <Sauron size={empty ? 120 : 84} big glow label={routerName} />
-            <span className="router-label">{routerName} · your router</span>
-            <h1>Who should I put to work?</h1>
+        {list.length ? list : <p className="threads-none">No threads yet.</p>}
+      </aside>
+      {!current && (
+        <div className="tasks-main scroll">
+          <div className="tasks-col empty">
+            <div className="router-hero">
+              <Sauron size={120} big glow label={routerName} />
+              <span className="router-label">{routerName} · your router</span>
+              <h1>Who should I put to work?</h1>
+              <p className="router-sub">Give me a task and I'll pick the bot and model. Type @ to name one yourself.</p>
+            </div>
+            <StartBox bots={bots} home={home} onAnswer={setNote} onOpen={(key) => { setOpenKey(key); void loadChat(key) }} />
+            {note && <RouterReply note={note} bots={bots} onClose={() => setNote(undefined)} />}
+            <TookStrip bots={bots} onOpen={(key) => (threadIdOf(key) ? setOpenKey(key) : openTaskInChat({ profile: key, chatKey: key }))} />
           </div>
-          <StartBox bots={bots} home={home} onAnswer={setNote} onOpen={(key) => { setOpenKey(key); void loadChat(key) }} />
-          {note && <RouterReply note={note} bots={bots} onClose={() => setNote(undefined)} />}
-          <TookStrip bots={bots} onOpen={(key) => (threadIdOf(key) ? setOpenKey(key) : openTaskInChat({ profile: key, chatKey: key }))} />
-          {groups.map((g) => (
-            <section key={g.section} className="tasks-group" aria-label={SECTION_LABEL[g.section]}>
-              <h3 className="tasks-group-title">{SECTION_LABEL[g.section]} <span>{g.tasks.length}</span></h3>
-              {g.tasks.map((t) => (
-                <TaskRow key={t.key} task={t} bot={bots.find((b) => b.profile === t.profile)}
-                  open={t.chatKey === current?.chatKey && !t.key.startsWith('held-')} archived={g.section === 'archived'}
-                  onOpen={() => { if (!t.key.startsWith('held-')) { setOpenKey(t.chatKey); void loadChat(t.chatKey) } }}
-                  onArchive={() => toggleArchive(t)} />
-              ))}
-            </section>
-          ))}
         </div>
-      </div>
+      )}
       {current && currentBot && (
         <TaskThread key={current.chatKey} task={current} bot={currentBot} bots={bots} archived={archived.has(current.key)}
           onMoved={(key) => { setOpenKey(key); void loadChat(key) }}
