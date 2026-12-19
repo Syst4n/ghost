@@ -142,7 +142,7 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
 /* Threads page as designed: threads on the left (in place of the bots column), the router or the open thread on the right */
 .sidebar.on-threads{display:none}
 .threads-list{flex:0 0 300px;width:300px;height:100%;overflow:auto;border-right:1px solid var(--line);background:var(--sidebar-bg,var(--bg-2,#0b0b0b));padding:0 10px 20px}
-.threads-list-head{display:flex;align-items:center;gap:10px;height:56px;padding:0 8px;position:sticky;top:0;background:inherit;z-index:1}
+.threads-list-head{display:flex;align-items:center;gap:4px;height:56px;padding:0 4px 0 8px;position:sticky;top:0;background:inherit;z-index:1}
 .threads-list-head h2{margin:0;font-size:16px;font-weight:600;flex:1}
 .threads-new{all:unset;cursor:pointer;font-size:12.5px;color:var(--text-2);padding:4px 10px;border-radius:8px;border:1px solid var(--line-strong)}
 .threads-new:hover{color:var(--text)}
@@ -167,3 +167,25 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
 .thread-item-sub{font-size:12.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thread-item-sub.blue{color:var(--link)}
 .threads-list .task-row-wrap{position:relative}
+.threads-list-head .icon-btn.on{background:var(--row-hover)}
+.tauri .threads-list-head{padding-top:28px;height:84px}
+.threads-search{margin:0 4px 8px;width:calc(100% - 8px);box-sizing:border-box}
+.threads-filter{display:flex;flex-wrap:wrap;gap:6px;padding:0 4px 8px}
+.threads-filter button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--text-2);padding:4px 10px;border-radius:999px;border:1px solid var(--line-strong)}
+.threads-filter button.on{color:var(--text);background:var(--row-active,var(--row-hover));border-color:transparent}
+.threads-right{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;height:100%}
+.threads-right .task-panel{flex:1 1 auto;min-height:0}
+.router-head{flex:none;display:flex;justify-content:center;padding:10px 0 2px}
+.router-chip{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;padding:6px 14px 4px;border-radius:16px}
+.router-chip:hover,.router-chip:focus-visible{background:light-dark(var(--focus),#1c1c1c)}
+.router-chip svg{position:relative;z-index:1;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
+.router-chip-name{position:relative;margin-top:-14px;min-width:110px;padding:16px 16px 6px;border-radius:16px;text-align:center;font-size:13px;font-weight:600;color:var(--text);
+  background:linear-gradient(180deg,rgb(255 255 255 / .26) 0%,rgb(255 255 255 / .07) 50%,rgb(255 255 255 / 0) 51%),light-dark(rgb(255 255 255 / .55),rgb(255 255 255 / .06));
+  border:1px solid light-dark(rgb(0 0 0 / .08),rgb(255 255 255 / .22));box-shadow:inset 0 1px 0 rgb(255 255 255 / .35),0 4px 14px rgb(0 0 0 / .25);backdrop-filter:blur(18px) saturate(1.6)}
+/* Sauron answers the cursor like the bots do: the whole helm turns toward it, the layers shift, a press squeezes it */
+svg.lord{transform:perspective(260px) rotateY(calc(var(--lx,0)*16deg)) rotateX(calc(var(--ly,0)*-12deg));transition:transform .16s cubic-bezier(.22,1,.36,1)}
+svg.lord .pf{transform:translate(calc(var(--lx,0)*5px),calc(var(--ly,0)*4px))}
+svg.lord .se{transform:translate(calc(var(--lx,0)*6px),calc(var(--ly,0)*3px))}
+svg.lord .pb{transform:translate(calc(var(--lx,0)*-3px),calc(var(--ly,0)*-2px))}
+.router-chip:active svg.lord,.router-hero svg.lord:active{transform:perspective(260px) scale(.93)}
+@media (prefers-reduced-motion: reduce){svg.lord{transform:none;transition:none}}

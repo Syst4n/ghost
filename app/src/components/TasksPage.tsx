@@ -3,7 +3,7 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { addWords, DictateMic, useDictation } from './DictateMic'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
@@ -331,7 +331,17 @@ export function TasksPage() {
   const loadRouter = useRouter((st) => st.load)
   useEffect(() => { void loadRouter() }, [loadRouter])
   const [note, setNote] = useState<RouterNote>()
-  const groups = groupTasks([...tasks, ...held.map(heldAsTask)], archived)
+  const [botFilter, setBotFilter] = useState<string>()
+  const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const startBox = useRef<HTMLDivElement>(null)
+  const q = query.trim().toLowerCase()
+  const shownTasks = [...tasks, ...held.map(heldAsTask)].filter((t) => (!botFilter || t.profile === botFilter) &&
+    (!q || `${taskTitle(t, 200)} ${t.request} ${t.answer}`.toLowerCase().includes(q)))
+  const groups = groupTasks(shownTasks, archived)
+  const withThreads = bots.filter((b) => tasks.some((t) => t.profile === b.profile))
+  // The router's chip at the top of an open thread (as Dana's is in her chat): back to the router for a new task.
+  const askRouter = () => { setOpenKey(undefined); requestAnimationFrame(() => startBox.current?.querySelector('textarea')?.focus()) }
   const current = openKey ? tasks.find((t) => t.chatKey === openKey) : undefined
   const toggleArchive = (task: BotTask) => {
     if (task.chatKey === task.profile) return toggleLocal(task.key)
@@ -363,16 +373,32 @@ export function TasksPage() {
     <div className={`tasks-page${current ? ' with-panel' : ''}`}>
       <aside className="threads-list scroll" aria-label="Threads">
         <header className="threads-list-head drag" data-tauri-drag-region>
-          <button className="icon-btn tasks-phone-back" onClick={() => set({ page: 'chat', mobileView: 'list' })} aria-label="Back to bots"><ChevronLeft size={20} /></button>
-          <Sauron size={18} label={routerName} />
+          <button className="icon-btn tasks-phone-back no-drag" onClick={() => set({ page: 'chat', mobileView: 'list' })} aria-label="Back to bots"><ChevronLeft size={20} /></button>
           <h2>Threads</h2>
-          <button type="button" className="threads-new" onClick={() => setOpenKey(undefined)} title="New task">New</button>
+          <button type="button" className={`icon-btn no-drag${searching ? ' on' : ''}`} aria-label="Search threads" aria-pressed={searching}
+            onClick={() => { setSearching(!searching); if (searching) setQuery('') }}><Search size={16} /></button>
+          <button type="button" className="icon-btn no-drag" aria-label="New task" title="New task" onClick={askRouter}><Plus size={18} /></button>
         </header>
-        {list.length ? list : <p className="threads-none">No threads yet.</p>}
+        {searching && (
+          <input className="field threads-search" autoFocus value={query} placeholder="Search threads"
+            onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearching(false) } }} />
+        )}
+        {withThreads.length > 1 && (
+          <div className="threads-filter" role="toolbar" aria-label="Show threads of">
+            <button type="button" className={!botFilter ? 'on' : ''} onClick={() => setBotFilter(undefined)}>All</button>
+            {withThreads.map((b) => (
+              <button type="button" key={b.profile} className={botFilter === b.profile ? 'on' : ''} title={b.name}
+                onClick={() => setBotFilter(botFilter === b.profile ? undefined : b.profile)}>
+                <Avatar bot={b} size={16} rest />{b.name.split(/\s+/)[0]}
+              </button>
+            ))}
+          </div>
+        )}
+        {list.length ? list : <p className="threads-none">{q || botFilter ? 'No threads match.' : 'No threads yet.'}</p>}
       </aside>
       {!current && (
         <div className="tasks-main scroll">
-          <div className="tasks-col empty">
+          <div className="tasks-col empty" ref={startBox}>
             <div className="router-hero">
               <Sauron size={120} big glow label={routerName} />
               <span className="router-label">{routerName} · your router</span>
@@ -386,9 +412,17 @@ export function TasksPage() {
         </div>
       )}
       {current && currentBot && (
+        <div className="threads-right">
+        <header className="router-head drag" data-tauri-drag-region>
+          <button type="button" className="router-chip no-drag" onClick={askRouter} title={`Ask ${routerName} something new`}>
+            <Sauron size={40} label={routerName} />
+            <span className="router-chip-name">{routerName}</span>
+          </button>
+        </header>
         <TaskThread key={current.chatKey} task={current} bot={currentBot} bots={bots} archived={archived.has(current.key)}
           onMoved={(key) => { setOpenKey(key); void loadChat(key) }}
           onArchive={() => toggleArchive(current)} onClose={() => setOpenKey(undefined)} />
+        </div>
       )}
     </div>
   )

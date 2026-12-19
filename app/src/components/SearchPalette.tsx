@@ -23,7 +23,7 @@ type Hit =
   | { kind: 'routine'; id: string; label: string; sub: string; bot: Bot }
   | { kind: 'workflow'; id: string; label: string; sub: string; wf: string }
 
-const FILTERS = ['All', 'Messages', 'Bots', 'Files', 'Routines', 'Workflows'] as const
+const FILTERS = ['All', 'Messages', 'Bots', 'Files', 'Routines'] as const
 type Filter = typeof FILTERS[number]
 
 export function openFindInChat(profile?: string) {
@@ -155,7 +155,9 @@ export function SearchPalette() {
     const routineHits: Hit[] = phone && (term || filter === 'Routines') ? visible.flatMap((bot) => (routines[bot.profile] ?? [])
       .filter((routine) => `${routine.name} ${bot.name}`.toLowerCase().includes(term))
       .map((routine) => ({ kind: 'routine', id: `r:${bot.profile}:${routine.id}`, label: routine.name, sub: describeWhen(routine.schedule), bot }))) : []
-    const workflowHits: Hit[] = (term || filter === 'Workflows') ? workflows.filter((w) => w.name.toLowerCase().includes(term))
+    // Workflows left the app on 19 Dec 2026 (they get an app of their own), so search no longer lists them.
+    const workflowsShown = false
+    const workflowHits: Hit[] = workflowsShown && term ? workflows.filter((w) => w.name.toLowerCase().includes(term))
       .map((w) => ({ kind: 'workflow', id: `w:${w.id}`, label: w.name, sub: w.active ? 'Workflow · On' : 'Workflow · Paused', wf: w.id })) : []
     const categories: [string, Hit[]][] = [
       ['Bots', botHits],

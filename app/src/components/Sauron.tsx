@@ -4,7 +4,8 @@ import { useEffect, useId, useMemo, useRef } from 'react'
 import { sauronMarkup } from '../lib/sauronSvg'
 import '../styles/router.css'
 
-const FOLLOW_PX = 420
+/** Like the bots: a full look once the pointer is about three faces away, rest beyond this many pixels. */
+const REST_PX = 700
 
 export function Sauron({ size = 40, big = false, glow = false, pass = false, label = 'Your router' }: {
   size?: number; big?: boolean; glow?: boolean; pass?: boolean; label?: string
@@ -18,13 +19,17 @@ export function Sauron({ size = 40, big = false, glow = false, pass = false, lab
     const move = (event: PointerEvent) => {
       const box = svg.getBoundingClientRect()
       const cx = box.left + box.width / 2
-      const cy = box.top + box.height * 0.4
+      const cy = box.top + box.height * 0.45
       const dx = event.clientX - cx
       const dy = event.clientY - cy
-      const far = Math.hypot(dx, dy) > FOLLOW_PX * 1.5
-      const clamp = (v: number) => Math.max(-1, Math.min(1, v / FOLLOW_PX))
-      svg.style.setProperty('--lx', far ? '0' : clamp(dx).toFixed(3))
-      svg.style.setProperty('--ly', far ? '0' : clamp(dy).toFixed(3))
+      const reach = Math.max(120, box.width * 3)
+      let lx = Math.max(-1, Math.min(1, dx / reach))
+      let ly = Math.max(-1, Math.min(1, dy / reach))
+      const len = Math.hypot(lx, ly)
+      if (len > 1) { lx /= len; ly /= len }
+      const far = Math.hypot(dx, dy) > REST_PX
+      svg.style.setProperty('--lx', far ? '0' : lx.toFixed(3))
+      svg.style.setProperty('--ly', far ? '0' : ly.toFixed(3))
     }
     window.addEventListener('pointermove', move, { passive: true })
     return () => window.removeEventListener('pointermove', move)
