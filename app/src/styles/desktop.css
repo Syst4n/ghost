@@ -276,3 +276,30 @@ html.tauri.mac, html.tauri.mac body { background: transparent; }
   .tauri.mac .page-rail { padding-top: 52px; background: color-mix(in srgb, var(--bg-sidebar) 38%, transparent); }
   .tauri.mac .sidebar-top { padding-left: 28px; }
 }
+
+/* ───────────── Windows: page switches and glass (fix/windows-rail-lag, Owner 16 Dec 2026) ─────────────
+   Page switches from the page column don't fade or scale on Windows. Chromium on Windows draws text with ClearType
+   only on a still, opaque layer: during the 220 ms fade-and-scale the whole page turned into a blurred grey-smoothed
+   copy and snapped back to sharp text at the end, which read as a glitch on every click. Coming back to a bot's chat
+   doesn't slide its messages in either. The Mac keeps the fade. */
+@media (min-width: 721px) {
+  html.windows .stage > .stage-chat,
+  html.windows .stage > .wf-canvas,
+  html.windows .stage > .page,
+  html.windows .stage > .tasks-page,
+  html.windows .stage-chat .chat-body > .transcript-wrap { animation: none; }
+}
+
+/* Windows 11 app: Mica behind the window (src-tauri/src/win_glass.rs). Like the Mac, the page column and the bots
+   list let it show through and the chat stays solid for reading. Dark look only: the glass is always the dark
+   shade, so the light look keeps its solid columns. A narrow (phone-layout) window stays solid. */
+@media (min-width: 721px) {
+  html.win-glass:not([data-theme='light']), html.win-glass:not([data-theme='light']) body { background: transparent; }
+  html.win-glass:not([data-theme='light']) .app { background: transparent; }
+  html.win-glass:not([data-theme='light']) .sidebar,
+  html.win-glass:not([data-theme='light']) .page-rail {
+    background: color-mix(in srgb, var(--bg-sidebar) 38%, transparent);
+    border-right-color: color-mix(in srgb, var(--line) 55%, transparent);
+  }
+  html.win-glass:not([data-theme='light']) .stage { background: var(--bg); }
+}
