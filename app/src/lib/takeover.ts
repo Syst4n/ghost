@@ -42,7 +42,7 @@ export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', ca
   `/api/takeover?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}${card ? '&card=' + encodeURIComponent(card) : ''}` +
   (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '') + (watch && mode === 'browser' ? '&watch=1' : '') +
   // phone: a take-over from the iPhone lays the page out at phone size (KHA-114).
-  (phone && !watch && mode === 'browser' ? '&phone=1' : '')
+  (phone && mode === 'browser' ? '&phone=1' : '')
 
 /** What Owner typed in the viewer's address bar, as an address the hub will open (https:// added), or '' if unusable. */
 export function typedAddress(text: string): string {

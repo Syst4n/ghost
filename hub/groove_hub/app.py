@@ -5300,7 +5300,9 @@ async def takeover_ws(ws: WebSocket) -> None:
             page_id = None
             with contextlib.suppress(Exception):
                 page_id = await asyncio.to_thread(takeover.pick_page, port, last_page(profile))
-            await takeover.WatchSession(ws, profile, port, page_id).run()
+            # Watching from the iPhone lays the page out at phone size too (khalil, 19 Dec 2026: "phone layout while
+            # watching"). The override goes when the viewer leaves, so the bot's page is back to normal after.
+            await takeover.WatchSession(ws, profile, port, page_id, phone=ws.query_params.get("phone") == "1").run()
             return
         card_id = ws.query_params.get("card") or ""
         card = next((c for c in SIGNINS if c["id"] == card_id and c["profile"] == profile
