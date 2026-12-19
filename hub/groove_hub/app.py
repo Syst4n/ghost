@@ -1908,13 +1908,24 @@ def _stealth_hidden() -> bool:
     return sys.platform == "darwin"
 
 
+# On a Mac the bots' Chrome is "headed" for Hermes but started with --headless=new, so it still has no window. Hermes
+# closes a headless browser at the end of every turn; a headed one stays open until it has been idle for
+# BROWSER_IDLE seconds. So a take-over keeps its page when the bot ends its turn to hand it over (Owner, 19 Dec 2026:
+# "i took over to help it, and then it closed the browser"), and the next turn needn't reopen Chrome and its sign-ins.
+KEEP_OPEN_ARGS = ["--headless=new"]
+BROWSER_IDLE = 900
+BROWSER_KEEP_OPEN_MARK = STATE_DIR / "browser-keep-open-mac.done"
+
+
 def _stealth_settings(on: bool) -> tuple[bool, list[str]]:
     """(headed, chromium_args) for stealth on or off on this computer."""
+    if _stealth_hidden():
+        if not on:
+            return True, list(KEEP_OPEN_ARGS)
+        agent = abilities.chrome_user_agent()
+        return True, [*HIDDEN_ARGS, *KEEP_OPEN_ARGS, *([f"--user-agent={agent}"] if agent else [])]
     if not on:
         return False, []
-    if _stealth_hidden():
-        agent = abilities.chrome_user_agent()
-        return False, [*HIDDEN_ARGS, *([f"--user-agent={agent}"] if agent else [])]
     return True, list(STEALTH_ARGS)
 
 
@@ -1933,7 +1944,10 @@ def _browser_headed(profile: str = "default") -> bool:
 def _set_browser_stealth(profile: str, on: bool) -> str | None:
     """Turn stealth browsing on/off for one bot profile. Returns the profile name on failure, else None."""
     headed, args = _stealth_settings(on)
-    for key, value in (("browser.headed", "true" if headed else "false"), ("browser.chromium_args", json.dumps(args))):
+    settings = [("browser.headed", "true" if headed else "false"), ("browser.chromium_args", json.dumps(args))]
+    if _stealth_hidden():
+        settings.append(("browser.inactivity_timeout", str(BROWSER_IDLE)))
+    for key, value in settings:
         code, out = run_hermes(*_p(profile), "config", "set", key, value, timeout=60)
         if code != 0:
             log.warning("browser stealth %s failed for %s: %s", "on" if on else "off", profile, out[-200:])
@@ -1951,7 +1965,9 @@ def _stealth_on(profile: str) -> bool:
     finally:
         reset_hermes_home_override(token)
     args = section.get("chromium_args") or []
-    return bool(section.get("headed")) or any(str(a).startswith("--user-agent=") for a in args)
+    if any(str(a).startswith("--user-agent=") for a in args):
+        return True
+    return bool(section.get("headed")) and "--headless=new" not in [str(a) for a in args]
 
 
 async def hide_browser_once() -> None:
@@ -1972,6 +1988,22 @@ async def hide_browser_once() -> None:
     if "failed" not in results.values():
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         BROWSER_HIDDEN_MARK.write_text(json.dumps(results), encoding="utf-8")
+
+
+async def keep_browser_open_once() -> None:
+    """On a Mac, give every bot the keep-open browser settings (above) once, keeping its stealth choice."""
+    if not _stealth_hidden() or BROWSER_KEEP_OPEN_MARK.is_file():
+        return
+    results: dict[str, str] = {}
+    for row in [{"name": "default"}, *[r for r in await roster_rows() if r.get("name") and r["name"] != "default"]]:
+        profile = row["name"]
+        on = await asyncio.to_thread(_stealth_on, profile)
+        bad = await asyncio.to_thread(_set_browser_stealth, profile, on)
+        results[profile] = "failed" if bad else ("stealth, kept open" if on else "kept open")
+    log.info("bots' browser kept open between turns on this Mac: %s", results)
+    if "failed" not in results.values():
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        BROWSER_KEEP_OPEN_MARK.write_text(json.dumps(results), encoding="utf-8")
 
 
 @guard
@@ -2935,13 +2967,18 @@ async def chat_send(request: Request) -> Response:
             tier, reason = choice[0], choice[2]
         else:
             tier, reason = router.classify(text, len(attachments))
+        if tier == "fast" and not forced and mode == "auto" and not (choice and choice[2].startswith("helper")):
+            # 19 Dec 2026 (Owner: "the auto picker ... is not that good"): the old rules sent 22 of 37 hard messages from
+            # his own chats to the cheap model ("look for cheap tickets", "find me ..."). The router's check (shopping,
+            # searching, comparing, writing, trips, health) moves those to the bot's strong model; unsure goes deep.
+            tier, reason = team_router.tier_for(text, len(attachments))
     thinking = body.get("thinking")
     if thinking not in THINKING[1:]:
         thinking = _tier_thinking(meta).get(tier, meta.get("thinking", ""))
     text = router.strip_force_prefix(text)
     if thinking == "auto":
         thinking = choice[1] if choice and choice[0] == tier else router.thinking_for(
-            text, tier or router.classify(text, len(attachments))[0])[0]
+            text, tier or team_router.tier_for(text, len(attachments))[0])[0]
     planned = re.match(r"^\s*/plan\b\s*", text, re.I)
     if planned:
         text = text[planned.end():]
@@ -6679,6 +6716,7 @@ async def lifespan(_app):
             await default_stealth_once()
         with contextlib.suppress(Exception):
             await hide_browser_once()
+            await keep_browser_open_once()
         with contextlib.suppress(Exception):
             await keep_bots_lean()
         with contextlib.suppress(Exception):

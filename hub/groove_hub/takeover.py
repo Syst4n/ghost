@@ -45,6 +45,30 @@ from .config import profile_home
 
 RENEW = 300  # seconds the lease lasts from the viewer's last sign of life
 GRACE = 180  # how long a dropped viewer keeps the browser (switching apps on the phone drops it)
+# On the Mac or PC a closed take-over window is not coming back from an authenticator app: the bot gets its browser
+# back almost at once (Owner, 19 Dec 2026: after he closed the take-over the bots kept saying it was in take-over mode).
+GRACE_DESKTOP = 10
+# A dot that shows where the bot points and clicks, drawn inside the page so the live picture carries it (Owner,
+# 19 Dec 2026: "i can't see where its mouse is"). The page's own mouse events move it, and those are the bot's: CDP
+# input arrives as real events. pointer-events:none, so it never catches a click; added once per page.
+CURSOR_JS = r"""(() => { if (window.__ghostCursor) return; window.__ghostCursor = 1;
+  const add = () => { if (!document.documentElement || document.getElementById('__ghost_cursor')) return;
+    const d = document.createElement('div'); d.id = '__ghost_cursor';
+    d.style.cssText = 'position:fixed;left:-40px;top:-40px;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;' +
+      'background:rgba(255,140,40,.85);box-shadow:0 0 0 3px rgba(255,255,255,.85),0 2px 8px rgba(0,0,0,.45);z-index:2147483647;' +
+      'pointer-events:none;transition:left .12s ease-out,top .12s ease-out,transform .12s;';
+    document.documentElement.appendChild(d); };
+  const at = (x, y, press) => { add(); const d = document.getElementById('__ghost_cursor'); if (!d) return;
+    d.style.left = x + 'px'; d.style.top = y + 'px';
+    if (press) { d.style.transform = 'scale(.6)'; setTimeout(() => { d.style.transform = ''; }, 180); } };
+  addEventListener('mousemove', (e) => at(e.clientX, e.clientY, false), true);
+  addEventListener('mousedown', (e) => at(e.clientX, e.clientY, true), true);
+  addEventListener('click', (e) => { let x = e.clientX, y = e.clientY;
+    if (!x && !y && e.target && e.target.getBoundingClientRect) { const r = e.target.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+    at(x, y, true); }, true);
+  addEventListener('focusin', (e) => { const t = e.target; if (!t || !t.getBoundingClientRect || t === document.body) return;
+    const r = t.getBoundingClientRect(); if (r.width) at(r.left + Math.min(r.width / 2, 24), r.top + r.height / 2, false); }, true);
+})()"""
 IDLE = 150  # no tap, key or scroll for this long: the stream stops
 WATCH_IDLE = 600  # a watch-only view stops after this long, so a forgotten window doesn't stream all day
 # What "Copy to Phone" takes: the selected text, or in a text field its selection (or all of it).
@@ -307,6 +331,9 @@ class Session:
         view = metrics.get("cssLayoutViewport") or metrics.get("layoutViewport") or {}
         self.size = (int(view.get("clientWidth") or 1280), int(view.get("clientHeight") or 800))
         await self.call("Page.enable")
+        with contextlib.suppress(Exception):  # the bot's pointer, on this page and the pages it opens next
+            await self.call("Page.addScriptToEvaluateOnNewDocument", {"source": CURSOR_JS})
+            await self.call("Runtime.evaluate", {"expression": CURSOR_JS})
         # A phone screen is ~400 px wide, so 1024 px frames are plenty even zoomed in and are ~40% fewer bytes than
         # 1280 px at quality 55 — faster frames, especially over Tailscale (Owner, 27 Nov 2026: the viewer felt laggy).
         self.frame = None
@@ -521,7 +548,9 @@ class Session:
             if done:
                 release(self.lease)
             else:
-                hold(self.lease, GRACE, owner=self.profile)  # a dropped or idle phone comes back within a few minutes, or the lease ends
+                # a dropped or idle phone comes back within a few minutes, or the lease ends; a closed window on the
+                # computer gives the browser back to the bot right away
+                hold(self.lease, GRACE if self.phone else GRACE_DESKTOP, owner=self.profile)
 
 
 class WatchSession(Session):

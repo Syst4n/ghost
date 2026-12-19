@@ -183,18 +183,35 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
   background:light-dark(rgb(246 246 248 / .78),rgb(44 44 46 / .72));border:.5px solid light-dark(rgb(0 0 0 / .1),rgb(255 255 255 / .1));
   box-shadow:inset 0 .5px 0 light-dark(rgb(255 255 255 / .9),rgb(255 255 255 / .08)),0 1px 2px rgb(0 0 0 / .18),0 8px 24px rgb(0 0 0 / .22);
   backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8)}
-/* Sauron answers the cursor like the bots do: the whole helm turns toward it, the layers shift, a press squeezes it */
-svg.lord{transform:perspective(260px) rotateY(calc(var(--lx,0)*16deg)) rotateX(calc(var(--ly,0)*-12deg));transition:transform .16s cubic-bezier(.22,1,.36,1)}
-svg.lord .pf{transform:translate(calc(var(--lx,0)*5px),calc(var(--ly,0)*4px))}
-svg.lord .se{transform:translate(calc(var(--lx,0)*6px),calc(var(--ly,0)*3px))}
-svg.lord .pb{transform:translate(calc(var(--lx,0)*-3px),calc(var(--ly,0)*-2px))}
-.router-chip:active svg.lord,.router-hero svg.lord:active{transform:perspective(260px) scale(.93)}
-@media (prefers-reduced-motion: reduce){svg.lord{transform:none;transition:none}}
+/* Sauron answers the cursor with depth, not a flat turn (Owner, 19 Dec 2026: the whole-helm rotation looked like the
+   cheap 2D movement): each layer of the helm shifts by its own depth, back plates against the cursor, the face and
+   eyes toward it, the shine opposite, so it reads as a solid object. A click squeezes it a little. */
+svg.lord .pb{transform:translate(calc(var(--lx,0)*-3.2px),calc(var(--ly,0)*-2.4px))}
+svg.lord .pm{transform:translate(calc(var(--lx,0)*1.4px),calc(var(--ly,0)*1.1px))}
+svg.lord .pf{transform:translate(calc(var(--lx,0)*4.2px),calc(var(--ly,0)*3.2px))}
+svg.lord .se{transform:translate(calc(var(--lx,0)*5.4px),calc(var(--ly,0)*3px))}
+svg.lord .spec{transform:translate(calc(var(--lx,0)*-6px),calc(var(--ly,0)*-4.5px))}
+svg.lord{transition:scale .18s cubic-bezier(.22,1,.36,1)}
+.router-chip:active svg.lord,.threads-router:active svg.lord,.router-hero svg.lord:active{scale:.94}
 .threads-router{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;padding:8px 0 16px}
 .threads-router span{font-size:13px;color:var(--text-2)}
 .threads-router.active span{color:var(--text)}
 .threads-router svg{transition:transform .3s cubic-bezier(.22,1,.36,1)}
 .threads-router:hover svg{scale:1.04}
-.threads-router:active svg{scale:.96}
 .router-chip .head-avatar{position:relative;z-index:1;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
 .router-chip-name{margin-top:-18px;padding-top:20px}
+.bot-filter{position:relative;padding:0 4px 8px}
+.bot-filter-btn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:10px;border:1px solid var(--line-strong);font-size:13px;color:var(--text)}
+.bot-filter-btn > span:not(.bot-filter-all){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-filter-btn:hover{background:var(--row-hover)}
+.bot-filter-all{width:18px;height:18px;border-radius:50%;flex:none;background:conic-gradient(#7aa7ff,#b48cff,#ffa23a,#5ad1a0,#7aa7ff);opacity:.8}
+.bot-filter-menu{position:absolute;left:4px;right:4px;top:calc(100% - 4px);z-index:20;border-radius:12px;padding:6px;
+  background:light-dark(rgb(246 246 248 / .96),rgb(40 40 42 / .96));border:.5px solid light-dark(rgb(0 0 0 / .12),rgb(255 255 255 / .12));
+  box-shadow:0 10px 30px rgb(0 0 0 / .35);backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8)}
+.bot-filter-search{display:flex;align-items:center;gap:6px;padding:6px 8px;margin-bottom:4px;border-radius:8px;background:light-dark(rgb(0 0 0 / .05),rgb(255 255 255 / .06));color:var(--text-3)}
+.bot-filter-search input{all:unset;flex:1;font-size:13px;color:var(--text)}
+.bot-filter-list{max-height:320px;overflow:auto;display:flex;flex-direction:column}
+.bot-filter-list button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px;color:var(--text)}
+.bot-filter-list button:hover,.bot-filter-list button.on{background:var(--row-hover)}
+.bot-filter-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-filter-count{color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}

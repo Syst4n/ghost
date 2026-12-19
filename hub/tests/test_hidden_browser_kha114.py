@@ -19,17 +19,23 @@ def test_mac_stealth_is_headless_with_a_normal_user_agent() -> None:
     with patch.object(app, "_stealth_hidden", return_value=True), \
          patch.object(abilities, "chrome_user_agent", return_value=AGENT):
         headed, args = app._stealth_settings(True)
-    assert headed is False
+    # "headed" for Hermes so it keeps the browser open between turns, but Chrome starts headless: no window
+    assert headed is True and "--headless=new" in args
     assert f"--user-agent={AGENT}" in args
     assert "--disable-blink-features=AutomationControlled" in args
     assert not any(a.startswith("--window-position") for a in args)
-    assert "Headless" not in " ".join(args)
+    assert "HeadlessChrome" not in " ".join(args)
+
+
+def test_mac_without_stealth_is_still_kept_open_and_hidden() -> None:
+    with patch.object(app, "_stealth_hidden", return_value=True):
+        assert app._stealth_settings(False) == (True, ["--headless=new"])
 
 
 def test_other_computers_keep_the_off_screen_window() -> None:
     with patch.object(app, "_stealth_hidden", return_value=False):
         assert app._stealth_settings(True) == (True, app.STEALTH_ARGS)
-    assert app._stealth_settings(False) == (False, [])
+        assert app._stealth_settings(False) == (False, [])
 
 
 def test_stealth_writes_headless_and_the_args_to_hermes() -> None:
@@ -44,7 +50,8 @@ def test_stealth_writes_headless_and_the_args_to_hermes() -> None:
          patch.object(app, "run_hermes", side_effect=hermes):
         assert app._set_browser_stealth("charles", True) is None
     written = {c[-2]: c[-1] for c in calls}
-    assert written["browser.headed"] == "false"
+    assert written["browser.headed"] == "true"
+    assert written["browser.inactivity_timeout"] == str(app.BROWSER_IDLE)
     assert f"--user-agent={AGENT}" in json.loads(written["browser.chromium_args"])
 
 

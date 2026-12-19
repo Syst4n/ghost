@@ -3,7 +3,7 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { addWords, DictateMic, useDictation } from './DictateMic'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
@@ -318,6 +318,61 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive, side }: {
   )
 }
 
+/** Which bot's threads to show: one button, and a searchable list of the team (it has to work for many bots). */
+function BotFilter({ bots, value, onChange, counts }: {
+  bots: Bot[]; value?: string; onChange: (profile: string | undefined) => void; counts: Record<string, number>
+}) {
+  const [open, setOpen] = useState(false)
+  const [find, setFind] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    window.addEventListener('pointerdown', away)
+    return () => window.removeEventListener('pointerdown', away)
+  }, [open])
+  const picked = bots.find((b) => b.profile === value)
+  const f = find.trim().toLowerCase()
+  const shown = bots.filter((b) => !f || b.name.toLowerCase().includes(f) || (b.role ?? '').toLowerCase().includes(f))
+  const pick = (profile?: string) => { onChange(profile); setOpen(false); setFind('') }
+  return (
+    <div className="bot-filter" ref={box}>
+      <button type="button" className="bot-filter-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {picked ? <Avatar bot={picked} size={18} rest /> : <span className="bot-filter-all" aria-hidden="true" />}
+        <span>{picked ? picked.name : 'All bots'}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="bot-filter-menu" role="listbox" aria-label="Show threads of"
+          onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}>
+          <label className="bot-filter-search"><Search size={13} />
+            <input autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a bot"
+              onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) pick(shown[0].profile) }} />
+          </label>
+          <div className="bot-filter-list">
+            {!f && (
+              <button type="button" role="option" aria-selected={!value} className={!value ? 'on' : ''} onClick={() => pick(undefined)}>
+                <span className="bot-filter-all" aria-hidden="true" /><span className="bot-filter-name">All bots</span>
+                {!value && <Check size={14} />}
+              </button>
+            )}
+            {shown.map((b) => (
+              <button type="button" role="option" key={b.profile} aria-selected={value === b.profile}
+                className={value === b.profile ? 'on' : ''} onClick={() => pick(b.profile)}>
+                <Avatar bot={b} size={20} rest />
+                <span className="bot-filter-name">{b.name}</span>
+                <span className="bot-filter-count">{counts[b.profile] ?? 0}</span>
+                {value === b.profile && <Check size={14} />}
+              </button>
+            ))}
+            {!shown.length && <p className="threads-none">No bot called that.</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** The bot at the top of an open thread, alive as in its own chat. */
 function ThreadHeadAvatar({ bot, chatKey }: { bot: Bot; chatKey: string }) {
   const chat = useGroove((s) => s.chats[chatKey])
@@ -398,15 +453,8 @@ export function TasksPage() {
             onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearching(false) } }} />
         )}
         {withThreads.length > 1 && (
-          <div className="threads-filter" role="toolbar" aria-label="Show threads of">
-            <button type="button" className={!botFilter ? 'on' : ''} onClick={() => setBotFilter(undefined)}>All</button>
-            {withThreads.map((b) => (
-              <button type="button" key={b.profile} className={botFilter === b.profile ? 'on' : ''} title={b.name}
-                onClick={() => setBotFilter(botFilter === b.profile ? undefined : b.profile)}>
-                <Avatar bot={b} size={16} rest />{b.name.split(/\s+/)[0]}
-              </button>
-            ))}
-          </div>
+          <BotFilter bots={withThreads} value={botFilter} onChange={setBotFilter}
+            counts={Object.fromEntries(withThreads.map((b) => [b.profile, tasks.filter((t) => t.profile === b.profile).length]))} />
         )}
         {list.length ? list : <p className="threads-none">{q || botFilter ? 'No threads match.' : 'No threads yet.'}</p>}
       </aside>

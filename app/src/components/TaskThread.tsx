@@ -3,7 +3,7 @@
  * Archive, Open in chat and Close; the task as a chat (your request in the bot's colour, the steps line, the
  * answer); the "needs you" card; and a message box for this task. Built from the chat's own pieces.
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Archive, ArchiveRestore, ArrowUp, CircleCheck, MessageSquare, RotateCcw, Square, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { foldRelays, isSilent } from '../lib/chat'
@@ -80,13 +80,42 @@ function Transcript({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bot
   // As in the bot's chat: a teammate's answer is a "Message from" line, the asking bot tells Owner (KHA-76).
   const rows = useMemo(() => groupItems(foldRelays(task.turn.filter((i) => !(i.kind === 'approval' && i.status === 'open') &&
     !((i.kind === 'assistant' || i.kind === 'incoming') && isSilent(i.text))), working), working), [task.turn, working])
-  useEffect(() => {
+  // Stays on the newest message as it grows or arrives, like the bot's own chat, unless Owner scrolled up to read
+  // (Owner, 19 Dec 2026: "i need to scroll down to see it"). A reply arrives whole, so the row count can stay the
+  // same while the page grows: the inner box's size is what's watched.
+  const stick = useRef(true)
+  const inner = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    stick.current = true
     const el = scroller.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [rows.length, working, task.key])
+  }, [task.key])
+  useEffect(() => {
+    const el = scroller.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [rows.length, working])
+  useEffect(() => {
+    const box = inner.current
+    if (!box) return
+    let frame = 0
+    const ro = new ResizeObserver(() => {
+      if (!stick.current || frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const el = scroller.current
+        if (el) el.scrollTop = el.scrollHeight
+      })
+    })
+    ro.observe(box)
+    return () => { ro.disconnect(); cancelAnimationFrame(frame) }
+  }, [])
+  const onScroll = () => {
+    const el = scroller.current
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  }
   return (
-    <div className="task-thread scroll" ref={scroller}>
-      <div className="transcript-inner task-thread-inner">
+    <div className="task-thread scroll" ref={scroller} onScroll={onScroll}>
+      <div className="transcript-inner task-thread-inner" ref={inner}>
         {task.ts && <div className="task-day">{dayLine(task.ts)}</div>}
         {rows.map((it, index) => {
           let row: React.ReactNode = null
