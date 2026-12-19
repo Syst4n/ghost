@@ -1,13 +1,15 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Clock, LayoutGrid, ListChecks, Network, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
+import { ChevronDown, Clock, LayoutGrid, ListChecks, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { UsageMeter } from './UsageMeter'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { rowPreview } from '../lib/chat'
 import { Avatar, lookAt, lookAway } from './Avatar'
+import { AnimatedAvatar, useShownMode } from './WorkGlyph'
+import { MODE_WORD, workMode } from '../lib/workMode'
 import { openHomeSearch } from './SearchPalette'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { SwipeRow } from './SwipeRow'
@@ -37,7 +39,8 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
   const unread = useGroove((s) => s.unread[bot.profile])
   const routines = useGroove((s) => s.routines[bot.profile])
   const scheduled = routines?.filter((routine) => routine.enabled).length ?? 0
-  const busy = chat && (chat.status === 'thinking' || chat.status === 'streaming' || chat.status === 'sending')
+  // What the bot is doing shows as motion on its avatar, with one soft word under its name (KHA-120).
+  const mode = useShownMode(workMode(chat))
   const latest = useMemo(() => rowPreview(chat, bot), [chat, bot])
   const preview = latest.text ?? bot.role
   const lastActive = latest.ts ?? bot.lastActive
@@ -46,14 +49,14 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
       onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 120)}
       onPointerLeave={(e) => lookAway(e.currentTarget)}>
       <span className="row-avatar">
-        <Avatar bot={bot} size={36} />
+        <AnimatedAvatar bot={bot} size={36} mode={mode} />
       </span>
       <span className="row-text">
         <span className="row-heading">
           <span className="row-name">{bot.name}</span>
           {lastActive ? <span className="row-time">{lastActiveLabel(lastActive)}</span> : null}
         </span>
-        <span className="row-preview">{busy && chat?.status !== 'streaming' ? <span className="shimmer">{chat?.activity ?? 'Thinking'}</span> : busy ? 'Typing…' : preview}</span>
+        <span className="row-preview">{mode ? <span className="work-word-soft">{MODE_WORD[mode]}</span> : preview}</span>
       </span>
       {scheduled > 0 && <span className="row-routines" aria-label={`${scheduled} scheduled ${scheduled === 1 ? 'routine' : 'routines'}`}><Clock size={12} /> {scheduled}</span>}
       {unread && !active && <span className="row-unread" />}
@@ -78,13 +81,14 @@ function Featured({ bot, active }: { bot: Bot; active: boolean }) {
   const [hover, setHover] = useState(false)
   const hold = useBotHoldMenu(bot)
   const preview = rowPreview(chat, bot).text
+  const mode = useShownMode(workMode(chat))
   return (
     <div className="featured-wrap" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}
         onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 140)}
         onPointerLeave={(e) => lookAway(e.currentTarget)}>
         <span className="featured-avatar">
-          <Avatar bot={bot} size={60} />
+          <AnimatedAvatar bot={bot} size={60} mode={mode} />
           <span className="featured-star">
             <Star size={9} fill="currentColor" strokeWidth={0} />
           </span>
@@ -296,7 +300,7 @@ export function Sidebar() {
   const sortRows = (list: Bot[]) => list.sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${!phone && page === 'tasks' ? ' on-threads' : ''}`}>
       {!phone && <ResizeEdge />}
       <div className="sidebar-top drag" data-tauri-drag-region>
         <button className="mobile-profile me-badge no-drag" onClick={() => set({ page: 'settings' })} aria-label="Profile settings">
@@ -309,9 +313,6 @@ export function Sidebar() {
             aria-label={waiting ? `Threads, ${waiting} waiting for you` : 'Threads'} title="Threads">
             <ListChecks size={17} strokeWidth={2.2} />
             {waiting > 0 && <span className="rail-badge" aria-hidden="true">{waiting > 9 ? '9+' : waiting}</span>}
-          </button>
-          <button className="icon-btn sidebar-canvas" onClick={() => set({ page: 'canvas' })} aria-label="Canvas" title="Canvas">
-            <Network size={17} strokeWidth={2.2} />
           </button>
           <button className="icon-btn desktop-search" onClick={() => set({ searchOpen: true })} aria-label="Search">
             <Search size={17} strokeWidth={2.2} />

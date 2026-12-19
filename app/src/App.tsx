@@ -10,6 +10,7 @@ import { ContextMenu } from './components/ContextMenu'
 import './styles/contextMenu.css'
 import { ChatView } from './components/ChatView'
 import { InfoPanel } from './components/InfoPanel'
+import { BrowserDock } from './components/BrowserPanel'
 import { Dialog, NewBotDialog } from './components/NewBotDialog'
 import { SettingsModal, SettingsPage, SkillsPage } from './components/Pages'
 import { ConnectorsPage } from './components/ConnectorsPage'
@@ -462,6 +463,7 @@ export function App() {
               <div key="chat" className={`stage-chat${stagePage === 'chat' ? '' : ' kept-hidden'}`} data-panel-open={panelOpen}
                 inert={stagePage !== 'chat'} aria-hidden={stagePage !== 'chat' || undefined}>
                 <KeptChatView covered={phone && panelOpen} />
+                {!phone && <BrowserDock />}
                 {!phone && panelEver && (
                   // Desktop: the panel stays mounted after its first open and slides over on the compositor
                   // (CSS transform), so opening it is one cheap layout instead of building the panel again.

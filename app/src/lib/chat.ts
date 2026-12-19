@@ -8,7 +8,8 @@ import type { HermesEvent } from './hub'
 import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem, RelayDelivery, ReplyRef, ToolItem, UserItem } from '../types'
 import { baseName, fileKind, mimeOf, uploadRef, withoutFileLines } from './files'
 import { standaloneLink } from './links'
-import { approvalStep } from './approvals'
+import { approvalCommand, approvalStep } from './approvals'
+import { asLiveLine, deltaText, firstSentence, keepReasoning, reasoningHeading } from './liveLine'
 
 let counter = 0
 export const uid = (p = 'i') => `${p}${Date.now().toString(36)}${(counter++).toString(36)}`
@@ -639,6 +640,24 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
   return `Using ${name.replace(/^mcp_+/, '').replace(/_/g, ' ')}`
 }
 
+/**
+ * The live line of a running turn read back from its rows (KHA-91 follow-up), for a chat that was reloaded or opened
+ * on another device while the bot was already working: the events that set `liveLine` were missed there, so the
+ * Threads list said only "Working…". The newest step since Owner's last message wins: the bot's own commentary
+ * between steps, else the step in plain words. '' when the turn has neither yet.
+ */
+export function liveLineOf(items: Item[]): string {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if (it.kind === 'user') break
+    if (it.kind === 'tool') return asLiveLine(it.label || activityFor(it.name, it.args ?? {}))
+    if (it.kind === 'computer') return asLiveLine(it.description || 'Using the computer')
+    if (it.kind !== 'assistant' || !it.text.trim() || isSilent(it.text)) continue
+    return it.interim ? asLiveLine(firstSentence(it.text)) : 'Writing the answer…'
+  }
+  return ''
+}
+
 function describeComputer(name: string, args: any): string {
   const action = args?.action ?? args?.command ?? args?.app ?? ''
   const pretty = name.replace(/_/g, ' ')
@@ -694,6 +713,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.status = 'thinking'
       next.thinking = true
       next.activity = 'Thinking'
+      next.liveLine = 'Thinking…'
+      next.reasoningTail = undefined
       next.banner = undefined
       next.items = next.items.map((i) => (i.kind === 'user' && i.pending ? { ...i, pending: false } : i))
       break
@@ -704,6 +725,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         if (next.status !== 'stopping') next.status = 'thinking'
         next.thinking = true
         next.activity = SUMMARIZING
+        next.liveLine = asLiveLine(SUMMARIZING)
       } else if (next.activity === SUMMARIZING) next.activity = 'Thinking'
       break
     }
@@ -714,6 +736,13 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       if (next.status !== 'streaming' && next.status !== 'stopping') next.status = 'thinking'
       next.thinking = true
       next.activity ??= 'Thinking'
+      next.liveLine ??= 'Thinking…'
+      if (ev.type === 'reasoning.delta' || ev.type === 'thinking.delta') {
+        // A reasoning summary names its steps in bold ("**Reviewing the sources**"): the latest is the live line.
+        next.reasoningTail = keepReasoning(next.reasoningTail, deltaText(p))
+        const heading = reasoningHeading(next.reasoningTail)
+        if (heading) next.liveLine = asLiveLine(heading)
+      }
       break
     }
     case 'message.delta': {
@@ -722,6 +751,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       if (next.sentAt && next.firstTokenMs === undefined) next.firstTokenMs = Date.now() - next.sentAt
       next.thinking = false
       next.activity = 'Writing'
+      next.liveLine = 'Writing the answer…'
       if (next.status !== 'stopping') next.status = 'streaming'
       const cur = live()
       if (cur && cur.kind === 'assistant') {
@@ -737,6 +767,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       // "What I'm doing" commentary between tool calls: show it now as its own bubble.
       const text = typeof p.text === 'string' ? p.text.trim() : ''
       if (isSilent(text)) break
+      if (text) next.liveLine = asLiveLine(firstSentence(text)) || next.liveLine
       const cur = live()
       if (cur && cur.kind === 'assistant' && text && !cur.text.trim()) next.items[next.items.indexOf(cur)] = { ...cur, text }
       else if (text && !(cur && cur.kind === 'assistant' && cur.text.trim() === text) && !p.already_streamed) {
@@ -761,6 +792,9 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       const label = typeof p.context === 'string' ? p.context : typeof p.label?.text === 'string' ? p.label.text : undefined
       if (label && started.kind === 'tool') started.label = label.slice(0, 140)
       next.thinking = true
+      // The Threads list says what this step does (KHA-91): Hermes' own words for it, else its name in plain words.
+      next.liveLine = asLiveLine(label || activityFor(name, p.args ?? {}))
+      next.reasoningTail = undefined
       // The live status line shows what the step really does ("Opening zara.com", "Searching: white t-shirt"), like
       // the steps list; the phone showed only "Reading a page" over and over (Owner, 4 Dec 2026).
       // The running step's own words show in its group just above; the status line below only says work is going on,
@@ -802,6 +836,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         generation: p.execution_generation ?? ev.execution_generation,
         title: isApproval ? 'Needs your approval' : String(p.question ?? 'Question'),
         detail: isApproval ? approvalStep(p.command, p.description) : '',
+        ...(isApproval && approvalCommand(p.command, p.description) !== approvalStep(p.command, p.description)
+          ? { command: approvalCommand(p.command, p.description) || undefined } : {}),
         choices: Array.isArray(p.choices) ? p.choices.map(String) : isApproval ? ['once', 'always', 'deny'] : [],
         multi: Boolean(p.multi_select),
         status: 'open',
@@ -869,6 +905,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.status = 'idle'
       next.thinking = false
       next.activity = undefined
+      next.liveLine = undefined
+      next.reasoningTail = undefined
       break
     }
     case 'error':
@@ -877,6 +915,8 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       next.status = 'idle'
       next.thinking = false
       next.activity = undefined
+      next.liveLine = undefined
+      next.reasoningTail = undefined
       break
     }
     default:

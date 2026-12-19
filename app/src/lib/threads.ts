@@ -19,7 +19,11 @@ export interface Thread {
   done?: boolean
   /** Seconds, when it was ended. */
   ended?: number
+  /** KHA-124: how the router handed it over ("Sauron passed this to Chef · Luna · kitchen question"). */
+  route?: ThreadRoute
 }
+
+export interface ThreadRoute { by?: string; model?: string; reason?: string; tier?: string }
 
 const SEP = '~'
 
@@ -34,7 +38,7 @@ interface ThreadsState {
   load: () => Promise<void>
   /** Opens a thread with the bot and returns its chat key. */
   create: (profile: string, title: string) => Promise<string>
-  update: (profile: string, id: string, fields: { title?: string; archived?: boolean; done?: boolean; auto?: boolean }) => Promise<void>
+  update: (profile: string, id: string, fields: { title?: string; archived?: boolean; done?: boolean; auto?: boolean; route?: ThreadRoute }) => Promise<void>
   /** Deletes a thread for every app (KHA-74). */
   remove: (profile: string, id: string) => Promise<void>
 }

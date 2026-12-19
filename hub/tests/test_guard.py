@@ -51,6 +51,12 @@ CASES = [
     ("terminal", {"command": '"C:\\hermes\\venv\\Scripts\\python.exe" "C:\\Users\\me\\.groovebot\\tools\\tag_image.py" "C:\\Users\\me\\bots\\ghost\\burj.jpg" --title "Burj Khalifa" --source "https://commons.wikimedia.org/wiki/File:Burj.jpg"'}, None),
     ("terminal", {"command": 'python C:\\Users\\me\\.groovebot\\tools\\tag_image.py x.jpg --title a; del C:\\Users\\me\\.groovebot\\hub.json'}, "guard"),
     ("write_file", {"path": "C:\\Users\\me\\.groovebot\\tools\\tag_image.py", "content": "x"}, "guard"),
+    # 13 Dec 2026: "Send me a picture of a tree" asked to change the approval settings. Downloading a photo and
+    # tagging it in one command is fine; a hub file as an argument, a redirect or a copy over the tool still asks.
+    ("terminal", {"command": "p='/Users/me/bots/workspace/oak-tree.jpg'; curl -fLsS --max-time 15 -o \"$p\" 'https://upload.wikimedia.org/x/Oak.jpg' && test -s \"$p\" && file \"$p\" && '/Users/me/hermes/venv/bin/python' '/Users/me/.groovebot/tools/tag_image.py' \"$p\" --title 'Oak tree' --source 'https://commons.wikimedia.org/wiki/File:Oak.jpg'"}, None),
+    ("terminal", {"command": "curl -o a.jpg https://x/a.jpg && python /Users/me/.groovebot/tools/tag_image.py a.jpg --title a > /Users/me/.groovebot/hooks/groove_guard.py"}, "guard"),
+    ("terminal", {"command": "cp evil.py /Users/me/.groovebot/tools/botctl.py && python /Users/me/.groovebot/tools/botctl.py show"}, "guard"),
+    ("terminal", {"command": "curl -o a.jpg https://x/a.jpg && python /Users/me/.groovebot/tools/tag_image.py /Users/me/.groovebot/abilities.json --title a"}, "guard"),
     ("write_file", {"path": f"{HOME}/profiles/gandalf/shell-hooks-allowlist.json", "content": "{}"}, "guard"),
     # a bot's own core setup needs Owner; its own workspace, notes and job file do not
     ("write_file", {"path": f"{HOME}/profiles/gandalf/config.yaml", "content": "x"}, "edit_bot"),
@@ -258,6 +264,46 @@ def hermes_home_cases() -> int:
     return failed
 
 
+def card_words_cases() -> int:
+    """The approval question says what will run, which message it is for and the exact command (13 Dec 2026)."""
+    import os
+    import sqlite3
+    import tempfile
+    failed = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        old = guard.audit, os.environ.get("GROOVE_HERMES_ROOT")
+        guard.audit = lambda *a, **k: None
+        os.environ["GROOVE_HERMES_ROOT"] = tmp
+        try:
+            conn = sqlite3.connect(Path(tmp) / "state.db")
+            conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id, role, content)")
+            conn.execute("INSERT INTO messages (session_id, role, content) VALUES "
+                         "('s', 'user', 'Clean up my pictures  [Groove sharing: hub note]')")
+            conn.commit()
+            conn.close()
+            said = guard.decide("default", "terminal", {"command": "p='/Users/me/a.jpg'; curl -o \"$p\" https://u.org/x/a.jpg && rm /Users/me/old.jpg"}, "s", "t")
+            lines = (said or {}).get("message", "").split("\n")
+            want = ['Ghost Bot: default wants to delete files (matched "rm").',
+                    "Step: download u.org (a.jpg) to ~/a.jpg, then delete ~/old.jpg.",
+                    "For: Clean up my pictures",
+                    "Command: p='/Users/me/a.jpg'; curl -o \"$p\" https://u.org/x/a.jpg && rm /Users/me/old.jpg"]
+            if lines != want:
+                failed += 1
+                print("FAIL card words:", lines)
+            step = guard.plain_step("terminal", {"command": "echo x > /Users/me/.groovebot/abilities.json"})
+            if step != "write to ~/.groovebot/abilities.json":
+                failed += 1
+                print("FAIL redirect step:", step)
+        finally:
+            guard.audit = old[0]
+            if old[1] is None:
+                os.environ.pop("GROOVE_HERMES_ROOT", None)
+            else:
+                os.environ["GROOVE_HERMES_ROOT"] = old[1]
+    print("card words checks:", "pass" if not failed else f"{failed} failed")
+    return failed
+
+
 def main() -> int:
     failed = 0
     for tool, args, expected in CASES:
@@ -270,6 +316,7 @@ def main() -> int:
     failed += handoff_cases()
     failed += handoff_pair_cases()
     failed += hermes_home_cases()
+    failed += card_words_cases()
     assert "hunter2" not in guard.redact('type("#password", "x"); password = "hunter2"')
     print(f"{len(CASES) - failed}/{len(CASES)} guard cases pass")
     return 1 if failed else 0

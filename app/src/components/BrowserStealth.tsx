@@ -3,17 +3,19 @@ import { Globe } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
 
-interface StealthView { on: boolean }
+interface StealthView { on: boolean; hidden?: boolean }
 
 /** Settings > Bots: stealth browsing. The bots' browser runs headless by default, which many shops block;
  * this runs it headed with the automation flag off so those sites load, while take-over, snapshots and saved
- * logins stay exactly the same. Written into every bot's own Hermes config. */
+ * logins stay exactly the same. On a Mac it stays headless with a normal user agent, so no window ever shows
+ * (KHA-114). Written into every bot's own Hermes config. */
 export function BrowserStealth() {
   const say = useGroove((s) => s.say)
   const [on, setOn] = useState<boolean | null>(null)
+  const [hidden, setHidden] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    hub.rest<StealthView>('/api/browser-stealth').then((v) => setOn(v.on)).catch(() => setOn(false))
+    hub.rest<StealthView>('/api/browser-stealth').then((v) => { setOn(v.on); setHidden(!!v.hidden) }).catch(() => setOn(false))
   }, [])
   const toggle = async () => {
     const next = !on
@@ -35,7 +37,7 @@ export function BrowserStealth() {
       <div className="notify-device-text">
         <strong>Make the bots’ browser harder for shops to detect</strong>
         <small>
-          Lets shops like Noon, Namshi and Zara load for the bots. Starts with the next page a bot opens.
+          Lets shops like Noon, Namshi and Zara load for the bots.{hidden ? ' No window on your screen.' : ''} Starts with the next page a bot opens.
         </small>
       </div>
       <button className="switch" role="switch" aria-checked={on ?? false} aria-label="Stealth browsing" disabled={busy || on === null}

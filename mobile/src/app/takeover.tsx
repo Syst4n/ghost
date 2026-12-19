@@ -28,15 +28,18 @@ import { font, useColors, themedStyles } from '../theme'
 
 const KEYS: { key: TakeoverKey; label: string }[] = [{ key: 'Enter', label: 'Enter' }, { key: 'Backspace', label: 'Delete' }, { key: 'Tab', label: 'Tab' }]
 const HOLD_MS = 550
+const WATCH_RETRY_MS = 3000
 
 export default function Takeover() {
   const colors = useColors()
   const s = useStyles()
-  const params = useLocalSearchParams<{ profile: string; card?: string; mode?: string; site?: string }>()
+  const params = useLocalSearchParams<{ profile: string; card?: string; mode?: string; site?: string; watch?: string }>()
   const { profile, card } = params
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const insets = useSafeAreaInsets()
   const [mode, setMode] = useState<TakeoverMode>(params.mode === 'desktop' ? 'desktop' : 'browser')
+  // Watch (KHA-114): look only, the bot keeps working; Take over switches to a normal take-over.
+  const [watching, setWatching] = useState(params.watch === '1')
   const [addr, setAddr] = useState('')
   const [addrEditing, setAddrEditing] = useState(false)
   const [frame, setFrame] = useState<{ uri: string; w: number; h: number } | null>(null)
@@ -54,7 +57,7 @@ export default function Takeover() {
   // not whatever a mid-animation onLayout happened to report — Owner, 28 Nov 2026: the PC/browser view showed small
   // in a corner until the keyboard forced a relayout). The header ~56 and the bottom bar ~70 are fixed.
   // Browser mode also has the back/reload/close toolbar (~44 + its gap) below the header.
-  const chrome = 126 + (mode === 'browser' ? 54 : 0)
+  const chrome = 126 + (mode === 'browser' && !watching ? 54 : 0)
   const guess = { w: win.width, h: Math.max(240, win.height - insets.top - insets.bottom - chrome) }
   // The real area once laid out (it differs from the guess when the toolbar or the keyboard changes the layout).
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
@@ -62,8 +65,8 @@ export default function Takeover() {
   const link = useRef<TakeoverLink | null>(null)
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   const drag = useRef({ x: 0, y: 0, lastY: 0, moved: false, sent: 0, at: 0 })
-  const live = useRef({ state, mode })
-  live.current = { state, mode }
+  const live = useRef({ state, mode, watching })
+  live.current = { state, mode, watching }
 
   const say = (text: string) => { setNote(text); setTimeout(() => setNote((n) => (n === text ? '' : n)), 3500) }
 
@@ -71,7 +74,7 @@ export default function Takeover() {
     link.current?.close()
     setPaused('')
     setError('')
-    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site)), {
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site, live.current.watching, true)), {
       message: (msg) => {
         if (msg.type === 'frame') { setFrame({ uri: `data:image/jpeg;base64,${msg.data}`, w: msg.w, h: msg.h }); setError('') }
         else if (msg.type === 'tabs') setTabs({ list: msg.tabs, current: msg.current, browser: msg.browser ?? '' })
@@ -79,7 +82,7 @@ export default function Takeover() {
           if (msg.text) { void Clipboard.setStringAsync(msg.text); haptic('success'); say('Copied to your iPhone.') }
           else say('Nothing is selected on the page. Select some text first.')
         } else if (msg.type === 'idle') setPaused(msg.text)
-        else if (msg.type === 'error') setError(msg.text)
+        else if (msg.type === 'error' || (msg.type === 'info' && live.current.watching)) setError(msg.text)
       },
       state: setState,
     })
@@ -97,6 +100,15 @@ export default function Takeover() {
     return () => { sub.remove(); link.current?.finish() }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile])
+
+  // Watching: the bot opens and closes its browser between steps (and closes it when its turn ends), so a closed view
+  // looks again every few seconds by itself instead of sitting on "isn't open" with Try again (khalil, 18 Dec 2026).
+  useEffect(() => {
+    if (!watching || state !== 'closed' || paused) return
+    const t = setTimeout(() => connect(), WATCH_RETRY_MS)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watching, state, paused])
 
   const switchMode = (m: TakeoverMode) => {
     haptic('selection')
@@ -158,7 +170,14 @@ export default function Takeover() {
   }
   const at = `${tabs.list.findIndex((t) => t.id === tabs.current) + 1} of ${tabs.list.length}`
   const where = mode === 'desktop' && tabs.list.length > 1 ? `Whole PC · screen ${at}` : takeoverWhere(tabs.browser, page?.url, mode)
-  const menu = [
+  const takeOver = () => {
+    haptic('selection')
+    live.current = { ...live.current, watching: false }
+    setWatching(false)
+    setFrame(null)
+    connect()
+  }
+  const menu = watching ? [{ id: 'leave', label: 'Stop watching', icon: 'xmark' as const, onPress: () => finish(false) }] : [
     // Back/Reload/Close live in the browser toolbar below the header now (Owner, 28 Nov 2026), so they're not repeated here.
     ...(tabs.list.length > 1 ? [{ id: 'next', label: `${mode === 'desktop' ? 'Next screen' : 'Next page'} (${at})`, icon: 'square.on.square' as const, onPress: nextTab }] : []),
     mode === 'browser'
@@ -182,7 +201,7 @@ export default function Takeover() {
         <GlassMenu icon="ellipsis" label="More" items={menu} />
       </View>
 
-      {mode === 'browser' ? (
+      {mode === 'browser' && !watching ? (
         <View style={s.toolbar}>
           <Pressable style={s.toolBtn} accessibilityRole="button" accessibilityLabel="Back"
             onPress={() => { haptic('light'); send({ t: 'back' }) }}>
@@ -224,7 +243,7 @@ export default function Takeover() {
             scrollEnabled={zoomed} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}
             scrollEventThrottle={32} onScroll={(e) => { const z = (e.nativeEvent.zoomScale ?? 1) > 1.02; if (z !== zoomed) setZoomed(z) }}>
             <View style={{ width: shown.w, height: shown.h }}
-              onStartShouldSetResponder={() => true}
+              onStartShouldSetResponder={() => !watching}
               onResponderGrant={(e) => { drag.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, lastY: e.nativeEvent.pageY, moved: false, sent: 0, at: Date.now() } }}
               onResponderMove={(e) => {
                 const d = drag.current
@@ -248,9 +267,11 @@ export default function Takeover() {
           </ScrollView>
         ) : (
           <View style={s.wait}>
-            {state === 'connecting' && !error ? <ActivityIndicator color={colors.text2} /> : null}
-            <Text style={s.waitText}>{error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? 'Opening the PC\'s screen…' : `Opening ${name}'s browser…`)}</Text>
-            {state === 'closed' && !paused && (
+            {state === 'connecting' || watching ? <ActivityIndicator color={colors.text2} /> : null}
+            <Text style={s.waitText}>{watching && (state === 'closed' || !!error)
+              ? `${name} isn't in its browser right now. It shows here as soon as ${name} opens a page.`
+              : error || (state === 'closed' ? 'The connection closed.' : mode === 'desktop' ? 'Opening the PC\'s screen…' : `Opening ${name}'s browser…`)}</Text>
+            {state === 'closed' && !paused && !watching && (
               <Pressable onPress={() => connect()} style={s.chip} accessibilityRole="button"><Text style={s.chipText}>Try again</Text></Pressable>
             )}
           </View>
@@ -258,7 +279,7 @@ export default function Takeover() {
         {paused ? (
           <View style={s.cover}>
             <Text style={s.coverTitle}>Paused</Text>
-            <Text style={s.coverText}>{paused} {name} still waits for you for a few minutes.</Text>
+            <Text style={s.coverText}>{paused}{watching ? '' : ` ${name} still waits for you for a few minutes.`}</Text>
             <Pressable onPress={() => { haptic('selection'); connect() }} style={[s.pill, s.pillLight]} accessibilityRole="button">
               <Text style={s.pillDark}>Continue</Text>
             </Pressable>
@@ -297,6 +318,14 @@ export default function Takeover() {
         textContentType="oneTimeCode" autoComplete="off" importantForAutofill="no" accessibilityLabel="Type into the page" />
 
       {/* KeyboardAvoidingView owns its bottom padding. Keep the footer inset on the row itself. */}
+      {watching ? (
+        <View style={[s.bottom, { paddingBottom: Math.max(insets.bottom + 12, 24) }]}>
+          <Text style={s.watchHint} numberOfLines={1}>Watching. {name} keeps working.</Text>
+          <Pressable onPress={takeOver} style={({ pressed }) => [s.pill, s.pillLight, pressed && s.pressed]} accessibilityRole="button">
+            <Text style={s.pillDark}>Take over</Text>
+          </Pressable>
+        </View>
+      ) : (
       <View style={[s.bottom, { paddingBottom: typing ? 8 : Math.max(insets.bottom + 12, 24) }]}>
         <GlassMenu icon="doc.on.clipboard" label="Clipboard" items={[
           { id: 'paste', label: 'Paste from Phone', icon: 'doc.on.clipboard', onPress: () => void paste() },
@@ -307,6 +336,7 @@ export default function Takeover() {
         </Pressable>
         <GlassButton icon={typing ? 'keyboard.chevron.compact.down' : 'keyboard'} label={typing ? 'Hide the keyboard' : 'Type'} onPress={openKeyboard} />
       </View>
+      )}
     </KeyboardAvoidingView>
   )
 }
@@ -338,6 +368,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   hidden: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -10, bottom: 0 },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   done: { flex: 1 },
+  watchHint: { flex: 1, color: colors.text3, fontSize: 14 },
   pill: { height: 44, borderRadius: 22, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
   pillLight: { backgroundColor: colors.text },
   pillDark: { color: colors.onPrimary, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },

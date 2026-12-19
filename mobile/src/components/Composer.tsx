@@ -48,6 +48,8 @@ const COMPOSE_DELAY_MS = 450
 // Tap to record needs the audio module in the app build. An install from before it gets a mic that says so.
 const Recorder: typeof RecorderType | null = Platform.OS !== 'web' && requireOptionalNativeModule('ExpoAudio')
   ? (require('./Recorder') as typeof import('./Recorder')).Recorder : null
+/** The recorder when this app build has the audio module, for other boxes (the Threads page's start box). */
+export const OptionalRecorder = Recorder
 
 type Pick = { uri: string; name: string; mime: string }
 type Pending = { key: string; pick: Pick; done?: Attachment; failed?: string }
@@ -252,10 +254,10 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   }
   // Something sent here from the share sheet: it waits in the box, ready to send with a note. What you were typing
   // stays; the shared text goes after it (KHA-51). Files still on the phone upload here, with their thumbnail.
-  const shared = useGroove((s) => s.shared[bot.profile])
+  const shared = useGroove((s) => s.shared[key])
   useEffect(() => {
     if (!shared) return
-    useGroove.setState({ shared: { ...useGroove.getState().shared, [bot.profile]: undefined } })
+    useGroove.setState({ shared: { ...useGroove.getState().shared, [key]: undefined } })
     if (shared.text) setText((t) => (t.trim() ? `${t}${/\s$/.test(t) ? '' : '\n'}${shared.text}` : shared.text))
     setFiles((list) => [...list, ...shared.files.map((f) => ({ key: `shared-${f.id}`, pick: { uri: hub.media(f.url), name: f.name, mime: f.mime }, done: f }))])
     if (shared.picks?.length) upload(shared.picks)
@@ -293,7 +295,8 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const accent = accentFor(colors, bot)
   const showStop = busy && !ready
   const live = ready || showStop
-  // Empty box: the mic sits where Send goes. Once you type (or attach), Send comes in and the mic moves left of it.
+  // Empty box: the mic sits where Send goes. Once you type (or attach), Send takes its place (KHA-87, Owner,
+  // 10 Dec 2026: "a microphone, that gets replaced with the send button as we start typing").
   const hasDraft = text.trim().length > 0 || files.length > 0
   const showSend = hasDraft || showStop
 
@@ -481,7 +484,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
                 {plus}
                 {!recording && <View style={{ flex: 1 }} />}
                 {modelButton}
-                {mic}
+                {(recording || !hasDraft) && mic}
                 {sendButton}
               </View>
             </>
@@ -490,7 +493,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
               {plus}
               {field}
               {!text && modelButton}
-              {mic}
+              {(recording || !hasDraft) && mic}
               {sendButton}
             </View>
           )}

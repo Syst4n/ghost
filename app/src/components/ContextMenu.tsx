@@ -53,6 +53,7 @@ function MenuList({ items, x, y, onDone, nested = false }: { items: MenuItem[]; 
               onClick={(e) => pick(item, i, e.currentTarget)}>
               {item.icon ? <item.icon size={15} aria-hidden /> : <span className="ctx-icon-gap" />}
               <span>{item.label}</span>
+              {item.keys && <kbd className="ctx-keys" aria-hidden>{item.keys.map((k) => <i key={k}>{k}</i>)}</kbd>}
               {item.submenu && <ChevronRight size={14} className="ctx-more" aria-hidden />}
             </button>
           </div>
@@ -77,16 +78,17 @@ export function ContextMenu() {
   useEffect(() => {
     if (!open) return
     const away = (e: Event) => { if (!(e.target instanceof Element) || !e.target.closest('.ctx-menu')) close() }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    // Escape closes the menu only, not the page under it as well (KHA-84: it left the workflow board).
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); close() } }
     window.addEventListener('pointerdown', away, true)
     window.addEventListener('wheel', away, true)
-    window.addEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
     window.addEventListener('blur', close)
     window.addEventListener('resize', close)
     return () => {
       window.removeEventListener('pointerdown', away, true)
       window.removeEventListener('wheel', away, true)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', key, true)
       window.removeEventListener('blur', close)
       window.removeEventListener('resize', close)
     }

@@ -29,7 +29,21 @@ def make(alert=None):
 
 def test_describe_guard_question_reads_plainly():
     said = approvals.describe(GUARD_ASK, "page.click('Send')")
-    assert said == {"action": "send or post in the browser", "detail": "page.click('Send')", "rule": "", "kind": "send"}
+    assert said == {"action": "send or post in the browser", "detail": "page.click('Send')", "rule": "", "kind": "send",
+                    "step": "", "why": ""}
+
+
+def test_describe_reads_the_guards_step_reason_and_command():
+    """13 Dec 2026: a card said only "Wants to change Ghost Bot's approval settings". The guard now adds what will
+    run, the message it is for and the exact command, under Hermes' "<terminal> (plugin approval rule)" label."""
+    ask = ("Ghost Bot: default wants to delete files (matched \"rm\").\n"
+           "Step: delete ~/Desktop/old.\nFor: Clean up my desktop\nCommand: rm -rf /Users/me/Desktop/old\n  && echo done")
+    said = approvals.describe(ask, "<terminal> (plugin approval rule)")
+    assert said["action"] == "delete files"
+    assert said["step"] == "delete ~/Desktop/old"
+    assert said["why"] == "Clean up my desktop"
+    assert said["detail"] == "rm -rf /Users/me/Desktop/old\n  && echo done"
+    assert said["kind"] == "delete"
 
 
 def test_describe_keeps_owners_rule_and_kind():
@@ -140,7 +154,7 @@ def test_alert_stays_quiet_while_a_device_is_in_use():
             notifier.ntfy = AsyncMock(return_value=[])
             await notifier.alert_approval("chef", "Chef", entry)  # muted bots still ask: it is waiting on Owner
             shown.assert_awaited_once_with("chef", "Chef needs your OK", "Wants to send or post in the browser",
-                                           approve="abcdefgh12345678")
+                                           approve="abcdefgh12345678", pose="stuck")
             notifier.set_presence(object(), {"device": "desktop", "visible": True, "focused": True})
             shown.reset_mock()
             await notifier.alert_approval("chef", "Chef", entry)

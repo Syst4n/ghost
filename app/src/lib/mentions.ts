@@ -1,24 +1,64 @@
-/** Bot names written in a reply ("Gandalf handles…") become tags, as in the reference. Shared by PC and iPhone.
- *  Only exact, capitalised names as whole words; never inside code, links or URLs. */
+/** Bot tags in text. A tag is an explicit "@name" that matches a bot's name or profile id exactly (any capitals).
+ *  Plain words never become tags: "Ghost Bot" (the app) and "ghost" in a sentence stay plain text, because Ghost is also a
+ *  bot's name. Shared by PC and iPhone for replies, your own messages and the Canvas text. Never inside code, links or URLs. */
 import type { Bot } from '../types'
 
 const SKIP = /(```[\s\S]*?```|`[^`\n]*`|\[[^\]]*\]\([^)]*\)|https?:\/\/\S+|[A-Za-z]:\\[^\s]*)/g
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-export function linkBotNames(text: string, bots: Pick<Bot, 'name' | 'profile'>[]): string {
-  const named = bots.filter((b) => b.name && b.name.length >= 3 && /^\p{Lu}/u.test(b.name))
-  if (!named.length) return text
-  const byName = new Map(named.map((b) => [b.name, b.profile]))
-  const re = new RegExp(`(?<![@\\p{L}\\p{N}_/\\\\-])(${named.map((b) => escape(b.name)).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}\\p{N}_-])`, 'gu')
+export type TagPart = string | { profile: string; label: string }
+
+/** What a "@name" can mean: each bot's name and profile id (lower case), plus Hermes' own name for the default bot. */
+function tagTable(bots: Pick<Bot, 'name' | 'profile'>[]): Map<string, string> {
+  const table = new Map<string, string>()
+  for (const b of bots) {
+    if (b.profile) table.set(b.profile.toLowerCase(), b.profile)
+    if (b.name) table.set(b.name.toLowerCase(), b.profile)
+  }
+  if (bots.some((b) => b.profile === 'default') && !table.has('hermes')) table.set('hermes', 'default')
+  return table
+}
+
+/** The "@" must start a word (not an e-mail or a path), the name must be exact and end there ("@Ghost-Bot" and "@ghost.com" are
+ *  something else, "@Ghost." and "@Ghost's" are the bot). */
+function tagPattern(table: Map<string, string>): RegExp | null {
+  const names = [...table.keys()].filter(Boolean).sort((a, b) => b.length - a.length)
+  if (!names.length) return null
+  return new RegExp(`(?<![\\p{L}\\p{N}_@/\\\\.-])@(${names.map(escape).join('|')})(?![\\p{L}\\p{N}_]|[-.][\\p{L}\\p{N}_])`, 'giu')
+}
+
+function replaceTags(text: string, bots: Pick<Bot, 'name' | 'profile'>[], make: (profile: string, label: string) => string): string {
+  const table = tagTable(bots)
+  const re = tagPattern(table)
+  if (!re || !text.includes('@')) return text
+  const swap = (s: string) => s.replace(re, (m, name: string) => make(table.get(name.toLowerCase())!, m))
   let out = ''
   let last = 0
   for (const m of text.matchAll(SKIP)) {
-    out += text.slice(last, m.index).replace(re, (name) => `[${name}](bot:${byName.get(name)})`)
-    out += m[0]
+    out += swap(text.slice(last, m.index)) + m[0]
     last = (m.index ?? 0) + m[0].length
   }
-  return out + text.slice(last).replace(re, (name) => `[${name}](bot:${byName.get(name)})`)
+  return out + swap(text.slice(last))
+}
+
+/** Markdown for a reply: every explicit "@bot" becomes `[@bot](bot:profile)`, which the apps draw as the bot's chip. */
+export function linkBotTags(text: string, bots: Pick<Bot, 'name' | 'profile'>[]): string {
+  return replaceTags(text, bots, (profile, label) => `[${label}](bot:${profile})`)
+}
+
+/** Plain text split into text and tags, for your own messages (not markdown). */
+export function splitBotTags(text: string, bots: Pick<Bot, 'name' | 'profile'>[]): TagPart[] {
+  const mark = '\u0000'
+  const found: { profile: string; label: string }[] = []
+  const marked = replaceTags(text, bots, (profile, label) => { found.push({ profile, label }); return `${mark}${found.length - 1}${mark}` })
+  if (!found.length) return text ? [text] : []
+  const out: TagPart[] = []
+  marked.split(mark).forEach((piece, i) => {
+    if (i % 2) out.push(found[Number(piece)]!)
+    else if (piece) out.push(piece)
+  })
+  return out
 }
 
 export type Network = 'ig' | 'x' | 'tt' | 'yt'

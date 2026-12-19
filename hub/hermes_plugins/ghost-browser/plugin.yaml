@@ -1,0 +1,5 @@
+name: ghost-browser
+version: 0.1.0
+description: "Closes the browser a bot opened for a turn when that turn ends, so no Chrome windows are left open on screen."
+author: Ghost Bot
+provides_tools: []

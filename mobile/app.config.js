@@ -12,7 +12,8 @@ module.exports = ({ config }) => {
   // person's build gets its own (a free Apple account can't use another team's group).
   const group = `group.${ios.bundleIdentifier}`
   ios.entitlements = { ...(ios.entitlements || {}), 'com.apple.security.application-groups': [group] }
-  ios.infoPlist = { ...(ios.infoPlist || {}), GhostAppGroup: group }
+  // NSSupportsLiveActivities: the working bot in the Dynamic Island and on the lock screen (KHA-103).
+  ios.infoPlist = { ...(ios.infoPlist || {}), GhostAppGroup: group, NSSupportsLiveActivities: true }
   return {
     ...config,
     ...local,

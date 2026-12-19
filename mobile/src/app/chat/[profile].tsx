@@ -17,14 +17,28 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut, useAnimatedStyle } from 'react-native-reanimated'
 import { foldRelays, groupSteps, isDeleted, isSilent, messageKey, type DeletedKeys } from '@shared/lib/chat'
 import { visitRows } from '@shared/lib/home'
+import { placeThreads, type ThreadRow } from '@shared/lib/threadRows'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
 import { initialHidden, AHEAD_SCREENS } from '@shared/lib/chatWindow'
-import type { Item, ToolItem } from '@shared/types'
+import type { Bot, Item, ToolItem } from '@shared/types'
 import { loadOlderHistory, useGroove } from '../../lib/store'
 import { Avatar } from '../../components/Avatar'
+import { AnimatedAvatar, GrowOnWork, useShownMode } from '../../components/WorkGlyph'
+
+/** The bot at the top of the chat (KHA-121): a bigger avatar, then its name on a mirror-glass pill. The whole block
+ *  hangs below the status bar and Dynamic Island instead of growing up into them. */
+const HERO_AVATAR = 62
+/** The avatar sits over the pill's top edge by this much, like a badge on a card (Owner: "premium look"). */
+const HERO_OVERLAP = 16
+const HERO_NAME = HERO_OVERLAP + 28
+const HERO_SUB = 16
+const heroHeight = (sub: boolean) => HERO_AVATAR - HERO_OVERLAP + HERO_NAME + (sub ? HERO_SUB : 0)
+import { isWorking, workMode } from '@shared/lib/workMode'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
+import { ThreadCard } from '../../components/ThreadCard'
+import { HandoffLine } from '../../components/HandoffLine'
 import { RevealTimes, Timed } from '../../components/Reveal'
 import { Icon } from '../../components/Icon'
 import { Glass } from '../../components/Glass'
@@ -36,7 +50,7 @@ import { useHubDown } from '../../lib/hubDown'
 import { size, useColors, themedStyles } from '../../theme'
 import { confirmDeleteThread, endThread, isThreadKey, profileOf, reopenThread, threadIdOf, useThreads } from '../../lib/threads'
 
-type Row = Item | SignInRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
+type Row = Item | SignInRow | ThreadRow | { kind: 'tools'; id: string; tools: ToolItem[] } | { kind: 'status'; id: string }
 
 /** Same visibility rules as the PC transcript: silent replies hidden, replies shown whole, tool calls grouped. */
 function rowsFor(items: Item[], deleted?: DeletedKeys, working = false): Row[] {
@@ -75,6 +89,8 @@ export type DockedChat = {
   lift: number
   /** Back closes the chat and shows the Bots page again. */
   onBack: () => void
+  /** Shows another chat in this place (a routed thread moved to another bot, KHA-124). */
+  onSwitch?: (chatKey: string) => void
 }
 
 // React 19 passes ref as a normal prop, so the list's ref reaches the scroll view underneath.
@@ -111,7 +127,10 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const chat = useGroove((s) => s.chats[chatKey])
   const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
-  const header = insets.top + 6 + size.button + 12
+  // The bot at the top is bigger now, with its name under it (KHA-120), all of it under the safe area (KHA-121).
+  const heroTop = insets.top + 4
+  const header = heroTop + heroHeight(!!thread) + 10
+  const buttonTop = heroTop + (HERO_AVATAR - size.button) / 2
   const lift = home?.lift ?? dock?.lift ?? 0
   const since = home ? home.since : null
   const homeActive = home?.active ?? true
@@ -183,12 +202,17 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const deleted = useGroove((st) => st.deleted[profile])
   const busy = chat?.status === 'sending' || chat?.status === 'thinking' || chat?.status === 'streaming'
   // The thinking dots are the last row (not a list footer) so the list scrolls them into view.
+  // The bot's own chat shows each of its threads where it began, as a card you open (KHA-85; the Mac and PC did
+  // already). On Home only threads from this visit, or still open, so old ones don't pile up at the top.
+  const botThreads = useThreads((st) => (isThreadKey(chatKey) ? undefined : st.byProfile[profile]))
   const rows = useMemo(() => {
     const items = visitRows(chat?.items ?? [], since)
     const cards = since === null ? signins : signins.filter((card) => card.at >= since * 1000)
     const shown = placeSignIns(rowsFor(items, deleted, !!chat && chat.status !== 'idle' && chat.status !== 'opening'), cards, profile)
-    return busy ? [...shown, { kind: 'status' as const, id: '~status' }] : shown
-  }, [chat?.items, chat?.status, busy, deleted, signins, profile, since])
+    const threads = (botThreads ?? []).filter((t) => !t.archived && (since === null || t.created >= since || !t.done))
+    const withThreads = threads.length ? placeThreads<Row>(shown, threads) as Row[] : shown
+    return busy ? [...withThreads, { kind: 'status' as const, id: '~status' }] : withThreads
+  }, [chat?.items, chat?.status, busy, deleted, signins, profile, since, botThreads])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()
@@ -223,6 +247,17 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       if (atBottom.current && !touching.current && !holding.current) list.current?.scrollToEnd({ animated: true })
     })
   }, [])
+  // A reply or step that arrives whole: FlashList can report the new size before it has laid the row out, so the
+  // scroll above lands short. While you are at the newest message, follow again once the row is in (khalil, 19 Dec
+  // 2026: "make sure new messages auto-scroll on the phone too").
+  const lastRowKey = rows.length ? `${rows.length}:${rows[rows.length - 1]!.id}` : ''
+  useEffect(() => {
+    if (!lastRowKey || !mounted.current || !atBottom.current || touching.current || holding.current) return
+    const follow = () => { if (atBottom.current && !touching.current && !holding.current) list.current?.scrollToEnd({ animated: true }) }
+    const frame = requestAnimationFrame(follow)
+    const late = setTimeout(follow, 260)
+    return () => { cancelAnimationFrame(frame); clearTimeout(late) }
+  }, [lastRowKey, chat?.status])
   const keepInPlace = useCallback<KeepInPlace>((view, open, toggle) => {
     view.measureInWindow((_x, y0, _w, h0) => {
       holding.current = true
@@ -401,6 +436,13 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     ] : []),
   ]
 
+  const routed = !!thread?.route?.by
+  const firstAskId = useMemo(() => rows.find((r) => r.kind === 'user')?.id, [rows])
+  const onSwitch = dock?.onSwitch
+  const switchTo = useCallback((key: string) => {
+    if (onSwitch) onSwitch(key)
+    else router.replace({ pathname: '/chat/[profile]', params: { profile: key } })
+  }, [onSwitch])
   const renderItem = useCallback(({ item }: { item: Row }) => {
     if (!bot) return null
     // Every row is keyed by its message: FlashList reuses a row's component for another message as you scroll,
@@ -417,6 +459,15 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           // and without a key a long message's Show more height, a card's state or a page preview carried over to the
           // next one; the row measured wrong, jumped and drew over its neighbours (Owner, 22 Nov: stacked, flickering).
           const bubble = <Timed key={item.id} ts={item.ts}><Bubble item={item} bot={bot} enter={fresh} /></Timed>
+          // A routed thread: how the router handed it over, under your first message (KHA-124).
+          if (item.kind === 'user' && routed && item.id === firstAskId) {
+            return (
+              <View key={item.id}>
+                {focusRef.current === item.id ? <View style={s.found}>{bubble}</View> : bubble}
+                <HandoffLine chatKey={chatKey} bot={bot} request={item.text} onMoved={switchTo} />
+              </View>
+            )
+          }
           return focusRef.current === item.id ? <View key={item.id} style={s.found}>{bubble}</View> : bubble
         }
       case 'meta':
@@ -427,16 +478,18 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         return <ToolRow key={item.id} tools={item.tools} />
       case 'approval':
         return <ApprovalCard key={item.id} item={item} profile={chatKey} />
+      case 'thread':
+        return <ThreadCard key={item.id} profile={profile} thread={item.thread} />
       case 'error':
         return <ErrorLine text={item.text} />
       case 'status':
-        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} todos={chatRef.current?.todos} />
+        return <StatusLine text={chatRef.current?.activity ?? 'Thinking'} mode={workMode(chatRef.current) ?? 'thinking'} todos={chatRef.current?.todos} profile={profile} />
       case 'computer':
         return <MetaLine item={{ id: item.id, kind: 'meta', variant: 'notice', text: item.description }} />
       default:
         return null
     }
-  }, [bot, s, chatKey])
+  }, [bot, s, chatKey, profile, routed, firstAskId, switchTo])
 
   if (!bot) return <View style={s.screen} />
 
@@ -509,7 +562,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           ListHeaderComponent={olderHeader}
           alwaysBounceVertical
           ListFooterComponent={<><SecureAsks profile={profile} /><ChatApprovals profile={profile} /></>}
-          extraData={`${chat?.activity ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}|${approvalsHere}`}
+          extraData={`${chat?.activity ?? ''}|${workMode(chat) ?? ''}|${chat?.todos?.length ?? 0}|${focusId ?? ''}|${asksOpen}|${approvalsHere}`}
         />
         </Animated.View>
         </ClampAnchor.Provider>
@@ -583,19 +636,22 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         </View>
       )}
       {home ? <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">{home.header}</View> : (
-      <View style={[s.head, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+      <View style={[s.head, { paddingTop: buttonTop }]} pointerEvents="box-none">
         <GlassButton icon="chevron.left" label="Back" onPress={() => (dock ? dock.onBack() : router.back())} />
-        <View style={s.headCenter} pointerEvents="box-none">
+        <View style={[s.headCenter, { top: heroTop }]} pointerEvents="box-none">
           <Pressable onPress={() => { haptic('selection'); router.push({ pathname: '/bot/[profile]', params: { profile } }) }} accessibilityRole="button" accessibilityLabel={`${bot.name}, view profile`}>
-            <Glass interactive style={s.pill}>
-              <Avatar bot={bot} size={30} />
-              {thread ? (
-                <View style={s.pillText}>
-                  <Text style={s.pillThread} numberOfLines={1}>{thread.title}</Text>
-                  <Text style={s.pillSub} numberOfLines={1}>{bot.name}</Text>
-                </View>
-              ) : <Text style={s.pillName} numberOfLines={1}>{bot.name}</Text>}
-            </Glass>
+            {/* The bot, bigger, with its name under it; it acts out what it is doing and grows a little when you
+                send (Owner, 18 Dec 2026, KHA-120). */}
+            <View style={s.hero}>
+              <View style={s.heroBot}><HeadBot key={chatKey} bot={bot} chatKey={chatKey} /></View>
+              {/* The name on mirror glass: Liquid Glass with a light sheen across its top half (KHA-121). */}
+              <Glass style={s.namePill}>
+                <LinearGradient colors={['rgba(255,255,255,0.28)', 'rgba(255,255,255,0.06)', 'rgba(255,255,255,0)']} locations={[0, 0.5, 0.51]}
+                  style={StyleSheet.absoluteFill} pointerEvents="none" />
+                <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
+                {thread ? <Text style={s.heroSub} numberOfLines={1}>{bot.name}</Text> : null}
+              </Glass>
+            </View>
           </Pressable>
         </View>
         <GlassMenu icon="ellipsis" label="Chat actions" items={menu} />
@@ -643,12 +699,21 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   pullHint: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6 },
   pullHintText: { color: colors.text3, fontSize: 12, fontWeight: '500' },
   head: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge },
-  headCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
+  headCenter: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: size.pill, borderRadius: size.pill / 2, paddingLeft: 7, paddingRight: 16, maxWidth: 220 },
   pillName: { color: colors.text, fontSize: 17, fontWeight: '600', flexShrink: 1 },
   pillText: { flexShrink: 1 },
   pillThread: { color: colors.text, fontSize: 15, fontWeight: '600' },
   pillSub: { color: colors.text3, fontSize: 12 },
+  hero: { alignItems: 'center', maxWidth: 260 },
+  // The bot sits over the pill's top edge, lifted by a soft shadow (KHA-121).
+  heroBot: { zIndex: 2, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  namePill: { minWidth: 132, marginTop: -HERO_OVERLAP, paddingTop: HERO_OVERLAP + 4, paddingBottom: 7, paddingHorizontal: 18,
+    borderRadius: 20, alignItems: 'center', overflow: 'hidden', zIndex: 1,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.35)' },
+  heroSub: { color: colors.text3, fontSize: 11.5, marginTop: 1, textAlign: 'center' },
+  heroName: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center', letterSpacing: 0.2,
+    textShadowColor: 'rgba(255,255,255,0.35)', textShadowOffset: { width: 0, height: 0.5 }, textShadowRadius: 1 },
   found: { backgroundColor: 'rgba(245,165,36,0.14)', borderRadius: 24, margin: -4, padding: 4 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   findRow: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },
@@ -674,4 +739,13 @@ const useStyles = themedStyles(colors => StyleSheet.create({
 export default function Chat() {
   const { profile, find } = useLocalSearchParams<{ profile: string; find?: string }>()
   return <ChatView profile={profile} find={find} />
+}
+
+/** The bot at the top of the chat: acts out what it is doing, says hello when the chat opens, hops when it is done,
+ *  and grows a little when you send (KHA-120). */
+function HeadBot({ bot, chatKey }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar'>; chatKey: string }) {
+  const chat = useGroove((st) => st.chats[chatKey])
+  const now = workMode(chat)
+  const mode = useShownMode(now, true)
+  return <GrowOnWork up={isWorking(chat) || !!now}><AnimatedAvatar bot={bot} size={HERO_AVATAR} mode={mode} dots={false} /></GrowOnWork>
 }

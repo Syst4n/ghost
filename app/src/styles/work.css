@@ -1,0 +1,173 @@
+/* Animated working states (KHA-120): the bot itself acts out what it is doing. Owner picked the "alive" style on
+   18 Dec 2026 (eyes and body move), with an orbiting light for browsing, plus asking-you and waiting.
+   Sizes are for a 96 px avatar and scale with --s (size / 96), set by AnimatedAvatar. */
+
+:root {
+  --work-ease: cubic-bezier(0.45, 0, 0.55, 1);
+  --work-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.bot-anim { position: relative; display: inline-block; flex: none; line-height: 0; vertical-align: middle; }
+.bot-anim > :is(.avatar, .avatar-img) { display: block; width: 100%; height: 100%; overflow: visible; }
+.bot-anim .anim-body { transform-box: fill-box; transform-origin: 50% 78%; }
+.bot-anim :is(.anim-eyes, .anim-lids) { transform-box: fill-box; transform-origin: 50% 50%; }
+.bot-anim > .avatar-img { transform-origin: 50% 78%; }
+.fx-layer { position: absolute; inset: 0; pointer-events: none; animation: fx-in 260ms ease-out both; }
+.fx { position: absolute; display: block; }
+@keyframes fx-in { from { opacity: 0; } }
+
+/* every state blinks now and then */
+.bot-anim[class*=' m-'] .anim-lids { animation: wk-blink 3.6s ease-in-out infinite; }
+@keyframes wk-blink { 0%, 44%, 50%, 100% { transform: scaleY(1); } 47% { transform: scaleY(0.1); } }
+
+/* thinking: looks up one way then the other, head tilting, thought bubbles rising */
+.m-thinking .anim-body, .m-thinking > .avatar-img { animation: wk-tilt 3.6s ease-in-out infinite; }
+.m-thinking .anim-eyes { animation: wk-ponder 3.6s ease-in-out infinite; }
+@keyframes wk-tilt { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes wk-ponder { 0%, 38% { transform: translate(-5px, -6px); } 50%, 88% { transform: translate(5px, -7px); } 100% { transform: translate(-5px, -6px); } }
+.fx-bub { width: calc(9px * var(--s)); height: calc(9px * var(--s)); border-radius: 50%; background: var(--text-2); opacity: 0; }
+.fx-bub.one { right: calc(-4px * var(--s)); top: calc(-2px * var(--s)); animation: wk-bub 3.6s ease-out infinite; }
+.fx-bub.two { right: calc(-16px * var(--s)); top: calc(-18px * var(--s)); width: calc(12px * var(--s)); height: calc(12px * var(--s)); animation: wk-bub 3.6s ease-out infinite 0.45s; }
+@keyframes wk-bub { 0% { opacity: 0; transform: translateY(6px) scale(0.5); } 25% { opacity: 0.85; transform: none; } 60%, 100% { opacity: 0; transform: translateY(-8px) scale(1.1); } }
+
+/* browsing: eyes follow a light that circles the bot */
+.m-browsing .anim-eyes { animation: wk-follow 2.2s linear infinite; }
+.fx-orbit { inset: calc(-14px * var(--s)); border-radius: 50%; border: calc(1.5px * var(--s) + 0.5px) solid color-mix(in srgb, var(--text) 14%, transparent); animation: wk-orbit 2.2s linear infinite; }
+.fx-orbit::after { content: ''; position: absolute; top: calc(-5px * var(--s)); left: 50%; width: calc(10px * var(--s) + 2px); height: calc(10px * var(--s) + 2px); margin-left: calc(-5px * var(--s) - 1px); border-radius: 50%; background: var(--text); box-shadow: 0 0 calc(12px * var(--s)) var(--text); }
+.fx-orbit.slow { animation-duration: 3.4s; border-color: transparent; }
+@keyframes wk-orbit { to { transform: rotate(360deg); } }
+@keyframes wk-follow { 0% { transform: translate(0, -6px); } 25% { transform: translate(7px, 0); } 50% { transform: translate(0, 6px); } 75% { transform: translate(-7px, 0); } 100% { transform: translate(0, -6px); } }
+.m-working .anim-eyes { animation: wk-follow 3.4s linear infinite; }
+
+/* asking a teammate: hops toward a small teammate who hops back, a spark between them */
+.m-asking .anim-body, .m-asking > .avatar-img { animation: wk-hop 1.8s cubic-bezier(0.34, 1.3, 0.64, 1) infinite; }
+.m-asking .anim-eyes { transform: translateX(8px); }
+@keyframes wk-hop { 0%, 100% { transform: translate(0, 0) rotate(0); } 20% { transform: translate(5px, -9px) rotate(6deg); } 40% { transform: translate(3px, 0) rotate(2deg); } }
+.fx-mate { right: calc(-30px * var(--s)); bottom: calc(4px * var(--s)); width: calc(34px * var(--s)); height: calc(34px * var(--s)); border-radius: 50%; background: #8b6cf0; display: flex; align-items: center; justify-content: center; gap: calc(5px * var(--s)); animation: wk-reply 1.8s cubic-bezier(0.34, 1.3, 0.64, 1) infinite 0.9s; }
+.fx-mate i { display: block; width: calc(4px * var(--s)); height: calc(9px * var(--s)); border-radius: 9px; background: #1a1030; }
+@keyframes wk-reply { 0%, 100% { transform: translateY(0); } 20% { transform: translateY(-7px); } 40% { transform: translateY(0); } }
+.fx-spark { right: calc(-6px * var(--s)); top: 44%; width: calc(6px * var(--s) + 1px); height: calc(6px * var(--s) + 1px); border-radius: 50%; background: #c9b8ff; box-shadow: 0 0 calc(10px * var(--s)) #a78bfa; animation: wk-spark 1.8s ease-in-out infinite; }
+@keyframes wk-spark { 0% { opacity: 0; transform: translateX(0); } 15% { opacity: 1; } 45% { opacity: 1; transform: translateX(calc(10px * var(--s))); } 55%, 100% { opacity: 0; transform: translateX(calc(10px * var(--s))); } }
+
+/* asking you: perks up, tilts its head, eyes wide, a question mark pops up */
+.m-question .anim-body, .m-question > .avatar-img { animation: wk-perk 2.4s cubic-bezier(0.34, 1.4, 0.64, 1) infinite; }
+.m-question .anim-eyes { transform: translateY(-3px); }
+.bot-anim.m-question .anim-lids { animation: wk-wide 2.4s ease-in-out infinite; }
+@keyframes wk-perk { 0%, 100% { transform: translateY(0) rotate(0); } 15% { transform: translateY(-6px) rotate(-7deg); } 35%, 80% { transform: translateY(-2px) rotate(-7deg); } }
+@keyframes wk-wide { 0%, 10% { transform: scaleY(1); } 20%, 78% { transform: scaleY(1.18); } 84% { transform: scaleY(0.1); } 88% { transform: scaleY(1.18); } 92% { transform: scaleY(0.1); } 96%, 100% { transform: scaleY(1); } }
+.fx-ask { right: calc(-14px * var(--s)); top: calc(-14px * var(--s)); width: calc(30px * var(--s) + 4px); height: calc(30px * var(--s) + 4px); border-radius: 50% 50% 50% 18%; background: var(--text); color: var(--bg); font: 700 calc(18px * var(--s) + 3px) / 1 var(--font, system-ui), sans-serif; display: flex; align-items: center; justify-content: center; animation: wk-pop 420ms cubic-bezier(0.34, 1.6, 0.64, 1) both, wk-bob 2.4s ease-in-out 420ms infinite; }
+@keyframes wk-pop { from { opacity: 0; transform: scale(0.3) translateY(6px); } }
+@keyframes wk-bob { 0%, 100% { transform: none; } 50% { transform: translateY(calc(-3px * var(--s) - 1px)) rotate(-6deg); } }
+
+/* waiting (Owner's pick, 18 Dec): an hourglass beside the bot; its eyes follow the sand down and look up as it flips */
+.m-waiting .anim-body, .m-waiting > .avatar-img { animation: wk-wait-body 3s ease-in-out infinite; }
+.m-waiting .anim-eyes { animation: wk-wait-eyes 3s ease-in-out infinite; }
+.bot-anim.m-waiting .anim-lids { animation-duration: 6s; }
+@keyframes wk-wait-body { 0%, 80%, 100% { transform: rotate(3deg); } 88% { transform: rotate(-2deg) translateY(-3px); } }
+@keyframes wk-wait-eyes { 0% { transform: translate(8px, -2px); } 75% { transform: translate(8px, 5px); } 86% { transform: translate(8px, -5px); } 100% { transform: translate(8px, -2px); } }
+.fx-glass { right: calc(-22px * var(--s) - 2px); top: 50%; width: calc(16px * var(--s) + 2px); height: calc(28px * var(--s) + 3px); margin-top: calc(-14px * var(--s) - 1.5px); animation: wk-flip 3s cubic-bezier(0.34, 1.5, 0.64, 1) infinite; }
+.fx-glass::before, .fx-glass::after { content: ''; position: absolute; left: 0; border-left: calc(8px * var(--s) + 1px) solid transparent; border-right: calc(8px * var(--s) + 1px) solid transparent; }
+.fx-glass::before { top: 0; border-top: calc(13px * var(--s) + 1.5px) solid var(--text); animation: wk-sand-top 3s linear infinite; }
+.fx-glass::after { bottom: 0; border-bottom: calc(13px * var(--s) + 1.5px) solid var(--text); opacity: 0.3; animation: wk-sand-bottom 3s linear infinite; }
+@keyframes wk-flip { 0%, 80% { transform: rotate(0); } 92%, 100% { transform: rotate(180deg); } }
+@keyframes wk-sand-top { 0% { opacity: 1; } 80%, 100% { opacity: 0.3; } }
+@keyframes wk-sand-bottom { 0% { opacity: 0.3; } 80%, 100% { opacity: 1; } }
+
+/* stuck, needs you: droops, eyes down, a small shake, a red "!" */
+.m-stuck .anim-body, .m-stuck > .avatar-img { animation: wk-droop 3.2s ease-in-out infinite; }
+.m-stuck .anim-eyes { transform: translate(-3px, 7px); }
+.bot-anim.m-stuck .anim-lids { animation: wk-heavy 3.2s ease-in-out infinite; }
+@keyframes wk-droop { 0%, 55%, 100% { transform: translateY(4px) rotate(-5deg); } 62% { transform: translateY(4px) rotate(-1deg); } 68% { transform: translateY(4px) rotate(-8deg); } 74% { transform: translateY(4px) rotate(-3deg); } 80% { transform: translateY(4px) rotate(-5deg); } }
+@keyframes wk-heavy { 0%, 100% { transform: scaleY(0.7); } 50% { transform: scaleY(0.55); } }
+.fx-bang { right: calc(-12px * var(--s)); top: calc(-10px * var(--s)); width: calc(26px * var(--s) + 4px); height: calc(26px * var(--s) + 4px); border-radius: 50%; background: #e0745f; color: #1a0f0c; font: 800 calc(16px * var(--s) + 3px) / 1 var(--font, system-ui), sans-serif; display: flex; align-items: center; justify-content: center; animation: wk-bang-in 380ms cubic-bezier(0.34, 1.6, 0.64, 1) both, wk-bang 3.2s ease-in-out 380ms infinite; }
+@keyframes wk-bang-in { from { opacity: 0; transform: scale(0.3); } }
+@keyframes wk-bang { 0%, 60%, 72%, 100% { transform: scale(1); } 66% { transform: scale(1.15); } }
+
+/* done: a happy hop with squinted eyes and a small burst, once, then still */
+.m-done .anim-body, .m-done > .avatar-img { animation: wk-hooray 1.3s cubic-bezier(0.34, 1.5, 0.64, 1) 2 both; }
+.bot-anim.m-done .anim-lids { animation: wk-squint 2.6s ease-in-out both; }
+@keyframes wk-hooray { 0%, 100% { transform: none; } 18% { transform: scale(1.08, 0.9) translateY(3px); } 42% { transform: translateY(-12px) scale(0.96, 1.05); } 66% { transform: scale(1.04, 0.96); } 82% { transform: none; } }
+@keyframes wk-squint { 0%, 8% { transform: scaleY(1); } 16%, 82% { transform: scaleY(0.35); } 100% { transform: scaleY(1); } }
+.fx-burst { left: 50%; top: 50%; width: 0; height: 0; }
+.fx-burst i { position: absolute; width: calc(7px * var(--s) + 1.5px); height: calc(7px * var(--s) + 1.5px); margin: calc(-3.5px * var(--s) - 0.75px); border-radius: 50%; background: var(--text); opacity: 0; animation: wk-burst 1.3s ease-out 2; }
+.fx-burst i:nth-child(1) { --x: -58; --y: -40; } .fx-burst i:nth-child(2) { --x: 58; --y: -40; } .fx-burst i:nth-child(3) { --x: -66; --y: 10; } .fx-burst i:nth-child(4) { --x: 66; --y: 10; } .fx-burst i:nth-child(5) { --x: 0; --y: -66; }
+@keyframes wk-burst { 0%, 25% { opacity: 0; transform: none; } 35% { opacity: 1; } 75%, 100% { opacity: 0; transform: translate(calc(var(--x) * var(--s) * 1px), calc(var(--y) * var(--s) * 1px)) scale(0.4); } }
+
+/* hello: opens its eyes and pops up when Owner opens its chat, then a glance at him */
+.m-hello .anim-body, .m-hello > .avatar-img { animation: wk-hello 1.4s cubic-bezier(0.34, 1.5, 0.64, 1) both; }
+.bot-anim.m-hello .anim-lids { animation: wk-wake 1.4s ease-out both; }
+.m-hello .anim-eyes { animation: wk-hi-eyes 2.6s ease-in-out both; }
+@keyframes wk-hello { 0% { transform: scale(0.9) translateY(4px); } 45% { transform: scale(1.06) translateY(-6px); } 100% { transform: none; } }
+@keyframes wk-wake { 0%, 15% { transform: scaleY(0.1); } 50% { transform: scaleY(1.15); } 100% { transform: scaleY(1); } }
+@keyframes wk-hi-eyes { 0%, 40% { transform: none; } 55%, 75% { transform: translate(-4px, 0); } 100% { transform: none; } }
+
+/* writing: eyes down, nodding along, dots rising under it */
+.m-typing .anim-body, .m-typing > .avatar-img { animation: wk-nod 0.9s ease-in-out infinite; }
+.m-typing .anim-eyes { transform: translateY(6px); }
+@keyframes wk-nod { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(3px) rotate(2deg); } }
+.fx-dots i { opacity: 0.35; animation: wk-dot 1.1s ease-in-out infinite; }
+.fx-dots i:nth-child(2) { animation-delay: 0.15s; }
+.fx-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes wk-dot { 0%, 60%, 100% { transform: none; opacity: 0.35; } 30% { transform: translateY(calc(-4px * var(--s) - 1px)); opacity: 1; } }
+
+/* ---- the status row under the messages: the bot, small, acting it out, and one word ---- */
+.work-indicator { display: inline-flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 4px 4px 2px; animation: work-in 260ms var(--work-spring) both; }
+.work-indicator .bot-anim { margin: 3px 4px 6px; }
+.work-word { font-size: var(--fs-sm, 13px); font-weight: 500; color: var(--text-3); animation: work-word-in 220ms ease-out both; }
+@keyframes work-in { from { opacity: 0; transform: scale(0.92); } }
+@keyframes work-word-in { from { opacity: 0; transform: translateY(2px); } }
+.row-preview .work-word-soft { color: var(--text-3); }
+
+/* ---- the bot at the top of the chat: bigger, its name under it, grows a little when Owner sends ---- */
+.head-avatar { display: inline-flex; transition: transform 460ms var(--work-spring); transform-origin: 50% 60%; }
+.head-avatar.is-working { transform: scale(1.12); }
+
+@media (min-width: 721px) {
+  .chat-head { height: 114px; }
+  .head-center .bot-title.bot-hero {
+    flex-direction: column;
+    height: auto;
+    gap: 5px;
+    padding: 8px 14px 6px;
+    border-radius: 16px;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .head-center .bot-title.bot-hero:is(:hover, :focus-visible) { background: light-dark(var(--focus), #1c1c1c); }
+  /* the name on a native macOS material (Owner, 19 Dec 2026: the mirror stripe looked cheap): a quiet frosted
+     pill like a Finder or Control Center surface, a hairline edge and a soft shadow, no painted reflection */
+  .bot-hero .bot-title-name {
+    position: relative;
+    z-index: 0;
+    min-width: 128px;
+    margin-top: -21px;
+    padding: 20px 18px 7px;
+    border-radius: 14px;
+    text-align: center;
+    font-size: 13px; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em;
+    color: var(--text);
+    background: light-dark(rgb(246 246 248 / 0.78), rgb(44 44 46 / 0.72));
+    border: 0.5px solid light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
+    box-shadow: inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.08)), 0 1px 2px rgb(0 0 0 / 0.18), 0 8px 24px rgb(0 0 0 / 0.22);
+    backdrop-filter: blur(30px) saturate(1.8);
+    -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  }
+  .bot-hero .bot-title-chevron { display: none; }
+  /* the bot sits over the pill's top edge, lifted by a soft shadow (KHA-121) */
+  .bot-hero .head-avatar { position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.45)); }
+  .app main.chat .transcript-inner { padding-top: 130px; }
+  .app main.chat:has(.thread-bar) .transcript-inner { padding-top: 164px; }
+  .app main.chat .thread-bar { top: 112px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-anim *, .bot-anim > .avatar-img, .fx-layer, .work-indicator, .work-word { animation: none !important; }
+  .fx-layer .fx { opacity: 1; }
+  .head-avatar { transition: none; }
+}
+
+/* where a name sits right under the bot, the dots would sit on it: the nod and the eyes say it alone there */
+:is(.head-avatar, .featured-avatar) .fx-dots { display: none; }

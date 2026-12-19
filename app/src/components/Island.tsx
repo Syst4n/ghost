@@ -3,13 +3,24 @@
  * Closed, it shows the bot on the left of the notch and a chip on the right. Hovering or clicking opens it to the
  * ask: a question is answered with a pick or a typed answer, a permission or a held action with its buttons.
  * "Later" puts it away until something new waits; "Open in Ghost Bot" opens the chat the ask is in.
+ * When nothing waits it shows who is working (KHA-103): a green ring, opening to each bot's live line and plan.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ArrowUp, CircleHelp, ShieldCheck } from 'lucide-react'
-import { islandChip, islandHeading, type IslandItem } from '../lib/island'
+import { islandChip, islandHeading, islandWorkChip, islandWorkSteps, type IslandItem, type IslandWork } from '../lib/island'
 import { replyToQuestions } from '../lib/tasks'
+import type { WorkMode } from '../lib/workMode'
+import type { Bot } from '../types'
+import { AnimatedAvatar } from './WorkGlyph'
+
+/** The bot on the island, acting out what it is doing (KHA-120); a photo bot shows its photo. */
+function IslandBot({ of, size }: { of: Pick<IslandItem, 'picture' | 'look' | 'mode' | 'name'>; size: number }) {
+  if (!of.look || of.look.avatar) return <img src={of.picture} alt="" />
+  const bot = { name: of.name, color: of.look.color, shape: of.look.shape, avatar: null } as Pick<Bot, 'color' | 'shape' | 'avatar' | 'name'>
+  return <span className="island-bot"><AnimatedAvatar bot={bot} size={size} mode={(of.mode as WorkMode | undefined) ?? null} rest /></span>
+}
 
 /** The open island's width; the shell keeps it centred on the notch. */
 const OPEN_WIDTH = 560
@@ -29,37 +40,66 @@ function Choices({ item, onPick }: { item: IslandItem; onPick: (key: string) => 
   )
 }
 
-/** Questions the bot wrote in its answer: a box each, with the choices it offered. */
+/** Questions the bot wrote in its answer, one at a time with "2/4" (KHA-88): the choices it offered and a box. */
 function Written({ item, onSend }: { item: IslandItem; onSend: (reply: string) => void }) {
   const questions = item.questions ?? []
   const [answers, setAnswers] = useState<string[]>([])
-  const setAt = (i: number, value: string) => setAnswers((list) => questions.map((_, j) => (j === i ? value : list[j] ?? '')))
+  const [index, setIndex] = useState(0)
+  const setAnswerAt = (i: number, value: string) => setAnswers((list) => questions.map((_, j) => (j === i ? value : list[j] ?? '')))
   const reply = replyToQuestions(questions, answers)
+  const i = Math.min(index, Math.max(questions.length - 1, 0))
+  const q = questions[i]
+  const last = i >= questions.length - 1
+  if (!q) return null
   return (
-    <form className="island-written" onSubmit={(e) => { e.preventDefault(); if (reply) onSend(reply) }}>
-      {questions.map((q, i) => (
-        <div className="island-question" key={q.text}>
-          <div className="island-question-text">{q.text}</div>
-          {q.choices.length > 0 && (
-            <div className="island-choices">
-              {q.choices.map((c) => (
-                <button key={c} type="button" className={`island-choice${answers[i] === c ? ' picked' : ''}`}
-                  onClick={() => setAt(i, answers[i] === c ? '' : c)}>{c}</button>
-              ))}
-            </div>
-          )}
-          <div className="island-answer">
-            <input value={answers[i] ?? ''} onChange={(e) => setAt(i, e.target.value)} placeholder="Type an answer" />
+    <form className="island-written" onSubmit={(e) => { e.preventDefault(); if (!last) setIndex(i + 1); else if (reply) onSend(reply) }}>
+      <div className="island-question" key={q.text}>
+        {questions.length > 1 && <div className="island-step">{i + 1}/{questions.length}</div>}
+        <div className="island-question-text">{q.text}</div>
+        {q.choices.length > 0 && (
+          <div className="island-choices">
+            {q.choices.map((c) => (
+              <button key={c} type="button" className={`island-choice${answers[i] === c ? ' picked' : ''}`}
+                onClick={() => setAnswerAt(i, answers[i] === c ? '' : c)}>{c}</button>
+            ))}
           </div>
+        )}
+        <div className="island-answer">
+          <input autoFocus value={answers[i] ?? ''} onChange={(e) => setAnswerAt(i, e.target.value)} placeholder="Type an answer" />
         </div>
-      ))}
-      <button type="submit" className="island-send" disabled={!reply}>Send answers</button>
+      </div>
+      <div className="island-written-foot">
+        {i > 0 && <button type="button" className="island-back" onClick={() => setIndex(i - 1)}>Back</button>}
+        <button type="submit" className="island-send" disabled={last && !reply}>{last ? 'Send answers' : 'Next'}</button>
+      </div>
     </form>
+  )
+}
+
+/** The bots at work, open: each one's live line and plan; a click opens its chat or thread. */
+function Working({ work, onOpen }: { work: IslandWork[]; onOpen: (w: IslandWork) => void }) {
+  return (
+    <div className="island-working-list">
+      {work.map((w) => {
+        const steps = islandWorkSteps(w)
+        return (
+          <button key={w.chatKey} type="button" className="island-work" onClick={() => onOpen(w)}>
+            <IslandBot of={w} size={30} />
+            <span className="island-work-text">
+              <span className="island-work-name">{w.name}{steps && <small>{steps}</small>}</span>
+              <span className="island-work-line">{w.line}</span>
+              {w.total ? <span className="island-work-bar"><span style={{ width: `${Math.round(((w.done ?? 0) / w.total) * 100)}%` }} /></span> : null}
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
 export function Island() {
   const [items, setItems] = useState<IslandItem[]>([])
+  const [working, setWorking] = useState<IslandWork[]>([])
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(0)
   const [text, setText] = useState('')
@@ -69,13 +109,16 @@ export function Island() {
 
   useEffect(() => {
     void invoke<IslandItem[]>('island_items').then(setItems).catch(() => {})
+    void invoke<IslandWork[]>('island_working').then(setWorking).catch(() => {})
     const off = listen<IslandItem[]>('island-items', (e) => setItems(e.payload))
-    return () => { void off.then((unlisten) => unlisten()) }
+    const offWork = listen<IslandWork[]>('island-working', (e) => setWorking(e.payload))
+    return () => { void off.then((unlisten) => unlisten()); void offWork.then((unlisten) => unlisten()) }
   }, [])
 
   const item = items[Math.min(at, items.length - 1)]
   useEffect(() => { setError(''); setText('') }, [item?.id])
-  useEffect(() => { if (!items.length) setOpen(false) }, [items.length])
+  const showsWork = !item && working.length > 0
+  useEffect(() => { if (!items.length && !working.length) setOpen(false) }, [items.length, working.length])
   // The shell watches the pointer (island.rs): a window in the background gets no mouse-over events of its own.
   const hover = useRef<(over: boolean) => void>(() => {})
   useEffect(() => {
@@ -92,9 +135,9 @@ export function Island() {
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [open, item?.id])
+  }, [open, item?.id, showsWork, working.length])
 
-  if (!item) return null
+  if (!item && !showsWork) return null
 
   const show = () => { window.clearTimeout(closeTimer.current); setOpen(true) }
   // Leaving closes it after a moment, unless an answer is half typed.
@@ -110,14 +153,41 @@ export function Island() {
     else if (!open) show()
     else window.clearTimeout(closeTimer.current)
   }
+  const later = () => { setOpen(false); setAt(0); void invoke('island_later').catch(() => {}) }
+  const openChat = (profile: string, chatKey: string) => { setOpen(false); void invoke('island_open', { profile, chatKey }).catch(() => {}) }
+
+  if (!item) {
+    const first = working[0]
+    return (
+      <div ref={root} className={`island${open ? ' open' : ''}`} onMouseEnter={show} onMouseLeave={hideSoon}>
+        {!open ? (
+          <button type="button" className="island-pill" onClick={show} aria-label={`${first.name} is working: open`}>
+            <span className="island-who">
+              <IslandBot of={first} size={18} />
+              <span>{first.name}</span>
+            </span>
+            <span className="island-chip working"><span className="island-ring" aria-hidden="true" />{islandWorkChip(working)}</span>
+          </button>
+        ) : (
+          <div className="island-card" role="dialog" aria-label="Bots at work">
+            <Working work={working} onOpen={(w) => openChat(w.profile, w.chatKey)} />
+            <div className="island-foot">
+              <button type="button" className="island-later" onClick={later}>Later</button>
+              <button type="button" className="island-open-app" onClick={() => openChat(first.profile, first.chatKey)}>Open in Ghost Bot</button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const send = (value: string) => {
     if (!value.trim()) return
     void invoke('island_answer', { answer: { id: item.id, kind: item.kind, chatKey: item.chatKey, value: value.trim() } })
       .then(() => { setText(''); setOpen(false); setAt(0) })
       .catch((e) => setError(String(e)))
   }
-  const later = () => { setOpen(false); setAt(0); void invoke('island_later').catch(() => {}) }
-  const openApp = () => { setOpen(false); void invoke('island_open', { profile: item.profile, chatKey: item.chatKey }).catch(() => {}) }
+  const openApp = () => openChat(item.profile, item.chatKey)
   const Icon = item.kind === 'question' ? CircleHelp : ShieldCheck
 
   return (
@@ -125,7 +195,7 @@ export function Island() {
       {!open ? (
         <button type="button" className="island-pill" onClick={show} aria-label={`${islandHeading(item)}: open`}>
           <span className="island-who">
-            <img src={item.picture} alt="" />
+            <IslandBot of={item} size={18} />
             <span>{item.name}</span>
           </span>
           <span className={`island-chip ${item.kind}`}><Icon size={12} aria-hidden="true" />{islandChip(items)}</span>
@@ -133,7 +203,7 @@ export function Island() {
       ) : (
         <div className="island-card" role="dialog" aria-label={islandHeading(item)}>
           <div className="island-ask">
-            <img src={item.picture} alt="" />
+            <IslandBot of={item} size={30} />
             <div>
               <div className="island-heading">
                 {islandHeading(item)}

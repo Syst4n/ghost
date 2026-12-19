@@ -5,7 +5,7 @@ import { HomeBotSetting } from './HomeBotSetting'
 import { ConnectorsPage } from './ConnectorsPage'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Search, Settings, Shield, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Activity, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Route, Search, Settings, Shield, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
 import { Dialog } from './NewBotDialog'
 import type { Skill } from '../types'
 import { hub, isHostedHubPage, isTauri, computerWord } from '../lib/hub'
@@ -17,6 +17,7 @@ import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
+import { RouterDashboard, RouterSettings } from './RouterSettings'
 import { AppUpdateSettings } from './AppUpdates'
 import { AgentBridgeSettings } from './AgentBridge'
 import { MacSettings, hasMacSettings } from './MacSettings'
@@ -486,6 +487,8 @@ type SettingsGroup = { id: string; label: string; icon: React.ReactNode; section
 const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'you', label: 'You', icon: <User size={16} />, sections: ['profile', 'about-you', 'my-profile'], block: 0 },
   { id: 'bots', label: 'Customize Bots', icon: <SlidersHorizontal size={16} />, sections: ['rules', 'memory', 'agents', 'chats', 'hidden'], block: 1 },
+  { id: 'routing', label: 'Routing', icon: <Route size={16} />, sections: ['routing'] },
+  { id: 'router-dashboard', label: 'Router dashboard', icon: <Activity size={16} />, sections: ['router-dashboard'] },
   { id: 'general', label: 'General', icon: <Settings size={16} />, sections: ['appearance'], block: 2 },
   { id: 'usage', label: 'Usage and Costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
@@ -680,6 +683,16 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       <section {...sec('my-profile')}>
         <h2>Your profile</h2>
         <OwnerProfile />
+      </section>
+
+      <section {...sec('routing')} className="page-section router-sec">
+        <h2>Routing</h2>
+        {shown.has('routing') && <RouterSettings />}
+      </section>
+
+      <section {...sec('router-dashboard')} className="page-section router-sec">
+        <h2>Router dashboard</h2>
+        {shown.has('router-dashboard') && <RouterDashboard />}
       </section>
 
       <section {...sec('rules')}>

@@ -7,6 +7,8 @@
 # First time only: Xcode (with the iOS platform), Node 20+, CocoaPods (`brew install cocoapods`),
 # your Apple Account in Xcode > Settings > Accounts, and Developer Mode on the iPhone.
 set -euo pipefail
+# CocoaPods crashes (Encoding::CompatibilityError) without a UTF-8 locale.
+export LANG="${LANG:-en_US.UTF-8}" LC_ALL="${LC_ALL:-en_US.UTF-8}"
 cd "$(dirname "$0")/.."
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }

@@ -35,7 +35,7 @@ export type HubMessage =
   | { type: 'hello'; hub: string; heartbeat?: boolean; platform?: string; links: { profile: string; state: string; detail: string }[] }
   | { type: 'pong' }
   | { type: 'link'; profile: string; state: 'connecting' | 'connected' | 'error'; detail: string }
-  | { type: 'event'; profile: string; event: HermesEvent }
+  | { type: 'event'; profile: string; event: HermesEvent; /** The session's stored id (KHA-90). */ stored?: string }
   | { type: 'request'; profile: string; frame: { id: string; method: string; params: Record<string, unknown> } }
   | { type: 'request-done'; profile: string; id: string }
   | { type: 'approval'; approval: unknown }

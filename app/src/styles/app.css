@@ -1037,6 +1037,32 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ask-show {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ask-show:hover { color: var(--text); }
+.ask-command {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
 .ask-choices {
   display: flex;
   flex-wrap: wrap;
@@ -4982,3 +5008,66 @@ button.card-face:hover { transform: translateY(-2px); }
   .chat-body > :is(.banner, .bot-edit-approval) { margin-bottom: calc(var(--composer-live, 64px) + 6px); }
   .chat-body .to-bottom { bottom: calc(var(--composer-live, 64px) + 10px); z-index: 5; }
 }
+
+/* KHA-88: a bot's question one at a time: "2/4", a typed answer, and answered ones folded to a line. */
+.ask-step { margin-bottom: 4px; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ask-type { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.ask-type input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 12px; border-radius: var(--r-full);
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: var(--fs-base);
+}
+.ask-type input:focus { outline: none; border-color: var(--link); }
+.ask-skip { height: 30px; padding: 0 10px; border-radius: 15px; color: var(--text-3); font-size: 13px; }
+.ask-skip:hover { background: var(--row-hover); color: var(--text); }
+.ask-send { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--bg); flex: none; }
+.ask-send:disabled { background: var(--text-4); opacity: .6; }
+.ask-folded { display: flex; align-items: baseline; gap: 6px; max-width: var(--bubble-max); color: var(--text-3); font-size: var(--fs-sm); }
+.ask-folded svg { flex: none; align-self: center; }
+.ask-folded-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ask-folded-a { color: var(--text-2); flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* KHA-114: Watch the bot's hidden browser from its status line. */
+.status-line .watch-btn { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.takeover.watching .takeover-screen img { cursor: default; }
+
+/* KHA-114: the bot's browser, live, in a panel next to the chat on the Mac. */
+.stage-chat > .browser-slot {
+  /* It gives way before the chat does: the chat keeps at least 340 px, the browser 280 px. */
+  flex: 0 1 clamp(360px, 44%, 760px);
+  height: 100%;
+  min-width: 280px;
+  border-left: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+  background: var(--bg);
+  display: flex;
+  animation: browser-slot-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes browser-slot-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .stage-chat > .browser-slot { animation: none; } }
+/* With the details panel open too, the browser sits left of it and the chat gives up only the browser's width. */
+.stage-chat:has(> .browser-slot) > .chat { min-width: 340px; }
+.stage-chat[data-panel-open='true']:has(> .browser-slot) > .chat { margin-right: 0; }
+.stage-chat[data-panel-open='true'] > .browser-slot { margin-right: var(--panel-w); }
+.browser-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.browser-panel-head { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px 0 16px; flex: none; }
+.browser-panel-head strong { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-panel-live { width: 8px; height: 8px; border-radius: 50%; background: var(--danger, #ff453a); flex: none; animation: browser-live 1.6s ease-in-out infinite; }
+@keyframes browser-live { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .browser-panel-live { animation: none; } }
+.browser-panel .takeover { flex: 1; min-height: 0; padding: 0 12px 12px; }
+.browser-panel .takeover-screen { flex: 1; min-height: 0; max-height: none; }
+.browser-panel .takeover-screen img { max-height: 100%; }
+.browser-panel .takeover-screen.zoomed img { max-height: none; }
+.browser-panel .takeover-foot small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The live browser card in the chat, at the step where the bot started browsing; it opens the panel. */
+.browser-card { position: relative; display: grid; place-items: center; width: min(320px, 100%); aspect-ratio: 16 / 10; margin: 6px 0 10px;
+  padding: 0; border: 1px solid var(--line, rgba(127, 127, 127, 0.18)); border-radius: 14px; overflow: hidden; cursor: pointer;
+  background: light-dark(var(--surface), #0b0b0b); color: var(--text-3, #888); font-size: 12px; }
+.browser-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; user-select: none; }
+.browser-card img.browser-card-next { opacity: 0; }
+.browser-card:hover { border-color: var(--line-strong, rgba(127, 127, 127, 0.35)); }
+.browser-card:focus-visible { outline: 2px solid var(--focus, #4da3ff); outline-offset: 2px; }
+.browser-card-badge, .browser-card-open { position: absolute; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
+  border-radius: 10px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; font-weight: 500; }
+.browser-card-badge { left: 8px; top: 8px; }
+.browser-card-badge i { width: 6px; height: 6px; border-radius: 50%; background: #ff453a; }
+.browser-card-open { right: 8px; bottom: 8px; }

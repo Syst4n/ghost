@@ -99,7 +99,7 @@ def clean(workflow: dict) -> dict:
         ids.add(nid)
         fields = {str(k)[:40]: str(v)[:MAX_FIELD] for k, v in (raw.get("fields") or {}).items()}
         kept_nodes.append({"id": nid, "kind": kind, "x": float(raw.get("x") or 0), "y": float(raw.get("y") or 0),
-                           "fields": fields})
+                           "fields": fields, **({"locked": True} if raw.get("locked") is True else {})})
     kept_edges = []
     for raw in edges:
         if not isinstance(raw, dict) or raw.get("from") not in ids or raw.get("to") not in ids:
@@ -115,6 +115,24 @@ def clean(workflow: dict) -> dict:
         raise ValueError("The workflow's lead bot isn't a bot.")
     return {"id": str(workflow.get("id") or _id())[:40], "name": name, "active": bool(workflow.get("active")), "lead": lead,
             "nodes": kept_nodes, "edges": kept_edges}
+
+
+def _after(start: str, edges: list[dict]) -> set[str]:
+    """`start` and every step its arrows lead to, directly or further on."""
+    found, todo = {start}, [start]
+    while todo:
+        nid = todo.pop()
+        for e in edges:
+            if e["from"] == nid and e["to"] not in found:
+                found.add(e["to"])
+                todo.append(e["to"])
+    return found
+
+
+def _model(f: dict) -> dict | None:
+    """A step's own model (KHA-84), or None for the usual one."""
+    provider, model = str(f.get("provider") or "").strip(), str(f.get("model") or "").strip()
+    return {"provider": provider, "model": model} if provider and model else None
 
 
 def fill(template: str, text: str) -> str:
@@ -191,16 +209,30 @@ class Runner:
         return "default"
 
     async def run(self, workflow: dict, *, only: str | None = None, previous: dict | None = None,
-                  payload: str = "", reason: str = "manual", by: str = "you", resume: dict | None = None) -> dict:
-        """Runs the workflow. `resume` is an interrupted run: its finished steps are kept and the rest run again."""
+                  payload: str = "", reason: str = "manual", by: str = "you", resume: dict | None = None,
+                  start: str | None = None) -> dict:
+        """Runs the workflow. `resume` is an interrupted run: its finished steps are kept and the rest run again.
+        `start` (Run from this step, KHA-84): that step and every step after it run; the others keep what `previous`
+        (the last run) gave them, and a step outside that path that never ran is skipped."""
         nodes = {n["id"]: n for n in workflow["nodes"] if n["kind"] not in NOT_RUN}
         live = [e for e in workflow["edges"] if e["from"] in nodes and e["to"] in nodes]
         loops = _loops(list(nodes.values()), live)
         edges = [e for e in live if e["id"] not in loops]
+        force: set[str] = set()
+        if start and not resume:
+            if start not in nodes:
+                raise ValueError("That step isn't in the workflow.")
+            after = _after(start, edges)
+            earlier = (previous or {}).get("steps") or {}
+            resume = {"id": _id(), "workflow": workflow["id"], "name": workflow["name"], "reason": reason,
+                      "started": time.time(), "lead": self.lead_for(workflow, by), "by": by, "from": start,
+                      "steps": {nid: (earlier[nid] if (earlier.get(nid) or {}).get("state") == "done" else {"state": "skipped"})
+                                for nid in nodes if nid not in after}}
+            force = {start}
         if resume:
             kept = {nid: st for nid, st in (resume.get("steps") or {}).items()
                     if nid in nodes and st.get("state") in ("done", "skipped")}
-            run = {**resume, "state": "running", "steps": kept, "resumed": time.time()}
+            run = {**resume, "state": "running", "steps": kept, **({} if force else {"resumed": time.time()})}
             run.pop("finished", None)
         else:
             run = {"id": _id(), "workflow": workflow["id"], "name": workflow["name"], "reason": reason, "state": "running",
@@ -216,7 +248,7 @@ class Runner:
             inputs = [str(earlier.get(e["from"], {}).get("output") or "") for e in edges if e["to"] == only]
             await self._step(run, nodes[only], "\n\n".join(i for i in inputs if i), payload)
         else:
-            await self._walk(run, workflow["name"], nodes, edges, payload)
+            await self._walk(run, workflow["name"], nodes, edges, payload, force)
         states = {s["state"] for s in run["steps"].values()}
         run["state"] = ("stopped" if run.pop("stopping", False) else "failed" if "failed" in states
                         else "declined" if "declined" in states else "done")
@@ -225,7 +257,8 @@ class Runner:
         self.deps.changed(run)
         return run
 
-    async def _walk(self, run: dict, name: str, nodes: dict[str, dict], edges: list[dict], payload: str) -> None:
+    async def _walk(self, run: dict, name: str, nodes: dict[str, dict], edges: list[dict], payload: str,
+                    force: set[str] | frozenset[str] = frozenset()) -> None:
         into: dict[str, list[dict]] = {nid: [] for nid in nodes}
         for e in edges:
             into[e["to"]].append(e)
@@ -240,7 +273,7 @@ class Runner:
             for nid in ready:
                 incoming = into[nid]
                 flowing = [e for e in incoming if self._flows(run, e)]
-                if (incoming and not flowing) or run.get("stopping"):
+                if (incoming and not flowing and nid not in force) or run.get("stopping"):
                     run["steps"][nid] = {"state": "skipped"}
                     continue
                 text = "\n\n".join(str(run["steps"][e["from"]].get("output") or "") for e in flowing).strip()
@@ -285,7 +318,7 @@ class Runner:
                 raise ValueError("Pick a bot for this step.")
             step["bot"] = f["bot"]  # the lead's chat draws "Messaged <bot>" while the run goes
             self.deps.changed(run)
-            step["output"] = await self.deps.ask_bot(f["bot"], fill(f.get("task", ""), text), run.get("lead") or "default")
+            step["output"] = await self._ask(f["bot"], fill(f.get("task", ""), text), run.get("lead") or "default", f)
             made = self.deps.files_in(step["output"]) if self.deps.files_in else []
             if made:
                 step["files"] = made  # the pictures, videos and files the bot handed over, shown on its step
@@ -293,7 +326,8 @@ class Runner:
             prompt = fill(f.get("prompt", ""), text)
             if f.get("writer"):
                 prompt = await self._write(run, f["writer"], "a language model", f.get("prompt", ""), text, step)
-            step["output"] = await self.deps.think(prompt)
+            own = _model(f)
+            step["output"] = await (self.deps.think(prompt, model=own) if own else self.deps.think(prompt))
         elif kind == "review":
             await self._review(run, node, step, text, payload)
         elif kind == "wait":
@@ -309,6 +343,11 @@ class Runner:
             await self._approve(run, node, step, text)
         elif kind == "output":
             await self._output(run, f, step, text)
+
+    async def _ask(self, bot: str, task: str, lead: str, f: dict) -> str:
+        """A bot does a step, on the step's own model when it has one (only for this step)."""
+        own = _model(f)
+        return await (self.deps.ask_bot(bot, task, lead, model=own) if own else self.deps.ask_bot(bot, task, lead))
 
     async def _write(self, run: dict, bot: str, target: str, brief: str, text: str, step: dict) -> str:
         """A bot writes the prompt for an image, video or llm step from the step's brief and its input."""
@@ -349,10 +388,10 @@ class Runner:
             step.update(attempt=attempt)
             self.deps.changed(run)
             criteria = f.get("criteria") or "Is this good, complete and correct for what the workflow is for?"
-            answer = await self.deps.ask_bot(bot, (
+            answer = await self._ask(bot, (
                 "Review this work, as one step of a workflow. Answer PASS or FAIL as the first word, then say why in a "
                 "few lines; on FAIL say exactly what to change.\n\n"
-                f"What to check: {criteria}\n\nThe work:\n{text or '(nothing came in)'}"), run.get("lead") or "default")
+                f"What to check: {criteria}\n\nThe work:\n{text or '(nothing came in)'}"), run.get("lead") or "default", f)
             ok, reason = self._verdict(answer, "pass", "fail")
             step["reason"] = reason or answer[:1500]
             if ok is None:

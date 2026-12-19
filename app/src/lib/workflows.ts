@@ -9,7 +9,8 @@ export type NodeKind = 'trigger' | 'prompt' | 'asset' | 'image' | 'video' | 'age
   | 'approval' | 'output' | 'note'
 export type Branch = 'yes' | 'no'
 
-export interface WfNode { id: string; kind: NodeKind; x: number; y: number; fields: Record<string, string> }
+/** `locked`: the step can't be moved or deleted until it's unlocked (right-click > Unlock, or Shift+Cmd+L). */
+export interface WfNode { id: string; kind: NodeKind; x: number; y: number; fields: Record<string, string>; locked?: boolean }
 export interface WfEdge { id: string; from: string; to: string; branch?: Branch }
 /** `lead` is the bot responsible for the workflow, who reports its result; '' = whoever starts it (the bot that ran it,
  *  else the person's Opens-first bot). */
@@ -56,10 +57,10 @@ export const KINDS: readonly KindInfo[] = [
   { kind: 'video', label: 'Video', group: 'Steps', hint: 'A short clip from a video model; a picture before it is the first frame',
     fields: { provider: '', model: '', prompt: '', aspect: '16:9', duration: '5', writer: '' }, ins: true, outs: true },
   { kind: 'agent', label: 'Agent', group: 'Steps', hint: 'One of your bots does a task with its tools',
-    fields: { bot: '', task: '{{input}}' }, ins: true, outs: true },
-  { kind: 'llm', label: 'LLM', group: 'Steps', hint: 'One model answer, no tools', fields: { prompt: 'Summarize this in 5 lines.', writer: '' }, ins: true, outs: true },
+    fields: { bot: '', task: '{{input}}', provider: '', model: '' }, ins: true, outs: true },
+  { kind: 'llm', label: 'LLM', group: 'Steps', hint: 'One model answer, no tools', fields: { prompt: 'Summarize this in 5 lines.', writer: '', provider: '', model: '' }, ins: true, outs: true },
   { kind: 'review', label: 'Review', group: 'Steps', hint: 'A bot checks the work; if it isn\'t right, the step before tries again',
-    fields: { bot: '', criteria: '', retries: '1' }, ins: true, outs: true },
+    fields: { bot: '', criteria: '', retries: '1', provider: '', model: '' }, ins: true, outs: true },
   { kind: 'condition', label: 'Condition', group: 'Flow', hint: 'A yes or no question picks the next step',
     fields: { rule: '' }, ins: true, outs: true },
   { kind: 'wait', label: 'Wait', group: 'Flow', hint: 'Pauses for some minutes, then goes on', fields: { minutes: '10' }, ins: true, outs: true },
@@ -103,7 +104,9 @@ export function connect(wf: Workflow, from: string, to: string, branch?: Branch)
   return { ...wf, edges: [...wf.edges, { id: uid(), from, to, ...(branch ? { branch } : {}) }] }
 }
 
-export function removeNodes(wf: Workflow, ids: ReadonlySet<string>): Workflow {
+/** Deletes steps and their arrows. Locked steps stay. */
+export function removeNodes(wf: Workflow, wanted: ReadonlySet<string>): Workflow {
+  const ids = new Set([...wanted].filter((id) => !wf.nodes.find((n) => n.id === id)?.locked))
   return { ...wf, nodes: wf.nodes.filter((n) => !ids.has(n.id)), edges: wf.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to)) }
 }
 
@@ -112,7 +115,44 @@ export function setField(wf: Workflow, id: string, key: string, value: string): 
 }
 
 export function moveNode(wf: Workflow, id: string, x: number, y: number): Workflow {
-  return { ...wf, nodes: wf.nodes.map((n) => (n.id === id ? { ...n, x: Math.round(x), y: Math.round(y) } : n)) }
+  return { ...wf, nodes: wf.nodes.map((n) => (n.id === id && !n.locked ? { ...n, x: Math.round(x), y: Math.round(y) } : n)) }
+}
+
+/** What Copy keeps: the steps and the arrows between them (arrows to steps left behind are dropped). */
+export interface Clip { nodes: WfNode[]; edges: WfEdge[] }
+
+export function copyNodes(wf: Workflow, ids: ReadonlySet<string>): Clip {
+  return { nodes: wf.nodes.filter((n) => ids.has(n.id)), edges: wf.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) }
+}
+
+/** Adds a copy of `clip` moved by (dx, dy), with new ids, unlocked. Returns the workflow and the new steps' ids. */
+export function pasteNodes(wf: Workflow, clip: Clip, dx = 40, dy = 40): { workflow: Workflow; ids: string[] } {
+  const ids = new Map(clip.nodes.map((n) => [n.id, uid()]))
+  const nodes = clip.nodes.map((n) => ({ id: ids.get(n.id)!, kind: n.kind, x: Math.round(n.x + dx), y: Math.round(n.y + dy), fields: { ...n.fields } }))
+  const edges = clip.edges.map((e) => ({ ...e, id: uid(), from: ids.get(e.from)!, to: ids.get(e.to)! }))
+  return { workflow: { ...wf, nodes: [...wf.nodes, ...nodes], edges: [...wf.edges, ...edges] }, ids: nodes.map((n) => n.id) }
+}
+
+export const duplicateNodes = (wf: Workflow, ids: ReadonlySet<string>) => pasteNodes(wf, copyNodes(wf, ids), 32, 32)
+
+/** Steps are drawn in list order, so the front is the end of the list. */
+export function bringToFront(wf: Workflow, ids: ReadonlySet<string>): Workflow {
+  return { ...wf, nodes: [...wf.nodes.filter((n) => !ids.has(n.id)), ...wf.nodes.filter((n) => ids.has(n.id))] }
+}
+
+export function sendToBack(wf: Workflow, ids: ReadonlySet<string>): Workflow {
+  return { ...wf, nodes: [...wf.nodes.filter((n) => ids.has(n.id)), ...wf.nodes.filter((n) => !ids.has(n.id))] }
+}
+
+/** Locks the steps, or unlocks them when all of them are locked already. */
+export function toggleLock(wf: Workflow, ids: ReadonlySet<string>): Workflow {
+  const lock = wf.nodes.some((n) => ids.has(n.id) && !n.locked)
+  return { ...wf, nodes: wf.nodes.map((n) => {
+    if (!ids.has(n.id)) return n
+    if (lock) return { ...n, locked: true }
+    const { locked: _gone, ...rest } = n
+    return rest
+  }) }
 }
 
 /** Columns by depth from the steps nothing leads into, rows in each column: the "tidy" button. Notes keep their place. */

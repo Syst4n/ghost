@@ -10,6 +10,9 @@ While someone watches, a lease file (see guard.TAKEOVER_DIR) makes the bot's own
 It is renewed while the viewer is connected, kept a few minutes after a drop (switching to an authenticator app
 on the phone closes the connection), and removed when Owner taps Done.
 
+With ?watch=1 the viewer only watches (WatchSession, KHA-114): no lease, the bot keeps going, input is ignored and
+the picture follows the page the bot is on. On a Mac the bots' Chrome runs hidden, so this is where Owner sees it.
+
 With ?mode=desktop the same viewer drives the whole Windows desktop instead (desktop.py), and every bot's
 computer tools wait while their screenshots still work, so a bot can look at what Owner did.
 
@@ -42,7 +45,32 @@ from .config import profile_home
 
 RENEW = 300  # seconds the lease lasts from the viewer's last sign of life
 GRACE = 180  # how long a dropped viewer keeps the browser (switching apps on the phone drops it)
+# On the Mac or PC a closed take-over window is not coming back from an authenticator app: the bot gets its browser
+# back almost at once (Owner, 19 Dec 2026: after he closed the take-over the bots kept saying it was in take-over mode).
+GRACE_DESKTOP = 10
+# A dot that shows where the bot points and clicks, drawn inside the page so the live picture carries it (Owner,
+# 19 Dec 2026: "i can't see where its mouse is"). The page's own mouse events move it, and those are the bot's: CDP
+# input arrives as real events. pointer-events:none, so it never catches a click; added once per page.
+CURSOR_JS = r"""(() => { if (window.__ghostCursor) return; window.__ghostCursor = 1;
+  const add = () => { if (!document.documentElement || document.getElementById('__ghost_cursor')) return;
+    const d = document.createElement('div'); d.id = '__ghost_cursor';
+    d.style.cssText = 'position:fixed;left:-40px;top:-40px;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;' +
+      'background:rgba(255,140,40,.85);box-shadow:0 0 0 3px rgba(255,255,255,.85),0 2px 8px rgba(0,0,0,.45);z-index:2147483647;' +
+      'pointer-events:none;transition:left .12s ease-out,top .12s ease-out,transform .12s;';
+    document.documentElement.appendChild(d); };
+  const at = (x, y, press) => { add(); const d = document.getElementById('__ghost_cursor'); if (!d) return;
+    d.style.left = x + 'px'; d.style.top = y + 'px';
+    if (press) { d.style.transform = 'scale(.6)'; setTimeout(() => { d.style.transform = ''; }, 180); } };
+  addEventListener('mousemove', (e) => at(e.clientX, e.clientY, false), true);
+  addEventListener('mousedown', (e) => at(e.clientX, e.clientY, true), true);
+  addEventListener('click', (e) => { let x = e.clientX, y = e.clientY;
+    if (!x && !y && e.target && e.target.getBoundingClientRect) { const r = e.target.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+    at(x, y, true); }, true);
+  addEventListener('focusin', (e) => { const t = e.target; if (!t || !t.getBoundingClientRect || t === document.body) return;
+    const r = t.getBoundingClientRect(); if (r.width) at(r.left + Math.min(r.width / 2, 24), r.top + r.height / 2, false); }, true);
+})()"""
 IDLE = 150  # no tap, key or scroll for this long: the stream stops
+WATCH_IDLE = 600  # a watch-only view stops after this long, so a forgotten window doesn't stream all day
 # What "Copy to Phone" takes: the selected text, or in a text field its selection (or all of it).
 COPY_JS = """(() => { const s = String(window.getSelection() || ''); if (s) return s;
   const el = document.activeElement; if (!el || typeof el.value !== 'string') return '';
@@ -228,15 +256,23 @@ async def _connect(url: str):
     return await connect(url, max_size=None, open_timeout=5, ping_interval=None)
 
 
+# A phone-sized page for a take-over from the iPhone: iPhone 15/16 points, 3x so text is sharp after the 1280 px cap.
+PHONE_METRICS = {"width": 393, "height": 760, "deviceScaleFactor": 3, "mobile": True}
+
+
 class Session:
     """One viewer driving one page of one bot's browser."""
 
     mode = "browser"
     active_leases: set[str] = set()
     IN_FLIGHT = 2
+    front = True  # bring the page to the front when it opens (a watcher leaves the bot's tabs alone)
+    idle_after = IDLE
 
-    def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False):
+    def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False,
+                 phone: bool = False):
         self.viewer, self.profile, self.port = viewer, profile, port
+        self.phone = phone
         self.page_id = page_id
         self.lease = action_guard.BROWSER_LEASE if shared else profile
         self.page_lock = asyncio.Lock()
@@ -282,12 +318,22 @@ class Session:
             self.browser = await asyncio.to_thread(browser_name, self.port)
         self.cdp = await _connect(page["ws"])
         self.tasks.append(asyncio.create_task(self._read_cdp(self.cdp)))
-        with contextlib.suppress(Exception):
-            await self.call("Page.bringToFront")
+        if self.front:
+            with contextlib.suppress(Exception):
+                await self.call("Page.bringToFront")
+        if self.phone:
+            # Taking over from the iPhone (KHA-114): the page lays out at phone size, so it reads like Safari instead of a
+            # tiny desktop page. The override belongs to this DevTools connection only: Chrome drops it when the viewer
+            # leaves, and the bot's page goes back to its normal size.
+            with contextlib.suppress(Exception):
+                await self.call("Emulation.setDeviceMetricsOverride", PHONE_METRICS)
         metrics = await self.call("Page.getLayoutMetrics")
         view = metrics.get("cssLayoutViewport") or metrics.get("layoutViewport") or {}
         self.size = (int(view.get("clientWidth") or 1280), int(view.get("clientHeight") or 800))
         await self.call("Page.enable")
+        with contextlib.suppress(Exception):  # the bot's pointer, on this page and the pages it opens next
+            await self.call("Page.addScriptToEvaluateOnNewDocument", {"source": CURSOR_JS})
+            await self.call("Runtime.evaluate", {"expression": CURSOR_JS})
         # A phone screen is ~400 px wide, so 1024 px frames are plenty even zoomed in and are ~40% fewer bytes than
         # 1280 px at quality 55 — faster frames, especially over Tailscale (Owner, 27 Nov 2026: the viewer felt laggy).
         self.frame = None
@@ -377,7 +423,7 @@ class Session:
         """Stop streaming to a viewer nobody is using (a phone left on the take-over screen)."""
         while True:
             await asyncio.sleep(5)
-            if time.time() - self.last_input > IDLE:
+            if time.time() - self.last_input > self.idle_after:
                 self.idled = True
                 with contextlib.suppress(Exception):
                     await self.tell({"type": "idle", "text": "Paused because nothing was tapped for a while."})
@@ -502,7 +548,76 @@ class Session:
             if done:
                 release(self.lease)
             else:
-                hold(self.lease, GRACE, owner=self.profile)  # a dropped or idle phone comes back within a few minutes, or the lease ends
+                # a dropped or idle phone comes back within a few minutes, or the lease ends; a closed window on the
+                # computer gives the browser back to the bot right away
+                hold(self.lease, GRACE if self.phone else GRACE_DESKTOP, owner=self.profile)
+
+
+class WatchSession(Session):
+    """Owner only watches the bot's browser (KHA-114): the bot's Chrome runs hidden, so this is where he sees it.
+    No lease, so the bot keeps working; taps and keys are ignored (Take over in the app opens a normal Session);
+    the view follows the page the bot is on, a new tab included. Any number of viewers can watch at once."""
+
+    front = False
+    idle_after = WATCH_IDLE
+    FOLLOW = 1.5  # seconds between looks at which tabs the bot has open
+
+    async def _follow(self) -> None:
+        seen = {p["id"] for p in await asyncio.to_thread(pages, self.port)}
+        while True:
+            await asyncio.sleep(self.FOLLOW)
+            try:
+                tabs = [p for p in await asyncio.to_thread(pages, self.port) if p["ws"]]
+            except OSError:
+                continue
+            new = [p for p in tabs if p["id"] not in seen]
+            seen |= {p["id"] for p in tabs}
+            if new:
+                await self.open_page(new[-1]["id"])
+            elif tabs and not any(p["id"] == self.page.get("id") for p in tabs):
+                await self.open_page(tabs[0]["id"])
+
+    async def _recover_page(self, cdp) -> None:
+        await asyncio.sleep(0.35)
+        async with self.page_lock:
+            if cdp is not self.cdp:
+                return
+            try:
+                await self._open_page(self.page.get("id"))
+            except Exception:  # noqa: BLE001 - the browser closed at the end of the bot's turn
+                with contextlib.suppress(Exception):
+                    await self.tell({"type": "info", "text": "The bot closed its browser."})
+                with contextlib.suppress(Exception):
+                    await self.viewer.close(code=4000)
+
+    async def run(self) -> None:
+        self.last_input = time.time()
+        self.tasks += [asyncio.create_task(self._send_frames()), asyncio.create_task(self._follow()),
+                       asyncio.create_task(self._idle())]
+        try:
+            await self.start()
+            while True:
+                try:
+                    msg = json.loads(await self.viewer.receive_text())
+                except ValueError:
+                    continue
+                except Exception:
+                    break
+                if not isinstance(msg, dict):
+                    continue
+                t = msg.get("t")
+                if t == "ack":
+                    self.unacked = 0
+                    self.viewer_ready.set()
+                elif t == "done":
+                    break
+                elif t == "tab":
+                    with contextlib.suppress(RuntimeError, asyncio.TimeoutError, OSError):
+                        await self.open_page(str(msg.get("id") or ""))
+        finally:
+            for task in self.tasks:
+                task.cancel()
+            await self.close_cdp()
 
 
 # --------------------------------------------------------------------------- the whole PC
@@ -599,7 +714,8 @@ async def preview(profile: str, mode: str = "browser", big: bool = False, url: s
         main = (await asyncio.to_thread(desktop.screens))[0]
         jpeg, *_ = await asyncio.to_thread(desktop.grab, main, 1600 if big else 640, 75 if big else 55)
         return jpeg
-    port = await asyncio.to_thread(browser_port, profile)
+    # The shared Ghost Bot browser too, so the live preview in the chat shows it while this bot works there (KHA-114).
+    port = await asyncio.to_thread(browser_port, profile) or await asyncio.to_thread(shared_browser_port, profile)
     if not port:
         return None
     tabs = [t for t in await asyncio.to_thread(pages, port) if t["ws"]]

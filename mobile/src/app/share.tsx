@@ -5,10 +5,14 @@
  *   groovebot://share?inbox=<id>&profile=<bot>. The text and files go straight into that bot's composer (Home for the
  *   main bot), and the composer uploads the files with a thumbnail and a spinner: before, this screen waited for the
  *   upload, which could hang with nothing arriving (KHA-50, KHA-51). Without a profile you pick the bot here.
+ * - "Send to Sauron" (KHA-124) opens groovebot://share?inbox=<id>&router=1&note=…: the router picks the bot (or the
+ *   @name in the note does), a routed thread opens, and the shared text goes out at once. Files go into that thread's
+ *   composer, which uploads them, so you press Send there.
  * - The older Shortcut uploads the file itself (profile "shared") and opens groovebot://share?id=…&name=…&mime=…&size=….
  */
-import { useEffect, useMemo, useRef } from 'react'
-import { StyleSheet, Text } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, StyleSheet, Text } from 'react-native'
+import { homeBot } from '@shared/lib/home'
 import { router, useLocalSearchParams } from 'expo-router'
 import type { Attachment } from '@shared/types'
 import { useGroove } from '../lib/store'
@@ -18,9 +22,11 @@ import { openChatFromLink } from '../lib/openFromLink'
 import { Sheet } from '../components/SheetHeader'
 import { Avatar } from '../components/Avatar'
 import { Card, Label, Row } from '../components/Grouped'
+import { routeMessage, sendFeedback, startRouted, useRouter, type RouteDecision } from '../lib/router'
+import { threadKey, useThreads } from '../lib/threads'
 import { themedStyles } from '../theme'
 
-type Params = { id?: string; name?: string; mime?: string; size?: string; text?: string; inbox?: string; profile?: string }
+type Params = { id?: string; name?: string; mime?: string; size?: string; text?: string; inbox?: string; profile?: string; router?: string; note?: string }
 
 /** A file the old Shortcut already uploaded. */
 function shortcutFile(params: Params): Attachment | null {
@@ -64,6 +70,43 @@ export default function ShareTo() {
     openChatFromLink(profile)
   }
 
+  // "Send to Sauron": the router picks the bot.
+  const routerName = useRouter((st) => st.settings.name)
+  const [routed, setRouted] = useState<{ kind: 'busy' } | { kind: 'answer'; text: string } | { kind: 'ask'; d: RouteDecision; task: string } | { kind: 'error'; text: string }>()
+  const giveTo = async (profile: string, task: string, d: RouteDecision, reason: string) => {
+    const taken = inboxId ? takeInbox(inboxId) : null
+    const picks = taken?.files ?? []
+    if (!picks.length && !file) {
+      await startRouted({ profile, task, tier: d.tier, model: d.bot === profile ? d.model?.model : undefined, reason, by: routerName })
+      router.back()
+      return
+    }
+    // With files: open the routed thread with everything in its composer; the composer uploads them.
+    const threads = useThreads.getState()
+    const key = await threads.create(profile, task.slice(0, 80))
+    const id = key.slice(profile.length + 1)
+    void threads.update(profile, id, { route: { by: routerName, model: d.bot === profile ? d.model?.model ?? '' : '', reason, tier: d.tier ?? '' } }).catch(() => {})
+    shareTo(threadKey(profile, id), file ? [file] : [], task, picks)
+    openChatFromLink(key)
+  }
+  const toRouter = async () => {
+    if (started.current) return
+    started.current = true
+    setRouted({ kind: 'busy' })
+    const note = String(params.note ?? '').trim()
+    const task = [note, text].filter(Boolean).join('\n\n') || describe(inbox, file, text)
+    const home = homeBot(visible)?.profile ?? visible[0]?.profile ?? ''
+    try {
+      const d = await routeMessage(task, home)
+      if (d.kind === 'answer') setRouted({ kind: 'answer', text: d.answer ?? '' })
+      else if (d.kind === 'ask' && d.options?.length) setRouted({ kind: 'ask', d, task: d.task || task })
+      else await giveTo(d.bot ?? home, d.task || task, d, d.reason ?? '')
+    } catch (e) {
+      setRouted({ kind: 'error', text: `${routerName} couldn't route that: ${(e as Error).message}. Pick a bot instead.` })
+      started.current = false
+    }
+  }
+
   // The share extension already asked which bot. It sends the link twice (the link itself, and a copy in the App
   // Group in case iOS didn't open the app): the second one just closes.
   const chosen = params.profile ? String(params.profile) : ''
@@ -72,6 +115,7 @@ export default function ShareTo() {
     checked.current = true
     if (inboxId && !firstTime(inboxId)) { if (router.canGoBack()) router.back(); return }
     if (chosen && inbox) pick(chosen)
+    else if (params.router && inbox) void toRouter()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen, inbox])
 
@@ -80,7 +124,22 @@ export default function ShareTo() {
   return (
     <Sheet half title="Send to" contentStyle={s.content}>
       <Text style={s.what} numberOfLines={2}>{gone ? 'This was already sent.' : describe(inbox, file, text)}</Text>
-      {hasSomething && !chosen ? (
+      {routed?.kind === 'busy' && <ActivityIndicator style={s.spinner} />}
+      {routed?.kind === 'answer' && <Text style={s.what}>{routed.text}</Text>}
+      {routed?.kind === 'error' && <Text style={s.error}>{routed.text}</Text>}
+      {routed?.kind === 'ask' && (
+        <>
+          <Label>{`${routerName}: who should take it?`}</Label>
+          <Card>
+            {(routed.d.options ?? []).map((o) => {
+              const b = visible.find((x) => x.profile === o.bot)
+              return <Row key={o.bot} left={b ? <Avatar bot={b} size={34} /> : undefined} title={o.name}
+                onPress={() => { sendFeedback('picked', o.bot); void giveTo(o.bot, routed.task, routed.d, 'you picked') }} />
+            })}
+          </Card>
+        </>
+      )}
+      {hasSomething && !chosen && (!routed || routed.kind === 'error') ? (
         <>
           <Label>Pick a bot</Label>
           <Card>

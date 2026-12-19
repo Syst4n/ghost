@@ -1,7 +1,7 @@
 /** The rows of a chat transcript: message bubbles, step rows, meta lines, question cards, errors. */
 import { createContext, memo, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
-import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type SharedValue } from 'react-native-reanimated'
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Image } from 'expo-image'
@@ -13,20 +13,26 @@ import { useDayTick } from '../lib/dayTick'
 import type { ApprovalItem, AssistantItem, Bot, IncomingItem, MetaItem, ToolItem, UserItem } from '@shared/types'
 import { router } from 'expo-router'
 import { useGroove } from '../lib/store'
+import { profileOf } from '../lib/threads'
 import { haptic } from '../lib/haptics'
 import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
+import { WatchChip } from './WatchChip'
+import { WorkIndicator } from './WorkGlyph'
+import type { WorkMode } from '@shared/lib/workMode'
 import { DocIcon } from './DocIcon'
 import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
 import { cardSnippet, splitCards, type RichCard } from '@shared/lib/cards'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '@shared/lib/uploadTypes'
-import { Markdown } from './Markdown'
+import { Markdown, MineText } from './Markdown'
 import { LinkCard } from './Links'
 import { openFile, saveFile } from './openFile'
 import { MessageMenu } from './MessageMenu'
 import { standaloneLink } from '@shared/lib/links'
+import { choiceText } from '@shared/lib/choiceText'
+import { askStep, foldedQuestion, stepLabel } from '@shared/lib/askSteps'
 import { agentBot, findBot } from '@shared/lib/agents'
 import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, shortPaths, withoutFileLines } from '@shared/lib/files'
 import { revealDrag, revealEnd, useReveal } from './Reveal'
@@ -332,7 +338,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
           style={({ pressed }) => [s.bubble, mine ? [s.mine, { backgroundColor: accent.bubble }] : s.theirs, mine && item.pending && s.pending, pressed && s.pressed]}>
           {streaming ? <Markdown text={part} linkColor={link} selectable={false} /> : (
             <Clamp max={mine ? CLAMP.mine : CLAMP.theirs} fade={mine ? accent.bubble : colors.bubbleTop} text={part}>
-              {mine ? <Text style={s.mineText}>{part}</Text> : <Markdown text={part} linkColor={link} selectable={false} />}
+              {mine ? <MineText text={part} style={s.mineText} /> : <Markdown text={part} linkColor={link} selectable={false} />}
             </Clamp>
           )}
         </Pressable>
@@ -556,30 +562,90 @@ export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
   )
 }
 
+/** A permission or a bot's question. A question takes a typed answer too, shows where it stands in its set ("2/4"),
+ *  and folds to one line once answered while the next one is open, so one question is in view (KHA-88). */
 export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: string }) {
   const colors = useColors()
   const s = useStyles()
   const answer = useGroove((st) => st.answer)
+  const clarify = item.ask === 'clarify'
+  const step = useGroove((st) => (clarify ? stepLabel(askStep(st.chats[profile]?.items ?? [], item.id)) : ''))
+  const folded = useGroove((st) => clarify && foldedQuestion(st.chats[profile]?.items ?? [], item.id))
+  const [typed, setTyped] = useState('')
+  const [showCommand, setShowCommand] = useState(false)
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
+  const said = item.answer ? (clarify ? choiceText(item.answer).label : label(item.answer)) : clarify && item.status === 'answered' ? 'Skipped' : item.status
+  const reply = (value: string) => { haptic('selection'); void answer(profile, item.id, value) }
+  const sendTyped = () => {
+    const value = typed.trim()
+    if (!value) return
+    reply(value)
+    setTyped('')
+  }
+  if (folded) {
+    return (
+      <View style={s.askFolded}>
+        <Icon name="checkmark" size={11} color={colors.text3} />
+        <Text style={s.askFoldedQ} numberOfLines={1}>{item.title}</Text>
+        <Text style={s.askFoldedA} numberOfLines={1}>{said}</Text>
+      </View>
+    )
+  }
   return (
     <Animated.View style={s.ask}>
+      {!!step && <Text style={s.askStep} accessibilityLabel={`Question ${step.replace('/', ' of ')}`}>{step}</Text>}
       <Text style={s.askTitle}>{item.title}</Text>
       {!!item.detail && <Text style={s.askDetail} selectable>{item.detail}</Text>}
+      {!!item.command && !settled && (
+        <>
+          <Pressable onPress={() => setShowCommand(!showCommand)} hitSlop={6} style={s.askShow}>
+            <Icon name={showCommand ? 'chevron.up' : 'chevron.down'} size={11} color={colors.text2} />
+            <Text style={s.askShowText}>{showCommand ? 'Hide the exact step' : 'Show the exact step'}</Text>
+          </Pressable>
+          {showCommand && <Text style={s.askCommand} selectable>{item.command}</Text>}
+        </>
+      )}
       {settled ? (
         <View style={s.askDone}>
           <Icon name={item.status === 'denied' ? 'xmark' : 'checkmark'} size={13} color={colors.text2} />
-          <Text style={s.askDoneText}>{item.answer ? label(item.answer) : item.status}</Text>
+          <Text style={s.askDoneText}>{said}</Text>
         </View>
       ) : (
-        <View style={s.askChoices}>
-          {item.choices.map((c) => (
-            <Pressable key={c} onPress={() => { haptic('selection'); void answer(profile, item.id, c) }}
-              style={({ pressed }) => [s.choice, c === 'deny' && s.choiceDeny, pressed && s.pressed]}>
-              <Text style={[s.choiceText, c === 'deny' && { color: colors.danger }]}>{label(c)}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <>
+          {item.choices.length > 0 && (
+            <View style={s.askChoices}>
+              {item.choices.map((c) => {
+                const text = clarify ? choiceText(c) : undefined
+                return (
+                  <Pressable key={c} onPress={() => reply(c)}
+                    style={({ pressed }) => [s.choice, !!text?.note && s.choiceTall, c === 'deny' && s.choiceDeny, pressed && s.pressed]}>
+                    <Text style={[s.choiceText, c === 'deny' && { color: colors.danger }]}>
+                      {text ? text.label : label(c)}{text?.recommended ? <Text style={s.choiceNote}>  Recommended</Text> : null}
+                    </Text>
+                    {!!text?.note && <Text style={s.choiceNote}>{text.note}</Text>}
+                  </Pressable>
+                )
+              })}
+            </View>
+          )}
+          {clarify && (
+            <View style={s.askType}>
+              <TextInput style={s.askInput} value={typed} onChangeText={setTyped} onSubmitEditing={sendTyped} returnKeyType="send"
+                placeholder={item.choices.length ? 'Or type your own answer' : 'Type your answer'} placeholderTextColor={colors.text4}
+                keyboardAppearance={colors.scheme} accessibilityLabel="Your answer" />
+              {typed.trim() ? (
+                <Pressable onPress={sendTyped} hitSlop={8} style={s.askSend} accessibilityRole="button" accessibilityLabel="Send answer">
+                  <Icon name="arrow.up" size={14} color={colors.bg} />
+                </Pressable>
+              ) : (
+                <Pressable onPress={() => reply('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Skip this question">
+                  <Text style={s.askSkip}>Skip</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+        </>
       )}
     </Animated.View>
   )
@@ -596,52 +662,18 @@ export function ErrorLine({ text }: { text: string }) {
   )
 }
 
-/** "Thinking", "Searching the web": what the bot is doing while a turn runs, with its own steps. */
-function Dot({ phase }: { phase: SharedValue<number> }) {
-  const s = useStyles()
-  const style = useAnimatedStyle(() => ({ opacity: 0.35 + 0.65 * phase.value, transform: [{ translateY: -3 * phase.value }] }))
-  return <Animated.View style={[s.dot, style]} />
-}
-
-/** Three dots that bounce in turn, in a small bubble, while the bot is thinking. */
-export function TypingDots() {
-  const s = useStyles()
-  const a = useSharedValue(0)
-  const b = useSharedValue(0)
-  const c = useSharedValue(0)
-  useEffect(() => {
-    const beat = (v: SharedValue<number>, delay: number) => {
-      v.value = withDelay(delay, withRepeat(withSequence(
-        withTiming(1, { duration: 300, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }),
-        withTiming(0, { duration: 300 }),
-      ), -1, false, undefined, ReduceMotion.System))
-    }
-    beat(a, 0)
-    beat(b, 150)
-    beat(c, 300)
-  }, [a, b, c])
-  return (
-    <View style={s.typing} accessibilityLabel="Thinking">
-      <Dot phase={a} /><Dot phase={b} /><Dot phase={c} />
-    </View>
-  )
-}
-
-export function StatusLine({ text, todos }: { text: string; todos?: { text: string; status: string }[] }) {
+/** "Thinking", "Browsing": what the bot is doing while a turn runs, with its own steps. */
+export function StatusLine({ text, mode = 'thinking', todos, profile }: { text: string; mode?: WorkMode; todos?: { text: string; status: string }[]; profile?: string }) {
   const colors = useColors()
   const s = useStyles()
-  const thinking = /^thinking/i.test(text) && !todos?.length
+  // Motion says what kind of work it is, with one short word; a long wait keeps its words (KHA-120). One line:
+  // a status that wrapped changed the row's height and the list re-laid out under you (Owner, 22 Nov).
+  const note = /^(Summarizing|Waiting)/.test(text) ? text : undefined
+  const who = useGroove((st) => (profile ? st.bots.find((b) => b.profile === profileOf(profile)) : undefined))
   return (
     <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={s.status}>
-      {thinking ? <TypingDots /> : (
-        <View style={s.statusRow}>
-          <ActivityIndicator size="small" color={colors.text3} />
-          {/* One line: a status that wrapped to two or three lines as the bot moved between tools changed the
-              row's height every few seconds, and the list re-laid out under you (Owner, 22 Nov: flicker, jumps). */}
-          <Text style={[s.statusText, { flexShrink: 1 }]} numberOfLines={1}>{text}</Text>
-        </View>
-      )}
+      <WorkIndicator bot={who} mode={mode} note={note} />
+      {profile ? <WatchChip profile={profile} /> : null}
       {(todos?.length ?? 0) > 2 && todos?.map((t, i) => {
         const done = /complete|done/.test(t.status)
         const active = /progress|active/.test(t.status)
@@ -675,11 +707,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fileText: { flexShrink: 1, gap: 1 },
   fileName: { color: colors.text, fontSize: 15, fontWeight: '500' },
   fileSub: { color: colors.text3, fontSize: 12 },
-  typing: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', height: 38, paddingHorizontal: 15, borderRadius: 19,
-    backgroundColor: colors.bubbleTop, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.bubbleBorder,
-  },
-  dot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.text2 },
   swipe: { maxWidth: '86%' },
   swipeInline: { alignSelf: 'flex-start', maxWidth: '100%' },
   swipeInlineMine: { alignSelf: 'flex-end', maxWidth: '100%' },
@@ -732,8 +759,22 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   ask: { backgroundColor: colors.surface, borderRadius: 18, padding: 14, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   askTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
   askDetail: { color: colors.text2, fontSize: 14, lineHeight: 20 },
+  askShow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, alignSelf: 'flex-start' },
+  askShowText: { color: colors.text2, fontSize: 13 },
+  askCommand: { marginTop: 6, padding: 8, borderRadius: 8, backgroundColor: colors.surface2, fontFamily: font.mono, fontSize: 11, lineHeight: 16, color: colors.code },
   askChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   choice: { backgroundColor: colors.surface2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  choiceTall: { borderRadius: 14, gap: 2, maxWidth: '100%' },
+  choiceNote: { color: colors.text3, fontSize: 12, fontWeight: '400' },
+  askStep: { color: colors.text3, fontSize: 12, fontVariant: ['tabular-nums'] },
+  askType: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  askInput: { flex: 1, minHeight: 36, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: colors.bg, color: colors.text, fontSize: 15,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
+  askSend: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
+  askSkip: { color: colors.text3, fontSize: 14, paddingHorizontal: 4 },
+  askFolded: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  askFoldedQ: { color: colors.text3, fontSize: 13, flexShrink: 1 },
+  askFoldedA: { color: colors.text2, fontSize: 13, maxWidth: '50%' },
   draft: { alignSelf: 'stretch', maxWidth: 460, marginTop: 2, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.groupLine, overflow: 'hidden' },
   draftHead: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.groupLine },
   draftKind: { color: colors.text3, fontSize: 12, fontWeight: '600' },
@@ -761,8 +802,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   error: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', paddingHorizontal: 4 },
   errorText: { color: colors.danger, fontSize: 14, flexShrink: 1 },
   status: { alignSelf: 'flex-start', gap: 6, paddingLeft: 4 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusText: { color: colors.text2, fontSize: 14 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 },
   stepMark: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.text4, alignItems: 'center', justifyContent: 'center' },
   stepDone: { backgroundColor: colors.text3, borderColor: colors.text3 },

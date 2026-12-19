@@ -52,5 +52,12 @@
       "../../hub/tools/tag_image.py": "hub/tools/tag_image.py"
     }
   },
-  "plugins": {}
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3RDIxM0Q5RTJCRjBEMzAKUldRd0RiL2kyUlBTZDRHMjJSMU5HQmp5SmVCSmR4ZkNaUnlIVXlaNklIWk53MzNTcGkwTUVjelQK",
+      "endpoints": [
+        "https://github.com/Syst4n/Ghost-Bot/releases/latest/download/latest.json"
+      ]
+    }
+  }
 }

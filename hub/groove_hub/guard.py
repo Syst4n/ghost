@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sqlite3
 import sys
 import time
@@ -52,7 +53,9 @@ DESKTOP_LEASE = "_desktop"  # lease name while Owner drives the whole PC: every 
 
 MODES = ("ask", "allow", "block")
 EDIT_MODES = ("ask", "allow", "block")
-DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "fresh", "setup": "full"}
+# Browser "own" (KHA-93): the saved Ghost Bot Chrome profile every bot shares, so a sign-in carries over and sites
+# like Cloudflare-protected airports don't challenge a throwaway profile on every run.
+DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "own", "setup": "full"}
 SETUP_MODES = ("full", "read-only")
 # "read-only" (owner's choice for a bot, 23 Nov 2026): the bot may read memory, browse, send photos and use its other
 # tools, but may not write memory or knowledge pages, change facts, or change any bot's setup (SOUL, config, skills,
@@ -106,6 +109,11 @@ SHELL_CHAIN = re.compile(r"[;&|>]|\$\(|`")
 BOTCTL_RUN = re.compile(
     r"""^\s*(?:&\s+)?(?:"[^"]*python[w]?(?:\.exe)?"|'[^'\r\n]*python[w]?(?:\.exe)?'|[^\s"']*python[w]?(?:\.exe)?)\s+"""
     r"""(?:"[^"]*[\\/]\.groovebot[\\/]tools[\\/](?:botctl|tag_image)\.py"|'[^'\r\n]*[\\/]\.groovebot[\\/]tools[\\/](?:botctl|tag_image)\.py'|[^\s"']*[\\/]\.groovebot[\\/]tools[\\/](?:botctl|tag_image)\.py)(?=\s|$)""", re.I)
+# The same interpreter + script pair anywhere in a command. It is cut out before checking whether the command touches
+# Ghost Bot's own files, so "download a photo && tag_image.py photo.jpg" is judged by the download alone (13 Dec 2026:
+# a tree picture asked to "change Ghost Bot's approval settings"). The script's arguments stay in, so a hub file named
+# as an argument, a redirect or a copy over the tool still asks.
+TOOL_INVOKE = re.compile(BOTCTL_RUN.pattern.replace(r"^\s*(?:&\s+)?", r"(?:^|(?<=[\s;&|(]))(?:&\s+)?", 1), re.I)
 BOTCTL_WRITE = re.compile(r"botctl(?:\.py)?[\"']?\s+(set-[a-z]+|rename|hide|show-bot|delete)\b", re.I)
 # Deleting or wiping files from a terminal or code tool. Owner wants every bot to ask before any delete, so this is
 # broad on purpose: a command in command position (start, after ; & | ( then do xargs sudo -exec /c or a quote).
@@ -176,11 +184,24 @@ def _own_setup(text: str, profile: str) -> str:
     return hit.group(1) if hit else ""
 
 
-def _touches_guard(text: str) -> bool:
+GUARD_PARTS = (  # (pattern on the normalised text, what it is in plain words)
+    (r"groovebot/hooks/|\.groovebot/hooks|shell-hooks-allowlist|\bhooks\.(pre|post)_tool_call\b|\bhooks_auto_accept\b",
+     "Ghost Bot's approval hook (what makes bots ask you first)"),
+    (r"\.groovebot/abilities|groovebot/hub-state\.json", "Ghost Bot's approval settings"),
+    (r"\.groovebot/audit", "Ghost Bot's action log"),
+    (r"\.groovebot/tools", "Ghost Bot's bot tools (botctl, tag_image)"),
+    (r"groovebot/hub\.db|\.groovebot/hub\.json", "Ghost Bot's hub files"),
+)
+
+
+def _guard_part(text: str) -> str:
+    """Which of Ghost Bot's own safety files the text points at, in plain words ('' when none)."""
     flat = _norm(text)
-    return bool(re.search(r"groovebot/(hub-state\.json|hooks/|hub\.db)|\.groovebot/(abilities|audit|hooks|tools|hub\.json)", flat)
-                or "shell-hooks-allowlist" in flat
-                or re.search(r"\bhooks\.(pre|post)_tool_call\b|\bhooks_auto_accept\b", flat))
+    return next((label for pattern, label in GUARD_PARTS if re.search(pattern, flat)), "")
+
+
+def _touches_guard(text: str) -> bool:
+    return bool(_guard_part(text))
 
 
 # Hermes keeps each bot's vault (saved logins, cards, addresses) under <profile>/vault/ with its key in vault.key.
@@ -214,8 +235,10 @@ def classify(profile: str, tool: str, args) -> tuple[str, str] | None:
         return "guard", "open the vault files (saved logins and cards)"
     runs_botctl = bool(shell and "\n" not in command and "\r" not in command and BOTCTL_RUN.match(command)
                        and not SHELL_CHAIN.search(BOTCTL_RUN.sub("", command, count=1)))
-    if writes and _touches_guard(text) and not runs_botctl:
-        return "guard", "change Ghost Bot's approval settings"
+    # A command that also runs botctl or tag_image is judged without that call (see TOOL_INVOKE).
+    part = _guard_part(TOOL_INVOKE.sub(" ", command) if shell and command else text)
+    if writes and part and not runs_botctl:
+        return "guard", f"change {part}"
     if shell:
         hit = BOTCTL_WRITE.search(command)
         if hit:
@@ -375,11 +398,153 @@ def _load_state() -> dict:
     return state if isinstance(state, dict) else {}
 
 
-def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: str = "") -> dict:
-    audit(profile, kind, "asked (your rule)" if rule else "asked", f'{summary} (rule: "{rule[:120]}")' if rule else summary, tool)
+# --------------------------------------------------------------------------- the card's words
+
+STEP_MAX, ASK_MAX, COMMAND_MAX = 220, 120, 500
+_SEPARATORS = {"&&", "||", ";", "|", "&", ";;", "\n"}
+_QUIET = {"test", "[", "file", "echo", "printf", "true", "cd", "ls", "dir", "cat", "type", "head", "tail", "stat", "wc",
+          "pwd", "export", "set", "sleep", "if", "then", "fi", "else", "do", "done", "exit", "mkdir"}
+_INTERPRETER = re.compile(r"^(python[w0-9.]*|py)(\.exe)?$", re.I)
+
+
+def _short_path(path: str) -> str:
+    """A path as Owner reads it: the home folder as ~, long ones cut to their last two parts."""
+    path = re.sub(r"^(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]+", "~", path.strip().strip("'\""))
+    parts = re.split(r"[\\/]+", path)
+    return path if len(path) <= 48 or len(parts) <= 3 else "…/" + "/".join(parts[-2:])
+
+
+def _short_url(url: str) -> str:
+    hit = re.match(r"https?://([^/?#]+)(?:.*/([^/?#]+))?", url)
+    if not hit:
+        return url[:60]
+    return f"{hit.group(1)} ({hit.group(2)[:50]})" if hit.group(2) else hit.group(1)
+
+
+def _segments(command: str) -> list[list[str]]:
+    """The command's simple commands, split at ; && || |, with $NAME set earlier in the command filled in."""
+    try:
+        lex = shlex.shlex(command.replace("\r", ""), posix=True, punctuation_chars=";&|")
+        lex.whitespace_split = True
+        lex.commenters = ""
+        tokens = list(lex)
+    except ValueError:
+        tokens = command.split()
+    names: dict[str, str] = {}
+    out: list[list[str]] = [[]]
+    for token in tokens:
+        if token in _SEPARATORS:
+            out.append([])
+            continue
+        assign = re.match(r"^([A-Za-z_]\w*)=(.*)$", token, re.S)
+        if assign and not out[-1]:
+            names[assign.group(1)] = assign.group(2)
+            continue
+        out[-1].append(re.sub(r"\$\{?([A-Za-z_]\w*)\}?", lambda m: names.get(m.group(1), m.group(0)), token))
+    return [seg for seg in out if seg]
+
+
+def _say_command(seg: list[str]) -> str:
+    """One simple command in plain words ('' for checks that change nothing)."""
+    redirect = re.search(r"(?:^|\s)\d?>>?\s*(\S+)", " ".join(seg))
+    if redirect and not redirect.group(1).startswith(("&", "/dev/null")) and redirect.group(1).lower() != "nul":
+        return f"write to {_short_path(redirect.group(1))}"
+    word = re.split(r"[\\/]", seg[0])[-1].lower()
+    args = seg[1:]
+    plain = [a for a in args if not a.startswith("-")]
+    if word in _QUIET:
+        return ""
+    if word in ("curl", "wget"):
+        url = next((a for a in args if re.match(r"https?://", a)), "")
+        out = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-o", "--output", "-O", "--output-document")), "")
+        if url and out:
+            return f"download {_short_url(url)} to {_short_path(out)}"
+        return f"download {_short_url(url)}" if url else f"run {word}"
+    if _INTERPRETER.match(word):
+        if args[:1] == ["-c"]:
+            return "run a short Python script"
+        script = next((a for a in args if a.lower().endswith(".py")), "")
+        rest = args[args.index(script) + 1:] if script else []
+        name = re.split(r"[\\/]", script)[-1].lower()
+        if name == "tag_image.py":
+            target = next((a for a in rest if not a.startswith("-")), "")
+            return f"write the picture's title and source into {_short_path(target) or 'the picture'}"
+        if name == "botctl.py":
+            return f"run Ghost Bot's botctl {rest[0] if rest else ''}".strip()
+        return f"run the Python script {_short_path(script)}" if script else "run Python"
+    if word in ("rm", "del", "erase", "rmdir", "rd", "unlink", "remove-item", "ri", "trash"):
+        return "delete " + ", ".join(_short_path(a) for a in plain[:3]) if plain else "delete files"
+    if word in ("cp", "copy", "copy-item", "mv", "move", "move-item") and len(plain) >= 2:
+        verb = "copy" if word.startswith(("cp", "copy")) else "move"
+        return f"{verb} {_short_path(plain[0])} to {_short_path(plain[-1])}"
+    if word in ("open", "start", "notepad", "code", "nano", "vim", "vi"):
+        return f"open {_short_path(plain[0])}" if plain else f"run {word}"
+    return f"run {word}" + (f" {_short_path(plain[0])}" if plain else "")
+
+
+def plain_step(tool: str, args) -> str:
+    """What the call will do, in a few plain words, for the card: "download upload.wikimedia.org (Oak.jpg) to
+    ~/bots/oak.jpg, then write the picture's title and source into ~/bots/oak.jpg"."""
+    low = (tool or "").lower()
+    a = args if isinstance(args, dict) else {}
+    command = str(a.get("command") or a.get("cmd") or a.get("script") or "")
+    if command and "browser" not in low and "computer" not in low:
+        said = [x for x in (_say_command(seg) for seg in _segments(command)) if x]
+        said = list(dict.fromkeys(said))
+        step = ", then ".join(said) or "run a command"
+    elif a.get("code") and ("execute" in low or low == "code"):
+        step = "run Python code on the computer"
+    elif "browser" in low:
+        step = "act on the page in its browser"
+    elif "computer" in low:
+        step = "use the mouse and keyboard on the computer"
+    elif a.get("path") or a.get("file_path"):
+        path = _short_path(str(a.get("path") or a.get("file_path")))
+        step = f"{'read' if re.search(r'read|view|get', low) else 'change'} the file {path}"
+    elif low.startswith("mcp") or "composio" in low or SLUG.search(tool or ""):
+        slugs = SLUG.findall(_text(a)) if EXECUTORS.search(low) else []
+        step = f"use the connector action {(slugs or [tool])[0][:60]}"
+    else:
+        step = f"use its {tool or 'tool'} tool"
+    return redact(step if len(step) <= STEP_MAX else step[:STEP_MAX - 1].rstrip() + "…")
+
+
+def owner_ask(profile: str, session: str) -> str:
+    """The message of Owner's that this turn answers, short, without the hub's own notes ('' when unknown or when a
+    teammate or a schedule started the turn)."""
+    text = turn_ask(profile, session).strip() if session else ""
+    if not text or text.startswith("[") or teammate_answered(text):
+        return ""
+    text = re.split(r"\s*\[(?:Groove|Ghost Bot|IMPORTANT|System)\b", text, maxsplit=1)[0]
+    text = " ".join(text.split())
+    return text if len(text) <= ASK_MAX else text[:ASK_MAX - 1].rstrip() + "…"
+
+
+def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: str = "", args=None, session: str = "") -> dict:
+    """Hermes' approval question. The first line is what the apps already read ("Ghost Bot: <bot> wants to ...");
+    the lines after it say what will run (Step), which message of Owner's it is for (For) and the exact command
+    (Command), because Hermes' own card shows only "<terminal> (plugin approval rule)" for a hook's question."""
+    step = plain_step(tool, args)
+    command = ""
+    if isinstance(args, dict):
+        command = str(args.get("command") or args.get("cmd") or args.get("code") or "").strip()
+    command = redact(command)
+    if len(command) > COMMAND_MAX:
+        command = command[:COMMAND_MAX - 1].rstrip() + "…"
+    try:
+        ask = owner_ask(profile, session)
+    except Exception:  # noqa: BLE001 - the card's extra words must never stop the question
+        ask = ""
+    audit(profile, kind, "asked (your rule)" if rule else "asked", f'{summary} (rule: "{rule[:120]}")' if rule else summary,
+          tool, command or step)
     digest = hashlib.sha1(f"{tool}|{detail}".encode("utf-8", "replace")).hexdigest()[:12]
     why = f' Your rule: "{rule[:200]}".' if rule else ""
-    return {"action": "approve", "message": f"Ghost Bot: {profile} wants to {summary}.{why}", "rule_key": f"groove:{kind}:{digest}"}
+    lines = [f"Ghost Bot: {profile} wants to {summary}.{why}", f"Step: {step}."]
+    if ask:
+        lines.append(f"For: {ask}")
+    if command:
+        lines.append(f"Command: {command}")
+    return {"action": "approve", "message": "\n".join(lines), "rule_key": f"groove:{kind}:{digest}"}
 
 
 def takeover_until(profile: str) -> float:
@@ -550,7 +715,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     asked_by = rule_hit(rules["ask"], words) if rules["ask"] else ""
     if not found:
         if asked_by:  # Owner's "Ask first" rule covers something the built-in checks let through
-            return _ask(profile, "rule", f"use {tool or 'a tool'}", tool, detail, asked_by)
+            return _ask(profile, "rule", f"use {tool or 'a tool'}", tool, detail, asked_by, args, session)
         return None
     kind, summary = found
     settings = abilities(profile, state)
@@ -565,7 +730,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
         return {"action": "block", "message": f"Ghost Bot blocked this: {profile} is not allowed {what}. "
                                               "Tell the user; they can change it in the bot's Details > Abilities."}
     if asked_by:
-        return _ask(profile, kind, summary, tool, detail, asked_by)
+        return _ask(profile, kind, summary, tool, detail, asked_by, args, session)
     if mode == "allow":
         audit(profile, kind, "allowed by setting", summary, tool)
         return None
@@ -573,7 +738,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     if allowed_by:
         audit(profile, kind, "allowed by your rule", f'{summary} (rule: "{allowed_by[:120]}")', tool)
         return None
-    return _ask(profile, kind, summary, tool, detail)
+    return _ask(profile, kind, summary, tool, detail, "", args, session)
 
 
 def main() -> int:

@@ -154,3 +154,49 @@ html.island-window #root {
 /* KHA-77: a choice with the short line the bot wrote under its name. */
 .island-choice.with-note { display: grid; gap: 1px; text-align: left; }
 .island-choice.with-note small { font-size: 11px; line-height: 14px; color: rgba(255, 255, 255, 0.55); }
+/* KHA-88: one written question at a time. */
+.island-step { color: rgba(255, 255, 255, 0.5); font-size: 11px; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+.island-written-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; }
+.island-written-foot .island-send { margin: 0; }
+.island-back { border: 0; padding: 6px 10px; border-radius: 10px; background: transparent; color: rgba(255, 255, 255, 0.7); font: inherit; }
+.island-back:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+
+/* Bots at work (KHA-103): a green chip with a turning ring when nothing waits. */
+.island-chip.working { background: rgba(52, 199, 89, 0.16); color: #6ee28d; }
+.island-ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid rgba(110, 226, 141, 0.28);
+  border-top-color: #6ee28d;
+  animation: island-turn 0.9s linear infinite;
+}
+@keyframes island-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .island-ring { animation: none; border-color: #6ee28d; } }
+
+.island-working-list { display: flex; flex-direction: column; gap: 4px; }
+.island-work {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.island-work:hover { background: rgba(255, 255, 255, 0.07); }
+.island-work img { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; flex: none; }
+.island-work-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.island-work-name { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+.island-work-name small { color: #6ee28d; font-size: 11px; font-weight: 600; }
+.island-work-line { color: rgba(255, 255, 255, 0.78); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.island-work-bar { height: 3px; margin-top: 5px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.island-work-bar span { display: block; height: 100%; background: #34c759; border-radius: 2px; }
+
+/* The bot acting out its state on the island (KHA-120). Its effects (an orbit, a "?") reach past it, so nothing clips. */
+.island-bot { --text: #f5f5f5; --text-2: #c4c4c4; --bg: #000; display: inline-flex; flex: none; padding: 2px; overflow: visible; }
+.island-who .island-bot { padding: 0 3px 0 0; }

@@ -15,6 +15,8 @@ export interface MenuItem {
   disabled?: boolean
   /** Starts a new group: a thin line above this item. */
   divider?: boolean
+  /** The keyboard shortcut shown at the right, one key per chip: ['⌘', 'C']. Display only; the page binds the keys. */
+  keys?: string[]
   /** A second menu opened beside this item (Move to ▸). */
   submenu?: MenuItem[]
   run?: () => void

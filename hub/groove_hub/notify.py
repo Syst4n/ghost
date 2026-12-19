@@ -223,16 +223,46 @@ def icon_for(profile: str) -> Path | None:
     return target if target.is_file() else None
 
 
+# Badges for a photo bot's posed picture: a green check when it is done, a red "!" when it waits on Owner (KHA-120).
+POSE_BADGE = {"done": (63, 191, 127), "stuck": (224, 116, 95)}
+
+
+def pose_icon_for(profile: str, pose: str) -> Path | None:
+    """The bot's picture in a still pose for a notification (notifications cannot move, KHA-120). The app renders
+    mascot poses ("<profile>.done.png"); a photo gets a badge drawn here. Falls back to the plain picture."""
+    if pose not in POSE_BADGE:
+        return icon_for(profile)
+    posed = ICON_DIR / f"{profile}.{pose}.png"
+    base = icon_for(profile)
+    photo = AVATAR_DIR / f"{profile}.img"
+    if photo.is_file() and base and (not posed.is_file() or posed.stat().st_mtime < base.stat().st_mtime):
+        with contextlib.suppress(Exception):
+            from PIL import Image, ImageDraw
+            with Image.open(base) as img:
+                img = img.convert("RGB")
+                draw = ImageDraw.Draw(img)
+                draw.ellipse((63, 4, 93, 34), fill=POSE_BADGE[pose], outline=(31, 31, 31), width=2)
+                ink = (13, 42, 28) if pose == "done" else (26, 15, 12)
+                if pose == "done":
+                    draw.line([(71, 19), (76, 25), (86, 13)], fill=ink, width=4, joint="curve")
+                else:
+                    draw.rounded_rectangle((76, 10, 80, 22), radius=2, fill=ink)
+                    draw.ellipse((75.5, 25, 80.5, 30), fill=ink)
+                img.save(posed, "PNG")
+    return posed if posed.is_file() else base
+
+
 # ---------------------------------------------------------------------------- this computer's own banner
 
 # Which native notification this hub's computer shows: a Windows toast or a macOS notification ('' elsewhere).
 DESKTOP = "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else ""
 
 
-async def desktop_notify(profile: str, title: str, body: str, approve: str = "") -> tuple[int, str]:
+async def desktop_notify(profile: str, title: str, body: str, approve: str = "", pose: str = "") -> tuple[int, str]:
     """Show the bot's message as this computer's own notification, with the bot's picture. `approve` is a waiting
-    approval's id: the notification then carries Approve and Deny buttons."""
-    image = await asyncio.to_thread(icon_for, profile)
+    approval's id: the notification then carries Approve and Deny buttons. `pose` ("done", "stuck") shows the bot
+    in that pose (KHA-120)."""
+    image = await asyncio.to_thread(pose_icon_for, profile, pose) if pose else await asyncio.to_thread(icon_for, profile)
     if DESKTOP == "windows":
         return await asyncio.to_thread(windows_toast, profile, title, body, image, approve)
     if DESKTOP == "mac":
@@ -569,7 +599,7 @@ class Notifier:
                 record["sent"].append(f"quiet ({active} in use)")
             else:
                 if DESKTOP and self.store.data.get("desktop", True):
-                    code, out = await desktop_notify(profile, title, body)
+                    code, out = await desktop_notify(profile, title, body, pose="done")
                     record["sent"].append(DESKTOP if code == 0 else f"{DESKTOP} failed: {out[:120]}")
                 url = f"/?bot={profile}" + (f"&thread={thread['id']}" if thread else "")
                 record["sent"] += await self.push_all({"title": title, "body": body, "profile": profile, "chat": chat,
@@ -586,14 +616,16 @@ class Notifier:
         """A bot waits for Owner's OK (approvals.py). Every app already shows the card; like a message, the other
         alerts go out only while no device is in use. Muting a bot does not hide this: the bot is stuck until he answers."""
         title = f"{name} needs your OK"
-        body = clean(f"Wants to {entry['action']}", 180)
+        # What will run and which message it is for, so the alert alone says what is being asked (13 Dec 2026).
+        more = (f" It will {entry['step']}." if entry.get("step") else "") + (f" For: {entry['why']}" if entry.get("why") else "")
+        body = clean(f"Wants to {entry['action']}" + (f".{more}" if more else ""), 240)
         record = {"ts": time.time(), "profile": profile, "title": title, "body": body, "kind": "approval", "sent": []}
         active = self._active_device()
         if active:
             record["sent"].append(f"quiet ({active} in use, card shown there)")
         else:
             if DESKTOP and self.store.data.get("desktop", True):
-                code, out = await desktop_notify(profile, title, body, approve=entry["id"])
+                code, out = await desktop_notify(profile, title, body, approve=entry["id"], pose="stuck")
                 record["sent"].append(DESKTOP if code == 0 else f"{DESKTOP} failed: {out[:120]}")
             record["sent"] += await self.push_all({"title": title, "body": body, "profile": profile,
                                                     "url": f"/?bot={profile}", "tag": f"groove-ok-{entry['id'][:12]}"})

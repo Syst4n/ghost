@@ -9,7 +9,7 @@ import Animated, { Easing, FadeInUp, FadeOutRight, LinearTransition, ReduceMotio
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { approvalAge, approvalBadge, approvalHeadline, type PendingApproval } from '@shared/lib/approvals'
+import { approvalAge, approvalBadge, approvalHeadline, approvalReason, type PendingApproval } from '@shared/lib/approvals'
 import { useApprovals } from '../lib/approvals'
 import { openChatFromLink } from '../lib/openFromLink'
 import { useGroove } from '../lib/store'
@@ -123,6 +123,7 @@ function ApprovalCard({ item, floating = false }: { item: PendingApproval; float
           {floating
             ? <Text style={s.headline} onPress={() => openChatFromLink(item.profile)} suppressHighlighting>{approvalHeadline(name, item)}</Text>
             : <Text style={s.headline}>{approvalHeadline(name, item)}</Text>}
+          {approvalReason(item).map((line) => <Text key={line} style={s.rule} selectable>{line}</Text>)}
           {!!item.rule && <Text style={s.rule}>Your rule: “{item.rule}”</Text>}
           {!!item.detail && (
             <Pressable onPress={() => setOpen(!open)} hitSlop={6} style={s.moreBtn}>

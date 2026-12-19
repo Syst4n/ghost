@@ -3,13 +3,17 @@
  *  Ctrl+wheel zooms in small steps that glide (9 Dec 2026: one notch used to jump 2.7x); a wheel over a menu, a
  *  panel or a text box scrolls that, not the board; a line into a step that is working pulses like the Canvas. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { Hand, LayoutDashboard, Map as MapIcon, Maximize, Minus, Plus, StickyNote } from 'lucide-react'
+import { Hand, LayoutDashboard, Map as MapIcon, Maximize, Minus, Plus, StickyNote, Trash2 } from 'lucide-react'
 import {
-  bounds, canConnect, clampZoom, connect, edgePath, fitCamera, moveNode, newNode, NODE_H, NODE_W, portAt, removeNodes, setField, tidy, zoomAt,
-  type Branch, type Camera, type NodeKind, type WfRun, type Workflow,
+  bounds, bringToFront, canConnect, clampZoom, connect, copyNodes, duplicateNodes, edgePath, fitCamera, moveNode, newNode, NODE_H, NODE_W, pasteNodes,
+  portAt, removeNodes, sendToBack, setField, tidy, toggleLock, zoomAt,
+  type Branch, type Camera, type Clip, type NodeKind, type WfRun, type Workflow,
 } from '../../lib/workflows'
+import { openContextMenu } from '../../lib/contextMenu'
 import { AddNodeMenu } from './AddNodeMenu'
 import { WorkflowNodeCard } from './WorkflowNodeCard'
+import { boardMenu, stepMenu, StepToolbar, type StepActions } from './StepToolbar'
+import type { BoardBot } from './StepPickers'
 
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; cam: Camera }
@@ -20,20 +24,26 @@ interface Props {
   workflow: Workflow
   run?: WfRun
   running: boolean
-  bots: { profile: string; name: string }[]
+  bots: BoardBot[]
   onChange: (next: Workflow) => void
   onRunStep: (node: string) => void
+  /** Runs this step and every step after it, with what the last run gave the steps before it. */
+  onRunFrom: (node: string) => void
   onAnswer: (node: string, approve: boolean) => void
   /** The colour of the bot that handles the workflow: the pulse on working lines. */
   accent?: string
 }
 
 /** Where a wheel scrolls its own content instead of moving the board. */
-const OWN_SCROLL = '.wfp-add-menu, .wfp-history, .menu, textarea, .wfp-output, .wfp-attach-list, select'
+const OWN_SCROLL = '.wfp-add-menu, .wfp-history, .menu, textarea, .wfp-output, .wfp-attach-list, select, .wfp-meta'
 /** Ctrl+wheel: about 12% per mouse notch, and trackpad pinches stay fine-grained. */
 const WHEEL_ZOOM = 0.0012
 /** The camera of each workflow while the app is open, so coming back to one shows it where you left it. */
 const CAMERAS = new Map<string, Camera>()
+/** Copied steps, for Paste in any workflow while the app is open. */
+let CLIP: Clip | undefined
+/** How far each paste of the same copy moves from the last one. */
+const PASTE_STEP = 36
 
 /** A line from one step to the next. While the step it leads to is working, a pulse runs along it (the Canvas's). */
 function Edge({ d, className, pulse, onPick }: { d: string; className: string; pulse: boolean; onPick: (e: ReactPointerEvent) => void }) {
@@ -75,7 +85,7 @@ function Minimap({ workflow, cam, size, onJump }: { workflow: Workflow; cam: Cam
   )
 }
 
-export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunStep, onAnswer, accent }: Props) {
+export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunStep, onRunFrom, onAnswer, accent }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
   const [cam, setCamRaw] = useState<Camera>(() => CAMERAS.get(workflow.id) ?? { x: 80, y: 120, zoom: 1 })
   const camRef = useRef(cam)
@@ -91,6 +101,10 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
   const [drag, setDrag] = useState<Drag>()
   const [adding, setAdding] = useState(false)
   const [minimap, setMinimap] = useState(true)
+  // Hidden with the step toolbar's Settings and Details buttons; kept while the app is open.
+  const [noFields, setNoFields] = useState<Set<string>>(new Set())
+  const [noResult, setNoResult] = useState<Set<string>>(new Set())
+  const pastes = useRef(0)
   const latest = useRef(workflow)
   latest.current = workflow
 
@@ -174,15 +188,64 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
   }, [drag, cam.zoom, onChange, toBoard])
 
+  // Actions on the selected steps: the toolbar, the right-click menus and the shortcuts all use these.
+  const act = useCallback((ids: ReadonlySet<string>) => {
+    const wf = () => latest.current
+    const toggle = (set: (f: (s: Set<string>) => Set<string>) => void) => set((s) => {
+      const next = new Set(s)
+      const hide = [...ids].some((id) => !s.has(id))
+      ids.forEach((id) => (hide ? next.add(id) : next.delete(id)))
+      return next
+    })
+    const first = [...ids][0] ?? ''
+    return {
+      runStep: () => onRunStep(first),
+      runFrom: () => onRunFrom(first),
+      copy: () => { CLIP = copyNodes(wf(), ids); pastes.current = 0 },
+      duplicate: () => {
+        const made = duplicateNodes(wf(), ids)
+        onChange(made.workflow)
+        setSelected(new Set(made.ids))
+      },
+      front: () => onChange(bringToFront(wf(), ids)),
+      back: () => onChange(sendToBack(wf(), ids)),
+      lock: () => onChange(toggleLock(wf(), ids)),
+      remove: () => {
+        const next = removeNodes(wf(), ids)
+        onChange(next)
+        setSelected(new Set([...ids].filter((id) => next.nodes.some((n) => n.id === id))))  // locked ones stay picked
+      },
+      details: () => toggle(setNoResult),
+      settings: () => toggle(setNoFields),
+    } satisfies StepActions
+  }, [onChange, onRunStep, onRunFrom])
+
+  const paste = useCallback(() => {
+    if (!CLIP?.nodes.length) return
+    pastes.current += 1
+    const made = pasteNodes(latest.current, CLIP, PASTE_STEP * pastes.current, PASTE_STEP * pastes.current)
+    onChange(made.workflow)
+    setSelected(new Set(made.ids))
+  }, [onChange])
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'a') { e.preventDefault(); setSelected(new Set(latest.current.nodes.map((n) => n.id))); return }
+      if (mod && k === 'v' && CLIP) { e.preventDefault(); paste(); return }
+      if (selected.size && mod && !e.shiftKey && (k === 'c' || k === 'd')) {
+        e.preventDefault()
+        act(selected)[k === 'c' ? 'copy' : 'duplicate']()
+        return
+      }
+      if (selected.size && mod && e.shiftKey && k === 'l') { e.preventDefault(); act(selected).lock(); return }
       if ((e.key === 'Delete' || e.key === 'Backspace') && (selected.size || edgePick)) {
         e.preventDefault()
         const wf = latest.current
-        onChange(edgePick ? { ...wf, edges: wf.edges.filter((x) => x.id !== edgePick) } : removeNodes(wf, selected))
-        setSelected(new Set())
-        setEdgePick(undefined)
+        if (edgePick) { onChange({ ...wf, edges: wf.edges.filter((x) => x.id !== edgePick) }); setEdgePick(undefined) }
+        else act(selected).remove()
       }
       if (e.key === 'Escape' && (adding || selected.size || edgePick)) {
         e.stopPropagation()  // Escape clears the board first; only a second one leaves the page
@@ -191,7 +254,7 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [selected, edgePick, adding, onChange])
+  }, [selected, edgePick, adding, onChange, act, paste])
 
   const zoomBy = (factor: number) => zoomTo((glide.current?.zoom ?? cam.zoom) * factor, size.w / 2, size.h / 2)
   const fit = () => setCam(fitCamera(workflow.nodes, size.w, size.h))
@@ -204,8 +267,25 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
   }
 
   const onField = useCallback((id: string, key: string, value: string) => onChange(setField(latest.current, id, key, value)), [onChange])
+  const onFields = useCallback((id: string, patch: Record<string, string>) => onChange({
+    ...latest.current, nodes: latest.current.nodes.map((n) => (n.id === id ? { ...n, fields: { ...n.fields, ...patch } } : n)),
+  }), [onChange])
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const onMenu = useCallback((e: React.MouseEvent, id: string) => {
+    const node = latest.current.nodes.find((n) => n.id === id)
+    if (!node || (e.target instanceof Element && e.target.closest('textarea, input'))) return
+    // A right-click on a step outside the selection picks that step alone, as in a file browser.
+    const ids = selectedRef.current.has(id) ? selectedRef.current : new Set([id])
+    if (ids !== selectedRef.current) setSelected(ids)
+    setEdgePick(undefined)
+    const picked = latest.current.nodes.filter((n) => ids.has(n.id))
+    openContextMenu(e, stepMenu(act(ids), {
+      locked: picked.every((n) => n.locked), runnable: node.kind !== 'note' && node.kind !== 'trigger', running, many: ids.size > 1,
+    }))
+  }, [act, running])
   const onGrab = useCallback((e: ReactPointerEvent, id: string) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || e.ctrlKey) return  // Ctrl+click on the Mac is a right-click
     e.stopPropagation()
     const n = latest.current.nodes.find((x) => x.id === id)
     if (!n) return
@@ -226,12 +306,30 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
 
   const byId = new Map(workflow.nodes.map((n) => [n.id, n]))
   const wireFrom = drag?.kind === 'wire' ? byId.get(drag.from) : undefined
+  const toolFor = selected.size === 1 ? byId.get([...selected][0]!) : undefined
   return (
     <div ref={wrap} className={`wfp-board${drag?.kind === 'pan' ? ' panning' : ''}`}
       style={{ backgroundPosition: `${cam.x}px ${cam.y}px`, backgroundSize: `${22 * cam.zoom}px ${22 * cam.zoom}px`,
         ...(accent ? { ['--wfp-accent' as string]: accent } : {}) }}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).closest('.wfp-node, .wfp-toolbar, .wfp-minimap, .wfp-add-menu, .wfp-actions, .wfp-history, .wfp-steptools, .wfp-edge-hit')) return
+        const at = toBoard(e.clientX, e.clientY)
+        setSelected(new Set())
+        openContextMenu(e, boardMenu({
+          paste: CLIP?.nodes.length ? paste : undefined,
+          add: () => setAdding(true),
+          note: () => {
+            const node = newNode('note', at.x, at.y)
+            onChange({ ...latest.current, nodes: [...latest.current.nodes, node] })
+            setSelected(new Set([node.id]))
+          },
+          selectAll: () => setSelected(new Set(latest.current.nodes.map((n) => n.id))),
+          fit: () => setCam(fitCamera(latest.current.nodes, size.w, size.h)),
+          tidy: () => { onChange(tidy(latest.current)); requestAnimationFrame(() => setCam(fitCamera(latest.current.nodes, size.w, size.h))) },
+        }))
+      }}
       onPointerDown={(e) => {
-        if (e.button !== 0 || (e.target as HTMLElement).closest('.wfp-node, .wfp-toolbar, .wfp-minimap, .wfp-add-menu, .menu-scrim, .wfp-edge-hit, .wfp-actions, .wfp-history')) return
+        if (e.button !== 0 || (e.target as HTMLElement).closest('.wfp-node, .wfp-toolbar, .wfp-minimap, .wfp-add-menu, .menu-scrim, .wfp-edge-hit, .wfp-actions, .wfp-history, .wfp-steptools')) return
         setSelected(new Set())
         setEdgePick(undefined)
         setDrag({ kind: 'pan', sx: e.clientX, sy: e.clientY, cam })
@@ -252,7 +350,15 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
             return (
               <Edge key={e.id} d={d} pulse={pulse}
                 className={`wfp-edge${e.branch ? ` branch-${e.branch}` : ''}${lit ? ' lit' : ''}${edgePick === e.id ? ' picked' : ''}`}
-                onPick={(ev) => { ev.stopPropagation(); setEdgePick(e.id); setSelected(new Set()) }} />
+                onPick={(ev) => {
+                  ev.stopPropagation()
+                  setEdgePick(e.id)
+                  setSelected(new Set())
+                  if (ev.button === 2 || ev.ctrlKey) {
+                    openContextMenu(ev, [{ id: 'cut', label: 'Delete line', icon: Trash2, danger: true,
+                      run: () => { onChange({ ...latest.current, edges: latest.current.edges.filter((x) => x.id !== e.id) }); setEdgePick(undefined) } }])
+                  }
+                }} />
             )
           })}
           {wireFrom && drag?.kind === 'wire' && (() => {
@@ -262,8 +368,13 @@ export function WorkflowBoard({ workflow, run, running, bots, onChange, onRunSte
         </svg>
         {workflow.nodes.map((n) => (
           <WorkflowNodeCard key={n.id} node={n} bots={bots} step={run?.steps[n.id]} selected={selected.has(n.id)} running={running}
-            onField={onField} onGrab={onGrab} onPortOut={onPortOut} onPortIn={onPortIn} onRunStep={onRunStep} onAnswer={onAnswer} />
+            fieldsHidden={noFields.has(n.id)} resultHidden={noResult.has(n.id)} onMenu={onMenu}
+            onField={onField} onFields={onFields} onGrab={onGrab} onPortOut={onPortOut} onPortIn={onPortIn} onRunStep={onRunStep} onAnswer={onAnswer} />
         ))}
+        {toolFor && drag?.kind !== 'move' && (
+          <StepToolbar x={toolFor.x + NODE_W / 2} y={toolFor.y - 12} zoom={cam.zoom} locked={!!toolFor.locked}
+            detailsShown={!noResult.has(toolFor.id)} settingsShown={!noFields.has(toolFor.id)} actions={act(new Set([toolFor.id]))} />
+        )}
       </div>
       {minimap && workflow.nodes.length > 0 && <Minimap workflow={workflow} cam={cam} size={size}
         onJump={(x, y) => setCam((c) => ({ ...c, x: size.w / 2 - x * c.zoom, y: size.h / 2 - y * c.zoom }))} />}

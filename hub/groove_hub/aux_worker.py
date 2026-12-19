@@ -11,7 +11,11 @@ def main() -> None:
     from agent.auxiliary_client import call_llm
 
     args = json.load(sys.stdin)
+    picked = {k: args[k] for k in ("provider", "model") if args.get(k)}  # an LLM workflow step's own model (KHA-84)
+    if picked.get("provider") == "llamacpp":
+        picked["provider"] = "custom"
     reply = call_llm(
+        **picked,
         task=args.get("task"),  # "title_generation": Hermes' small model for titles (KHA-75)
         messages=[{"role": "system", "content": args["system"]}, {"role": "user", "content": args["user"]}],
         max_tokens=args["max_tokens"],

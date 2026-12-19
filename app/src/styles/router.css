@@ -1,0 +1,223 @@
+/* The router's face and its home screen (KHA-124). Glow: blurred patches that drift on their own, never ovals. */
+svg.lord .ab{transform-box:fill-box;transform-origin:50% 90%;animation:lord-breathe 4.5s ease-in-out infinite}
+svg.lord .lids{transform-box:fill-box;transform-origin:50% 50%;animation:lord-blink 6s ease-in-out infinite}
+svg.lord .flare{animation:lord-flare 2.8s ease-in-out infinite}
+svg.lord:hover .flare{animation-duration:.9s}
+svg.lord .ember{transform-box:fill-box;animation:lord-rise 3.4s linear infinite}
+svg.lord .heat{animation:lord-heat 2.6s ease-in-out infinite}
+svg.lord .etch{opacity:.45;animation:lord-crack 4.2s ease-in-out infinite}
+svg.lord .pb{transform:translate(calc(var(--lx,0)*-1.4px),calc(var(--ly,0)*-1px));transition:transform .2s ease-out}
+svg.lord .pm{transform:translate(calc(var(--lx,0)*1px),calc(var(--ly,0)*.8px));transition:transform .2s ease-out}
+svg.lord .pf{transform:translate(calc(var(--lx,0)*2.6px),calc(var(--ly,0)*2px));transition:transform .2s ease-out}
+svg.lord .se{transform:translate(calc(var(--lx,0)*3.2px),calc(var(--ly,0)*1.4px));transition:transform .15s ease-out}
+svg.lord .spec{transform:translate(calc(var(--lx,0)*-4px),calc(var(--ly,0)*-3px))}
+svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
+@keyframes lord-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.8px) scale(1.012)}}
+@keyframes lord-blink{0%,46%,50%,100%{transform:scaleY(1)}48%{transform:scaleY(.1)}}
+@keyframes lord-flare{0%,100%{opacity:1}50%{opacity:.72}}
+@keyframes lord-crack{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes lord-heat{0%,100%{opacity:.75}35%{opacity:1}60%{opacity:.6}80%{opacity:.95}}
+@keyframes lord-rise{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-46px);opacity:0}}
+@keyframes lord-pass{0%,25%,100%{transform:translate(0,0)}40%,85%{transform:translate(3.4px,.6px)}}
+.hello{display:inline-block;animation:lord-hello 1.2s cubic-bezier(.34,1.5,.64,1) both}
+@keyframes lord-hello{0%{transform:scale(.35) translateY(24px);opacity:0}55%{opacity:1}100%{transform:none}}
+
+.sky-wrap{position:relative;display:inline-block;isolation:isolate}
+.sky-wrap .hello{position:relative;z-index:1}
+.sky{position:absolute;left:50%;top:56%;width:var(--sky,560px);height:var(--sky,560px);transform:translate(-50%,-50%);pointer-events:none;filter:blur(46px) saturate(1.2);z-index:0}
+.sky i{position:absolute;border-radius:50%;display:block}
+.sky i:nth-child(1){inset:14% 26% 30% 12%;background:radial-gradient(closest-side,rgba(255,104,28,.62),rgba(255,60,0,.2) 55%,transparent);animation:sky-a 13s ease-in-out infinite}
+.sky i:nth-child(2){inset:22% 10% 18% 34%;background:radial-gradient(closest-side,rgba(255,178,84,.42),rgba(255,120,30,.12) 60%,transparent);animation:sky-b 17s ease-in-out infinite}
+.sky i:nth-child(3){inset:40% 22% 4% 22%;background:radial-gradient(closest-side,rgba(214,40,0,.55),rgba(150,20,0,.16) 60%,transparent);animation:sky-c 11s ease-in-out infinite}
+.sky i:nth-child(4){inset:8%;background:conic-gradient(from 0deg,transparent 0 12%,rgba(255,130,40,.22) 22%,transparent 34% 52%,rgba(255,80,10,.2) 64%,transparent 78%);border-radius:50%;animation:sky-spin 38s linear infinite}
+@keyframes sky-a{0%,100%{transform:translate(0,0) scale(1);opacity:.85}50%{transform:translate(9%,-7%) scale(1.18);opacity:1}}
+@keyframes sky-b{0%,100%{transform:translate(0,0) scale(1);opacity:.6}35%{transform:translate(-12%,6%) scale(1.12);opacity:.95}70%{transform:translate(-4%,-8%) scale(.92);opacity:.7}}
+@keyframes sky-c{0%,100%{transform:translate(0,0) scale(1,1);opacity:.7}45%{transform:translate(6%,-5%) scale(1.15,1.3);opacity:1}}
+@keyframes sky-spin{to{transform:rotate(360deg)}}
+
+/* Threads: the router's home and front door */
+.router-hero{display:flex;flex-direction:column;align-items:center;gap:6px;margin:28px 0 8px;text-align:center}
+.router-label{font-size:11px;letter-spacing:.14em;font-weight:600;color:#ff9a4a;text-transform:uppercase;margin-top:4px}
+.router-hero h1{margin:0;font-size:22px;font-weight:600}
+.router-mini{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;overflow:visible}
+.task-start{position:relative}
+.at-menu{position:absolute;left:8px;right:8px;top:calc(100% + 6px);z-index:20;background:var(--panel,#1c1c1e);border:1px solid var(--line,rgba(255,255,255,.1));border-radius:12px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.at-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;background:none;color:inherit;border-radius:8px;text-align:left;font:inherit;cursor:pointer}
+.at-menu button.on,.at-menu button:hover{background:var(--hover,rgba(255,255,255,.07))}
+.at-menu .at-job{opacity:.6;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.router-ask,.router-answer{display:flex;gap:10px;align-items:flex-start;margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--hover,rgba(255,255,255,.05))}
+.router-ask p,.router-answer p{margin:0 0 6px;white-space:pre-wrap}
+.router-ask .row,.task-took .row{display:flex;gap:6px;flex-wrap:wrap}
+.router-ask button,.router-answer button{border:1px solid var(--line,rgba(255,255,255,.14));background:none;color:inherit;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer}
+.router-free{opacity:.55;font-size:12px}
+.took-reason{opacity:.6}
+
+@media (prefers-reduced-motion: reduce){
+  svg.lord .ab,svg.lord .lids,svg.lord .flare,svg.lord .ember,svg.lord .heat,svg.lord .etch,svg.lord .se,.hello,.sky i{animation:none!important}
+  svg.lord .pb,svg.lord .pm,svg.lord .pf,svg.lord .se,svg.lord .spec{transform:none!important}
+}
+
+/* Settings > Routing */
+.router-hint{display:block;opacity:.6;font-size:12px;font-weight:400;margin-top:2px}
+.router-name{display:flex;align-items:center;gap:8px}
+.router-cap{max-width:90px}
+.router-stat{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:var(--hover,rgba(255,255,255,.05))}
+.router-stat span{font-size:12px;opacity:.6}
+.router-stat b{font-size:18px;font-weight:600}
+
+/* The hand-off line inside a routed thread (design: Thread-Mac) */
+.handoff-line{display:flex;flex-direction:column;align-items:center;gap:6px;margin:16px 0;font-size:13px;color:var(--text-2,#b9b9c0);text-align:center}
+.handoff-who{display:flex;align-items:center;gap:6px;color:var(--text-3,#8a8a92);width:100%}
+.handoff-who::before,.handoff-who::after{content:"";flex:1;height:1px;background:var(--line,rgba(255,255,255,.1))}
+.handoff-text b.handoff-by{color:#ff9a4a;font-weight:600}
+.handoff-text b{font-weight:600;color:var(--text,#fff)}
+.handoff-acts{display:flex;gap:6px}
+.handoff-line button{border:1px solid var(--line-strong,rgba(255,255,255,.16));background:var(--surface,transparent);color:var(--text,#fff);border-radius:999px;padding:3px 12px;font:inherit;font-size:12.5px;cursor:pointer}
+.handoff-line button:hover{background:var(--hover,rgba(255,255,255,.08))}
+
+/* Settings > Routing and Router dashboard (design: Settings-Mac, Dashboard-Mac). The section is not one card here:
+   the page is made of its own cards and tables. */
+.settings-content.desk > .page-section.router-sec{background:transparent;border:0;padding:0;margin-top:0}
+.rt{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rt-lead{margin:0;color:var(--text-3);font-size:var(--fs-sm)}
+.rt-card{background:light-dark(var(--surface),#262628);border:1px solid light-dark(var(--line),#ffffff10);border-radius:14px;padding:12px 14px;min-width:0}
+.rt-card b{display:block;font-weight:600;font-size:var(--fs-base)}
+.rt-card small{display:block;color:var(--text-3);font-size:12px;margin-top:2px;line-height:1.35}
+.rt-switches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rt-switch{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rt-switch > div{min-width:0}
+.rt-name{display:grid;grid-template-columns:auto 1fr minmax(140px,220px);align-items:center;gap:12px}
+.rt-name svg{display:block}
+.rt-name .field{width:100%}
+.rt-chips{display:flex;flex-wrap:wrap;gap:8px}
+.rt-chip{background:light-dark(var(--surface),#262628);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--text-2)}
+.rt-chip em{font-style:normal;font-weight:600}
+.rt-chip em.ok{color:#45d38a}
+.rt-chip em.warn{color:#ffb547}
+.rt-h{margin:10px 0 0;font-size:var(--fs-base);font-weight:600}
+.rt-h small{font-weight:400;color:var(--text-3);font-size:12px;margin-left:6px}
+.rt-table{border:1px solid light-dark(var(--line),#ffffff10);border-radius:14px;overflow:hidden;background:light-dark(var(--surface),#262628)}
+.rt-tr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.9fr);gap:10px;align-items:center;padding:9px 14px;font-size:13px;min-width:0}
+.rt-tr > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rt-tr + .rt-tr{border-top:1px solid light-dark(var(--line),#ffffff0b)}
+.rt-tr5{grid-template-columns:minmax(0,1.6fr) repeat(4,minmax(0,1fr))}
+.rt-bot{overflow:hidden;text-overflow:ellipsis}
+.rt-lock{color:var(--text-3);font-size:12px}
+.rt-job.home{color:var(--text-2)}
+.settings-content.desk > .page-section.router-sec > h2{display:none}
+.rt-cap{white-space:nowrap}
+.rt-th{color:var(--text-3);font-size:12px}
+.rt-bot{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.rt-dim{color:var(--text-2)}
+.rt-job{all:unset;cursor:text;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.rt-job.empty{color:#ffb547}
+.rt-job:hover{text-decoration:underline dotted}
+.rt-job-input{width:100%;font-size:13px;padding:4px 8px}
+.rt-cap{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.rt-cap .field{width:64px;padding:3px 6px;font-size:12px}
+.rt-foot{margin:0;color:var(--text-3);font-size:12px;line-height:1.45}
+.rt-range{display:flex;gap:4px;align-self:flex-end;background:light-dark(var(--surface),#262628);border-radius:10px;padding:3px}
+.rt-range button{all:unset;cursor:pointer;padding:4px 12px;border-radius:8px;font-size:12.5px;color:var(--text-2)}
+.rt-range button.on{background:light-dark(var(--surface-2),#3a3a3d);color:var(--text)}
+.rt-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rt-kpis .rt-card b{font-size:24px;margin-top:6px}
+.rt-kpis .rt-card small{margin:0}
+.rt-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rt-bar{display:flex;height:10px;border-radius:99px;overflow:hidden;gap:2px;margin:10px 0 8px}
+.rt-bar i{display:block}
+.rt-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--text-2)}
+.rt-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.rt-ask{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-top:8px}
+.rt-ask small{margin:0}
+.rt-learn .rt-lesson{font-size:13px;padding:9px 0;border-top:1px solid light-dark(var(--line),#ffffff0b)}
+.rt-learn .rt-lesson:first-of-type{margin-top:8px}
+@media (max-width: 900px){
+  .rt-switches,.rt-kpis{grid-template-columns:1fr}
+  .rt-two{grid-template-columns:1fr}
+  .rt-tr{grid-template-columns:1fr 1.4fr;row-gap:4px}
+  .rt-th{display:none}
+}
+.rt-tr > span:last-child{white-space:nowrap}
+
+/* Threads page as designed: threads on the left (in place of the bots column), the router or the open thread on the right */
+.sidebar.on-threads{display:none}
+.threads-list{flex:0 0 300px;width:300px;height:100%;overflow:auto;border-right:1px solid var(--line);background:var(--sidebar-bg,var(--bg-2,#0b0b0b));padding:0 10px 20px}
+.threads-list-head{display:flex;align-items:center;gap:4px;height:56px;padding:0 4px 0 8px;position:sticky;top:0;background:inherit;z-index:1}
+.threads-list-head h2{margin:0;font-size:16px;font-weight:600;flex:1}
+.threads-new{all:unset;cursor:pointer;font-size:12.5px;color:var(--text-2);padding:4px 10px;border-radius:8px;border:1px solid var(--line-strong)}
+.threads-new:hover{color:var(--text)}
+.threads-none{color:var(--text-3);font-size:13px;padding:8px}
+.threads-list .tasks-group-title{padding-inline:8px}
+.tasks-phone-back{display:none}
+.tasks-page .task-panel{flex:1 1 auto;border-left:0}
+.tasks-page .tasks-main{flex:1 1 auto}
+.router-sub{margin:6px 0 0;color:var(--text-2);font-size:14px;text-align:center}
+@media (max-width:720px){
+  .tasks-page{flex-direction:column-reverse}
+  .threads-list{flex:1 1 auto;width:auto;border-right:0;height:auto}
+  .tasks-page .tasks-main{flex:0 0 auto;height:auto;overflow:visible}
+  .tasks-page.with-panel .threads-list{display:none}
+  .tasks-phone-back{display:inline-grid}
+}
+.thread-item{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;border-radius:12px}
+.thread-item:hover{background:var(--row-hover)}
+.thread-item.open{background:var(--row-active,var(--row-hover))}
+.thread-item-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.thread-item-title{font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-item-sub{font-size:12.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-item-sub.blue{color:var(--link)}
+.threads-list .task-row-wrap{position:relative}
+.threads-list-head .icon-btn.on{background:var(--row-hover)}
+.tauri .threads-list-head{padding-top:28px;height:84px}
+.threads-search{margin:0 4px 8px;width:calc(100% - 8px);box-sizing:border-box}
+.threads-filter{display:flex;flex-wrap:wrap;gap:6px;padding:0 4px 8px}
+.threads-filter button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--text-2);padding:4px 10px;border-radius:999px;border:1px solid var(--line-strong)}
+.threads-filter button.on{color:var(--text);background:var(--row-active,var(--row-hover));border-color:transparent}
+.threads-right{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;height:100%}
+.threads-right .task-panel{flex:1 1 auto;min-height:0}
+.router-head{flex:none;display:flex;justify-content:center;padding:10px 0 2px}
+.router-chip{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;padding:6px 14px 4px;border-radius:16px}
+.router-chip:hover,.router-chip:focus-visible{background:light-dark(var(--focus),#1c1c1c)}
+.router-chip svg{position:relative;z-index:1;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
+.router-chip-name{position:relative;margin-top:-14px;min-width:110px;padding:16px 16px 6px;border-radius:14px;text-align:center;font-size:13px;font-weight:600;color:var(--text);
+  background:light-dark(rgb(246 246 248 / .78),rgb(44 44 46 / .72));border:.5px solid light-dark(rgb(0 0 0 / .1),rgb(255 255 255 / .1));
+  box-shadow:inset 0 .5px 0 light-dark(rgb(255 255 255 / .9),rgb(255 255 255 / .08)),0 1px 2px rgb(0 0 0 / .18),0 8px 24px rgb(0 0 0 / .22);
+  backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8)}
+/* Sauron answers the cursor with depth, not a flat turn (Owner, 19 Dec 2026: the whole-helm rotation looked like the
+   cheap 2D movement): each layer of the helm shifts by its own depth, back plates against the cursor, the face and
+   eyes toward it, the shine opposite, so it reads as a solid object. A click squeezes it a little. */
+svg.lord .pb{transform:translate(calc(var(--lx,0)*-3.2px),calc(var(--ly,0)*-2.4px))}
+svg.lord .pm{transform:translate(calc(var(--lx,0)*1.4px),calc(var(--ly,0)*1.1px))}
+svg.lord .pf{transform:translate(calc(var(--lx,0)*4.2px),calc(var(--ly,0)*3.2px))}
+svg.lord .se{transform:translate(calc(var(--lx,0)*5.4px),calc(var(--ly,0)*3px))}
+svg.lord .spec{transform:translate(calc(var(--lx,0)*-6px),calc(var(--ly,0)*-4.5px))}
+svg.lord{transition:scale .18s cubic-bezier(.22,1,.36,1)}
+.router-chip:active svg.lord,.threads-router:active svg.lord,.router-hero svg.lord:active{scale:.94}
+.threads-router{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;padding:8px 0 16px}
+.threads-router span{font-size:13px;color:var(--text-2)}
+.threads-router.active span{color:var(--text)}
+.threads-router svg{transition:transform .3s cubic-bezier(.22,1,.36,1)}
+.threads-router:hover svg{scale:1.04}
+.router-chip .head-avatar{position:relative;z-index:1;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
+.router-chip-name{margin-top:-18px;padding-top:20px}
+.bot-filter{position:relative;padding:0 4px 8px}
+.bot-filter-btn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:10px;border:1px solid var(--line-strong);font-size:13px;color:var(--text)}
+.bot-filter-btn > span:not(.bot-filter-all){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-filter-btn:hover{background:var(--row-hover)}
+.bot-filter-all{width:18px;height:18px;border-radius:50%;flex:none;background:conic-gradient(#7aa7ff,#b48cff,#ffa23a,#5ad1a0,#7aa7ff);opacity:.8}
+.bot-filter-menu{position:absolute;left:4px;right:4px;top:calc(100% - 4px);z-index:20;border-radius:12px;padding:6px;
+  background:light-dark(rgb(246 246 248 / .96),rgb(40 40 42 / .96));border:.5px solid light-dark(rgb(0 0 0 / .12),rgb(255 255 255 / .12));
+  box-shadow:0 10px 30px rgb(0 0 0 / .35);backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8)}
+.bot-filter-search{display:flex;align-items:center;gap:6px;padding:6px 8px;margin-bottom:4px;border-radius:8px;background:light-dark(rgb(0 0 0 / .05),rgb(255 255 255 / .06));color:var(--text-3)}
+.bot-filter-search input{all:unset;flex:1;font-size:13px;color:var(--text)}
+.bot-filter-list{max-height:320px;overflow:auto;display:flex;flex-direction:column}
+.bot-filter-list button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px;color:var(--text)}
+.bot-filter-list button:hover,.bot-filter-list button.on{background:var(--row-hover)}
+.bot-filter-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-filter-count{color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
+.rt-edit{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 6px;margin:-3px -6px;border-radius:6px}
+.rt-edit:hover,.rt-edit.on{background:var(--row-hover)}
+.rt-editor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:10px 0 4px;max-width:520px}
+.rt-editor .model-card{margin:0}
+.rt-editor-done{align-self:flex-end}
+.rt-tr > .rt-dim{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

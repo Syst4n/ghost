@@ -19,13 +19,18 @@ export function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 
   const eyes = { '--el': String(room.l), '--er': String(room.r), '--eu': String(room.u), '--ed': String(room.d) } as CSSProperties
   return (
     <svg className={`avatar look-body${isPale(bot.color) ? ' pale' : ''}`} width={size} height={size} viewBox="0 0 100 100" style={eyes} aria-hidden>
+      {/* anim-body / anim-eyes / anim-lids: the working states move the body and eyes (styles/work.css, KHA-120). */}
+      <g className="anim-body">
       <g transform={tilt ? `rotate(${tilt} 50 50)` : undefined}>
         <path className="avatar-shape" d={d} fill={bot.color} />
         {/* Bigger eyes (Owner, 29 Nov 2026). */}
         <g className="look-eyes" fill={eye}>
-          <rect x="33" y="41" width="11" height="23" rx="5" transform="rotate(-9 39 52)" />
-          <rect x="54" y="41" width="11" height="23" rx="5" transform="rotate(-9 60 52)" />
+          <g className="anim-eyes"><g className="anim-lids">
+            <rect x="33" y="41" width="11" height="23" rx="5" transform="rotate(-9 39 52)" />
+            <rect x="54" y="41" width="11" height="23" rx="5" transform="rotate(-9 60 52)" />
+          </g></g>
         </g>
+      </g>
       </g>
     </svg>
   )
@@ -47,15 +52,29 @@ export function lookAway(el: HTMLElement) {
   el.style.removeProperty('--ly')
 }
 
+/** A still pose of the mascot for notifications, which cannot move (KHA-120): done (happy squint and a check) or
+ *  stuck (eyes down and a red "!"). */
+export type NotifyPose = 'done' | 'stuck'
+
 /** The mascot as standalone SVG markup (for rendering a PNG, e.g. Windows notification pictures). */
-export function avatarSvg(bot: Pick<Bot, 'color' | 'shape'>, size = 96): string {
+export function avatarSvg(bot: Pick<Bot, 'color' | 'shape'>, size = 96, pose?: NotifyPose): string {
   const d = PATHS[bot.shape] ?? PATHS.pebble
   const eye = eyeColor(bot.color)
   const tilt = TILT[bot.shape] ?? 0
+  // Squinted eyes for done; eyes down and to the side for stuck.
+  const eyes = pose === 'done'
+    ? `<g fill="${eye}"><rect x="35" y="49" width="8" height="7" rx="3.5" transform="rotate(-9 39 52)"/><rect x="56" y="49" width="8" height="7" rx="3.5" transform="rotate(-9 60 52)"/></g>`
+    : `<g fill="${eye}"${pose === 'stuck' ? ' transform="translate(-3 6)"' : ''}><rect x="35" y="43" width="8" height="19" rx="4" transform="rotate(-9 39 52)"/>` +
+      `<rect x="56" y="43" width="8" height="19" rx="4" transform="rotate(-9 60 52)"/></g>`
+  const badge = pose === 'done'
+    ? '<circle cx="80" cy="22" r="14" fill="#3fbf7f"/><path d="M73 22.5l5 5 9-10" fill="none" stroke="#0d2a1c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    : pose === 'stuck'
+      ? '<circle cx="80" cy="22" r="14" fill="#e0745f"/><rect x="78" y="13" width="4" height="11" rx="2" fill="#1a0f0c"/><circle cx="80" cy="29" r="2.4" fill="#1a0f0c"/>'
+      : ''
+  const body = `<g transform="translate(14 14) scale(.72)${tilt ? ` rotate(${tilt} 50 50)` : ''}">` +
+    `<g${pose === 'stuck' ? ' transform="translate(0 4) rotate(-5 50 70)"' : ''}><path d="${d}" fill="${bot.color}"/>${eyes}</g></g>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">` +
-    `<rect width="100" height="100" fill="#1f1f1f"/><g transform="translate(14 14) scale(.72)${tilt ? ` rotate(${tilt} 50 50)` : ''}">` +
-    `<path d="${d}" fill="${bot.color}"/><g fill="${eye}"><rect x="35" y="43" width="8" height="19" rx="4" transform="rotate(-9 39 52)"/>` +
-    `<rect x="56" y="43" width="8" height="19" rx="4" transform="rotate(-9 60 52)"/></g></g></svg>`
+    `<rect width="100" height="100" fill="#1f1f1f"/>${body}${badge}</svg>`
 }
 
 /**

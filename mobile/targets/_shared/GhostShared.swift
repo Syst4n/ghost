@@ -69,6 +69,18 @@ enum GhostBots {
   }
 }
 
+/// The team router as the app last saw it (KHA-124): its name, and its face saved as avatars/__router.img.
+enum GhostRouter {
+  struct Info: Codable { let name: String }
+  static let photoKey = "__router"
+
+  static var name: String {
+    guard let text = GhostGroup.defaults?.string(forKey: "router"), let data = text.data(using: .utf8),
+      let info = try? JSONDecoder().decode(Info.self, from: data), !info.name.isEmpty else { return "Sauron" }
+    return info.name
+  }
+}
+
 // MARK: - Opening the app at a groovebot:// link
 
 /// Widget buttons, controls and Siri run their action inside the app (openAppWhenRun). The link is opened right away
@@ -296,6 +308,9 @@ enum SVGPathParser {
 struct GhostAvatar: View {
   let bot: GhostBotInfo
   var side: CGFloat = 44
+  /// A pose for what the bot is doing (KHA-120, the app's lib/workMode): where its eyes look, a squint when it is
+  /// done, a droop when it needs you. "" is the plain bot.
+  var pose: String = ""
 
   var body: some View {
     if bot.photo, let image = GhostBots.photo(bot.profile, side: side * 3) {
@@ -309,22 +324,45 @@ struct GhostAvatar: View {
     }
   }
 
-  private var mascot: some View {
-    let unit = side / 100
-    return ZStack(alignment: .topLeading) {
-      SVGShape(data: bot.path).fill(Color(hex: bot.color))
-      eye(x: 33, unit: unit)
-      eye(x: 54, unit: unit)
+  /// Where the eyes look (viewBox units), how tall they are, and the body's tilt and drop, per pose.
+  private var look: (x: CGFloat, y: CGFloat, height: CGFloat, tilt: Double, drop: CGFloat) {
+    switch pose {
+    case "thinking": return (-5, -6, 1, -4, 0)
+    case "browsing": return (7, -2, 1, 0, 0)
+    case "asking": return (8, 0, 1, 5, -2)
+    case "question": return (0, -4, 1.15, -7, -3)
+    case "waiting": return (8, 4, 1, 3, 0)
+    case "typing": return (0, 6, 1, 2, 2)
+    case "working": return (6, -4, 1, 0, 0)
+    case "stuck": return (-3, 7, 0.65, -5, 4)
+    case "done": return (0, 0, 0.32, 0, -2)
+    default: return (0, 0, 1, 0, 0)
     }
-    .frame(width: side, height: side)
-    .rotationEffect(.degrees(bot.tilt))
   }
 
-  private func eye(x: CGFloat, unit: CGFloat) -> some View {
+  private var mascot: some View {
+    let unit = side / 100
+    let l = look
+    return ZStack(alignment: .topLeading) {
+      SVGShape(data: bot.path).fill(Color(hex: bot.color))
+      Group {
+        eye(x: 33, unit: unit, height: l.height)
+        eye(x: 54, unit: unit, height: l.height)
+      }
+      .offset(x: l.x * unit, y: l.y * unit)
+    }
+    .frame(width: side, height: side)
+    .rotationEffect(.degrees(bot.tilt + l.tilt), anchor: UnitPoint(x: 0.5, y: 0.78))
+    .offset(y: l.drop * unit)
+    .animation(.spring(response: 0.45, dampingFraction: 0.6), value: pose)
+  }
+
+  private func eye(x: CGFloat, unit: CGFloat, height: CGFloat = 1) -> some View {
+    // A squinted eye keeps its middle where the open eye's middle was.
     RoundedRectangle(cornerRadius: 5 * unit)
       .fill(Color(hex: "#121212"))
-      .frame(width: 11 * unit, height: 23 * unit)
+      .frame(width: 11 * unit, height: 23 * unit * height)
       .rotationEffect(.degrees(-9))
-      .offset(x: x * unit, y: 41 * unit)
+      .offset(x: x * unit, y: (41 + 23 * (1 - height) / 2) * unit)
   }
 }

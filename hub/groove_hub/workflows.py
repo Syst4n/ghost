@@ -370,7 +370,68 @@ def lead_of(workflow: dict, home: str | None = None) -> str:
     return home if re.fullmatch(r"[\w.-]{1,64}", home or "") else "default"
 
 
-async def ask_bot(profile: str, task: str, lead: str = "default") -> str:
+_MODEL_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+async def ask_bot(profile: str, task: str, lead: str = "default", model: dict | None = None) -> str:
+    """`model` ({provider, model}, KHA-84): the step's own model. The bot's chat moves onto it for this step only
+    and back to the bot's own model right after, so its setting never changes. Steps of one bot with their own
+    model take turns (two at once would move the same chat)."""
+    if not (model and model.get("provider") and model.get("model")):
+        return await _ask_bot(profile, task, lead)
+    from . import app as hub_app
+    lock = _MODEL_LOCKS.setdefault(profile, asyncio.Lock())
+    async with lock:
+        own = await _chat_now(profile) or await _own_model(profile)
+        await hub_app.set_bot_model(profile, model["provider"], model["model"], save=False)
+        try:
+            return await _ask_bot(profile, task, lead)
+        finally:
+            if own:
+                try:
+                    await hub_app.set_bot_model(profile, own["provider"], own["model"], save=False)
+                except Exception as exc:  # noqa: BLE001 - the bot's next chat message puts its own model back anyway
+                    log.warning("workflow step: %s stays on %s until its next message (%s)", profile, model["model"], exc)
+
+
+async def _chat_now(profile: str) -> dict | None:
+    """The model the bot's chat is on right now (an auto-mode bot may be on its deep model after a hard question):
+    what a step's own model hands back to."""
+    from . import app as hub_app
+    with contextlib.suppress(Exception):
+        bot = hub_app.link(profile)
+        rows = (await bot.call("session.list", {"title": hub_app.BOT_CHAT_TITLE, "include_hidden": True})).get("sessions") or []
+        if rows:
+            info = (await bot.call("session.resume", {"session_id": rows[0]["id"]}, timeout=60)).get("info") or {}
+            if info.get("provider") and info.get("model"):
+                return {"provider": "llamacpp" if info["provider"] == "custom" else info["provider"], "model": info["model"]}
+    return None
+
+
+async def _own_model(profile: str) -> dict | None:
+    """The model a bot's chat runs when no step asks for another: its policy's model, else its profile's."""
+    from . import app as hub_app
+    from .config import STATE
+    with contextlib.suppress(Exception):
+        rows = await hub_app.roster_rows(include_sessions=False)
+        row = next((r for r in rows if r["name"] == profile), None)
+        policy = (hub_app._meta_for(row, hub_app.load_seed()) if row else {}).get("models") or {}
+        picked = policy.get("deep") if policy.get("mode") == "deep" else policy.get("fast")
+        if isinstance(picked, dict) and picked.get("provider") and picked.get("model"):
+            return {"provider": picked["provider"], "model": picked["model"]}
+    if profile == "default":
+        kept = (STATE.get("sessionModels") or {}).get(profile)
+        if kept:
+            return dict(kept)
+    with contextlib.suppress(Exception):
+        from .hermes import profile_model
+        m = await asyncio.to_thread(profile_model, profile)
+        if m.get("provider") and m.get("model"):
+            return {"provider": m["provider"], "model": m["model"]}
+    return None
+
+
+async def _ask_bot(profile: str, task: str, lead: str = "default") -> str:
     """Give one bot a task in its own chat and wait for its answer. A teammate gets it as a hand-off from the
     workflow's lead bot, signed like one ("Message from 🤖 Dana White (@hermes):"), so both chats show the usual
     "Messaged Connor" / "Message from Dana" lines. The lead's own steps come from the workflow and stay out of
@@ -427,10 +488,12 @@ async def report(run: dict, workflow: dict) -> None:
     await asyncio.to_thread(agent_bridge._deliver, lead, _report(run, workflow), uuid.uuid4().hex, "workflow")
 
 
-async def think(prompt: str) -> str:
+async def think(prompt: str, model: dict | None = None) -> str:
+    """One model answer, no tools. `model` ({provider, model}): an LLM step's own model (KHA-84); else Hermes' own."""
     from .hermes import complete
+    picked = model if model and model.get("provider") and model.get("model") else None
     return await asyncio.to_thread(complete, "default", "You are one step of an automated workflow. Answer plainly.",
-                                   prompt, 180)
+                                   prompt, 180, model=picked)
 
 
 class Workflows:
@@ -458,24 +521,27 @@ class Workflows:
             asyncio.get_running_loop().create_task(self._send({"type": "workflow.run", "run": snapshot}))
 
     def start_run(self, workflow_id: str, only: str | None = None, reason: str = "manual", by: str = "you",
-                  resume: str | None = None) -> str:
+                  resume: str | None = None, start: str | None = None) -> str:
         """Starts a run in the background. `by` is who started it ("you", "schedule" or a bot's profile); with no lead
         set on the workflow, that bot is responsible for it. `resume` carries an interrupted run on."""
         workflow = next((w for w in _load()["workflows"] if w["id"] == workflow_id), None)
         if workflow is None:
             raise ValueError("That workflow no longer exists.")
-        previous = last_run(workflow_id) if only else None
+        previous = last_run(workflow_id) if only or start else None
         cut = None
         if resume:
             cut = find_run(resume)
             if not cut or cut.get("workflow") != workflow_id or cut.get("state") != "interrupted":
                 raise ValueError("Only a run the hub's restart cut off can be resumed.")
+        if start and not any(n["id"] == start for n in workflow["nodes"]):
+            raise ValueError("That step isn't in the workflow.")
         if not only and not resume and any(r.get("workflow") == workflow_id for r in self.live.values()):
             raise ValueError("It is already running.")
 
         async def go() -> None:
             try:
-                run = await self.runner.run(workflow, only=only, previous=previous, reason=reason, by=by, resume=cut)
+                run = await self.runner.run(workflow, only=only, previous=previous, reason=reason, by=by, resume=cut,
+                                            start=start)
             except Exception:  # noqa: BLE001 - logged; the run's own steps show what failed
                 log.exception("workflow %s failed", workflow_id)
                 return
