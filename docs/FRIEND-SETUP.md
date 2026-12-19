@@ -6,14 +6,48 @@ Plain steps for a second Mac. No keys are in this file: each person gets their o
 Follow [MAC-SETUP.md](MAC-SETUP.md) sections 1 to 3 (Hermes Agent, Homebrew tools, Chrome, the hub, the desktop app).
 
 ## 2. Laya (the local router, port 7431)
-Laya runs on its own, never in the hub's or the bots' Python.
-1. Make a venv: `python3 -m venv ~/GhostHermes/laya-venv` and activate it.
-2. Install the `laya` package into it (the package source is not in this repo yet; ask khalil for the exact install line).
-3. Start it under a launch agent named `bot.groove.laya` that runs `hub/groove_hub/laya_server.py` with that venv.
-   It listens on `127.0.0.1:7431`. Check with `curl http://127.0.0.1:7431/` (it answers once the model has loaded).
-4. The router falls back to the normal path if Laya is down, so Ghost Bot still works without it.
+Laya runs on its own, never in the hub's or the bots' Python. Versions tested: `laya==0.6.0`.
 
-Note: the Ghost Bot installer does not set Laya up yet. This step is manual.
+1. Make the venv and install Laya (run in Terminal):
+
+```bash
+python3 -m venv ~/GhostHermes/laya-venv
+~/GhostHermes/laya-venv/bin/pip install laya==0.6.0
+mkdir -p ~/GhostHermes/laya
+```
+
+2. Warm the model once while online, because the launch agent runs offline (`HF_HUB_OFFLINE=1`):
+
+```bash
+~/GhostHermes/laya-venv/bin/python -c "import laya; laya.Agent('convaiinnovations/laya')"
+```
+
+3. Create the launch agent. This writes the plist with your own home folder (no secrets):
+
+```bash
+cat > ~/Library/LaunchAgents/bot.groove.laya.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>bot.groove.laya</string>
+  <key>ProgramArguments</key><array>
+    <string>$HOME/GhostHermes/laya-venv/bin/python</string>
+    <string>$HOME/GhostBot/hub/groove_hub/laya_server.py</string>
+  </array>
+  <key>EnvironmentVariables</key><dict><key>USE_TF</key><string>0</string><key>HF_HUB_OFFLINE</key><string>1</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>$HOME/GhostHermes/laya/laya.log</string>
+  <key>StandardErrorPath</key><string>$HOME/GhostHermes/laya/laya.log</string>
+</dict></plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/bot.groove.laya.plist
+```
+
+4. Check it: `curl http://127.0.0.1:7431/` and `tail ~/GhostHermes/laya/laya.log` (it should say "laya ready").
+
+If Laya is down, the router falls back to the normal path, so Ghost Bot still works.
 
 ## 3. Composio (tool connections for the bots)
 1. Make your own Composio account and sign in with the Composio CLI.
