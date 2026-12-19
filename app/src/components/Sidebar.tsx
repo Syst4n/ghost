@@ -300,7 +300,7 @@ export function Sidebar() {
   const sortRows = (list: Bot[]) => list.sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${!phone && page === 'tasks' ? ' on-threads' : ''}`}>
       {!phone && <ResizeEdge />}
       <div className="sidebar-top drag" data-tauri-drag-region>
         <button className="mobile-profile me-badge no-drag" onClick={() => set({ page: 'settings' })} aria-label="Profile settings">

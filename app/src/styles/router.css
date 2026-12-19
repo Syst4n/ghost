@@ -138,3 +138,32 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
   .rt-th{display:none}
 }
 .rt-tr > span:last-child{white-space:nowrap}
+
+/* Threads page as designed: threads on the left (in place of the bots column), the router or the open thread on the right */
+.sidebar.on-threads{display:none}
+.threads-list{flex:0 0 300px;width:300px;height:100%;overflow:auto;border-right:1px solid var(--line);background:var(--sidebar-bg,var(--bg-2,#0b0b0b));padding:0 10px 20px}
+.threads-list-head{display:flex;align-items:center;gap:10px;height:56px;padding:0 8px;position:sticky;top:0;background:inherit;z-index:1}
+.threads-list-head h2{margin:0;font-size:16px;font-weight:600;flex:1}
+.threads-new{all:unset;cursor:pointer;font-size:12.5px;color:var(--text-2);padding:4px 10px;border-radius:8px;border:1px solid var(--line-strong)}
+.threads-new:hover{color:var(--text)}
+.threads-none{color:var(--text-3);font-size:13px;padding:8px}
+.threads-list .tasks-group-title{padding-inline:8px}
+.tasks-phone-back{display:none}
+.tasks-page .task-panel{flex:1 1 auto;border-left:0}
+.tasks-page .tasks-main{flex:1 1 auto}
+.router-sub{margin:6px 0 0;color:var(--text-2);font-size:14px;text-align:center}
+@media (max-width:720px){
+  .tasks-page{flex-direction:column-reverse}
+  .threads-list{flex:1 1 auto;width:auto;border-right:0;height:auto}
+  .tasks-page .tasks-main{flex:0 0 auto;height:auto;overflow:visible}
+  .tasks-page.with-panel .threads-list{display:none}
+  .tasks-phone-back{display:inline-grid}
+}
+.thread-item{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;border-radius:12px}
+.thread-item:hover{background:var(--row-hover)}
+.thread-item.open{background:var(--row-active,var(--row-hover))}
+.thread-item-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.thread-item-title{font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-item-sub{font-size:12.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-item-sub.blue{color:var(--link)}
+.threads-list .task-row-wrap{position:relative}
