@@ -1,7 +1,7 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Clock, LayoutGrid, ListChecks, Network, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
+import { ChevronDown, Clock, LayoutGrid, ListChecks, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { UsageMeter } from './UsageMeter'
@@ -313,9 +313,6 @@ export function Sidebar() {
             aria-label={waiting ? `Threads, ${waiting} waiting for you` : 'Threads'} title="Threads">
             <ListChecks size={17} strokeWidth={2.2} />
             {waiting > 0 && <span className="rail-badge" aria-hidden="true">{waiting > 9 ? '9+' : waiting}</span>}
-          </button>
-          <button className="icon-btn sidebar-canvas" onClick={() => set({ page: 'canvas' })} aria-label="Canvas" title="Canvas">
-            <Network size={17} strokeWidth={2.2} />
           </button>
           <button className="icon-btn desktop-search" onClick={() => set({ searchOpen: true })} aria-label="Search">
             <Search size={17} strokeWidth={2.2} />

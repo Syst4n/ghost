@@ -2,7 +2,7 @@
  *  to a column at the side, like OpenBot"). One icon per page, then the split usage circle and the owner's letter at
  *  the bottom, which opens Settings (KHA-72: it replaced the gear and the sidebar's "You" row).
  *  The phone keeps its own Home layout and never shows it. */
-import { ListChecks, MessagesSquare, Network, Plug, Sparkles, Workflow, type LucideIcon } from 'lucide-react'
+import { ListChecks, MessagesSquare, Plug, Sparkles, type LucideIcon } from 'lucide-react'
 import { useGroove, type Page } from '../lib/store'
 import { UsageMeter } from './UsageMeter'
 import { useNeedsYou } from './TasksPage'
@@ -13,8 +13,8 @@ interface RailItem { page: Page; label: string; icon: LucideIcon }
 const ITEMS: readonly RailItem[] = [
   { page: 'chat', label: 'Bots', icon: MessagesSquare },
   { page: 'tasks', label: 'Threads', icon: ListChecks },
-  { page: 'workflows', label: 'Workflows', icon: Workflow },
-  { page: 'canvas', label: 'Canvas', icon: Network },
+  // Workflows and their Canvas left the app on 19 Dec 2026 (Owner: they get an app of their own). Their pages and
+  // data stay in the code (WorkflowsPage, WorkflowCanvas, the hub's workflows) for that app.
   { page: 'skills', label: 'Skills', icon: Sparkles },
   { page: 'connectors', label: 'Plugins', icon: Plug },
 ]
