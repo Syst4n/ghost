@@ -137,3 +137,4 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
   .rt-tr{grid-template-columns:1fr 1.4fr;row-gap:4px}
   .rt-th{display:none}
 }
+.rt-tr > span:last-child{white-space:nowrap}
