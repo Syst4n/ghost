@@ -190,3 +190,11 @@ svg.lord .se{transform:translate(calc(var(--lx,0)*6px),calc(var(--ly,0)*3px))}
 svg.lord .pb{transform:translate(calc(var(--lx,0)*-3px),calc(var(--ly,0)*-2px))}
 .router-chip:active svg.lord,.router-hero svg.lord:active{transform:perspective(260px) scale(.93)}
 @media (prefers-reduced-motion: reduce){svg.lord{transform:none;transition:none}}
+.threads-router{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;padding:8px 0 16px}
+.threads-router span{font-size:13px;color:var(--text-2)}
+.threads-router.active span{color:var(--text)}
+.threads-router svg{transition:transform .3s cubic-bezier(.22,1,.36,1)}
+.threads-router:hover svg{scale:1.04}
+.threads-router:active svg{scale:.96}
+.router-chip .head-avatar{position:relative;z-index:1;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
+.router-chip-name{margin-top:-18px;padding-top:20px}

@@ -20,6 +20,8 @@ import { openTaskInChat, TaskThread } from './TaskThread'
 import { openContextMenu } from '../lib/contextMenu'
 import { atQuery, routeMessage, sendFeedback, startRouted, useRouter, type RouteDecision } from '../lib/teamRouter'
 import { Sauron } from './Sauron'
+import { AnimatedAvatar, useShownMode } from './WorkGlyph'
+import { workMode } from '../lib/workMode'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import type { Bot } from '../types'
 import '../styles/tasks.css'
@@ -316,6 +318,13 @@ function TaskRow({ task, bot, open, archived, onOpen, onArchive, side }: {
   )
 }
 
+/** The bot at the top of an open thread, alive as in its own chat. */
+function ThreadHeadAvatar({ bot, chatKey }: { bot: Bot; chatKey: string }) {
+  const chat = useGroove((s) => s.chats[chatKey])
+  const mode = useShownMode(workMode(chat), true)
+  return <span className="head-avatar"><AnimatedAvatar bot={bot} size={56} mode={mode} rest /></span>
+}
+
 export function TasksPage() {
   const allBots = useGroove((s) => s.bots)
   const bots = useMemo(() => allBots.filter((b) => !b.hidden), [allBots])
@@ -379,6 +388,11 @@ export function TasksPage() {
             onClick={() => { setSearching(!searching); if (searching) setQuery('') }}><Search size={16} /></button>
           <button type="button" className="icon-btn no-drag" aria-label="New task" title="New task" onClick={askRouter}><Plus size={18} /></button>
         </header>
+        {/* The router sits in the middle of the threads column, as the main bot does in the bots column. */}
+        <button type="button" className={`threads-router${current ? '' : ' active'}`} onClick={askRouter} title={`Ask ${routerName} something new`}>
+          <Sauron size={40} label={routerName} />
+          <span>{routerName}</span>
+        </button>
         {searching && (
           <input className="field threads-search" autoFocus value={query} placeholder="Search threads"
             onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearching(false) } }} />
@@ -414,9 +428,9 @@ export function TasksPage() {
       {current && currentBot && (
         <div className="threads-right">
         <header className="router-head drag" data-tauri-drag-region>
-          <button type="button" className="router-chip no-drag" onClick={askRouter} title={`Ask ${routerName} something new`}>
-            <Sauron size={40} label={routerName} />
-            <span className="router-chip-name">{routerName}</span>
+          <button type="button" className="router-chip no-drag" onClick={() => openTaskInChat(current)} title={`Open ${currentBot.name}'s chat`}>
+            <ThreadHeadAvatar bot={currentBot} chatKey={current.chatKey} />
+            <span className="router-chip-name">{currentBot.name}</span>
           </button>
         </header>
         <TaskThread key={current.chatKey} task={current} bot={currentBot} bots={bots} archived={archived.has(current.key)}
