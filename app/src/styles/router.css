@@ -64,3 +64,76 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
 .router-stat{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:var(--hover,rgba(255,255,255,.05))}
 .router-stat span{font-size:12px;opacity:.6}
 .router-stat b{font-size:18px;font-weight:600}
+
+/* The hand-off line inside a routed thread (design: Thread-Mac) */
+.handoff-line{display:flex;flex-direction:column;align-items:center;gap:6px;margin:16px 0;font-size:13px;color:var(--text-2,#b9b9c0);text-align:center}
+.handoff-who{display:flex;align-items:center;gap:6px;color:var(--text-3,#8a8a92);width:100%}
+.handoff-who::before,.handoff-who::after{content:"";flex:1;height:1px;background:var(--line,rgba(255,255,255,.1))}
+.handoff-text b.handoff-by{color:#ff9a4a;font-weight:600}
+.handoff-text b{font-weight:600;color:var(--text,#fff)}
+.handoff-acts{display:flex;gap:6px}
+.handoff-line button{border:1px solid var(--line-strong,rgba(255,255,255,.16));background:var(--surface,transparent);color:var(--text,#fff);border-radius:999px;padding:3px 12px;font:inherit;font-size:12.5px;cursor:pointer}
+.handoff-line button:hover{background:var(--hover,rgba(255,255,255,.08))}
+
+/* Settings > Routing and Router dashboard (design: Settings-Mac, Dashboard-Mac). The section is not one card here:
+   the page is made of its own cards and tables. */
+.settings-content.desk > .page-section.router-sec{background:transparent;border:0;padding:0;margin-top:0}
+.rt{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rt-lead{margin:0;color:var(--text-3);font-size:var(--fs-sm)}
+.rt-card{background:light-dark(var(--surface),#262628);border:1px solid light-dark(var(--line),#ffffff10);border-radius:14px;padding:12px 14px;min-width:0}
+.rt-card b{display:block;font-weight:600;font-size:var(--fs-base)}
+.rt-card small{display:block;color:var(--text-3);font-size:12px;margin-top:2px;line-height:1.35}
+.rt-switches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rt-switch{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rt-switch > div{min-width:0}
+.rt-name{display:grid;grid-template-columns:auto 1fr minmax(140px,220px);align-items:center;gap:12px}
+.rt-name svg{display:block}
+.rt-name .field{width:100%}
+.rt-chips{display:flex;flex-wrap:wrap;gap:8px}
+.rt-chip{background:light-dark(var(--surface),#262628);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--text-2)}
+.rt-chip em{font-style:normal;font-weight:600}
+.rt-chip em.ok{color:#45d38a}
+.rt-chip em.warn{color:#ffb547}
+.rt-h{margin:10px 0 0;font-size:var(--fs-base);font-weight:600}
+.rt-h small{font-weight:400;color:var(--text-3);font-size:12px;margin-left:6px}
+.rt-table{border:1px solid light-dark(var(--line),#ffffff10);border-radius:14px;overflow:hidden;background:light-dark(var(--surface),#262628)}
+.rt-tr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.9fr);gap:10px;align-items:center;padding:9px 14px;font-size:13px;min-width:0}
+.rt-tr > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rt-tr + .rt-tr{border-top:1px solid light-dark(var(--line),#ffffff0b)}
+.rt-tr5{grid-template-columns:minmax(0,1.6fr) repeat(4,minmax(0,1fr))}
+.rt-bot{overflow:hidden;text-overflow:ellipsis}
+.rt-lock{color:var(--text-3);font-size:12px}
+.rt-job.home{color:var(--text-2)}
+.settings-content.desk > .page-section.router-sec > h2{display:none}
+.rt-cap{white-space:nowrap}
+.rt-th{color:var(--text-3);font-size:12px}
+.rt-bot{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.rt-dim{color:var(--text-2)}
+.rt-job{all:unset;cursor:text;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.rt-job.empty{color:#ffb547}
+.rt-job:hover{text-decoration:underline dotted}
+.rt-job-input{width:100%;font-size:13px;padding:4px 8px}
+.rt-cap{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.rt-cap .field{width:64px;padding:3px 6px;font-size:12px}
+.rt-foot{margin:0;color:var(--text-3);font-size:12px;line-height:1.45}
+.rt-range{display:flex;gap:4px;align-self:flex-end;background:light-dark(var(--surface),#262628);border-radius:10px;padding:3px}
+.rt-range button{all:unset;cursor:pointer;padding:4px 12px;border-radius:8px;font-size:12.5px;color:var(--text-2)}
+.rt-range button.on{background:light-dark(var(--surface-2),#3a3a3d);color:var(--text)}
+.rt-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rt-kpis .rt-card b{font-size:24px;margin-top:6px}
+.rt-kpis .rt-card small{margin:0}
+.rt-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rt-bar{display:flex;height:10px;border-radius:99px;overflow:hidden;gap:2px;margin:10px 0 8px}
+.rt-bar i{display:block}
+.rt-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--text-2)}
+.rt-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.rt-ask{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-top:8px}
+.rt-ask small{margin:0}
+.rt-learn .rt-lesson{font-size:13px;padding:9px 0;border-top:1px solid light-dark(var(--line),#ffffff0b)}
+.rt-learn .rt-lesson:first-of-type{margin-top:8px}
+@media (max-width: 900px){
+  .rt-switches,.rt-kpis{grid-template-columns:1fr}
+  .rt-two{grid-template-columns:1fr}
+  .rt-tr{grid-template-columns:1fr 1.4fr;row-gap:4px}
+  .rt-th{display:none}
+}

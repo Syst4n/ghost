@@ -226,7 +226,7 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
     named = named_bot(text, visible)
     if named:
         c, task = named
-        return done(c, task, f"you named {_first(c['name'])}")
+        return done(c, task, "as you asked")
     if team_question(text):
         return {"kind": "answer", "answer": answer_team(text, visible, busy or {}, decide),
                 "reason": "answered from the team list", "ms": round((time.time() - started) * 1000)}
@@ -261,10 +261,7 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
 
 # ---------------------------------------------------------------------------- the log behind the dashboard
 
-def log_decision(path: Path, decision: dict, text: str) -> None:
-    row = {"t": round(time.time()), "kind": decision.get("kind"), "bot": decision.get("bot"),
-           "tier": decision.get("tier"), "reason": decision.get("reason"), "ms": decision.get("ms"),
-           "words": len(text.split()), "shadow": (decision.get("shadow") or {}).get("bot")}
+def _append(path: Path, row: dict) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as f:
@@ -273,19 +270,22 @@ def log_decision(path: Path, decision: dict, text: str) -> None:
         pass
 
 
+def log_decision(path: Path, decision: dict, text: str) -> None:
+    model = decision.get("model") or {}
+    _append(path, {"t": round(time.time()), "kind": decision.get("kind"), "bot": decision.get("bot"),
+                   "tier": decision.get("tier"), "model": model.get("model"), "reason": decision.get("reason"),
+                   "ms": decision.get("ms"), "words": len(text.split()),
+                   "options": [o["bot"] for o in decision.get("options") or []] or None,
+                   "shadow": (decision.get("shadow") or {}).get("bot")})
+
+
 def log_change(path: Path, kind: str, bot: str, to: str | None = None) -> None:
-    """Owner pressed Stronger or Change bot: what the router learns from."""
-    try:
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"t": round(time.time()), "kind": kind, "bot": bot, "to": to}) + "\n")
-    except OSError:
-        pass
+    """Owner pressed Stronger, Change bot, or picked one of two bots: what the router learns from."""
+    _append(path, {"t": round(time.time()), "kind": kind, "bot": bot, "to": to})
 
 
-def stats(path: Path, days: int = 7) -> dict:
-    """Numbers for the router dashboard, from the decision log."""
-    since = time.time() - days * 86400
-    rows = []
+def _rows(path: Path, since: float) -> list[dict]:
+    out = []
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             try:
@@ -293,29 +293,79 @@ def stats(path: Path, days: int = 7) -> dict:
             except ValueError:
                 continue
             if r.get("t", 0) >= since:
-                rows.append(r)
+                out.append(r)
     except OSError:
         pass
+    return out
+
+
+def _lessons(moves: dict[tuple[str, str], int], asks: dict[tuple, dict], shadow_miss: int, names: dict[str, str]) -> list[dict]:
+    """What the router could learn, only from what really happened (never example numbers)."""
+    out = []
+    for (a, b), n in sorted(moves.items(), key=lambda x: -x[1]):
+        if n >= 3:
+            out.append({"text": f"You moved {n} tasks from {names.get(a, a)} to {names.get(b, b)}. "
+                                f"Add those topics to {names.get(b, b)}'s job.", "bot": b})
+    for pair, r in asks.items():
+        if r["times"] >= 3 and r["picks"]:
+            top, n = max(r["picks"].items(), key=lambda x: x[1])
+            if n == r["times"]:
+                out.append({"text": f"You picked {names.get(top, top)} all {n} times it asked between "
+                                    f"{' and '.join(names.get(x, x) for x in pair)}. Make that {names.get(top, top)}'s job.",
+                            "bot": top})
+    if shadow_miss >= 5:
+        out.append({"text": f"In trial mode it would have picked another bot {shadow_miss} times. "
+                            "Check those bots' jobs before you turn topic picking on.", "bot": None})
+    return out
+
+
+def stats(path: Path, days: int = 7, names: dict[str, str] | None = None) -> dict:
+    """Numbers for the router dashboard, from the decision log."""
+    names = names or {}
+    rows = _rows(path, time.time() - days * 86400)
     picks = [r for r in rows if r.get("kind") in ("bot", "ask", "answer")]
-    changes = [r for r in rows if r.get("kind") in ("stronger", "change")]
     per_bot: dict[str, dict] = {}
+
+    def bot(name: str) -> dict:
+        return per_bot.setdefault(name, {"messages": 0, "deep": 0, "movedAway": 0, "steppedUp": 0})
+
+    models: dict[str, int] = {}
+    asks: dict[tuple, dict] = {}
     for r in picks:
         if r.get("bot"):
-            b = per_bot.setdefault(r["bot"], {"messages": 0, "deep": 0, "changed": 0})
+            b = bot(r["bot"])
             b["messages"] += 1
             b["deep"] += r.get("tier") == "deep"
-    for r in changes:
-        if r.get("bot") in per_bot:
-            per_bot[r["bot"]]["changed"] += 1
-    total = len(picks)
+        if r.get("model"):
+            models[r["model"]] = models.get(r["model"], 0) + 1
+        if r.get("kind") == "ask" and r.get("options"):
+            asks.setdefault(tuple(sorted(r["options"])), {"times": 0, "picks": {}})["times"] += 1
+    moves: dict[tuple[str, str], int] = {}
+    for r in rows:
+        if r.get("kind") == "change" and r.get("bot"):
+            bot(r["bot"])["movedAway"] += 1
+            if r.get("to"):
+                moves[(r["bot"], r["to"])] = moves.get((r["bot"], r["to"]), 0) + 1
+        elif r.get("kind") == "stronger" and r.get("bot"):
+            bot(r["bot"])["steppedUp"] += 1
+        elif r.get("kind") == "picked" and r.get("bot"):
+            for pair, a in asks.items():
+                if r["bot"] in pair:
+                    a["picks"][r["bot"]] = a["picks"].get(r["bot"], 0) + 1
+    shadow_miss = sum(1 for r in picks if r.get("shadow") and r.get("shadow") != r.get("bot"))
     ms = sorted(r.get("ms") or 0 for r in picks)
     return {
-        "days": days, "messages": total,
+        "days": days, "messages": len(picks),
+        "routedToBot": sum(r["kind"] == "bot" for r in picks),
         "asked": sum(r["kind"] == "ask" for r in picks),
         "answeredFree": sum(r["kind"] == "answer" for r in picks),
         "deep": sum(r.get("tier") == "deep" for r in picks),
-        "stronger": sum(r["kind"] == "stronger" for r in changes),
-        "changedBot": sum(r["kind"] == "change" for r in changes),
+        "stronger": sum(r.get("kind") == "stronger" for r in rows),
+        "changedBot": sum(r.get("kind") == "change" for r in rows),
+        "shadowDiffers": shadow_miss,
         "medianMs": ms[len(ms) // 2] if ms else 0,
+        "models": models,
+        "asks": [{"bots": list(k), **v} for k, v in asks.items()],
         "bots": per_bot,
+        "lessons": _lessons(moves, asks, shadow_miss, names),
     }

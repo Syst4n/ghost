@@ -18,7 +18,7 @@ import { Avatar } from './Avatar'
 import { TaskIcon } from './TaskIcon'
 import { openTaskInChat, TaskThread } from './TaskThread'
 import { openContextMenu } from '../lib/contextMenu'
-import { atQuery, routeMessage, sendFeedback, useRouter, type RouteDecision } from '../lib/teamRouter'
+import { atQuery, routeMessage, sendFeedback, startRouted, useRouter, type RouteDecision } from '../lib/teamRouter'
 import { Sauron } from './Sauron'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import type { Bot } from '../types'
@@ -78,8 +78,10 @@ function heldAsTask(h: HeldTask): BotTask {
 
 /** The router's front door (KHA-124): no bot picker. Owner types the task; the router picks the bot (or Owner names
  *  one with @Name or "give this to Name"), asks when two bots fit, and answers team questions itself. */
-function StartBox({ bots, home, onAnswer }: { bots: Bot[]; home: string; onAnswer: (a: RouterNote | undefined) => void }) {
-  const start = useTaskHold((s) => s.start)
+function StartBox({ bots, home, onAnswer, onOpen }: {
+  bots: Bot[]; home: string; onAnswer: (a: RouterNote | undefined) => void; onOpen: (chatKey: string) => void
+}) {
+  const say = useGroove((s) => s.say)
   const routerName = useRouter((s) => s.settings.name)
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -100,9 +102,11 @@ function StartBox({ bots, home, onAnswer }: { bots: Bot[]; home: string; onAnswe
     setPick(0)
     requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(before.length, before.length); setCaret(before.length) })
   }
-  const hand = (profile: string, task: string, tier: RouteDecision['tier'], reason: string) => {
-    start(profile, task, wantsThread(task), { routed: true, tier, reason })
-    remember({ bot: profile, tier, at: Date.now() })
+  // A routed task gets a thread of its own at once and opens beside the list (Owner, 19 Dec 2026: "when we ask
+  // the router a question it should automatically open the routed chat").
+  const hand = async (profile: string, task: string, d: RouteDecision, reason: string) => {
+    remember({ bot: profile, tier: d.tier, at: Date.now() })
+    await startRouted({ profile, task, tier: d.tier, model: d.bot === profile ? d.model?.model : undefined, reason, by: routerName }, onOpen)
   }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -116,13 +120,16 @@ function StartBox({ bots, home, onAnswer }: { bots: Bot[]; home: string; onAnswe
       if (d.kind === 'answer') onAnswer({ kind: 'answer', question: value, text: d.answer ?? '' })
       else if (d.kind === 'ask' && d.options?.length) {
         onAnswer({ kind: 'ask', question: value, text: `${d.options.map((o) => o.name.split(/\s+/)[0]).join(' and ')} both fit. Who should take it?`,
-          options: d.options, pickOne: (bot) => { onAnswer(undefined); hand(bot, d.task ?? value, d.tier, 'you picked') } })
-      } else hand(d.bot ?? home, d.task || value, d.tier, d.reason ?? '')
+          options: d.options, pickOne: (bot) => {
+            onAnswer(undefined)
+            sendFeedback('picked', bot)
+            void hand(bot, d.task ?? value, d, 'you picked').catch((e: Error) => say(`Not started: ${e.message}`))
+          } })
+      } else await hand(d.bot ?? home, d.task || value, d, d.reason ?? '')
     } catch (error) {
-      // The hub has no router yet (older hub) or it failed: the main bot takes it, as before.
-      console.warn('Router: not routed', error)
-      setText('')
-      start(home, value, wantsThread(value))
+      // The router failed: say so, and keep the text so nothing is lost.
+      setText(value)
+      say(`${routerName} couldn't route that: ${(error as Error).message}`)
     } finally {
       setBusy(false)
     }
@@ -195,51 +202,17 @@ function RouterReply({ note, bots, onClose }: { note: RouterNote; bots: Bot[]; o
   )
 }
 
-/** "Sauron passed this to Chef · kitchen question" with Stronger and Change bot, plus Undo and Open while it applies. */
+/** "Dana took “…”" with Undo (while it still waits to go), Open and a close button. */
 function TookStrip({ bots, onOpen }: { bots: Bot[]; onOpen: (chatKey: string) => void }) {
   const last = useTaskHold((s) => s.last)
   const held = useTaskHold((s) => s.held)
   const undo = useTaskHold((s) => s.undo)
-  const start = useTaskHold((s) => s.start)
-  const setTier = useTaskHold((s) => s.setTier)
   const switchKind = useTaskHold((s) => s.switchKind)
   const dismiss = useTaskHold((s) => s.dismiss)
-  const routerName = useRouter((s) => s.settings.name)
-  const send = useGroove((s) => s.send)
   if (!last) return null
   const bot = bots.find((b) => b.profile === last.profile)
   const canUndo = held.some((h) => h.id === last.id)
   const title = taskTitle({ request: last.text, answer: '' }, 60)
-  const stronger = () => {
-    sendFeedback('stronger', last.profile)
-    if (canUndo) setTier(last.id, 'deep')
-    else if (last.chatKey) void send(last.chatKey, 'Take another, more careful pass at this.', { tier: 'deep' })
-  }
-  const changeBot = (e: React.MouseEvent) => {
-    openContextMenu(e, bots.filter((b) => b.profile !== last.profile).map((b) => ({
-      id: b.profile, label: b.name, run: () => {
-        sendFeedback('change', last.profile, b.profile)
-        if (canUndo) undo(last.id)
-        start(b.profile, last.text, last.thread, { routed: true, tier: last.tier, reason: 'you picked' })
-      },
-    })))
-  }
-  if (last.routed && !last.error) {
-    const model = bot?.models?.mode === 'auto' ? (last.tier === 'deep' ? bot.models.deep?.model : bot.models.fast?.model) : bot?.model?.model
-    return (
-      <div className="task-took" role="status">
-        <span className="router-mini"><Sauron size={16} label={routerName} pass /></span>
-        <span className="task-took-what">{routerName} passed this to <b>{bot?.name.split(/\s+/)[0] ?? last.profile}</b>
-          {model ? ` · ${model.replace(/^gpt-[\d.]+-/, '').replace(/^./, (c) => c.toUpperCase())}` : ''}
-          {last.reason ? <span className="took-reason"> · {last.reason}</span> : null}</span>
-        {last.tier !== 'deep' && <button type="button" onClick={stronger} title="Use the bot's stronger model">Stronger</button>}
-        <button type="button" onClick={changeBot}>Change bot</button>
-        {canUndo && <button type="button" onClick={() => undo(last.id)}>Undo</button>}
-        {last.chatKey && <button type="button" onClick={() => onOpen(last.chatKey!)}>Open</button>}
-        <button type="button" className="task-took-x" onClick={dismiss} aria-label="Dismiss"><X size={14} /></button>
-      </div>
-    )
-  }
   return (
     <div className="task-took" role="status">
       {bot && <Avatar bot={bot} size={16} rest />}
@@ -379,7 +352,7 @@ export function TasksPage() {
             <span className="router-label">{routerName} · your router</span>
             <h1>Who should I put to work?</h1>
           </div>
-          <StartBox bots={bots} home={home} onAnswer={setNote} />
+          <StartBox bots={bots} home={home} onAnswer={setNote} onOpen={(key) => { setOpenKey(key); void loadChat(key) }} />
           {note && <RouterReply note={note} bots={bots} onClose={() => setNote(undefined)} />}
           <TookStrip bots={bots} onOpen={(key) => (threadIdOf(key) ? setOpenKey(key) : openTaskInChat({ profile: key, chatKey: key }))} />
           {groups.map((g) => (
@@ -396,7 +369,8 @@ export function TasksPage() {
         </div>
       </div>
       {current && currentBot && (
-        <TaskThread key={current.chatKey} task={current} bot={currentBot} archived={archived.has(current.key)}
+        <TaskThread key={current.chatKey} task={current} bot={currentBot} bots={bots} archived={archived.has(current.key)}
+          onMoved={(key) => { setOpenKey(key); void loadChat(key) }}
           onArchive={() => toggleArchive(current)} onClose={() => setOpenKey(undefined)} />
       )}
     </div>

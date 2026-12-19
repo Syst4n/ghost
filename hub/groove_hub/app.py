@@ -2193,10 +2193,10 @@ async def team_settings(request: Request) -> Response:
 
 @guard
 async def team_feedback(request: Request) -> Response:
-    """POST {kind: stronger|change, bot, to?}: Owner corrected a pick. The dashboard learns from these."""
+    """POST {kind: stronger|change|picked, bot, to?}: Owner corrected a pick. The dashboard learns from these."""
     body = await request.json()
     kind, bot = body.get("kind"), str(body.get("bot") or "")
-    if kind not in ("stronger", "change") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", bot):
+    if kind not in ("stronger", "change", "picked") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", bot):
         return JSONResponse({"error": "Unknown feedback."}, status_code=400)
     to = body.get("to") if isinstance(body.get("to"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", body["to"]) else None
     await asyncio.to_thread(team_router.log_change, TEAM_LOG, kind, bot, to)
@@ -2230,11 +2230,17 @@ async def team_stats(request: Request) -> Response:
         days = max(1, min(90, int(request.query_params.get("days") or 7)))
     except ValueError:
         days = 7
-    data = await asyncio.to_thread(team_router.stats, TEAM_LOG, days)
     cards = await _team_cards(str(request.query_params.get("home") or "default"))
+    data = await asyncio.to_thread(team_router.stats, TEAM_LOG, days, {c["profile"]: c["name"] for c in cards})
+    events = await asyncio.to_thread(LEDGER.events, time.time() - days * 86400)
+    paid: dict[str, float] = {}
+    for e in events:
+        if caps.pay_per_use(e.get("provider")) and e.get("cost"):
+            paid[e["profile"]] = paid.get(e["profile"], 0.0) + float(e["cost"])
+    data["paidSpend"] = {k: round(v, 2) for k, v in paid.items()}
     laya_up = await asyncio.to_thread(team_router.laya, "ping", {"x": {"type": "noul", "instructions": "ping"}}, timeout=3)
     return JSONResponse({**data, "laya": laya_up is not None,
-                         "team": [{k: c[k] for k in ("profile", "name", "job", "draft", "mode", "home")} for c in cards]})
+                         "team": [{k: c[k] for k in ("profile", "name", "job", "draft", "mode", "home", "fast", "deep")} for c in cards]})
 
 
 @guard
@@ -3542,6 +3548,9 @@ async def threads_update(request: Request) -> Response:
     """Rename, archive or end a thread ({done: true}, "End thread"). The messages stay in Hermes either way."""
     body = await request.json()
     fields = {k: body[k] for k in ("title", "archived", "done") if k in body}
+    route = body.get("route")
+    if isinstance(route, dict):  # KHA-124: how the router handed this thread over, for the hand-off line
+        fields["route"] = {k: str(route[k])[:80] for k in ("by", "model", "reason", "tier") if isinstance(route.get(k), str)}
     row = THREADS.update(str(body.get("profile") or ""), str(body.get("id") or ""), **fields)
     if row is None:
         return JSONResponse({"error": "no such thread"}, status_code=404)

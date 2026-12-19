@@ -16,7 +16,11 @@ import { NeedsYouCard } from './NeedsYouCard'
 import { addWords, DictateMic, useDictation } from './DictateMic'
 import { TaskIcon } from './TaskIcon'
 import { taskTitle, type BotTask } from '../lib/tasks'
-import { threadIdOf } from '../lib/threads'
+import { threadIdOf, useThreads } from '../lib/threads'
+import { modelLabel, sendFeedback, startRouted } from '../lib/teamRouter'
+import { openContextMenu } from '../lib/contextMenu'
+import { Avatar } from './Avatar'
+import { Sauron } from './Sauron'
 import { deleteThread, endThread } from './ThreadParts'
 import type { Bot } from '../types'
 
@@ -31,7 +35,43 @@ function dayLine(ts?: number): string {
   return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`
 }
 
-function Transcript({ task, bot }: { task: BotTask; bot: Bot }) {
+/** "Sauron → Chef · passed this to Chef · Luna · kitchen question  [Stronger] [Change bot]", as a divider under your
+ *  request (KHA-124 design, Thread-Mac). Only on threads the router handed over. */
+function RouteLine({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bots: Bot[]; onMoved: (key: string) => void }) {
+  const id = threadIdOf(task.chatKey)
+  const route = useThreads((s) => (id ? s.byProfile[task.profile]?.find((t) => t.id === id)?.route : undefined))
+  const send = useGroove((s) => s.send)
+  const say = useGroove((s) => s.say)
+  if (!route?.by || !id) return null
+  const strongModel = bot.models?.mode === 'auto' ? bot.models.deep?.model : undefined
+  const canStep = !!strongModel && route.tier !== 'deep' && strongModel !== route.model
+  const stronger = () => {
+    sendFeedback('stronger', task.profile)
+    void useThreads.getState().update(task.profile, id, { route: { ...route, tier: 'deep', model: strongModel, reason: 'you asked for stronger' } })
+    void send(task.chatKey, 'Take another, more careful pass at this.', { tier: 'deep' })
+  }
+  const change = (e: React.MouseEvent) => openContextMenu(e, bots.filter((b) => b.profile !== task.profile).map((b) => ({
+    id: b.profile, label: b.name, run: () => {
+      sendFeedback('change', task.profile, b.profile)
+      startRouted({ profile: b.profile, task: task.request, reason: 'you moved it', by: route.by ?? 'Router' }, onMoved)
+        .catch((err: Error) => say(`Not moved: ${err.message}`))
+    },
+  })))
+  const first = bot.name.split(/\s+/)[0]
+  return (
+    <div className="handoff-line" role="note">
+      <span className="handoff-who"><Sauron size={14} label={route.by} /><span aria-hidden="true">→</span><Avatar bot={bot} size={16} rest /></span>
+      <span className="handoff-text"><b className="handoff-by">{route.by}</b> passed this to <b>{first}</b>
+        {route.model ? ` · ${modelLabel(route.model)}` : ''}{route.reason ? ` · ${route.reason}` : ''}</span>
+      <span className="handoff-acts">
+        {canStep && <button type="button" onClick={stronger}>Stronger</button>}
+        <button type="button" onClick={change}>Change bot</button>
+      </span>
+    </div>
+  )
+}
+
+function Transcript({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bots: Bot[]; onMoved: (key: string) => void }) {
   const chat = useGroove((s) => s.chats[task.chatKey])
   const send = useGroove((s) => s.send)
   const scroller = useRef<HTMLDivElement>(null)
@@ -76,7 +116,8 @@ function Transcript({ task, bot }: { task: BotTask; bot: Bot }) {
               )
               break
           }
-          return <Fragment key={it.id}>{row}</Fragment>
+          const firstAsk = it.kind === 'user' && rows.findIndex((r) => r.kind === 'user') === index
+          return <Fragment key={it.id}>{row}{firstAsk && <RouteLine task={task} bot={bot} bots={bots} onMoved={onMoved} />}</Fragment>
         })}
         {working && <StatusLine text={task.state === 'waiting' ? 'Waiting' : chat?.activity ?? 'Thinking'} mode={workMode(chat) === 'question' ? 'question' : task.state === 'waiting' ? 'waiting' : workMode(chat) ?? 'thinking'} todos={chat?.todos} profile={task.profile} botName={bot.name} />}
       </div>
@@ -136,8 +177,8 @@ export function openTaskInChat(task: Pick<BotTask, 'profile' | 'chatKey'>) {
   void state.openBot(task.profile)
 }
 
-export function TaskThread({ task, bot, archived, onArchive, onClose }: {
-  task: BotTask; bot: Bot; archived: boolean; onArchive: () => void; onClose: () => void
+export function TaskThread({ task, bot, bots = [], archived, onArchive, onClose, onMoved = () => {} }: {
+  task: BotTask; bot: Bot; bots?: Bot[]; archived: boolean; onArchive: () => void; onClose: () => void; onMoved?: (key: string) => void
 }) {
   const [focusKey, setFocusKey] = useState(0)
   // The step a permission waits on: the command of the tool call still running.
@@ -161,7 +202,7 @@ export function TaskThread({ task, bot, archived, onArchive, onClose }: {
         <button className="task-head-btn" onClick={openInChat} aria-label="Open in chat" title="Open in chat"><MessageSquare size={16} /></button>
         <button className="task-head-btn" onClick={onClose} aria-label="Close panel" title="Close (Esc)"><X size={17} /></button>
       </header>
-      <Transcript task={task} bot={bot} />
+      <Transcript task={task} bot={bot} bots={bots} onMoved={onMoved} />
       <div className="task-foot">
         <NeedsYouCard profile={task.chatKey} actionsOf={task.pending ? task.profile : undefined} name={bot.name} asks={task.asks} step={step} />
         {!task.asks.length && !task.pending && <QuestionsCard chatKey={task.chatKey} name={bot.name} questions={task.questions} />}

@@ -23,7 +23,7 @@ def test_named_bot_with_at_sign_or_words():
     cards = team()
     assert tr.route("@Chef what's for dinner", cards, decide=fake({}))["bot"] == "chef"
     d = tr.route("give this to Atlas: flights to Rome", cards, decide=fake({}))
-    assert d["bot"] == "atlas" and d["task"] == "flights to Rome" and d["reason"] == "you named Atlas"
+    assert d["bot"] == "atlas" and d["task"] == "flights to Rome" and d["reason"] == "as you asked"
     assert tr.route("ask Luna to plan meals", cards)["bot"] == "chef"
     assert tr.route("find flights to Rome, give this to Atlas", cards)["task"] == "find flights to Rome"
 
@@ -91,7 +91,17 @@ def test_dashboard_log_and_stats(tmp_path):
     tr.log_change(log, "stronger", "chef")
     s = tr.stats(log)
     assert s["messages"] == 3 and s["asked"] == 1 and s["answeredFree"] == 1 and s["stronger"] == 1
-    assert s["bots"]["chef"] == {"messages": 1, "deep": 1, "changed": 1}
+    assert s["bots"]["chef"] == {"messages": 1, "deep": 1, "movedAway": 0, "steppedUp": 1}
+
+
+def test_lessons_come_only_from_real_presses(tmp_path):
+    log = tmp_path / "router-log.jsonl"
+    for _ in range(3):
+        tr.log_decision(log, {"kind": "bot", "bot": "dana"}, "book a table")
+        tr.log_change(log, "change", "dana", "atlas")
+    s = tr.stats(log, names={"dana": "Dana", "atlas": "Atlas"})
+    assert s["lessons"][0]["text"].startswith("You moved 3 tasks from Dana to Atlas")
+    assert tr.stats(tmp_path / "none.jsonl")["lessons"] == []
 
 
 def test_dollar_caps_only_stop_pay_per_use():
