@@ -215,3 +215,9 @@ svg.lord{transition:scale .18s cubic-bezier(.22,1,.36,1)}
 .bot-filter-list button:hover,.bot-filter-list button.on{background:var(--row-hover)}
 .bot-filter-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bot-filter-count{color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
+.rt-edit{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 6px;margin:-3px -6px;border-radius:6px}
+.rt-edit:hover,.rt-edit.on{background:var(--row-hover)}
+.rt-editor{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:10px 0 4px;max-width:520px}
+.rt-editor .model-card{margin:0}
+.rt-editor-done{align-self:flex-end}
+.rt-tr > .rt-dim{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

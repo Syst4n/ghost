@@ -7,6 +7,7 @@ import { useGroove } from '../lib/store'
 import { modelLabel, routerStats, useRouter, type RouterStats } from '../lib/teamRouter'
 import type { Bot } from '../types'
 import { Avatar } from './Avatar'
+import { ModelPicker } from './ModelPicker'
 import { Sauron } from './Sauron'
 
 const FREE = new Set(['openai-codex', 'codex', 'ollama', 'llamacpp', 'custom', 'local', 'nous', 'copilot', 'claude-code', 'anthropic-oauth'])
@@ -32,6 +33,14 @@ function models(b: Bot): string {
   const m = b.models
   if (m?.mode === 'auto' && m.fast?.model && m.deep?.model && m.fast.model !== m.deep.model) return `${modelLabel(m.fast.model)} → ${modelLabel(m.deep.model)}`
   return modelLabel(b.model?.model)
+}
+
+const LEVEL: Record<string, string> = { auto: 'Auto', off: 'Off', low: 'Low', medium: 'Medium', high: 'High' }
+function thinking(b: Bot): string {
+  const t = b.tierThinking
+  if (b.models?.mode === 'auto' && t?.fast && t?.deep && t.fast !== t.deep) return `${LEVEL[t.fast] ?? t.fast} → ${LEVEL[t.deep] ?? t.deep}`
+  const level = (b.models?.mode === 'auto' ? t?.fast : undefined) || b.thinking || 'auto'
+  return LEVEL[level] ?? level
 }
 
 function lock(b: Bot): string {
@@ -90,6 +99,7 @@ export function RouterSettings() {
   const say = useGroove((s) => s.say)
   const [name, setName] = useState(settings.name)
   const [caps, setCaps] = useState<Caps>({ caps: {}, spentToday: {} })
+  const [open, setOpen] = useState<string | null>(null)
   useEffect(() => { void load(); refreshTeam() }, [load])
   useEffect(() => setName(settings.name), [settings.name])
   useEffect(() => { if (!hub.demo) void hub.rest<Caps>('/api/team/caps').then(setCaps).catch(() => {}) }, [])
@@ -139,20 +149,32 @@ export function RouterSettings() {
             <div className="rt-tr" role="row" key={b.profile}>
               <span className="rt-bot"><Avatar bot={b} size={18} rest />{b.name}</span>
               <span><JobCell bot={b} /></span>
-              <span title={lock(b)}>{models(b)}{b.models?.mode !== 'auto' && <small className="rt-lock"> · locked</small>}</span>
-              <span>{b.thinking || 'Auto'}</span>
+              <button type="button" className={`rt-edit${open === b.profile ? ' on' : ''}`} title={`${lock(b)} · click to change`}
+                aria-expanded={open === b.profile} onClick={() => setOpen(open === b.profile ? null : b.profile)}>
+                {models(b)}{b.models?.mode !== 'auto' && <small className="rt-lock"> · locked</small>}
+              </button>
+              <button type="button" className={`rt-edit${open === b.profile ? ' on' : ''}`} title="Click to change"
+                aria-expanded={open === b.profile} onClick={() => setOpen(open === b.profile ? null : b.profile)}>
+                {thinking(b)}
+              </button>
               <span className="rt-dim">{paid ? (
                 <span className="rt-cap">${spent.toFixed(2)} of
                   <input className="field" inputMode="decimal" placeholder="no cap" defaultValue={cap ? cap.toFixed(2) : ''}
                     aria-label={`${b.name} daily cap in dollars`} onBlur={(e) => void setCap(b.profile, e.target.value)} />
                 </span>
               ) : provider === 'openai-codex' ? 'Codex · no cap' : 'Free · no cap'}</span>
+              {open === b.profile && (
+                <div className="rt-editor">
+                  <ModelPicker bot={b} />
+                  <button type="button" className="btn rt-editor-done" onClick={() => setOpen(null)}>Done</button>
+                </div>
+              )}
             </div>
           )
         })}
       </div>
-      <p className="rt-foot">Click a job to write it: the router only picks a bot by topic once it has one. Models and thinking are set in each
-        bot's details; a locked bot always uses that one model. Dollar caps count only pay-per-use models (OpenRouter, API keys); Codex and other subscriptions have no cap.
+      <p className="rt-foot">Click a job to write it: the router only picks a bot by topic once it has one. Click a bot's models or thinking to
+        change them; a locked bot always uses that one model. Dollar caps count only pay-per-use models (OpenRouter, API keys); Codex and other subscriptions have no cap.
         At the cap the bot stops and tells you; it never drops to a weaker model.</p>
     </div>
   )
