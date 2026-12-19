@@ -6,7 +6,7 @@
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -15,7 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { homeBot } from '@shared/lib/home'
 import { ChatView } from './chat/[profile]'
 import { ThreadsPage, useThreadTasks } from '../components/ThreadsPage'
-import { DRAWER_GLIDE, ThreadsDrawer, drawerWidth } from '../components/ThreadsDrawer'
+import { ThreadsDrawer, drawerSpring, drawerTarget, drawerWidth } from '../components/ThreadsDrawer'
 import { needsYouCount } from '@shared/lib/tasks'
 import { PageSwipe, usePageSwipe } from '../lib/pageSwipe'
 import { Glass } from '../components/Glass'
@@ -448,14 +448,31 @@ export default function Main() {
   // The thread list slides in from the left over Threads (khalil, 19 Dec 2026), as the Mac's side column.
   const drawer = useSharedValue(0)
   const pulling = useSharedValue(false)
-  const [drawerShown, setDrawerShown] = useState(false)
+  const closeFrom = useSharedValue(1)
+  // Only flipped once a swipe has settled, so nothing re-renders while your finger moves.
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const panelW = drawerWidth(width)
-  const showDrawer = () => setDrawerShown(true)
-  const openDrawer = () => {
-    Keyboard.dismiss()
-    setDrawerShown(true)
-    drawer.value = withTiming(1, DRAWER_GLIDE)
+  const settleDrawer = (open: boolean) => {
+    setDrawerOpen(open)
+    if (open) { Keyboard.dismiss(); haptic('selection') }
   }
+  const closeDrawer = () => {
+    drawer.value = withSpring(0, drawerSpring())
+    setDrawerOpen(false)
+  }
+  // Tap beside the list, or drag the main screen back, to close it.
+  const closePan = usePanGesture({
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-14, 14],
+    onActivate: () => { 'worklet'; closeFrom.value = drawer.value },
+    onUpdate: (e) => { 'worklet'; drawer.value = Math.max(0, Math.min(1, closeFrom.value + e.translationX / panelW)) },
+    onDeactivate: (e) => {
+      'worklet'
+      const to = drawerTarget(drawer.value, e.velocityX, panelW)
+      drawer.value = withSpring(to, drawerSpring(e.velocityX / panelW))
+      scheduleOnRN(settleDrawer, to === 1)
+    },
+  })
   const pager = usePanGesture({
     enabled: !recording,
     activeOffsetX: [-14, 14],
@@ -466,7 +483,7 @@ export default function Main() {
       cancelAnimation(pos)
       // On Threads a swipe to the right pulls the thread list out.
       pulling.value = pos.value < 0.02 && e.translationX > 0
-      if (pulling.value) scheduleOnRN(showDrawer)
+      if (pulling.value) cancelAnimation(drawer)
     },
     onUpdate: (e) => {
       'worklet'
@@ -479,9 +496,9 @@ export default function Main() {
       'worklet'
       if (pulling.value) {
         pulling.value = false
-        const keep = drawer.value > 0.35 || e.velocityX > 500
-        drawer.value = withTiming(keep ? 1 : 0, DRAWER_GLIDE, (done) => { if (done && !keep) scheduleOnRN(setDrawerShown, false) })
-        if (keep) scheduleOnRN(dismiss)
+        const to = drawerTarget(drawer.value, e.velocityX, panelW)
+        drawer.value = withSpring(to, drawerSpring(e.velocityX / panelW))
+        scheduleOnRN(settleDrawer, to === 1)
         return
       }
       const fling = -e.velocityX / width
@@ -496,6 +513,13 @@ export default function Main() {
     go(Math.round(value) as Page)
   }
   const row = useAnimatedStyle(() => ({ transform: [{ translateX: -pos.value * width }] }))
+  // The main screen moves aside for the list, with the phone's own rounded corners, and dims a little.
+  const aside = useAnimatedStyle(() => ({
+    transform: [{ translateX: drawer.value * panelW }],
+    borderRadius: interpolate(drawer.value, [0, 0.05], [0, 44], 'clamp'),
+    borderColor: `rgba(255,255,255,${interpolate(drawer.value, [0, 0.2], [0, 0.16], 'clamp')})`,
+  }))
+  const dim = useAnimatedStyle(() => ({ opacity: drawer.value * 0.35 }))
   const lift = useDockLift()
   // Pages without a message box draw the dock's background themselves, so it slides with them.
   const pageView = (i: Page, child: React.ReactNode, backdrop = true) => (
@@ -508,10 +532,14 @@ export default function Main() {
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ headerShown: false }} />
+      <ThreadsDrawer progress={drawer} onSettled={settleDrawer} onClose={closeDrawer}
+        onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />
+      <Animated.View style={[StyleSheet.absoluteFill, s.main, aside]}
+        accessibilityElementsHidden={drawerOpen} importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
       <PageSwipe.Provider value={pager}>
         <GestureDetector gesture={pager}>
           <Animated.View style={[s.pages, { width: width * 3 }, row]}>
-            {pageView(0, <ThreadsPage lift={lift} onThreads={openDrawer} onSearch={() => showLayer({ kind: 'search' })} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
+            {pageView(0, <ThreadsPage lift={lift} onSearch={() => showLayer({ kind: 'search' })} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
             {pageView(1, seen[1] && <BotsPage search={() => showLayer({ kind: 'search' })} />)}
             {pageView(2, seen[2] && <CanvasPage active={page === 2 && !layer} />)}
           </Animated.View>
@@ -532,15 +560,20 @@ export default function Main() {
       <View style={[s.barWrap, { paddingBottom: dockPad(insets.bottom) }]} pointerEvents="box-none">
         <TabBar pos={pos} page={page} onPick={(tab) => go(tab)} onScrub={scrub} canvasBadge={page === 2 ? 0 : newTasks} threadsBadge={needsYou} />
       </View>
-      {drawerShown && (
-        <ThreadsDrawer progress={drawer} shown={drawerShown} onClosed={() => setDrawerShown(false)}
-          onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />
+      <Animated.View style={[StyleSheet.absoluteFill, s.dim, dim]} pointerEvents="none" />
+      {drawerOpen && (
+        <GestureDetector gesture={closePan}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeDrawer} accessibilityRole="button" accessibilityLabel="Close threads" />
+        </GestureDetector>
       )}
+      </Animated.View>
     </View>
   )
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
+  main: { backgroundColor: colors.bg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  dim: { backgroundColor: '#000' },
   homeWelcome: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 8 },
   avatarCircle: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   greeting: { color: colors.text, fontSize: 23, textAlign: 'center', fontWeight: '600' },

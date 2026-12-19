@@ -1,62 +1,70 @@
 /**
- * The thread list as a floating Liquid Glass panel that slides in from the left (khalil, 19 Dec 2026), like the side
- * column of the Mac app. `progress` runs 0 (away) to 1 (open); the main screen's swipe from the left drives it, and a
- * swipe back, a tap beside it or picking a thread closes it.
+ * The thread list as a side column under the main screen (khalil, 19 Dec 2026), like the Mac's: a swipe from the left
+ * slides the main screen to the right and the list is there underneath, moving a little slower (parallax), the way
+ * iOS apps open a sidebar. `progress` runs 0 (closed) to 1 (open) and follows your finger; letting go springs with the
+ * speed you swiped at. It is always mounted, so nothing is built in the middle of a swipe.
  */
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
-import { Pressable } from 'react-native'
-import { Glass } from './Glass'
 import { ThreadList } from './ThreadsPage'
+import { useColors } from '../theme'
 
-/** The panel's width: most of the phone, as wide as the Mac's column at most. */
-export const drawerWidth = (screen: number) => Math.min(screen - 44, 380)
+/** How far the main screen moves aside: most of the phone, as wide as the Mac's column at most. */
+export const drawerWidth = (screen: number) => Math.min(Math.round(screen * 0.84), 360)
 
-export const DRAWER_GLIDE = { duration: 300 }
+/** A critically damped spring, as UIKit's own sidebar: no bounce, no snap. */
+export function drawerSpring(velocity = 0) {
+  'worklet'
+  return { duration: 480, dampingRatio: 1, velocity }
+}
 
-export function ThreadsDrawer({ progress, shown, onClosed, onOpen }: {
-  progress: SharedValue<number>; shown: boolean; onClosed: () => void; onOpen: (key: string) => void
+/** Where a let-go lands: past a third, or a flick that way. */
+export function drawerTarget(progress: number, velocityX: number, width: number) {
+  'worklet'
+  const flick = velocityX / width
+  if (Math.abs(flick) > 0.5) return flick > 0 ? 1 : 0
+  return progress > 0.4 ? 1 : 0
+}
+
+export function ThreadsDrawer({ progress, onOpen, onClose, onSettled }: {
+  progress: SharedValue<number>; onOpen: (key: string) => void; onClose: () => void; onSettled: (open: boolean) => void
 }) {
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
+  const colors = useColors()
   const panelW = drawerWidth(width)
   const start = useSharedValue(1)
-  const close = () => { progress.value = withTiming(0, DRAWER_GLIDE, (done) => { if (done) scheduleOnRN(onClosed) }) }
+  // A swipe to the left on the list closes it, as it opened.
   const pan = usePanGesture({
-    activeOffsetX: [-14, 10000],
+    activeOffsetX: [-12, 10000],
     failOffsetY: [-12, 12],
     onActivate: () => { 'worklet'; start.value = progress.value },
     onUpdate: (e) => { 'worklet'; progress.value = Math.max(0, Math.min(1, start.value + e.translationX / panelW)) },
     onDeactivate: (e) => {
       'worklet'
-      if (progress.value < 0.6 || e.velocityX < -500) progress.value = withTiming(0, DRAWER_GLIDE, (done) => { if (done) scheduleOnRN(onClosed) })
-      else progress.value = withTiming(1, DRAWER_GLIDE)
+      const to = drawerTarget(progress.value, e.velocityX, panelW)
+      progress.value = withSpring(to, drawerSpring(e.velocityX / panelW))
+      scheduleOnRN(onSettled, to === 1)
     },
   })
-  const scrim = useAnimatedStyle(() => ({ opacity: progress.value * 0.5 }))
-  const panel = useAnimatedStyle(() => ({ transform: [{ translateX: (progress.value - 1) * (panelW + 16) }] }))
+  const look = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.15, 1], [0, 0.6, 1]),
+    transform: [{ translateX: interpolate(progress.value, [0, 1], [-panelW * 0.28, 0]) }],
+  }))
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents={shown ? 'auto' : 'none'}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrim]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Close threads" />
+    <GestureDetector gesture={pan}>
+      <Animated.View style={[styles.panel, { width: panelW, paddingTop: insets.top, backgroundColor: colors.bg }, look]}>
+        <View style={{ flex: 1 }}>
+          <ThreadList onOpen={onOpen} onClose={onClose} />
+        </View>
       </Animated.View>
-      <GestureDetector gesture={pan}>
-        <Animated.View style={[styles.panel, { width: panelW, top: insets.top + 4, bottom: Math.max(insets.bottom, 10) }, panel]}
-          accessibilityViewIsModal={shown}>
-          <Glass style={styles.glass}>
-            <ThreadList onOpen={onOpen} onClose={close} />
-          </Glass>
-        </Animated.View>
-      </GestureDetector>
-    </View>
+    </GestureDetector>
   )
 }
 
 const styles = StyleSheet.create({
-  scrim: { backgroundColor: '#000' },
-  panel: { position: 'absolute', left: 8, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 24, shadowOffset: { width: 6, height: 0 } },
-  glass: { flex: 1, borderRadius: 34, overflow: 'hidden' },
+  panel: { position: 'absolute', left: 0, top: 0, bottom: 0 },
 })

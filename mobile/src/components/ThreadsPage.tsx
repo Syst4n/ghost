@@ -34,8 +34,10 @@ import { PressScale } from './Motion'
 import { UsageMeter } from './UsageMeter'
 import { PullHint, usePullToSearch } from './PullSearch'
 import { GhostLogo } from './GhostLogo'
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
-import { pickOffered, RouterBox, RouterHero, RouterReply, WorkCard, type RouterNote } from './RouterHome'
+import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
+import { Glass } from './Glass'
+import { pickOffered, RouterAsked, RouterBox, RouterHero, RouterReply, RouterThinking, WorkCard, type RouterNote } from './RouterHome'
+import { Sauron } from './Sauron'
 import { useRouter } from '../lib/router'
 import { size, themedStyles, useColors } from '../theme'
 
@@ -254,9 +256,12 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
   const insets = useSafeAreaInsets()
   const bots = useGroove((st) => st.bots)
   const conn = useGroove((st) => st.conn)
-  const userName = useGroove((st) => st.userName)
   const loaded = useThreads((st) => st.loaded)
-  const tasks = useThreadTasks()
+  const all = useThreadTasks()
+  // One bot's threads only, as the Mac's "All bots" picker (khalil, 19 Dec 2026).
+  const [only, setOnly] = useState<string>()
+  const [picking, setPicking] = useState(false)
+  const tasks = useMemo(() => (only ? all.filter((t) => t.profile === only) : all), [all, only])
   useDayTick()
   const archived = useArchived()
   const ended = useEnded()
@@ -294,8 +299,9 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
     <View style={{ flex: 1 }}>
       <View style={[s.panelHead, { paddingTop: 14 }]}>
         <Text style={s.panelTitle} accessibilityRole="header">Threads</Text>
-        <GlassButton text={initials(userName || 'Me')} label="Settings" size={38} onPress={() => { onClose(); router.push('/settings') }} />
+        <BotFilter bots={bots} only={only} open={picking} onToggle={() => { haptic('selection'); setPicking((v) => !v) }} />
       </View>
+      {picking && <BotPicker bots={bots} only={only} onPick={(p) => { haptic('selection'); setOnly(p); setPicking(false) }} />}
       {blocks.length > 0 && <Text style={[s.summary, s.panelSummary]}>{summaryOf(groups)}</Text>}
       <View style={s.panelSearch}>
         <Icon name="magnifyingglass" size={14} color={colors.text3} />
@@ -349,12 +355,59 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
   )
 }
 
+/** "All bots ⌄": which bot's threads the panel shows. */
+function BotFilter({ bots, only, open, onToggle }: { bots: Bot[]; only?: string; open: boolean; onToggle: () => void }) {
+  const s = useStyles()
+  const colors = useColors()
+  const bot = only ? bots.find((b) => b.profile === only) : undefined
+  return (
+    <PressScale onPress={onToggle} accessibilityRole="button" accessibilityLabel={`Show threads of ${bot?.name ?? 'all bots'}`} accessibilityState={{ expanded: open }}>
+      <Glass interactive style={s.filter}>
+        {bot && <Avatar bot={bot} size={20} />}
+        <Text style={s.filterText} numberOfLines={1}>{bot ? bot.name.split(/\s+/)[0] : 'All bots'}</Text>
+        <Icon name={open ? 'chevron.up' : 'chevron.down'} size={11} color={colors.text3} />
+      </Glass>
+    </PressScale>
+  )
+}
+
+/** The bot list under the filter, with a search field as on the Mac. */
+function BotPicker({ bots, only, onPick }: { bots: Bot[]; only?: string; onPick: (profile: string | undefined) => void }) {
+  const s = useStyles()
+  const colors = useColors()
+  const [q, setQ] = useState('')
+  const shown = bots.filter((b) => !b.hidden && b.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const row = (key: string, label: string, picked: boolean, bot?: Bot) => (
+    <Pressable key={key} onPress={() => onPick(bot?.profile)} style={({ pressed }) => [s.pickRow, pressed && { backgroundColor: colors.subtle }]}
+      accessibilityRole="button" accessibilityState={{ selected: picked }}>
+      {bot ? <Avatar bot={bot} size={26} /> : <View style={s.pickAll}><Icon name="person.3.fill" size={12} color={colors.text2} /></View>}
+      <Text style={s.pickName} numberOfLines={1}>{label}</Text>
+      {picked && <Icon name="checkmark" size={14} color={colors.actionBlue} />}
+    </Pressable>
+  )
+  return (
+    <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)}>
+      <Glass style={s.picker}>
+        <View style={s.pickSearch}>
+          <Icon name="magnifyingglass" size={13} color={colors.text3} />
+          <TextInput style={s.pickInput} value={q} onChangeText={setQ} placeholder="Find a bot" placeholderTextColor={colors.text3}
+            keyboardAppearance={colors.scheme} autoCorrect={false} clearButtonMode="while-editing" accessibilityLabel="Find a bot" />
+        </View>
+        <ScrollView style={{ maxHeight: 300 }} keyboardShouldPersistTaps="handled">
+          {!q.trim() && row('all', 'All bots', !only)}
+          {shown.map((b) => row(b.profile, b.name, only === b.profile, b))}
+        </ScrollView>
+      </Glass>
+    </Animated.View>
+  )
+}
+
 /**
  * The first page (KHA-124, like the Mac's Threads with nothing open): Sauron in the middle, the threads at work as
  * cards, and the one box that goes to the router. The full list is in the glass panel on the left: swipe from the
  * left edge, or the sidebar button.
  */
-export function ThreadsPage({ lift, onOpen, onSearch, onThreads }: { lift: number; onOpen: (key: string) => void; onSearch: () => void; onThreads: () => void }) {
+export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: (key: string) => void; onSearch: () => void }) {
   const s = useStyles()
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -380,7 +433,15 @@ export function ThreadsPage({ lift, onOpen, onSearch, onThreads }: { lift: numbe
   useEffect(() => { if (conn === 'open') void loadRouter() }, [conn, loadRouter])
   const [text, setText] = useState('')
   const [note, setNote] = useState<RouterNote>()
+  const [asked, setAsked] = useState<string>()
+  const [focused, setFocused] = useState(false)
+  const userName = useGroove((st) => st.userName)
+  const send = useRef<((text: string) => void) | null>(null)
   const input = useRef<TextInputInstance>(null)
+  // A conversation with the router on this screen: what you asked, then him working on it or his answer. The hero
+  // shrinks away for it, and the examples go as soon as you tap one or start typing (khalil, 19 Dec 2026).
+  const talking = !!asked || !!note
+  const question = asked ?? note?.question
   // The threads at work, or waiting on you, as cards under the router (newest first, at most four).
   const atWork = useMemo(() => tasks.filter((t) => !archived.has(t.key) && !ended.has(t.key) &&
     (t.state === 'working' || t.state === 'approval' || t.state === 'question')).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 4), [tasks, archived, ended])
@@ -395,7 +456,17 @@ export function ThreadsPage({ lift, onOpen, onSearch, onThreads }: { lift: numbe
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 48, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...scroll}>
         <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
-          <RouterHero bots={visible} onExample={(t) => { setText(t); requestAnimationFrame(() => input.current?.focus()) }} />
+          {!talking && <RouterHero bots={visible} examples={!focused && !text.trim()} onExample={(t) => send.current?.(t)} />}
+          {talking && (
+            <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={s.talkHead}>
+              <Sauron size={40} glow label={routerName} />
+              <Text style={s.talkName}>{routerName.toUpperCase()}</Text>
+              {!asked && <Pressable onPress={() => { haptic('selection'); setNote(undefined) }} hitSlop={10} style={s.talkDone}
+                accessibilityRole="button" accessibilityLabel="New task"><Text style={s.talkDoneText}>New task</Text></Pressable>}
+            </Animated.View>
+          )}
+          {question && <RouterAsked text={question} />}
+          {asked && <RouterThinking />}
           {note && <RouterReply note={note} bots={visible} onPick={pick} onClose={() => setNote(undefined)} />}
           {atWork.length > 0 && <View style={{ marginTop: 18 }}>
             {atWork.map((t) => { const bot = byProfile.get(t.profile); return bot ? <WorkCard key={t.key} task={t} bot={bot} onOpen={onOpen} /> : null })}
@@ -405,13 +476,14 @@ export function ThreadsPage({ lift, onOpen, onSearch, onThreads }: { lift: numbe
       <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
       <PullHint pull={pull} top={insets.top + 58} />
       <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-        <GlassButton icon="sidebar.left" label="Threads" onPress={() => { haptic('selection'); onThreads() }} />
+        <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
         <View style={s.topRight}>
           <GlassButton icon="magnifyingglass" label="Search chats and bots" onPress={() => { haptic('selection'); onSearch() }} />
           <UsageMeter />
         </View>
       </View>
       <RouterBox lift={lift} bots={visible} text={text} setText={setText} inputRef={input} onNote={setNote}
+        onAsked={setAsked} onFocusChange={setFocused} sendRef={send}
         onStarted={(key) => { setNote(undefined); onOpen(key) }} />
     </View>
   )
@@ -422,6 +494,18 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingBottom: 8 },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   hero: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 6, gap: 2 },
+  talkHead: { alignItems: 'center', gap: 6, paddingTop: 6 },
+  talkName: { color: '#ff8a3d', fontSize: 13, fontWeight: '600', letterSpacing: 1.2 },
+  talkDone: { marginTop: 4, paddingHorizontal: 12, height: 28, borderRadius: 14, justifyContent: 'center', backgroundColor: colors.subtle },
+  talkDoneText: { color: colors.text2, fontSize: 13, fontWeight: '500' },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, maxWidth: 170, paddingHorizontal: 12, borderRadius: 18 },
+  filterText: { color: colors.text, fontSize: 15, fontWeight: '500', flexShrink: 1 },
+  picker: { marginHorizontal: 14, marginTop: 10, borderRadius: 22, paddingVertical: 6, overflow: 'hidden' },
+  pickSearch: { flexDirection: 'row', alignItems: 'center', gap: 7, marginHorizontal: 8, marginBottom: 4, height: 34, borderRadius: 17, paddingHorizontal: 10, backgroundColor: 'rgba(120,120,128,0.24)' },
+  pickInput: { flex: 1, color: colors.text, fontSize: 15, height: 34 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 12, marginHorizontal: 4, borderRadius: 12 },
+  pickAll: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle },
+  pickName: { flex: 1, color: colors.text, fontSize: 16 },
   panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
   panelTitle: { color: colors.text, fontSize: 30, fontWeight: '700' },
   panelSummary: { paddingHorizontal: 18, marginTop: 2 },
@@ -460,16 +544,4 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   rowPreview: { color: colors.text4, fontSize: 14, lineHeight: 19 },
   empty: { color: colors.text3, textAlign: 'center', marginTop: 80, fontSize: 15, paddingHorizontal: 32 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  startWrap: { paddingHorizontal: size.edge, paddingTop: 8, gap: 8 },
-  startBox: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minHeight: size.dock, borderRadius: size.dock / 2, paddingLeft: 6, paddingRight: 6, paddingVertical: 6 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 36, paddingLeft: 4, paddingRight: 8, borderRadius: 18, backgroundColor: colors.subtle, maxWidth: 130 },
-  chipName: { color: colors.text, fontSize: 14, fontWeight: '500', flexShrink: 1 },
-  startInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 36, maxHeight: 120, paddingTop: 8, paddingBottom: 8 },
-  send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  startAway: { position: 'absolute', opacity: 0, width: 1, height: 1 },
-  recording: { flex: 1, flexDirection: 'row' },
-  pickRow: { gap: 14, paddingHorizontal: 4, paddingVertical: 4 },
-  pick: { alignItems: 'center', gap: 4, width: 58 },
-  pickRing: { borderRadius: 26, borderWidth: 2, borderColor: 'transparent', padding: 2 },
-  pickName: { color: colors.text2, fontSize: 12 },
 }))

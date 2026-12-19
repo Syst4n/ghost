@@ -4,11 +4,11 @@
  * message box. There is no bot picker: you tell the router what to do, or type @ to name a bot, and it opens the
  * routed thread. When two bots fit it asks with two buttons; a question about the team it answers itself, for free.
  */
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
-import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated'
 import { homeBot } from '@shared/lib/home'
 import { taskTitle, type BotTask } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
@@ -31,7 +31,7 @@ export type RouterNote =
 const FIRE = '#ff8a3d'
 
 /** The big face, its name, the question and the example tasks. */
-export function RouterHero({ bots, onExample }: { bots: Bot[]; onExample: (text: string) => void }) {
+export function RouterHero({ bots, onExample, examples: showExamples = true }: { bots: Bot[]; onExample: (text: string) => void; examples?: boolean }) {
   const s = useStyles()
   const name = useRouter((st) => st.settings.name)
   // A named example uses a real bot of yours, so a tap shows how @ works with your own team.
@@ -47,7 +47,8 @@ export function RouterHero({ bots, onExample }: { bots: Bot[]; onExample: (text:
       <Text style={s.kicker}>{name.toUpperCase()}</Text>
       <Text style={s.ask} accessibilityRole="header">Who should I put to work?</Text>
       <Text style={s.sub}>Give me a task, or type @ to name a bot.</Text>
-      <View style={s.examples}>
+      {showExamples && <Animated.View style={s.examples} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}
+        exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)}>
         {examples.map((e) => (
           <PressScale key={e.text} onPress={() => { haptic('selection'); onExample(e.text) }}
             accessibilityRole="button" accessibilityLabel={`Example: ${e.text}`}>
@@ -57,8 +58,37 @@ export function RouterHero({ bots, onExample }: { bots: Bot[]; onExample: (text:
             </Glass>
           </PressScale>
         ))}
-      </View>
+      </Animated.View>}
     </View>
+  )
+}
+
+/** What you asked the router, as your own chat bubble (khalil, 19 Dec 2026: a tap on an example opens the chat, even
+ *  one Sauron answers himself). */
+export function RouterAsked({ text }: { text: string }) {
+  const s = useStyles()
+  return (
+    <Animated.View entering={FadeInDown.duration(240).reduceMotion(ReduceMotion.System)} style={s.askedRow}>
+      <View style={s.asked}><Text style={s.askedText}>{text}</Text></View>
+    </Animated.View>
+  )
+}
+
+/** Sauron working out who should take it: his face and three dots, until the thread opens or he answers. */
+export function RouterThinking() {
+  const s = useStyles()
+  const colors = useColors()
+  const name = useRouter((st) => st.settings.name)
+  const [dots, setDots] = useState(1)
+  useEffect(() => { const t = setInterval(() => setDots((d) => (d % 3) + 1), 380); return () => clearInterval(t) }, [])
+  return (
+    <Animated.View entering={FadeIn.delay(120).duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={s.replyRow}>
+      <View style={s.replyFace}><Sauron size={26} glance label={name} /></View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={s.replyName}>{name}</Text>
+        <Text style={[s.replyText, { color: colors.text3 }]}>{`Finding the right bot${'.'.repeat(dots)}`}</Text>
+      </View>
+    </Animated.View>
   )
 }
 
@@ -122,9 +152,14 @@ export function WorkCard({ task, bot, onOpen }: { task: BotTask; bot: Bot; onOpe
 }
 
 /** "Tell me what to do…": the one message box. @ names fill in as you type ("@Co" shows Coach, Connor, Cora). */
-export function RouterBox({ lift, bots, text, setText, onStarted, onNote, inputRef }: {
+export function RouterBox({ lift, bots, text, setText, onStarted, onNote, inputRef, onAsked, onFocusChange, sendRef }: {
   lift: number; bots: Bot[]; text: string; setText: (t: string) => void
   onStarted: (key: string) => void; onNote: (note: RouterNote | undefined) => void; inputRef?: React.RefObject<TextInputInstance | null>
+  /** The words just sent, while the router works on them (undefined again when it's done or failed). */
+  onAsked?: (text: string | undefined) => void
+  onFocusChange?: (focused: boolean) => void
+  /** Lets the page send an example straight away. */
+  sendRef?: React.MutableRefObject<((text: string) => void) | null>
 }) {
   const s = useStyles()
   const colors = useColors()
@@ -148,20 +183,24 @@ export function RouterBox({ lift, bots, text, setText, onStarted, onNote, inputR
     setBusy(true)
     haptic('light')
     onNote(undefined)
+    setText('')
+    onAsked?.(value)
     try {
       const out = await routeAndStart(value, home, routerName)
-      setText('')
+      onAsked?.(undefined)
       if (out.kind === 'started') onStarted(out.key)
       else if (out.kind === 'answer') onNote({ kind: 'answer', question: value, text: out.text })
       else onNote({ kind: 'ask', question: value, text: out.text, options: out.options, decision: out.decision, task: out.task })
     } catch (e) {
-      // Nothing is lost: the words stay in the box.
+      // Nothing is lost: the words go back in the box.
+      onAsked?.(undefined)
       setText(value)
       Alert.alert(`${routerName} couldn't route that`, (e as Error).message)
     } finally {
       setBusy(false)
     }
   }
+  useEffect(() => { if (sendRef) sendRef.current = (t: string) => { void submit(t) } })
   const typed = text.trim().length > 0
   return (
     <>
@@ -187,7 +226,7 @@ export function RouterBox({ lift, bots, text, setText, onStarted, onNote, inputR
           <Glass style={s.box} interactive>
             <TextInput ref={box} style={[s.input, recording && s.away]} value={text} onChangeText={setText}
               placeholder="Tell me what to do…" placeholderTextColor={colors.text4} multiline keyboardAppearance={colors.scheme}
-              submitBehavior="newline" accessibilityLabel={`Give ${routerName} a task`} />
+              submitBehavior="newline" onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} accessibilityLabel={`Give ${routerName} a task`} />
             {OptionalRecorder && (recording || !typed) && !busy ? (
               <View style={recording ? s.recording : null}>
                 <OptionalRecorder accent={colors.text} onActive={setRecording}
@@ -222,6 +261,9 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   examples: { alignSelf: 'stretch', gap: 9, marginTop: 20 },
   example: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 48, paddingHorizontal: 16, borderRadius: 24 },
   exampleText: { color: colors.text, fontSize: 16, flex: 1 },
+  askedRow: { alignItems: 'flex-end', marginHorizontal: 14, marginTop: 14 },
+  asked: { maxWidth: '82%', backgroundColor: colors.control, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
+  askedText: { color: colors.text, fontSize: 16, lineHeight: 22 },
   replyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginHorizontal: 14, marginTop: 18 },
   replyFace: { width: 30, alignItems: 'center', paddingTop: 16 },
   replyName: { color: colors.text2, fontSize: 13, fontWeight: '600' },
