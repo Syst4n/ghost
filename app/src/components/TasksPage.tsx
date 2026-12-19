@@ -3,7 +3,7 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, ChevronLeft, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { addWords, DictateMic, useDictation } from './DictateMic'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
@@ -18,12 +18,13 @@ import { Avatar } from './Avatar'
 import { TaskIcon } from './TaskIcon'
 import { openTaskInChat, TaskThread } from './TaskThread'
 import { openContextMenu } from '../lib/contextMenu'
+import { atQuery, routeMessage, sendFeedback, useRouter, type RouteDecision } from '../lib/teamRouter'
+import { Sauron } from './Sauron'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import type { Bot } from '../types'
 import '../styles/tasks.css'
 
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
-const PICK_KEY = 'ghost.threadBot'
 
 /** Every visible bot's tasks: the latest request in its chat, and each of its task threads (lib/threads.ts).
  *  Recomputed only when chats, bots, threads or hub approvals change. */
@@ -75,98 +76,177 @@ function heldAsTask(h: HeldTask): BotTask {
   return { profile: h.profile, chatKey: h.profile, key: h.id, state: 'waiting', request: h.text, from: '', answer: '', ts: h.at / 1000, turn: [], asks: [], pending: 0, questions: [] }
 }
 
-function BotPicker({ bots, value, onChange }: { bots: Bot[]; value: string; onChange: (profile: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const wrap = useRef<HTMLDivElement>(null)
-  const bot = bots.find((b) => b.profile === value)
-  useEffect(() => {
-    if (!open) return
-    const away = (event: MouseEvent) => { if (!wrap.current?.contains(event.target as Node)) setOpen(false) }
-    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false) } }
-    document.addEventListener('mousedown', away)
-    document.addEventListener('keydown', esc, true)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc, true) }
-  }, [open])
-  const shown = bots.filter((b) => b.name.toLowerCase().includes(query.trim().toLowerCase()))
-  return (
-    <div className="task-picker" ref={wrap}>
-      <button type="button" className="task-picker-btn" onClick={() => { setOpen(!open); setQuery('') }} aria-haspopup="listbox" aria-expanded={open}
-        aria-label={`Start the thread with ${bot?.name ?? 'a bot'}`}>
-        {bot && <Avatar bot={bot} size={16} rest />}
-        <span>{bot?.name ?? 'Pick a bot'}</span>
-        <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} />
-      </button>
-      {open && (
-        <div className="task-picker-pop" role="listbox" aria-label="Bots">
-          <label className="task-picker-search">
-            <Search size={13} />
-            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search bots"
-              onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) { onChange(shown[0].profile); setOpen(false) } }} />
-          </label>
-          {shown.map((b) => (
-            <button type="button" key={b.profile} role="option" aria-selected={b.profile === value} className="task-picker-item"
-              onClick={() => { onChange(b.profile); setOpen(false) }}>
-              <Avatar bot={b} size={16} rest />
-              <span>{b.name}</span>
-              {b.profile === value && <Check size={14} />}
-            </button>
-          ))}
-          {!shown.length && <div className="task-picker-none">No bot by that name</div>}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function StartBox({ bots, profile, setProfile }: { bots: Bot[]; profile: string; setProfile: (p: string) => void }) {
+/** The router's front door (KHA-124): no bot picker. Owner types the task; the router picks the bot (or Owner names
+ *  one with @Name or "give this to Name"), asks when two bots fit, and answers team questions itself. */
+function StartBox({ bots, home, onAnswer }: { bots: Bot[]; home: string; onAnswer: (a: RouterNote | undefined) => void }) {
   const start = useTaskHold((s) => s.start)
+  const routerName = useRouter((s) => s.settings.name)
   const [text, setText] = useState('')
-  // The mic writes what Owner says into the box (Owner, 9 Dec 2026); it is sent with the arrow, like typed text.
-  const dictation = useDictation(profile, (spoken) => setText((now) => addWords(now, spoken)))
+  const [caret, setCaret] = useState(0)
+  const [pick, setPick] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const dictation = useDictation(home, (spoken) => setText((now) => addWords(now, spoken)))
   const { voice, listening } = dictation
-  const submit = (event: FormEvent) => {
+  const query = atQuery(text, caret)
+  const matches = query === undefined ? [] : bots.filter((b) => {
+    const q = query.toLowerCase()
+    return b.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) || b.profile.startsWith(q)
+  }).slice(0, 6)
+  const choose = (bot: Bot) => {
+    const before = text.slice(0, caret).replace(/@[\w-]*$/, `@${bot.name.split(/\s+/)[0]} `)
+    const next = before + text.slice(caret)
+    setText(next)
+    setPick(0)
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(before.length, before.length); setCaret(before.length) })
+  }
+  const hand = (profile: string, task: string, tier: RouteDecision['tier'], reason: string) => {
+    start(profile, task, wantsThread(task), { routed: true, tier, reason })
+    remember({ bot: profile, tier, at: Date.now() })
+  }
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     const value = text.trim()
-    if (!value || !profile) return
-    start(profile, value, wantsThread(value))
-    setText('')
+    if (!value || !home || busy) return
+    setBusy(true)
+    onAnswer(undefined)
+    try {
+      const d = await routeMessage(value, home, lastRoute)
+      setText('')
+      if (d.kind === 'answer') onAnswer({ kind: 'answer', question: value, text: d.answer ?? '' })
+      else if (d.kind === 'ask' && d.options?.length) {
+        onAnswer({ kind: 'ask', question: value, text: `${d.options.map((o) => o.name.split(/\s+/)[0]).join(' and ')} both fit. Who should take it?`,
+          options: d.options, pickOne: (bot) => { onAnswer(undefined); hand(bot, d.task ?? value, d.tier, 'you picked') } })
+      } else hand(d.bot ?? home, d.task || value, d.tier, d.reason ?? '')
+    } catch (error) {
+      // The hub has no router yet (older hub) or it failed: the main bot takes it, as before.
+      console.warn('Router: not routed', error)
+      setText('')
+      start(home, value, wantsThread(value))
+    } finally {
+      setBusy(false)
+    }
   }
   return (
-    <form className="task-start" onSubmit={submit}>
-      <BotPicker bots={bots} value={profile} onChange={setProfile} />
-      <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)}
-        placeholder={dictation.placeholder('Start a new thread')}
-        aria-label="What do you want to get done?"
+    <form className="task-start" onSubmit={(e) => void submit(e)}>
+      <textarea ref={box} rows={1} value={text}
+        onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); setPick(0) }}
+        onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+        placeholder={dictation.placeholder(`Give ${routerName} a task, or @name a bot`)}
+        aria-label={`Give ${routerName} a task`}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) submit(e)
+          if (matches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault()
+            setPick((i) => (i + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+          } else if (matches.length && (e.key === 'Enter' || e.key === 'Tab')) {
+            e.preventDefault()
+            choose(matches[Math.min(pick, matches.length - 1)])
+          } else if (e.key === 'Enter' && !e.shiftKey) void submit(e)
           else if (e.key === 'Escape' && listening) void voice.finish('cancel')
         }} />
-      {/* The mic until something is typed, then Send in its place (KHA-87). */}
+      {matches.length > 0 && (
+        <div className="at-menu" role="listbox" aria-label="Bots">
+          {matches.map((b, i) => (
+            <button type="button" key={b.profile} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''}
+              onMouseDown={(e) => { e.preventDefault(); choose(b) }}>
+              <Avatar bot={b} size={18} rest /><span>{b.name}</span><span className="at-job">{b.role}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {!text.trim() || listening || voice.status === 'transcribing'
-        ? <DictateMic dictation={dictation} disabled={!profile} />
-        : <button type="submit" className="task-send" disabled={!profile} aria-label="Start thread"><ArrowUp size={16} /></button>}
+        ? <DictateMic dictation={dictation} disabled={!home} />
+        : <button type="submit" className="task-send" disabled={!home || busy} aria-label="Send"><ArrowUp size={16} /></button>}
     </form>
   )
 }
 
-/** "Dana took “…”" with Undo (while it still waits to go), Open and a close button. */
+interface RouterNote {
+  kind: 'answer' | 'ask'
+  question: string
+  text: string
+  options?: { bot: string; name: string }[]
+  pickOne?: (bot: string) => void
+}
+
+/** The last routed task, so a short follow-up ("cheaper", "try again") stays with that bot. */
+let lastRoute: { bot: string; tier?: string; at: number } | undefined
+const remember = (r: typeof lastRoute) => { lastRoute = r }
+
+/** The router's own reply under the box: a team answer (no bot woken) or a choice between two bots. */
+function RouterReply({ note, bots, onClose }: { note: RouterNote; bots: Bot[]; onClose: () => void }) {
+  const name = useRouter((s) => s.settings.name)
+  return (
+    <div className={note.kind === 'ask' ? 'router-ask' : 'router-answer'} role="status">
+      <span className="router-mini"><Sauron size={18} label={name} /></span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p>{note.text}</p>
+        {note.kind === 'ask' ? (
+          <div className="row">
+            {note.options?.map((o) => {
+              const bot = bots.find((b) => b.profile === o.bot)
+              return <button type="button" key={o.bot} onClick={() => note.pickOne?.(o.bot)}>{bot && <Avatar bot={bot} size={14} rest />} {o.name}</button>
+            })}
+          </div>
+        ) : <span className="router-free">answered from the team list · no bot woken · free</span>}
+      </div>
+      <button type="button" className="task-took-x" onClick={onClose} aria-label="Dismiss"><X size={14} /></button>
+    </div>
+  )
+}
+
+/** "Sauron passed this to Chef · kitchen question" with Stronger and Change bot, plus Undo and Open while it applies. */
 function TookStrip({ bots, onOpen }: { bots: Bot[]; onOpen: (chatKey: string) => void }) {
   const last = useTaskHold((s) => s.last)
   const held = useTaskHold((s) => s.held)
   const undo = useTaskHold((s) => s.undo)
+  const start = useTaskHold((s) => s.start)
+  const setTier = useTaskHold((s) => s.setTier)
   const switchKind = useTaskHold((s) => s.switchKind)
   const dismiss = useTaskHold((s) => s.dismiss)
+  const routerName = useRouter((s) => s.settings.name)
+  const send = useGroove((s) => s.send)
   if (!last) return null
   const bot = bots.find((b) => b.profile === last.profile)
   const canUndo = held.some((h) => h.id === last.id)
+  const title = taskTitle({ request: last.text, answer: '' }, 60)
+  const stronger = () => {
+    sendFeedback('stronger', last.profile)
+    if (canUndo) setTier(last.id, 'deep')
+    else if (last.chatKey) void send(last.chatKey, 'Take another, more careful pass at this.', { tier: 'deep' })
+  }
+  const changeBot = (e: React.MouseEvent) => {
+    openContextMenu(e, bots.filter((b) => b.profile !== last.profile).map((b) => ({
+      id: b.profile, label: b.name, run: () => {
+        sendFeedback('change', last.profile, b.profile)
+        if (canUndo) undo(last.id)
+        start(b.profile, last.text, last.thread, { routed: true, tier: last.tier, reason: 'you picked' })
+      },
+    })))
+  }
+  if (last.routed && !last.error) {
+    const model = bot?.models?.mode === 'auto' ? (last.tier === 'deep' ? bot.models.deep?.model : bot.models.fast?.model) : bot?.model?.model
+    return (
+      <div className="task-took" role="status">
+        <span className="router-mini"><Sauron size={16} label={routerName} pass /></span>
+        <span className="task-took-what">{routerName} passed this to <b>{bot?.name.split(/\s+/)[0] ?? last.profile}</b>
+          {model ? ` · ${model.replace(/^gpt-[\d.]+-/, '').replace(/^./, (c) => c.toUpperCase())}` : ''}
+          {last.reason ? <span className="took-reason"> · {last.reason}</span> : null}</span>
+        {last.tier !== 'deep' && <button type="button" onClick={stronger} title="Use the bot's stronger model">Stronger</button>}
+        <button type="button" onClick={changeBot}>Change bot</button>
+        {canUndo && <button type="button" onClick={() => undo(last.id)}>Undo</button>}
+        {last.chatKey && <button type="button" onClick={() => onOpen(last.chatKey!)}>Open</button>}
+        <button type="button" className="task-took-x" onClick={dismiss} aria-label="Dismiss"><X size={14} /></button>
+      </div>
+    )
+  }
   return (
     <div className="task-took" role="status">
       {bot && <Avatar bot={bot} size={16} rest />}
       <span className="task-took-who">{bot?.name ?? last.profile}</span>
       <span className="task-took-what">{last.error ? `couldn't start “${taskTitle({ request: last.text, answer: '' }, 40)}”: ${last.error}`
-        : last.thread ? `took “${taskTitle({ request: last.text, answer: '' }, 60)}” as a thread`
-          : `answers “${taskTitle({ request: last.text, answer: '' }, 60)}” in its chat`}</span>
+        : last.thread ? `took “${title}” as a thread`
+          : `answers “${title}” in its chat`}</span>
       {canUndo && <button type="button" onClick={() => undo(last.id)}>Undo</button>}
       {canUndo && <button type="button" onClick={() => switchKind(last.id)}
         title={last.thread ? 'Send it to the bot\'s chat instead of a new thread' : 'Give it a thread of its own'}>
@@ -264,13 +344,11 @@ export function TasksPage() {
   const updateThread = useThreads((s) => s.update)
   const say = useGroove((s) => s.say)
   const [openKey, setOpenKey] = useState<string>()
-  // The picker starts on the bot picked last here, else the main bot (Settings > Opens first), never simply the
-  // first in the list (Owner, 9 Dec 2026: the main Hermes profile was preselected; it isn't his main bot).
-  const [profile, setProfileState] = useState(() => localStorage.getItem(PICK_KEY) ?? '')
-  const setProfile = (p: string) => { setProfileState(p); localStorage.setItem(PICK_KEY, p) }
-  useEffect(() => {
-    if (bots.length && !bots.some((b) => b.profile === profile)) setProfileState(homeBot(bots)?.profile ?? '')
-  }, [profile, bots])
+  const home = homeBot(bots)?.profile ?? ''
+  const routerName = useRouter((st) => st.settings.name)
+  const loadRouter = useRouter((st) => st.load)
+  useEffect(() => { void loadRouter() }, [loadRouter])
+  const [note, setNote] = useState<RouterNote>()
   const groups = groupTasks([...tasks, ...held.map(heldAsTask)], archived)
   const current = openKey ? tasks.find((t) => t.chatKey === openKey) : undefined
   const toggleArchive = (task: BotTask) => {
@@ -296,8 +374,13 @@ export function TasksPage() {
           <h2>Threads</h2>
         </header>
         <div className={`tasks-col${empty ? ' empty' : ''}`}>
-          {empty && <h1 className="tasks-hello">What do you want to get done?</h1>}
-          <StartBox bots={bots} profile={profile} setProfile={setProfile} />
+          <div className="router-hero">
+            <Sauron size={empty ? 120 : 84} big glow label={routerName} />
+            <span className="router-label">{routerName} · your router</span>
+            <h1>Who should I put to work?</h1>
+          </div>
+          <StartBox bots={bots} home={home} onAnswer={setNote} />
+          {note && <RouterReply note={note} bots={bots} onClose={() => setNote(undefined)} />}
           <TookStrip bots={bots} onOpen={(key) => (threadIdOf(key) ? setOpenKey(key) : openTaskInChat({ profile: key, chatKey: key }))} />
           {groups.map((g) => (
             <section key={g.section} className="tasks-group" aria-label={SECTION_LABEL[g.section]}>

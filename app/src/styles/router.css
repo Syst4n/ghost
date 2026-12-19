@@ -1,0 +1,66 @@
+/* The router's face and its home screen (KHA-124). Glow: blurred patches that drift on their own, never ovals. */
+svg.lord .ab{transform-box:fill-box;transform-origin:50% 90%;animation:lord-breathe 4.5s ease-in-out infinite}
+svg.lord .lids{transform-box:fill-box;transform-origin:50% 50%;animation:lord-blink 6s ease-in-out infinite}
+svg.lord .flare{animation:lord-flare 2.8s ease-in-out infinite}
+svg.lord:hover .flare{animation-duration:.9s}
+svg.lord .ember{transform-box:fill-box;animation:lord-rise 3.4s linear infinite}
+svg.lord .heat{animation:lord-heat 2.6s ease-in-out infinite}
+svg.lord .etch{opacity:.45;animation:lord-crack 4.2s ease-in-out infinite}
+svg.lord .pb{transform:translate(calc(var(--lx,0)*-1.4px),calc(var(--ly,0)*-1px));transition:transform .2s ease-out}
+svg.lord .pm{transform:translate(calc(var(--lx,0)*1px),calc(var(--ly,0)*.8px));transition:transform .2s ease-out}
+svg.lord .pf{transform:translate(calc(var(--lx,0)*2.6px),calc(var(--ly,0)*2px));transition:transform .2s ease-out}
+svg.lord .se{transform:translate(calc(var(--lx,0)*3.2px),calc(var(--ly,0)*1.4px));transition:transform .15s ease-out}
+svg.lord .spec{transform:translate(calc(var(--lx,0)*-4px),calc(var(--ly,0)*-3px))}
+svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
+@keyframes lord-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.8px) scale(1.012)}}
+@keyframes lord-blink{0%,46%,50%,100%{transform:scaleY(1)}48%{transform:scaleY(.1)}}
+@keyframes lord-flare{0%,100%{opacity:1}50%{opacity:.72}}
+@keyframes lord-crack{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes lord-heat{0%,100%{opacity:.75}35%{opacity:1}60%{opacity:.6}80%{opacity:.95}}
+@keyframes lord-rise{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-46px);opacity:0}}
+@keyframes lord-pass{0%,25%,100%{transform:translate(0,0)}40%,85%{transform:translate(3.4px,.6px)}}
+.hello{display:inline-block;animation:lord-hello 1.2s cubic-bezier(.34,1.5,.64,1) both}
+@keyframes lord-hello{0%{transform:scale(.35) translateY(24px);opacity:0}55%{opacity:1}100%{transform:none}}
+
+.sky-wrap{position:relative;display:inline-block;isolation:isolate}
+.sky-wrap .hello{position:relative;z-index:1}
+.sky{position:absolute;left:50%;top:56%;width:var(--sky,560px);height:var(--sky,560px);transform:translate(-50%,-50%);pointer-events:none;filter:blur(46px) saturate(1.2);z-index:0}
+.sky i{position:absolute;border-radius:50%;display:block}
+.sky i:nth-child(1){inset:14% 26% 30% 12%;background:radial-gradient(closest-side,rgba(255,104,28,.62),rgba(255,60,0,.2) 55%,transparent);animation:sky-a 13s ease-in-out infinite}
+.sky i:nth-child(2){inset:22% 10% 18% 34%;background:radial-gradient(closest-side,rgba(255,178,84,.42),rgba(255,120,30,.12) 60%,transparent);animation:sky-b 17s ease-in-out infinite}
+.sky i:nth-child(3){inset:40% 22% 4% 22%;background:radial-gradient(closest-side,rgba(214,40,0,.55),rgba(150,20,0,.16) 60%,transparent);animation:sky-c 11s ease-in-out infinite}
+.sky i:nth-child(4){inset:8%;background:conic-gradient(from 0deg,transparent 0 12%,rgba(255,130,40,.22) 22%,transparent 34% 52%,rgba(255,80,10,.2) 64%,transparent 78%);border-radius:50%;animation:sky-spin 38s linear infinite}
+@keyframes sky-a{0%,100%{transform:translate(0,0) scale(1);opacity:.85}50%{transform:translate(9%,-7%) scale(1.18);opacity:1}}
+@keyframes sky-b{0%,100%{transform:translate(0,0) scale(1);opacity:.6}35%{transform:translate(-12%,6%) scale(1.12);opacity:.95}70%{transform:translate(-4%,-8%) scale(.92);opacity:.7}}
+@keyframes sky-c{0%,100%{transform:translate(0,0) scale(1,1);opacity:.7}45%{transform:translate(6%,-5%) scale(1.15,1.3);opacity:1}}
+@keyframes sky-spin{to{transform:rotate(360deg)}}
+
+/* Threads: the router's home and front door */
+.router-hero{display:flex;flex-direction:column;align-items:center;gap:6px;margin:28px 0 8px;text-align:center}
+.router-label{font-size:11px;letter-spacing:.14em;font-weight:600;color:#ff9a4a;text-transform:uppercase;margin-top:4px}
+.router-hero h1{margin:0;font-size:22px;font-weight:600}
+.router-mini{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;overflow:visible}
+.task-start{position:relative}
+.at-menu{position:absolute;left:8px;right:8px;top:calc(100% + 6px);z-index:20;background:var(--panel,#1c1c1e);border:1px solid var(--line,rgba(255,255,255,.1));border-radius:12px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.at-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;background:none;color:inherit;border-radius:8px;text-align:left;font:inherit;cursor:pointer}
+.at-menu button.on,.at-menu button:hover{background:var(--hover,rgba(255,255,255,.07))}
+.at-menu .at-job{opacity:.6;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.router-ask,.router-answer{display:flex;gap:10px;align-items:flex-start;margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--hover,rgba(255,255,255,.05))}
+.router-ask p,.router-answer p{margin:0 0 6px;white-space:pre-wrap}
+.router-ask .row,.task-took .row{display:flex;gap:6px;flex-wrap:wrap}
+.router-ask button,.router-answer button{border:1px solid var(--line,rgba(255,255,255,.14));background:none;color:inherit;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer}
+.router-free{opacity:.55;font-size:12px}
+.took-reason{opacity:.6}
+
+@media (prefers-reduced-motion: reduce){
+  svg.lord .ab,svg.lord .lids,svg.lord .flare,svg.lord .ember,svg.lord .heat,svg.lord .etch,svg.lord .se,.hello,.sky i{animation:none!important}
+  svg.lord .pb,svg.lord .pm,svg.lord .pf,svg.lord .se,svg.lord .spec{transform:none!important}
+}
+
+/* Settings > Routing */
+.router-hint{display:block;opacity:.6;font-size:12px;font-weight:400;margin-top:2px}
+.router-name{display:flex;align-items:center;gap:8px}
+.router-cap{max-width:90px}
+.router-stat{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:var(--hover,rgba(255,255,255,.05))}
+.router-stat span{font-size:12px;opacity:.6}
+.router-stat b{font-size:18px;font-weight:600}

@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, chat_search, context_refresh, history_pages, send_ready
+from . import agent_bridge, approvals, caps, chat_search, context_refresh, history_pages, send_ready, team_router
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -2106,6 +2106,137 @@ async def router_view(request: Request) -> Response:
     return JSONResponse({"enabled": bool(conf.get("enabled")), "model": conf.get("model") or ""})
 
 
+# ---------------------------------------------------------------------------- team router (KHA-124)
+
+TEAM_LOG = STATE_DIR / "router-log.jsonl"
+# topicLive stays off (shadow mode) until a routing test on Owner's own messages passes 95% with no hard message sent
+# to the cheap model (plan 19 Dec 2026). Until then the router picks a named bot, answers team questions, keeps
+# follow-ups with their bot and sends everything else to the main bot, logging what it would have picked.
+TEAM_DEFAULTS = {"enabled": True, "name": "Sauron", "topicLive": False, "askWhenClose": True}
+
+
+def _team_conf() -> dict:
+    return {**TEAM_DEFAULTS, **(STATE.get("teamRouter") or {})}
+
+
+async def _team_cards(home: str) -> list[dict]:
+    rows = await send_ready.ROSTER.for_send(_send_roster_fetch, link("default").ready.is_set())
+    seed = load_seed()
+    out = []
+    for r in rows:
+        meta = _meta_for(r, seed)
+        if meta.get("hidden"):
+            continue
+        job = await asyncio.to_thread(agent_bridge.bot_job, r["name"])
+        out.append(team_router.card(r["name"], meta.get("name") or r["name"], meta.get("role") or "", job,
+                                    meta.get("models"), r["name"] == home))
+    if out and not any(c["home"] for c in out):
+        main = next((c for c in out if c["profile"] == "default"), out[0])
+        main["home"] = True
+    return out
+
+
+def _team_busy() -> dict[str, str]:
+    """What each bot is on: its newest open thread from the last day."""
+    busy: dict[str, str] = {}
+    day = time.time() - 86400
+    for profile, rows in THREADS.all().items():
+        open_rows = [t for t in rows if not t.get("done") and not t.get("archived") and (t.get("created") or 0) > day]
+        if open_rows:
+            busy[profile] = max(open_rows, key=lambda t: t.get("created") or 0).get("title") or "a task"
+    return busy
+
+
+@guard
+async def team_route(request: Request) -> Response:
+    """POST {text, home?, last?, lastTier?, lastAge?, attachments?}: who should take this message and on which model.
+    Returns {kind: bot|ask|answer, ...} (team_router.route). Nothing is sent: the app starts the task."""
+    body = await request.json()
+    text = str(body.get("text") or "").strip()[:4000]
+    if not text:
+        return JSONResponse({"error": "Nothing to route."}, status_code=400)
+    conf = _team_conf()
+    home = str(body.get("home") or "default")
+    cards = await _team_cards(home)
+    last = body.get("last") if isinstance(body.get("last"), str) else None
+    age = body.get("lastAge") if type(body.get("lastAge")) in (int, float) else None
+    decision = await asyncio.to_thread(
+        team_router.route, text, cards, last=last, last_tier=body.get("lastTier"), last_age=age,
+        attachments=int(body.get("attachments") or 0), busy=_team_busy(),
+        topic_live=bool(conf["enabled"] and conf["topicLive"]))
+    if decision.get("kind") == "ask" and not conf["askWhenClose"]:
+        first = decision["options"][0]
+        pick = next(c for c in cards if c["profile"] == first["bot"])
+        decision = {**decision, "kind": "bot", "bot": pick["profile"], "name": pick["name"],
+                    "model": team_router.model_for(pick, decision["tier"]), "reason": "closest fit"}
+    await asyncio.to_thread(team_router.log_decision, TEAM_LOG, decision, text)
+    return JSONResponse({**decision, "router": conf["name"]})
+
+
+@guard
+async def team_settings(request: Request) -> Response:
+    """GET/POST {enabled?, name?, topicLive?, askWhenClose?}: Settings > Routing."""
+    conf = dict(STATE.get("teamRouter") or {})
+    if request.method == "POST":
+        body = await request.json()
+        for key in ("enabled", "topicLive", "askWhenClose"):
+            if isinstance(body.get(key), bool):
+                conf[key] = body[key]
+        if isinstance(body.get("name"), str):
+            name = re.sub(r"\s+", " ", body["name"]).strip()[:24]
+            if name:
+                conf["name"] = name
+        STATE.set("teamRouter", conf)
+        await HUB.send({"type": "team-router"})
+    return JSONResponse({**TEAM_DEFAULTS, **conf})
+
+
+@guard
+async def team_feedback(request: Request) -> Response:
+    """POST {kind: stronger|change, bot, to?}: Owner corrected a pick. The dashboard learns from these."""
+    body = await request.json()
+    kind, bot = body.get("kind"), str(body.get("bot") or "")
+    if kind not in ("stronger", "change") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", bot):
+        return JSONResponse({"error": "Unknown feedback."}, status_code=400)
+    to = body.get("to") if isinstance(body.get("to"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", body["to"]) else None
+    await asyncio.to_thread(team_router.log_change, TEAM_LOG, kind, bot, to)
+    return JSONResponse({"ok": True})
+
+
+@guard
+async def team_caps(request: Request) -> Response:
+    """GET/POST {caps: {profile: dollars or null}}: daily dollar caps, for pay-per-use models only. GET also returns
+    what each bot spent today on pay-per-use models."""
+    current = caps.clean_caps(STATE.get("spendCaps"))
+    if request.method == "POST":
+        body = await request.json()
+        changes = body.get("caps") if isinstance(body.get("caps"), dict) else {}
+        for profile, value in changes.items():
+            if not isinstance(profile, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile):
+                continue
+            if value is None:
+                current.pop(profile, None)
+            else:
+                current.update(caps.clean_caps({profile: value}))
+        STATE.set("spendCaps", current)
+    events = await asyncio.to_thread(LEDGER.events, caps.day_start() - 86400)
+    return JSONResponse({"caps": current, "spentToday": {k: round(v, 4) for k, v in caps.spent_today(events).items()}})
+
+
+@guard
+async def team_stats(request: Request) -> Response:
+    """GET ?days=7: the router dashboard (decisions, where it asked, Stronger and Change bot presses, per bot)."""
+    try:
+        days = max(1, min(90, int(request.query_params.get("days") or 7)))
+    except ValueError:
+        days = 7
+    data = await asyncio.to_thread(team_router.stats, TEAM_LOG, days)
+    cards = await _team_cards(str(request.query_params.get("home") or "default"))
+    laya_up = await asyncio.to_thread(team_router.laya, "ping", {"x": {"type": "noul", "instructions": "ping"}}, timeout=3)
+    return JSONResponse({**data, "laya": laya_up is not None,
+                         "team": [{k: c[k] for k in ("profile", "name", "job", "draft", "mode", "home")} for c in cards]})
+
+
 @guard
 async def bot_thinking(request: Request) -> Response:
     """POST {profile, level}: how hard this bot thinks (off, low, medium, high, or "" for the model's default).
@@ -2171,13 +2302,17 @@ async def set_bot_model(profile: str, provider: str, model: str, save: bool = Tr
     return "; ".join(done) or "unchanged"
 
 
-async def _switch_session_model(profile: str, provider: str, model: str) -> str:
-    """Live switch of a bot's Bot Chat model (effective on its next turn)."""
+async def _switch_session_model(profile: str, provider: str, model: str, session_id: str | None = None) -> str:
+    """Live switch of a bot's Bot Chat model, or of one thread's session when session_id is given (effective on its
+    next turn). KHA-115: threads are created with follow_profile_config, so without this they ran on the profile
+    config's model (Sol for the main bot) whatever the app showed."""
     bot = link(profile)
-    rows = (await bot.call("session.list", {"title": BOT_CHAT_TITLE, "include_hidden": True})).get("sessions") or []
-    if not rows:
-        return "no chat yet"
-    session_id = rows[0]["id"]
+    thread = session_id is not None
+    if not thread:
+        rows = (await bot.call("session.list", {"title": BOT_CHAT_TITLE, "include_hidden": True})).get("sessions") or []
+        if not rows:
+            return "no chat yet"
+        session_id = rows[0]["id"]
     session_provider = "custom" if provider == "llamacpp" else provider
     payload = {"model": model, "provider": session_provider}
 
@@ -2202,7 +2337,9 @@ async def _switch_session_model(profile: str, provider: str, model: str) -> str:
         if confirm:
             await attempt(await snapshot(), {"confirm": confirm})
         if not _same((await snapshot()).get("info"), target):
-            raise RuntimeError(f"Hermes could not apply {model} to Bot Chat.")
+            raise RuntimeError(f"Hermes could not apply {model} to {'the thread' if thread else 'Bot Chat'}.")
+    if thread:
+        return "thread moved" if changed else "unchanged"
     overrides = dict(STATE.get("sessionModels") or {})
     if profile == "default" and overrides.get(profile) != target:
         overrides[profile] = target
@@ -2831,8 +2968,26 @@ async def chat_send(request: Request) -> Response:
             if profile == "default":
                 return JSONResponse({"error": f"Could not verify the main bot's chat model. {exc}"}, status_code=503)
             reason = f"{reason}; switch failed: {exc}"[:160]
+    if in_thread(profile, session_id):
+        # KHA-115: a thread runs on the model the app shows for the bot (or the one the router picked for this
+        # message), not on whatever the profile config names.
+        wanted = target if target and target.get("model") else policy.get("fast")
+        if wanted and wanted.get("model"):
+            try:
+                await _switch_session_model(profile, wanted["provider"], wanted["model"], session_id=session_id)
+                target = target or wanted
+            except Exception as exc:  # noqa: BLE001 - send on the thread's current model rather than drop the message
+                log.warning("thread model switch for %s failed: %s", profile, exc)
+                reason = f"{reason}; thread model not switched: {exc}"[:160]
     running = target if target and target.get("model") else (
         (STATE.get("sessionModels") or {}).get(profile) if profile == "default" else await asyncio.to_thread(profile_model, profile))
+    cap_rules = caps.clean_caps(STATE.get("spendCaps"))
+    if profile in cap_rules and running and caps.pay_per_use(running.get("provider")):
+        events = await asyncio.to_thread(LEDGER.events, caps.day_start() - 86400)
+        stop = caps.blocked(profile, running.get("provider"), cap_rules, caps.spent_today(events))
+        if stop:
+            name = meta.get("name") or profile
+            return JSONResponse({"error": f"{name} {stop}"}, status_code=402)
     local = running.get("model") if running and running.get("provider") == "ollama" else None
     if local:
         LOCAL_OF[profile] = local
@@ -6664,6 +6819,11 @@ def create_app() -> Starlette:
             Route("/api/agents/keys", agents_keys, methods=["GET", "POST"]),
             Route("/api/diag", diag_view),
             Route("/api/router", router_view, methods=["GET", "POST"]),
+            Route("/api/team/route", team_route, methods=["POST"]),
+            Route("/api/team/settings", team_settings, methods=["GET", "POST"]),
+            Route("/api/team/feedback", team_feedback, methods=["POST"]),
+            Route("/api/team/stats", team_stats),
+            Route("/api/team/caps", team_caps, methods=["GET", "POST"]),
             Route("/api/phone-update/manifest", phone_update_manifest),
             Route("/api/phone-update/asset", phone_update_asset),
             Route("/api/phone-update", phone_update_view),

@@ -17,6 +17,7 @@ import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
+import { RouterSettings } from './RouterSettings'
 import { AppUpdateSettings } from './AppUpdates'
 import { AgentBridgeSettings } from './AgentBridge'
 import { MacSettings, hasMacSettings } from './MacSettings'
@@ -485,7 +486,7 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
 type SettingsGroup = { id: string; label: string; icon: React.ReactNode; sections?: string[]; block?: number }
 const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'you', label: 'You', icon: <User size={16} />, sections: ['profile', 'about-you', 'my-profile'], block: 0 },
-  { id: 'bots', label: 'Customize Bots', icon: <SlidersHorizontal size={16} />, sections: ['rules', 'memory', 'agents', 'chats', 'hidden'], block: 1 },
+  { id: 'bots', label: 'Customize Bots', icon: <SlidersHorizontal size={16} />, sections: ['routing', 'rules', 'memory', 'agents', 'chats', 'hidden'], block: 1 },
   { id: 'general', label: 'General', icon: <Settings size={16} />, sections: ['appearance'], block: 2 },
   { id: 'usage', label: 'Usage and Costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
@@ -680,6 +681,11 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       <section {...sec('my-profile')}>
         <h2>Your profile</h2>
         <OwnerProfile />
+      </section>
+
+      <section {...sec('routing')}>
+        <h2>Routing</h2>
+        {shown.has('routing') && <RouterSettings />}
       </section>
 
       <section {...sec('rules')}>
