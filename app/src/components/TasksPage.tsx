@@ -463,7 +463,7 @@ export function TasksPage() {
           <div className="tasks-col empty" ref={startBox}>
             <div className="router-hero">
               <Sauron size={120} big glow label={routerName} />
-              <span className="router-label">{routerName} · your router</span>
+              <span className="router-label">{routerName}</span>
               <h1>Who should I put to work?</h1>
               <p className="router-sub">Give me a task and I'll pick the bot and model. Type @ to name one yourself.</p>
             </div>
