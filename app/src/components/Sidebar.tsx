@@ -1,5 +1,5 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, Clock, LayoutGrid, ListChecks, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
@@ -45,9 +45,8 @@ function Row({ bot, active }: { bot: Bot; active: boolean }) {
   const preview = latest.text ?? bot.role
   const lastActive = latest.ts ?? bot.lastActive
   return (
-    <button className={`row look${active ? ' active' : ''}`} onClick={() => void open(bot.profile)} aria-current={active}
-      onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 120)}
-      onPointerLeave={(e) => lookAway(e.currentTarget)}>
+    // The eyes follow the mouse through the app-wide follower (followPointerInChat), once per frame.
+    <button className={`row look${active ? ' active' : ''}`} onClick={() => void open(bot.profile)} aria-current={active}>
       <span className="row-avatar">
         <AnimatedAvatar bot={bot} size={36} mode={mode} />
       </span>
@@ -84,9 +83,7 @@ function Featured({ bot, active }: { bot: Bot; active: boolean }) {
   const mode = useShownMode(workMode(chat))
   return (
     <div className="featured-wrap" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}
-        onPointerMove={(e) => e.pointerType === 'mouse' && lookAt(e.currentTarget, e, 140)}
-        onPointerLeave={(e) => lookAway(e.currentTarget)}>
+      <button {...hold.handlers} className={`featured look${active ? ' active' : ''}`} onClick={() => { if (!hold.consumeClick()) void open(bot.profile) }}>
         <span className="featured-avatar">
           <AnimatedAvatar bot={bot} size={60} mode={mode} />
           <span className="featured-star">
@@ -188,14 +185,18 @@ function AppsMenu({ onClose }: { onClose: () => void }) {
 const WIDTH_KEY = 'groove.sidebarWidth'
 const MIN_W = 220
 const MAX_W = 440
-function applyWidth(px: number | null) {
-  if (px) document.documentElement.style.setProperty('--sidebar-user-w', `${px}px`)
-  else document.documentElement.style.removeProperty('--sidebar-user-w')
+// The width lives on the sidebar itself, not on <html>: a custom property on the root makes the browser restyle
+// every element of the app on each pointer move while dragging (measured ~55 ms a move with the CPU 4x slower).
+function applyWidth(sidebar: HTMLElement, px: number | null) {
+  if (px) sidebar.style.setProperty('--sidebar-user-w', `${px}px`)
+  else sidebar.style.removeProperty('--sidebar-user-w')
 }
-try {
-  const saved = Number(localStorage.getItem(WIDTH_KEY))
-  if (saved >= MIN_W && saved <= MAX_W) applyWidth(saved)
-} catch { /* storage blocked: default width */ }
+function savedWidth(): number | null {
+  try {
+    const saved = Number(localStorage.getItem(WIDTH_KEY))
+    return saved >= MIN_W && saved <= MAX_W ? saved : null
+  } catch { return null /* storage blocked: default width */ }
+}
 
 /** Drag the sidebar's right edge to resize it (PC). Double-click puts it back. */
 function ResizeEdge() {
@@ -203,18 +204,23 @@ function ResizeEdge() {
     if (event.button !== 0) return
     event.preventDefault()
     const edge = event.currentTarget
-    const left = edge.parentElement!.getBoundingClientRect().left
+    const sidebar = edge.parentElement!
+    const left = sidebar.getBoundingClientRect().left
     edge.setPointerCapture(event.pointerId)
     document.documentElement.classList.add('resizing-sidebar')
     let width = 0
+    let frame = 0
+    // One width change per frame, however fast the pointer reports.
     const move = (e: PointerEvent) => {
       width = Math.round(Math.min(MAX_W, Math.max(MIN_W, e.clientX - left)))
-      applyWidth(width)
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; applyWidth(sidebar, width) })
     }
     const up = () => {
       edge.removeEventListener('pointermove', move)
       edge.removeEventListener('pointerup', up)
       edge.removeEventListener('pointercancel', up)
+      if (frame) { cancelAnimationFrame(frame); frame = 0 }
+      if (width) applyWidth(sidebar, width)
       document.documentElement.classList.remove('resizing-sidebar')
       try { if (width) localStorage.setItem(WIDTH_KEY, String(width)) } catch { /* not saved */ }
     }
@@ -222,8 +228,8 @@ function ResizeEdge() {
     edge.addEventListener('pointerup', up)
     edge.addEventListener('pointercancel', up)
   }
-  const reset = () => {
-    applyWidth(null)
+  const reset = (event: React.MouseEvent<HTMLDivElement>) => {
+    applyWidth(event.currentTarget.parentElement!, null)
     try { localStorage.removeItem(WIDTH_KEY) } catch { /* nothing saved */ }
   }
   return <div className="sidebar-resize no-drag" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={start} onDoubleClick={reset} />
@@ -245,6 +251,11 @@ export function Sidebar() {
   const dragging = useRef<RosterDrag | null>(null)
   const [target, setTarget] = useState<Destination | null>(null)
   const saving = useRef(false)
+  const aside = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const px = savedWidth()
+    if (px && aside.current) applyWidth(aside.current, px)
+  }, [])
   usePhoneBackDismiss(apps, () => setApps(false))
 
   const visible = useMemo(() => bots.filter((b) => !b.hidden), [bots])
@@ -300,7 +311,7 @@ export function Sidebar() {
   const sortRows = (list: Bot[]) => list.sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
 
   return (
-    <aside className={`sidebar${!phone && page === 'tasks' ? ' on-threads' : ''}`}>
+    <aside className={`sidebar${!phone && page === 'tasks' ? ' on-threads' : ''}`} ref={aside}>
       {!phone && <ResizeEdge />}
       <div className="sidebar-top drag" data-tauri-drag-region>
         <button className="mobile-profile me-badge no-drag" onClick={() => set({ page: 'settings' })} aria-label="Profile settings">

@@ -1,6 +1,6 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Activity, lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
-import { openWhenListed, useGroove } from './lib/store'
+import { openWhenListed, useGroove, type Page } from './lib/store'
 import { menuOwnsKey, startMacShell } from './lib/macShell'
 import { installServiceWorker, syncNotificationIcons } from './lib/notifications'
 import { Sidebar } from './components/Sidebar'
@@ -30,8 +30,15 @@ import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { downloadFile, nameFromUrl } from './lib/files'
 import { isOpenPicker } from './lib/focusRing'
 
-const WorkflowCanvas = lazy(() => import('./components/WorkflowCanvas'))
-const WorkflowsPage = lazy(() => import('./components/workflows/WorkflowsPage'))
+// Once fetched (the prefetch below, or a first visit), the page's code is kept here and drawn straight away: a lazy
+// page suspends on its first draw even when its code is already in, and React then holds "Opening…" for about 300 ms
+// before showing it (measured on the PC, 17 Dec 2026).
+let CanvasLoaded: ComponentType | null = null
+let WorkflowsLoaded: ComponentType | null = null
+const loadCanvas = () => import('./components/WorkflowCanvas').then((m) => { CanvasLoaded = m.default; return m })
+const loadWorkflows = () => import('./components/workflows/WorkflowsPage').then((m) => { WorkflowsLoaded = m.default; return m })
+const WorkflowCanvas = lazy(loadCanvas)
+const WorkflowsPage = lazy(loadWorkflows)
 
 function PairScreen({ rejected }: { rejected: boolean }) {
   const [value, setValue] = useState('')
@@ -177,6 +184,18 @@ function settleDuration(app: HTMLElement | null | undefined, distance: number, v
 const KeptChatView = memo(ChatView)
 const KeptInfoPanel = memo(InfoPanel)
 
+const KEPT_PAGES: readonly Page[] = ['tasks', 'workflows', 'canvas', 'skills']
+
+/** One page of the stage other than the chat. */
+function StagePage({ page }: { page: Page }): ReactNode {
+  return page === 'tasks' ? <TasksPage />
+    : page === 'workflows' ? (WorkflowsLoaded ? <WorkflowsLoaded /> : <Suspense fallback={<div role="status" className="empty-note">Opening Workflows…</div>}><WorkflowsPage /></Suspense>)
+    : page === 'canvas' ? (CanvasLoaded ? <CanvasLoaded /> : <Suspense fallback={<div role="status" className="empty-note">Opening Canvas…</div>}><WorkflowCanvas /></Suspense>)
+    : page === 'skills' ? <SkillsPage />
+    : page === 'connectors' ? <ConnectorsPage />
+    : <SettingsPage />
+}
+
 export function App() {
   const reduceMotion = useReducedMotion()
   const init = useGroove((s) => s.init)
@@ -206,6 +225,10 @@ export function App() {
   const connectorsCard = page === 'connectors'
   const stagePage = settingsSheet || connectorsCard ? 'chat' : page
   useEffect(() => { if (stagePage === 'chat') setChatKept(true) }, [stagePage])
+  // Pages visited this run (desktop keeps them, see the stage below). Added during render, so the first visit
+  // draws in the same commit as the click.
+  const [visited] = useState(() => new Set<Page>())
+  if (stagePage !== 'chat') visited.add(stagePage)
 
   // iPhone app: a light tick when a switch, tab, choice or reaction is tapped (gestures and menus add their own).
   useEffect(() => {
@@ -237,6 +260,12 @@ export function App() {
     return () => { disposed = true; off?.() }
   }, [])
   const startupReady = useGroove((s) => s.startupReady)
+  // Fetch the Workflows and Canvas code once the app has settled, so their first visit doesn't wait for it.
+  useEffect(() => {
+    if (!startupReady || phone) return
+    const timer = window.setTimeout(() => { void loadWorkflows().then((m) => m.prefetchWorkflows()).catch(() => {}); void loadCanvas().catch(() => {}) }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [startupReady, phone])
   const [startupTimedOut, setStartupTimedOut] = useState(false)
   useEffect(() => {
     if (startupReady) return
@@ -486,19 +515,16 @@ export function App() {
                 </AnimatePresence>
               </div>
           )}
-          {stagePage === 'chat' ? null : stagePage === 'tasks' ? (
-              <TasksPage key="tasks" />
-            ) : stagePage === 'workflows' ? (
-              <Suspense fallback={<div role="status" className="empty-note">Opening Workflows…</div>}><WorkflowsPage /></Suspense>
-            ) : stagePage === 'canvas' ? (
-              <Suspense fallback={<div role="status" className="empty-note">Opening Canvas…</div>}><WorkflowCanvas /></Suspense>
-            ) : stagePage === 'skills' ? (
-              <SkillsPage key="skills" />
-            ) : stagePage === 'connectors' ? (
-              <ConnectorsPage key="connectors" />
-            ) : (
-              <SettingsPage key="settings" />
-            )}
+          {phone ? (stagePage === 'chat' ? null : <StagePage page={stagePage} />) : (
+            // Desktop: a page stays built after its first visit and is only hidden when you leave it (React
+            // Activity: hidden pages keep their state and DOM, their effects pause). Switching with the page column
+            // used to build Threads, Workflows, Canvas and Skills from nothing on every click, refetch their data
+            // and show "Opening…" or an empty page first (Owner, 16 Dec 2026: "navigating through the icons lags
+            // and glitches" on Windows).
+            KEPT_PAGES.filter((p) => visited.has(p)).map((p) => (
+              <Activity key={p} mode={stagePage === p ? 'visible' : 'hidden'}><StagePage page={p} /></Activity>
+            ))
+          )}
         </div>
         {backEdge && <div className="phone-back-edge" aria-hidden="true" />}
         </div>
