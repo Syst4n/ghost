@@ -1,6 +1,8 @@
 /** The team router (KHA-124): the hub decides who takes a message (hub/groove_hub/team_router.py). */
 import { create } from 'zustand'
 import { hub } from './hub'
+import { useGroove } from './store'
+import { useThreads } from './threads'
 
 export interface RouteDecision {
   kind: 'bot' | 'ask' | 'answer'
@@ -54,15 +56,19 @@ export async function routeMessage(text: string, home: string, last?: { bot: str
   })
 }
 
-export function sendFeedback(kind: 'stronger' | 'change', bot: string, to?: string) {
+export function sendFeedback(kind: 'stronger' | 'change' | 'picked', bot: string, to?: string) {
   void hub.rest('/api/team/feedback', { kind, bot, to }).catch(() => {})
 }
 
 export interface RouterStats {
-  days: number; messages: number; asked: number; answeredFree: number; deep: number; stronger: number; changedBot: number
-  medianMs: number; laya: boolean
-  bots: Record<string, { messages: number; deep: number; changed: number }>
+  days: number; messages: number; routedToBot: number; asked: number; answeredFree: number; deep: number
+  stronger: number; changedBot: number; shadowDiffers: number; medianMs: number; laya: boolean
+  models: Record<string, number>
+  asks: { bots: string[]; times: number; picks: Record<string, number> }[]
+  bots: Record<string, { messages: number; deep: number; movedAway: number; steppedUp: number }>
+  lessons: { text: string; bot: string | null }[]
   team: { profile: string; name: string; job: string; draft: boolean; mode: string; home?: boolean }[]
+  paidSpend?: Record<string, number>
 }
 
 export const routerStats = (days = 7) => hub.rest<RouterStats>(`/api/team/stats?days=${days}`)
@@ -71,4 +77,23 @@ export const routerStats = (days = 7) => hub.rest<RouterStats>(`/api/team/stats?
 export function atQuery(text: string, caret: number): string | undefined {
   const m = /(?:^|\s)@([\w-]*)$/.exec(text.slice(0, caret))
   return m ? m[1] : undefined
+}
+
+/** Opens a thread with the picked bot, keeps how it was handed over on the thread, opens it and sends the task. */
+export async function startRouted(r: { profile: string; task: string; tier?: 'fast' | 'deep'; model?: string; reason: string; by: string },
+  open: (chatKey: string) => void): Promise<string> {
+  const threads = useThreads.getState()
+  const key = await threads.create(r.profile, r.task)
+  const id = key.slice(r.profile.length + 1)
+  void threads.update(r.profile, id, { route: { by: r.by, model: r.model ?? '', reason: r.reason, tier: r.tier ?? '' } }).catch(() => {})
+  open(key)
+  await useGroove.getState().send(key, r.task, r.tier ? { tier: r.tier } : undefined)
+  return key
+}
+
+/** "gpt-6-luna" -> "Luna", "gpt-6.1-terra" -> "Terra"; other names as they are. */
+export function modelLabel(model?: string): string {
+  if (!model) return ''
+  const m = /^gpt-[\d.]+-(\w+)$/.exec(model)
+  return m ? m[1][0].toUpperCase() + m[1].slice(1) : model
 }

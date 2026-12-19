@@ -88,7 +88,7 @@ class Threads:
         return row
 
     def update(self, profile: str, thread_id: str, **fields) -> dict | None:
-        allowed = {k: v for k, v in fields.items() if k in ("title", "archived", "done")}
+        allowed = {k: v for k, v in fields.items() if k in ("title", "archived", "done", "route")}
         if "title" in allowed:
             allowed["title"] = clean_title(allowed["title"])
         if "archived" in allowed:
