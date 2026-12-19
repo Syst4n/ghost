@@ -179,9 +179,10 @@ svg.lord.m-pass .se{animation:lord-pass 3.2s ease-in-out infinite}
 .router-chip{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;padding:6px 14px 4px;border-radius:16px}
 .router-chip:hover,.router-chip:focus-visible{background:light-dark(var(--focus),#1c1c1c)}
 .router-chip svg{position:relative;z-index:1;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
-.router-chip-name{position:relative;margin-top:-14px;min-width:110px;padding:16px 16px 6px;border-radius:16px;text-align:center;font-size:13px;font-weight:600;color:var(--text);
-  background:linear-gradient(180deg,rgb(255 255 255 / .26) 0%,rgb(255 255 255 / .07) 50%,rgb(255 255 255 / 0) 51%),light-dark(rgb(255 255 255 / .55),rgb(255 255 255 / .06));
-  border:1px solid light-dark(rgb(0 0 0 / .08),rgb(255 255 255 / .22));box-shadow:inset 0 1px 0 rgb(255 255 255 / .35),0 4px 14px rgb(0 0 0 / .25);backdrop-filter:blur(18px) saturate(1.6)}
+.router-chip-name{position:relative;margin-top:-14px;min-width:110px;padding:16px 16px 6px;border-radius:14px;text-align:center;font-size:13px;font-weight:600;color:var(--text);
+  background:light-dark(rgb(246 246 248 / .78),rgb(44 44 46 / .72));border:.5px solid light-dark(rgb(0 0 0 / .1),rgb(255 255 255 / .1));
+  box-shadow:inset 0 .5px 0 light-dark(rgb(255 255 255 / .9),rgb(255 255 255 / .08)),0 1px 2px rgb(0 0 0 / .18),0 8px 24px rgb(0 0 0 / .22);
+  backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8)}
 /* Sauron answers the cursor like the bots do: the whole helm turns toward it, the layers shift, a press squeezes it */
 svg.lord{transform:perspective(260px) rotateY(calc(var(--lx,0)*16deg)) rotateX(calc(var(--ly,0)*-12deg));transition:transform .16s cubic-bezier(.22,1,.36,1)}
 svg.lord .pf{transform:translate(calc(var(--lx,0)*5px),calc(var(--ly,0)*4px))}

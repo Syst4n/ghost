@@ -137,26 +137,23 @@
     -webkit-backdrop-filter: none;
   }
   .head-center .bot-title.bot-hero:is(:hover, :focus-visible) { background: light-dark(var(--focus), #1c1c1c); }
-  /* the name on mirror glass: a frosted pill with a bright reflection across its top half (KHA-121) */
+  /* the name on a native macOS material (Owner, 19 Dec 2026: the mirror stripe looked cheap): a quiet frosted
+     pill like a Finder or Control Center surface, a hairline edge and a soft shadow, no painted reflection */
   .bot-hero .bot-title-name {
     position: relative;
-    overflow: hidden;
     z-index: 0;
     min-width: 128px;
     margin-top: -21px;
     padding: 20px 18px 7px;
-    border-radius: 18px;
+    border-radius: 14px;
     text-align: center;
     font-size: 13px; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em;
     color: var(--text);
-    background:
-      linear-gradient(180deg, rgb(255 255 255 / 0.26) 0%, rgb(255 255 255 / 0.07) 50%, rgb(255 255 255 / 0) 51%),
-      light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.06));
-    border: 1px solid light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.22));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 -1px 0 rgb(0 0 0 / 0.18), 0 4px 14px rgb(0 0 0 / 0.25);
-    backdrop-filter: blur(18px) saturate(1.6);
-    -webkit-backdrop-filter: blur(18px) saturate(1.6);
-    text-shadow: 0 0.5px 1px rgb(255 255 255 / 0.25);
+    background: light-dark(rgb(246 246 248 / 0.78), rgb(44 44 46 / 0.72));
+    border: 0.5px solid light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
+    box-shadow: inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.08)), 0 1px 2px rgb(0 0 0 / 0.18), 0 8px 24px rgb(0 0 0 / 0.22);
+    backdrop-filter: blur(30px) saturate(1.8);
+    -webkit-backdrop-filter: blur(30px) saturate(1.8);
   }
   .bot-hero .bot-title-chevron { display: none; }
   /* the bot sits over the pill's top edge, lifted by a soft shadow (KHA-121) */
