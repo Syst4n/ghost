@@ -70,11 +70,19 @@ final class ShareModel: ObservableObject {
     if let dir = inboxDir { try? FileManager.default.removeItem(at: dir) }
   }
 
-  func link(profile: String?) -> URL? {
+  func link(profile: String?, note: String? = nil) -> URL? {
     var parts = URLComponents()
     parts.scheme = GhostGroup.scheme
     parts.host = "share"
-    parts.queryItems = [URLQueryItem(name: "inbox", value: inboxId), URLQueryItem(name: "id", value: inboxId)] + (profile.map { [URLQueryItem(name: "profile", value: $0)] } ?? [])
+    var items = [URLQueryItem(name: "inbox", value: inboxId), URLQueryItem(name: "id", value: inboxId)]
+    if let profile { items.append(URLQueryItem(name: "profile", value: profile)) }
+    // "Send to Sauron" (KHA-124): the router picks the bot, or the @name in the note does.
+    if let note {
+      items.append(URLQueryItem(name: "router", value: "1"))
+      let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty { items.append(URLQueryItem(name: "note", value: String(trimmed.prefix(600)))) }
+    }
+    parts.queryItems = items
     return parts.url
   }
 
@@ -155,7 +163,7 @@ final class ShareViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    let host = UIHostingController(rootView: SharePicker(model: model, pick: { [weak self] in self?.send(to: $0) }, cancel: { [weak self] in self?.cancel() }))
+    let host = UIHostingController(rootView: SharePicker(model: model, pick: { [weak self] in self?.send(to: $0) }, route: { [weak self] in self?.send(to: nil, note: $0) }, cancel: { [weak self] in self?.cancel() }))
     addChild(host)
     host.view.frame = view.bounds
     host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -165,8 +173,8 @@ final class ShareViewController: UIViewController {
     Task { await model.read(items) }
   }
 
-  private func send(to profile: String?) {
-    guard let url = model.link(profile: profile) else { return cancel() }
+  private func send(to profile: String?, note: String? = nil) {
+    guard let url = model.link(profile: profile, note: note) else { return cancel() }
     // Also left in the App Group: if iOS doesn't open the app from here, it picks the share up when you open it.
     GhostLinks.open(url)
     openApp(url)
@@ -195,7 +203,11 @@ final class ShareViewController: UIViewController {
 struct SharePicker: View {
   @ObservedObject var model: ShareModel
   let pick: (String?) -> Void
+  /// "Send to Sauron" with an optional note; an @name in it picks that bot (KHA-124).
+  let route: (String) -> Void
   let cancel: () -> Void
+  @State private var note = ""
+  private let routerName = GhostRouter.name
 
   var body: some View {
     NavigationStack {
@@ -217,7 +229,23 @@ struct SharePicker: View {
                 Text("Open Ghost Bot once so your bots show here. You can pick one in the app.")
               }
             } else {
-              Section("Send to") {
+              Section {
+                HStack(spacing: 12) {
+                  RouterFace(side: 34)
+                  Text("Send to \(routerName)").font(.headline)
+                }
+                TextField("Add a note, or @name a bot", text: $note, axis: .vertical)
+                  .lineLimit(1...4)
+                Button { route(note) } label: {
+                  Text("Send").font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.55, green: 0.36, blue: 0.96))
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+              } footer: {
+                Text("Leave out the @ and \(routerName) picks the bot.")
+              }
+              Section("Or pick a bot") {
                 ForEach(model.bots, id: \.profile) { bot in
                   Button { pick(bot.profile) } label: {
                     HStack(spacing: 12) {
@@ -241,6 +269,18 @@ struct SharePicker: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
       }
+    }
+  }
+}
+
+/// The router's face, as the app saved it; a flame until the app has run once with this version.
+struct RouterFace: View {
+  let side: CGFloat
+  var body: some View {
+    if let image = GhostBots.photo(GhostRouter.photoKey, side: side * 3) {
+      Image(uiImage: image).resizable().scaledToFit().frame(width: side, height: side)
+    } else {
+      Image(systemName: "flame.fill").font(.system(size: side * 0.6)).foregroundStyle(.orange).frame(width: side, height: side)
     }
   }
 }

@@ -22,7 +22,7 @@ import { eventChatKey, singleLoads } from '@shared/lib/chatSync'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { buildSnapshot, createStartupCache, hydrateChats, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
 
-type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef }
+type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef; tier?: 'fast' | 'deep' }
 const queued = new Map<string, QueuedMessage[]>()
 const sendTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -69,7 +69,8 @@ interface State {
   loadRoster: () => Promise<void>
   openChat: (profile: string) => void
   closeChat: (profile: string) => void
-  send: (profile: string, text: string, attachments?: Attachment[]) => void
+  /** `tier` forces the bot's fast or deep model for this turn (the router's pick, or Stronger model, KHA-124). */
+  send: (profile: string, text: string, attachments?: Attachment[], opts?: { tier?: 'fast' | 'deep' }) => void
   stop: (profile: string) => Promise<void>
   answer: (profile: string, itemId: string, choice: string) => Promise<void>
   createBot: (input: { name: string; color: string; shape: string; role?: string; description?: string; section?: string | null; model?: { provider: string; model: string } }) => Promise<string>
@@ -264,7 +265,7 @@ export const useGroove = create<State>()((set, get) => ({
     if (get().open === profile) set({ open: '' })
   },
 
-  send: (profile, text, attachments = []) => {
+  send: (profile, text, attachments = [], opts) => {
     const trimmed = text.trim()
     if (!trimmed && !attachments.length) return
     // Messages typed while the bot is busy, or in quick succession, go out together as one turn,
@@ -282,10 +283,10 @@ export const useGroove = create<State>()((set, get) => ({
       void useThreads.getState().update(profileOf(profile), thread.id, { title: trimmed, auto: true }).catch(() => {})
     }
     const queue = () => {
-      queued.set(profile, [...(queued.get(profile) ?? []), { text: trimmed, item, attachments, reply }])
+      queued.set(profile, [...(queued.get(profile) ?? []), { text: trimmed, item, attachments, reply, tier: opts?.tier }])
       scheduleSend(profile)
     }
-    if (attachments.length || reply || trimmed.startsWith('/') || !canSteer(chat)) return queue()
+    if (attachments.length || reply || opts?.tier || trimmed.startsWith('/') || !canSteer(chat)) return queue()
     void steerTurn((m, p, t) => hub.call(profileOf(profile), m, p, t), chat!, trimmed).then((steered) => {
       if (!steered) return queue()
       patch(profile, (c) => {
@@ -570,7 +571,7 @@ async function sendBatch(profile: string, batch: QueuedMessage[]) {
   try {
     const res = await hub.rest<{ tier: 'fast' | 'deep' | null; sessionId: string; thinking?: string; waitingFor?: string[] }>('/api/chat/send', {
       profile: profileOf(profile), sessionId: chat.sessionId, text, messages: batch.length > 1 ? batch.map((m) => m.text).filter(Boolean) : undefined, attachments: files,
-      replyTo: batch.find((m) => m.reply)?.reply,
+      replyTo: batch.find((m) => m.reply)?.reply, tier: batch.find((m) => m.tier)?.tier,
     })
     patch(profile, (c) => ({ ...c, tier: res.tier, sessionId: res.sessionId || c.sessionId, turnThinking: res.thinking,
       ...(res.waitingFor?.length ? { activity: `Waiting for the GPU (${res.waitingFor.join(', ')} is answering)` } : {}) }))

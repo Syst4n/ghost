@@ -38,6 +38,7 @@ import { isWorking, workMode } from '@shared/lib/workMode'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
 import { ThreadCard } from '../../components/ThreadCard'
+import { HandoffLine } from '../../components/HandoffLine'
 import { RevealTimes, Timed } from '../../components/Reveal'
 import { Icon } from '../../components/Icon'
 import { Glass } from '../../components/Glass'
@@ -88,6 +89,8 @@ export type DockedChat = {
   lift: number
   /** Back closes the chat and shows the Bots page again. */
   onBack: () => void
+  /** Shows another chat in this place (a routed thread moved to another bot, KHA-124). */
+  onSwitch?: (chatKey: string) => void
 }
 
 // React 19 passes ref as a normal prop, so the list's ref reaches the scroll view underneath.
@@ -244,6 +247,17 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       if (atBottom.current && !touching.current && !holding.current) list.current?.scrollToEnd({ animated: true })
     })
   }, [])
+  // A reply or step that arrives whole: FlashList can report the new size before it has laid the row out, so the
+  // scroll above lands short. While you are at the newest message, follow again once the row is in (khalil, 19 Dec
+  // 2026: "make sure new messages auto-scroll on the phone too").
+  const lastRowKey = rows.length ? `${rows.length}:${rows[rows.length - 1]!.id}` : ''
+  useEffect(() => {
+    if (!lastRowKey || !mounted.current || !atBottom.current || touching.current || holding.current) return
+    const follow = () => { if (atBottom.current && !touching.current && !holding.current) list.current?.scrollToEnd({ animated: true }) }
+    const frame = requestAnimationFrame(follow)
+    const late = setTimeout(follow, 260)
+    return () => { cancelAnimationFrame(frame); clearTimeout(late) }
+  }, [lastRowKey, chat?.status])
   const keepInPlace = useCallback<KeepInPlace>((view, open, toggle) => {
     view.measureInWindow((_x, y0, _w, h0) => {
       holding.current = true
@@ -422,6 +436,13 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     ] : []),
   ]
 
+  const routed = !!thread?.route?.by
+  const firstAskId = useMemo(() => rows.find((r) => r.kind === 'user')?.id, [rows])
+  const onSwitch = dock?.onSwitch
+  const switchTo = useCallback((key: string) => {
+    if (onSwitch) onSwitch(key)
+    else router.replace({ pathname: '/chat/[profile]', params: { profile: key } })
+  }, [onSwitch])
   const renderItem = useCallback(({ item }: { item: Row }) => {
     if (!bot) return null
     // Every row is keyed by its message: FlashList reuses a row's component for another message as you scroll,
@@ -438,6 +459,15 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           // and without a key a long message's Show more height, a card's state or a page preview carried over to the
           // next one; the row measured wrong, jumped and drew over its neighbours (Owner, 22 Nov: stacked, flickering).
           const bubble = <Timed key={item.id} ts={item.ts}><Bubble item={item} bot={bot} enter={fresh} /></Timed>
+          // A routed thread: how the router handed it over, under your first message (KHA-124).
+          if (item.kind === 'user' && routed && item.id === firstAskId) {
+            return (
+              <View key={item.id}>
+                {focusRef.current === item.id ? <View style={s.found}>{bubble}</View> : bubble}
+                <HandoffLine chatKey={chatKey} bot={bot} request={item.text} onMoved={switchTo} />
+              </View>
+            )
+          }
           return focusRef.current === item.id ? <View key={item.id} style={s.found}>{bubble}</View> : bubble
         }
       case 'meta':
@@ -459,7 +489,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       default:
         return null
     }
-  }, [bot, s, chatKey, profile])
+  }, [bot, s, chatKey, profile, routed, firstAskId, switchTo])
 
   if (!bot) return <View style={s.screen} />
 

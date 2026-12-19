@@ -2,15 +2,16 @@
  * Threads on the iPhone (KHA-79): the first page the app opens on, like the Threads page on the Mac and PC
  * (app/src/components/TasksPage.tsx). Each bot's latest request and each of its threads is a row, grouped
  * Needs you / Working / Waiting / Archived (the rules are shared: app/src/lib/tasks.ts). A tap opens the thread's chat
- * over the pages. The box at the bottom starts a new thread with the bot picked in its chip.
+ * over the pages.
+ *
+ * KHA-124: the page opens on the router (Sauron, "Who should I put to work?") with the threads at work as cards;
+ * "All threads" shows the full list. The one box at the bottom goes to the router: no bot picker.
  */
-import { useEffect, useMemo, useState } from 'react'
-import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
-import { homeBot } from '@shared/lib/home'
 import { plain } from '@shared/lib/chat'
 import { warmProfiles } from '@shared/lib/startup'
 import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, workingStatus, type BotTask, type TaskSection } from '@shared/lib/tasks'
@@ -28,15 +29,14 @@ import { useDayTick } from '../lib/dayTick'
 import { useLiveActivity } from '../lib/liveActivity'
 import { Avatar } from './Avatar'
 import { GlassButton } from './GlassButton'
-import { Glass } from './Glass'
 import { Icon } from './Icon'
 import { PressScale } from './Motion'
 import { UsageMeter } from './UsageMeter'
 import { PullHint, usePullToSearch } from './PullSearch'
 import { GhostLogo } from './GhostLogo'
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
-import { DockBackdrop } from './TabBar'
-import { OptionalRecorder } from './Composer'
+import { pickOffered, RouterBox, RouterHero, RouterReply, WorkCard, type RouterNote } from './RouterHome'
+import { useRouter } from '../lib/router'
 import { size, themedStyles, useColors } from '../theme'
 
 /** Thread chats waiting in the background queue, so a list change doesn't queue them twice. */
@@ -223,86 +223,6 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
   )
 }
 
-/** The box at the bottom: a bot chip and the first message of a new thread. */
-function StartBox({ lift, bots, onStarted }: { lift: number; bots: Bot[]; onStarted: (key: string) => void }) {
-  const s = useStyles()
-  const colors = useColors()
-  const insets = useSafeAreaInsets()
-  const main = homeBot(bots)
-  const [picked, setPicked] = useState<string | null>(null)
-  const bot = bots.find((b) => b.profile === picked) ?? main ?? bots[0]
-  const [text, setText] = useState('')
-  const [choosing, setChoosing] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [height, setHeight] = useState(64)
-  const [recording, setRecording] = useState(false)
-  // Typed, or spoken with the mic (KHA-87: voice can start a thread too).
-  const start = async (words = text) => {
-    const value = words.trim()
-    if (!value || !bot || busy) return
-    setBusy(true)
-    haptic('light')
-    try {
-      const key = await useThreads.getState().create(bot.profile, value)
-      setText('')
-      useGroove.getState().openChat(key)
-      useGroove.getState().send(key, value)
-      onStarted(key)
-    } catch (e) {
-      Alert.alert('Thread not started', (e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const typed = text.trim().length > 0
-  if (!bot) return null
-  return (
-    <>
-      <DockBackdrop height={lift + height - 8} />
-      <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, { bottom: lift }]}>
-        <View style={[s.startWrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-          {choosing && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.pickRow}>
-              {bots.map((b) => (
-                <Pressable key={b.profile} onPress={() => { haptic('selection'); setPicked(b.profile); setChoosing(false) }} style={s.pick}
-                  accessibilityRole="button" accessibilityLabel={`Start with ${b.name}`} accessibilityState={{ selected: b.profile === bot.profile }}>
-                  <View style={[s.pickRing, b.profile === bot.profile && { borderColor: colors.text }]}><Avatar bot={b} size={40} /></View>
-                  <Text style={s.pickName} numberOfLines={1}>{b.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-          <Glass style={s.startBox} interactive>
-            {!recording && (
-              <Pressable onPress={() => { haptic('selection'); setChoosing(!choosing) }} style={s.chip} hitSlop={6}
-                accessibilityRole="button" accessibilityLabel={`Start the thread with ${bot.name}. Change bot`}>
-                <Avatar bot={bot} size={22} />
-                <Text style={s.chipName} numberOfLines={1}>{bot.name}</Text>
-                <Icon name={choosing ? 'chevron.down' : 'chevron.up'} size={10} color={colors.text3} />
-              </Pressable>
-            )}
-            <TextInput style={[s.startInput, recording && s.startAway]} value={text} onChangeText={setText} placeholder="Start a new thread" placeholderTextColor={colors.text4}
-              multiline keyboardAppearance={colors.scheme} submitBehavior="newline" accessibilityLabel="What do you want to get done?" />
-            {/* The mic until you type; then Send takes its place (KHA-87). The recorder stays mounted while it records. */}
-            {OptionalRecorder && (recording || !typed) && !busy ? (
-              <View style={recording ? s.recording : null}>
-                <OptionalRecorder accent={colors.text} onActive={setRecording}
-                  onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
-                  onSend={(t) => { setRecording(false); void start(t) }} />
-              </View>
-            ) : (
-              <Pressable onPress={() => void start()} disabled={!typed || busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Start thread"
-                style={[s.send, { backgroundColor: typed && !busy ? colors.text : colors.subtle }]}>
-                <Icon name="arrow.up" size={16} color={typed && !busy ? colors.bg : colors.text4} />
-              </Pressable>
-            )}
-          </Glass>
-        </View>
-      </KeyboardStickyView>
-    </>
-  )
-}
-
 /** Done work by day, newest first: Today, Yesterday, This week, then Earlier (folded). */
 const DAY_ORDER = ['Today', 'Yesterday', 'This week', 'Earlier'] as const
 type Day = (typeof DAY_ORDER)[number]
@@ -326,7 +246,9 @@ function summaryOf(groups: { section: Section; tasks: BotTask[] }[]): string {
 
 type Block = { id: string; label: string; tasks: BotTask[]; fold: boolean; accent?: 'warn' | 'live' }
 
-export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: (key: string) => void; onSearch: () => void }) {
+/** Every thread, grouped as on the Mac: needs you, working, waiting, then finished work by day. Drawn in the glass
+ *  panel that slides in from the left (khalil, 19 Dec 2026: "older threads should show with a swipe from the left"). */
+export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void; onClose: () => void }) {
   const s = useStyles()
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -335,15 +257,7 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
   const userName = useGroove((st) => st.userName)
   const loaded = useThreads((st) => st.loaded)
   const tasks = useThreadTasks()
-  const chats = useGroove((st) => st.chats)
   useDayTick()
-  useEffect(() => {
-    // A working state isn't kept: after a restart the turn is over, and the chat's own load says what it became.
-    keepThreadStates(Object.fromEntries(tasks.filter((t) => t.chatKey !== t.profile && chats[t.chatKey]?.loaded && t.state !== 'working')
-      .map((t) => [t.chatKey, t.state])))
-  }, [tasks, chats])
-  // The working bot in the Dynamic Island and on the lock screen (KHA-103).
-  useLiveActivity(tasks, bots, useGroove((st) => st.startupReady))
   const archived = useArchived()
   const ended = useEnded()
   const groups = useMemo(() => groupWithDone(tasks, archived, ended), [tasks, archived, ended])
@@ -369,40 +283,48 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
     haptic('selection')
     setUnfolded((v) => { const next = new Set(v); if (next.has(id)) next.delete(id); else next.add(id); return next })
   }
-  const { pull, scroll } = usePullToSearch(onSearch)
-  const visible = useMemo(() => bots.filter((b) => !b.hidden), [bots])
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
   const byProfile = useMemo(() => new Map(bots.map((b) => [b.profile, b])), [bots])
+  const shown = useMemo(() => (q ? blocks.map((g) => ({ ...g, fold: false, tasks: g.tasks.filter((t) =>
+    `${taskTitle(t, 200)} ${t.request} ${byProfile.get(t.profile)?.name ?? ''}`.toLowerCase().includes(q)) })).filter((g) => g.tasks.length) : blocks), [blocks, q, byProfile])
   const waitingForList = conn === 'connecting' || (!loaded && conn === 'open')
+  const open = (key: string) => { onClose(); onOpen(key) }
   return (
-    <View style={s.screen}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 58, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
-        keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...scroll}>
-        <View style={s.hero}>
-          <Text style={s.bigTitle} accessibilityRole="header">Threads</Text>
-          {blocks.length > 0 && <Text style={s.summary}>{summaryOf(groups)}</Text>}
-        </View>
-        {/* One fade for the whole list once it is known, instead of rows arriving and moving one by one. */}
-        {blocks.length > 0 && (
-          <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
-            {blocks.map((g) => {
-              const open = !g.fold || unfolded.has(g.id)
+    <View style={{ flex: 1 }}>
+      <View style={[s.panelHead, { paddingTop: 14 }]}>
+        <Text style={s.panelTitle} accessibilityRole="header">Threads</Text>
+        <GlassButton text={initials(userName || 'Me')} label="Settings" size={38} onPress={() => { onClose(); router.push('/settings') }} />
+      </View>
+      {blocks.length > 0 && <Text style={[s.summary, s.panelSummary]}>{summaryOf(groups)}</Text>}
+      <View style={s.panelSearch}>
+        <Icon name="magnifyingglass" size={14} color={colors.text3} />
+        <TextInput style={s.panelSearchInput} value={query} onChangeText={setQuery} placeholder="Search threads" placeholderTextColor={colors.text3}
+          keyboardAppearance={colors.scheme} clearButtonMode="while-editing" autoCorrect={false} returnKeyType="search" accessibilityLabel="Search threads" />
+      </View>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+        {shown.length > 0 && (
+          <Animated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}>
+            {shown.map((g) => {
+              const isOpen = !g.fold || unfolded.has(g.id)
               return (
                 <View key={g.id} style={s.block}>
                   <Pressable onPress={g.fold ? () => toggle(g.id) : undefined} style={s.sectionHead}
-                    accessibilityRole={g.fold ? 'button' : 'header'} accessibilityState={g.fold ? { expanded: open } : undefined}>
+                    accessibilityRole={g.fold ? 'button' : 'header'} accessibilityState={g.fold ? { expanded: isOpen } : undefined}>
                     {g.accent && <View style={[s.dot, { backgroundColor: g.accent === 'warn' ? colors.warn : colors.success }]} />}
                     <Text style={s.sectionName}>{g.label}</Text>
                     <Text style={s.sectionCount}>{g.tasks.length}</Text>
-                    {g.fold && <Icon name={open ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />}
+                    {g.fold && <Icon name={isOpen ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />}
                   </Pressable>
-                  {open && (
-                    <View style={s.card}>
+                  {isOpen && (
+                    <View style={[s.card, s.glassCard]}>
                       {g.tasks.map((t, i) => {
                         const bot = byProfile.get(t.profile)
                         return bot ? (
                           <View key={t.key}>
                             {i > 0 && <View style={s.separator} />}
-                            <TaskRow task={t} bot={bot} archived={archived.has(t.key)} ended={ended.has(t.key)} onOpen={onOpen} />
+                            <TaskRow task={t} bot={bot} archived={archived.has(t.key)} ended={ended.has(t.key)} onOpen={open} />
                           </View>
                         ) : null
                       })}
@@ -413,26 +335,84 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
             })}
           </Animated.View>
         )}
-        {!blocks.length && (
-          waitingForList ? <Text style={s.empty}>Loading threads…</Text> : (
+        {!shown.length && (
+          waitingForList ? <Text style={s.empty}>Loading threads…</Text> : q ? <Text style={s.empty}>No thread matches “{query.trim()}”.</Text> : (
             <View style={s.emptyBox}>
               <GhostLogo size={56} />
               <Text style={s.emptyTitle}>No threads yet</Text>
-              <Text style={s.emptyText}>Ask a bot something below and it shows up here, with what it is doing while it works.</Text>
+              <Text style={s.emptyText}>Give the router a task and its thread shows up here, with what the bot is doing while it works.</Text>
             </View>
           )
         )}
       </ScrollView>
+    </View>
+  )
+}
+
+/**
+ * The first page (KHA-124, like the Mac's Threads with nothing open): Sauron in the middle, the threads at work as
+ * cards, and the one box that goes to the router. The full list is in the glass panel on the left: swipe from the
+ * left edge, or the sidebar button.
+ */
+export function ThreadsPage({ lift, onOpen, onSearch, onThreads }: { lift: number; onOpen: (key: string) => void; onSearch: () => void; onThreads: () => void }) {
+  const s = useStyles()
+  const colors = useColors()
+  const insets = useSafeAreaInsets()
+  const bots = useGroove((st) => st.bots)
+  const conn = useGroove((st) => st.conn)
+  const tasks = useThreadTasks()
+  const chats = useGroove((st) => st.chats)
+  useDayTick()
+  useEffect(() => {
+    // A working state isn't kept: after a restart the turn is over, and the chat's own load says what it became.
+    keepThreadStates(Object.fromEntries(tasks.filter((t) => t.chatKey !== t.profile && chats[t.chatKey]?.loaded && t.state !== 'working')
+      .map((t) => [t.chatKey, t.state])))
+  }, [tasks, chats])
+  // The working bot in the Dynamic Island and on the lock screen (KHA-103).
+  useLiveActivity(tasks, bots, useGroove((st) => st.startupReady))
+  const archived = useArchived()
+  const ended = useEnded()
+  const { pull, scroll } = usePullToSearch(onSearch)
+  const visible = useMemo(() => bots.filter((b) => !b.hidden), [bots])
+  const byProfile = useMemo(() => new Map(bots.map((b) => [b.profile, b])), [bots])
+  const routerName = useRouter((st) => st.settings.name)
+  const loadRouter = useRouter((st) => st.load)
+  useEffect(() => { if (conn === 'open') void loadRouter() }, [conn, loadRouter])
+  const [text, setText] = useState('')
+  const [note, setNote] = useState<RouterNote>()
+  const input = useRef<TextInputInstance>(null)
+  // The threads at work, or waiting on you, as cards under the router (newest first, at most four).
+  const atWork = useMemo(() => tasks.filter((t) => !archived.has(t.key) && !ended.has(t.key) &&
+    (t.state === 'working' || t.state === 'approval' || t.state === 'question')).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 4), [tasks, archived, ended])
+  const pick = (bot: string) => {
+    if (note?.kind !== 'ask') return
+    const offered = note
+    setNote(undefined)
+    void pickOffered(offered, bot, routerName).then(onOpen).catch((e: Error) => Alert.alert('Not started', e.message))
+  }
+  return (
+    <View style={s.screen}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 48, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...scroll}>
+        <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
+          <RouterHero bots={visible} onExample={(t) => { setText(t); requestAnimationFrame(() => input.current?.focus()) }} />
+          {note && <RouterReply note={note} bots={visible} onPick={pick} onClose={() => setNote(undefined)} />}
+          {atWork.length > 0 && <View style={{ marginTop: 18 }}>
+            {atWork.map((t) => { const bot = byProfile.get(t.profile); return bot ? <WorkCard key={t.key} task={t} bot={bot} onOpen={onOpen} /> : null })}
+          </View>}
+        </Animated.View>
+      </ScrollView>
       <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
       <PullHint pull={pull} top={insets.top + 58} />
       <View style={[s.topBar, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-        <GlassButton text={initials(userName || 'Me')} label="Settings" onPress={() => router.push('/settings')} />
+        <GlassButton icon="sidebar.left" label="Threads" onPress={() => { haptic('selection'); onThreads() }} />
         <View style={s.topRight}>
           <GlassButton icon="magnifyingglass" label="Search chats and bots" onPress={() => { haptic('selection'); onSearch() }} />
           <UsageMeter />
         </View>
       </View>
-      <StartBox lift={lift} bots={visible} onStarted={onOpen} />
+      <RouterBox lift={lift} bots={visible} text={text} setText={setText} inputRef={input} onNote={setNote}
+        onStarted={(key) => { setNote(undefined); onOpen(key) }} />
     </View>
   )
 }
@@ -442,6 +422,16 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: size.edge, paddingBottom: 8 },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   hero: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 6, gap: 2 },
+  panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  panelTitle: { color: colors.text, fontSize: 30, fontWeight: '700' },
+  panelSummary: { paddingHorizontal: 18, marginTop: 2 },
+  panelSearch: { flexDirection: 'row', alignItems: 'center', gap: 7, marginHorizontal: 14, marginTop: 12, marginBottom: 2, height: 38, borderRadius: 19, paddingHorizontal: 12, backgroundColor: 'rgba(120,120,128,0.24)' },
+  panelSearchInput: { flex: 1, color: colors.text, fontSize: 16, height: 38 },
+  glassCard: { backgroundColor: colors.scheme === 'dark' ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)' },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  viewPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 16, borderRadius: 19,
+    backgroundColor: colors.group, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassLine },
+  viewPillText: { color: colors.text, fontSize: 15, fontWeight: '500' },
   bigTitle: { color: colors.text, fontSize: 32, fontWeight: '700', letterSpacing: 0.2 },
   summary: { color: colors.text3, fontSize: 15 },
   block: { marginTop: 14 },

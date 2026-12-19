@@ -14,6 +14,7 @@ import type { Bot } from '@shared/types'
 import { isInboxId, pendingRoute, sharedBots } from './sharedBots'
 import { hub } from './hub'
 import { useGroove } from './store'
+import { useRouter } from './router'
 
 const GROUP: string = Constants.expoConfig?.extra?.appGroup ?? ''
 // Only in an app build that has the widget's native module. An iPhone app installed before it gets this code as a
@@ -183,6 +184,31 @@ function takePendingLink(): void {
   if (route) router.push((receiveShare(route) ?? route) as never)
 }
 
+/** The router's name and face for the Share Sheet's "Send to Sauron" (KHA-124). The face is a picture in the app
+ *  (assets/sauron.png, drawn from the same helm), copied into the App Group once. */
+let routerWritten = ''
+async function syncRouter(name: string): Promise<void> {
+  if (!storage) return
+  if (name !== routerWritten) {
+    routerWritten = name
+    storage.set('router', JSON.stringify({ name }))
+  }
+  const dir = container()
+  if (!dir) return
+  try {
+    const avatars = new Directory(dir, 'avatars')
+    avatars.create({ intermediates: true, idempotent: true })
+    const target = new File(avatars, '__router.img')
+    if (target.exists) return
+    const { Asset } = require('expo-asset') as typeof import('expo-asset')
+    const asset = Asset.fromModule(require('../../assets/sauron.png'))
+    await asset.downloadAsync()
+    if (asset.localUri) new File(asset.localUri).copySync(target)
+  } catch (e) {
+    console.warn('Router picture for the Share Sheet not saved:', (e as Error).message)
+  }
+}
+
 let started = false
 
 /** Keep the extensions' bot list current and pick up Siri links that came in while the app was starting. */
@@ -196,6 +222,8 @@ export function startExtensions(): void {
     void syncBots(state.bots)
   })
   void syncBots(useGroove.getState().bots)
+  useRouter.subscribe((state) => void syncRouter(state.settings.name))
+  void syncRouter(useRouter.getState().settings.name)
   // After the first screen is up, so the link opens over it rather than being replaced by it.
   // Twice: a widget button or control may write its link just after the app comes forward.
   const takeSoon = (first: number) => {

@@ -69,6 +69,18 @@ enum GhostBots {
   }
 }
 
+/// The team router as the app last saw it (KHA-124): its name, and its face saved as avatars/__router.img.
+enum GhostRouter {
+  struct Info: Codable { let name: String }
+  static let photoKey = "__router"
+
+  static var name: String {
+    guard let text = GhostGroup.defaults?.string(forKey: "router"), let data = text.data(using: .utf8),
+      let info = try? JSONDecoder().decode(Info.self, from: data), !info.name.isEmpty else { return "Sauron" }
+    return info.name
+  }
+}
+
 // MARK: - Opening the app at a groovebot:// link
 
 /// Widget buttons, controls and Siri run their action inside the app (openAppWhenRun). The link is opened right away

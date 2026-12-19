@@ -254,10 +254,10 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   }
   // Something sent here from the share sheet: it waits in the box, ready to send with a note. What you were typing
   // stays; the shared text goes after it (KHA-51). Files still on the phone upload here, with their thumbnail.
-  const shared = useGroove((s) => s.shared[bot.profile])
+  const shared = useGroove((s) => s.shared[key])
   useEffect(() => {
     if (!shared) return
-    useGroove.setState({ shared: { ...useGroove.getState().shared, [bot.profile]: undefined } })
+    useGroove.setState({ shared: { ...useGroove.getState().shared, [key]: undefined } })
     if (shared.text) setText((t) => (t.trim() ? `${t}${/\s$/.test(t) ? '' : '\n'}${shared.text}` : shared.text))
     setFiles((list) => [...list, ...shared.files.map((f) => ({ key: `shared-${f.id}`, pick: { uri: hub.media(f.url), name: f.name, mime: f.mime }, done: f }))])
     if (shared.picks?.length) upload(shared.picks)

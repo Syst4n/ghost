@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { homeBot } from '@shared/lib/home'
 import { ChatView } from './chat/[profile]'
 import { ThreadsPage, useThreadTasks } from '../components/ThreadsPage'
+import { DRAWER_GLIDE, ThreadsDrawer, drawerWidth } from '../components/ThreadsDrawer'
 import { needsYouCount } from '@shared/lib/tasks'
 import { PageSwipe, usePageSwipe } from '../lib/pageSwipe'
 import { Glass } from '../components/Glass'
@@ -444,19 +445,45 @@ export default function Main() {
     pos.value = withTiming(tab, pageGlide)
     setPage(tab)
   }
+  // The thread list slides in from the left over Threads (khalil, 19 Dec 2026), as the Mac's side column.
+  const drawer = useSharedValue(0)
+  const pulling = useSharedValue(false)
+  const [drawerShown, setDrawerShown] = useState(false)
+  const panelW = drawerWidth(width)
+  const showDrawer = () => setDrawerShown(true)
+  const openDrawer = () => {
+    Keyboard.dismiss()
+    setDrawerShown(true)
+    drawer.value = withTiming(1, DRAWER_GLIDE)
+  }
   const pager = usePanGesture({
     enabled: !recording,
     activeOffsetX: [-14, 14],
     failOffsetY: [-12, 12],
-    onActivate: () => { 'worklet'; start.value = pos.value; cancelAnimation(pos) },
+    onActivate: (e) => {
+      'worklet'
+      start.value = pos.value
+      cancelAnimation(pos)
+      // On Threads a swipe to the right pulls the thread list out.
+      pulling.value = pos.value < 0.02 && e.translationX > 0
+      if (pulling.value) scheduleOnRN(showDrawer)
+    },
     onUpdate: (e) => {
       'worklet'
+      if (pulling.value) { drawer.value = Math.max(0, Math.min(1, e.translationX / panelW)); return }
       const v = start.value - e.translationX / width
       // A little give past the first and last page.
       pos.value = v < 0 ? v * 0.25 : v > LAST ? LAST + (v - LAST) * 0.25 : v
     },
     onDeactivate: (e) => {
       'worklet'
+      if (pulling.value) {
+        pulling.value = false
+        const keep = drawer.value > 0.35 || e.velocityX > 500
+        drawer.value = withTiming(keep ? 1 : 0, DRAWER_GLIDE, (done) => { if (done && !keep) scheduleOnRN(setDrawerShown, false) })
+        if (keep) scheduleOnRN(dismiss)
+        return
+      }
       const fling = -e.velocityX / width
       let target = Math.round(pos.value + fling * 0.18)
       target = Math.max(0, Math.min(LAST, Math.max(Math.floor(start.value) - 1, Math.min(Math.ceil(start.value) + 1, target))))
@@ -484,7 +511,7 @@ export default function Main() {
       <PageSwipe.Provider value={pager}>
         <GestureDetector gesture={pager}>
           <Animated.View style={[s.pages, { width: width * 3 }, row]}>
-            {pageView(0, <ThreadsPage lift={lift} onSearch={() => showLayer({ kind: 'search' })} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
+            {pageView(0, <ThreadsPage lift={lift} onThreads={openDrawer} onSearch={() => showLayer({ kind: 'search' })} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
             {pageView(1, seen[1] && <BotsPage search={() => showLayer({ kind: 'search' })} />)}
             {pageView(2, seen[2] && <CanvasPage active={page === 2 && !layer} />)}
           </Animated.View>
@@ -495,7 +522,7 @@ export default function Main() {
           <GestureDetector gesture={layerPan}>
             <Animated.View style={[StyleSheet.absoluteFill, s.layer, layerStyle]}>
               {layer.kind === 'chat'
-                ? <ChatView key={layer.profile} profile={layer.profile} find={layer.find} dock={{ lift, onBack: closeLayer }} />
+                ? <ChatView key={layer.profile} profile={layer.profile} find={layer.find} dock={{ lift, onBack: closeLayer, onSwitch: (key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) } }} />
                 : <SearchPage active focusKey={focusSearch} onOpen={(profile, find) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile, find }) }} onClose={closeLayer} />}
             </Animated.View>
           </GestureDetector>
@@ -505,6 +532,10 @@ export default function Main() {
       <View style={[s.barWrap, { paddingBottom: dockPad(insets.bottom) }]} pointerEvents="box-none">
         <TabBar pos={pos} page={page} onPick={(tab) => go(tab)} onScrub={scrub} canvasBadge={page === 2 ? 0 : newTasks} threadsBadge={needsYou} />
       </View>
+      {drawerShown && (
+        <ThreadsDrawer progress={drawer} shown={drawerShown} onClosed={() => setDrawerShown(false)}
+          onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />
+      )}
     </View>
   )
 }
