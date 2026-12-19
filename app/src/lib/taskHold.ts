@@ -19,13 +19,21 @@ export interface HeldTask {
   chatKey?: string
   /** Why it could not start, if it couldn't. */
   error?: string
+  /** Picked by the router (KHA-124): the model tier and why this bot. */
+  routed?: boolean
+  tier?: 'fast' | 'deep'
+  reason?: string
 }
+
+export interface StartExtra { routed?: boolean; tier?: 'fast' | 'deep'; reason?: string }
 
 interface HoldState {
   held: HeldTask[]
   /** The last task handed over, for the "took" strip (stays after it is sent, until dismissed). */
   last?: HeldTask
-  start: (profile: string, text: string, thread: boolean) => void
+  start: (profile: string, text: string, thread: boolean, extra?: StartExtra) => void
+  /** A waiting task goes on the strong model instead (the hand-off line's Stronger). */
+  setTier: (id: string, tier: 'fast' | 'deep') => void
   /** Switches a waiting task between a thread of its own and the bot's chat. */
   switchKind: (id: string) => void
   undo: (id: string) => HeldTask | undefined
@@ -36,8 +44,8 @@ const timers = new Map<string, number>()
 
 export const useTaskHold = create<HoldState>((set, get) => ({
   held: [],
-  start: (profile, text, thread) => {
-    const task: HeldTask = { id: `held-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, profile, text, at: Date.now(), thread }
+  start: (profile, text, thread, extra = {}) => {
+    const task: HeldTask = { id: `held-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, profile, text, at: Date.now(), thread, ...extra }
     set({ held: [...get().held, task], last: task })
     timers.set(task.id, window.setTimeout(async () => {
       timers.delete(task.id)
@@ -45,12 +53,17 @@ export const useTaskHold = create<HoldState>((set, get) => ({
       try {
         const key = now.thread ? await useThreads.getState().create(profile, text) : profile
         set({ held: get().held.filter((h) => h.id !== task.id), last: get().last?.id === task.id ? { ...now, chatKey: key } : get().last })
-        await useGroove.getState().send(key, text)
+        await useGroove.getState().send(key, text, now.tier ? { tier: now.tier } : undefined)
       } catch (error) {
         set({ held: get().held.filter((h) => h.id !== task.id),
           last: { ...now, error: (error as Error)?.message || 'the bot did not open a thread' } })
       }
     }, HOLD_MS))
+  },
+  setTier: (id, tier) => {
+    const change = (h: HeldTask) => (h.id === id ? { ...h, tier } : h)
+    const last = get().last
+    set({ held: get().held.map(change), last: last ? change(last) : last })
   },
   switchKind: (id) => {
     const flip = (h: HeldTask) => (h.id === id ? { ...h, thread: !h.thread } : h)

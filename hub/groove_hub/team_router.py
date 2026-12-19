@@ -1,0 +1,321 @@
+"""The team router (KHA-124): one front door that picks the bot by topic and the model by difficulty.
+
+Order for each message, first match wins:
+  1. Owner named a bot ("@Chef ...", "give this to Chef", "ask Chef to ...")  -> that bot.
+  2. A question about the team ("who handles visas?", "what is everyone doing?") -> answered from the directory,
+     no bot woken, free.
+  3. A follow-up ("yes", "try again", "cheaper") -> the bot that had the last message, same tier as before.
+  4. Topic: Laya (local decision model, laya_server.py) picks among bots whose job is written. Two close fits ->
+     ask Owner with two buttons. Bots with no job yet (a draft card) are never picked by topic: the home bot takes it.
+The tier (fast or deep) comes from the rules in router.py plus HARD_TASK below; when unsure it goes deep.
+Inside a bot, the tier maps to that bot's own fast or deep model (its range), and a bot set to one model keeps it.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.request
+from pathlib import Path
+
+from . import router
+
+LAYA_URL = "http://127.0.0.1:7431"
+LAYA_TIMEOUT = 1.0  # seconds; slower than this and the rules decide alone (a new team list takes ~0.5 s once)
+ASK_MARGIN = 0.12  # two bots this close on topic: ask Owner instead of guessing
+MIN_TOPIC = 0.35  # below this no specialist clearly owns it: the home bot takes it
+WORD_WEIGHT = 0.2  # each word of a bot's job found in the message adds this to Laya's probability
+STOP = frozenset("about with from that this your their them they have will what when where which into over under "
+                 "more most some such only also other than then just like make help questions question things stuff "
+                 "everyday everything else general".split())
+
+# Hard work the rules in router.py missed on real messages (19 Dec 2026, 150 labelled messages): shopping and booking
+# searches, comparisons, long or detailed writing, health and dosage questions, installs, multi-step requests.
+HARD_TASK = re.compile(
+    r"\b(look (?:out )?for|search (?:for|\w+ for)|find me|look up .{0,40}\b(?:tickets?|flights?|trains?|hotels?)|"
+    r"hotels?|tickets? from|book me|budget|cheap(?:est)?|deals?|offers?|options? in|somewhere else|"
+    r"worth it|better than|best \w+|recommend|which (?:one|should)|"
+    r"write (?:me |it |a |an )|detailed|\d{2,4} words|essay|assignment|"
+    r"dos(?:e|es|age)|\d+ ?(?:mg|mcg|ml)\b|patient|medication|side effects|prescri\w+|"
+    r"install|set ?up|configure|first .{3,80}\bthen\b|trip|itinerary)",
+    re.IGNORECASE,
+)
+FOLLOW_UP = re.compile(
+    r"^\s*(yes|yeah|yep|no|nope|ok(ay)?|sure|do it|go ahead|again|try again|do it again|retry|more|cheaper|"
+    r"how much\??|what about|how about|and\b|but\b|then\b|also\b|not\b|instead|that one|this one|the (first|second|"
+    r"third|last|next) one|why\??$|show me)",
+    re.IGNORECASE,
+)
+TEAM_Q = re.compile(
+    r"^\s*(who(?:'s| is| are)? (?:on )?(?:my|the) team|who (?:handles|does|owns|takes care of|can (?:do|help with)|"
+    r"should i ask (?:about|for)|is good at)\b|which bot\b|what(?:'s| is) everyone (?:doing|working on)|"
+    r"who(?:'s| is) (?:busy|working|free)|list (?:my )?bots)",
+    re.IGNORECASE,
+)
+DRAFT_JOBS = re.compile(r"^\s*-?\s*(specialist|assistant|a helpful assistant(?: named [^.]*)?)\.?\s*$", re.IGNORECASE)
+
+
+# ---------------------------------------------------------------------------- directory
+
+def card(profile: str, name: str, role: str, job: str, models: dict | None, home: bool) -> dict:
+    """One bot as the router sees it. A job that is empty or only a generic role is a draft: the bot can still be
+    named or asked, but it is never picked by topic until Owner writes its job (Edit Bot)."""
+    clean = re.sub(r"\s+", " ", job or "").strip()
+    draft = not clean or bool(DRAFT_JOBS.match(clean)) or len(clean) < 12
+    policy = models or {"mode": "single"}
+    return {"profile": profile, "name": name or profile, "role": role or "", "job": clean,
+            "draft": draft, "home": home, "mode": policy.get("mode", "single"),
+            "fast": policy.get("fast"), "deep": policy.get("deep")}
+
+
+def _first(name: str) -> str:
+    return name.split()[0] if name.split() else name
+
+
+def _names(c: dict) -> list[str]:
+    out = {c["profile"].lower(), c["name"].lower(), _first(c["name"]).lower()}
+    out.add(c["profile"].replace("-", " ").lower())
+    return sorted((n for n in out if len(n) >= 2), key=len, reverse=True)
+
+
+# ---------------------------------------------------------------------------- 1. named bot
+
+def named_bot(text: str, cards: list[dict]) -> tuple[dict, str] | None:
+    """"@Chef make dinner" / "give this to Chef: ..." / "ask Chef to ..." / "Chef, ..." -> (card, the task)."""
+    s = text.strip()
+    for c in cards:
+        for n in _names(c):
+            esc = re.escape(n).replace(r"\ ", r"[\s-]")
+            patterns = (
+                rf"^@{esc}\b[\s,:]*",
+                rf"^(?:please\s+)?(?:give|pass|send|hand)\s+(?:this|it|that)\s+(?:over\s+)?to\s+{esc}\b[\s,:.-]*",
+                rf"^(?:please\s+)?(?:ask|tell|get|have)\s+{esc}\s+(?:to\s+)?",
+                rf"^{esc}\s*[,:]\s+",
+            )
+            for p in patterns:
+                m = re.match(p, s, re.IGNORECASE)
+                if m:
+                    rest = s[m.end():].strip()
+                    return c, rest or s
+            m = re.search(rf"[\s,.]+(?:give|pass|send|hand)\s+(?:this|it|that)\s+to\s+{esc}\.?\s*$", s, re.IGNORECASE)
+            if m:
+                return c, s[:m.start()].strip()
+            if re.search(rf"(?:^|\s)@{esc}\b", s, re.IGNORECASE):
+                return c, re.sub(rf"\s*@{esc}\b", "", s, flags=re.IGNORECASE).strip() or s
+    return None
+
+
+# ---------------------------------------------------------------------------- 2. team questions
+
+def team_question(text: str) -> bool:
+    return bool(TEAM_Q.match(text))
+
+
+def answer_team(text: str, cards: list[dict], busy: dict[str, str], decide=None) -> str:
+    """The router's own answer, from the directory: no bot is woken and nothing is spent."""
+    s = text.strip()
+    if re.search(r"everyone|busy|working|free", s, re.IGNORECASE):
+        lines = [f"{c['name']}: {busy[c['profile']]}" for c in cards if busy.get(c["profile"])]
+        idle = [c["name"] for c in cards if not busy.get(c["profile"])]
+        out = "\n".join(lines) if lines else "Nobody is working on anything right now."
+        if lines and idle:
+            out += f"\nFree: {', '.join(idle)}."
+        return out
+    topic = re.sub(TEAM_Q, "", s, count=1).strip(" ?.")
+    if topic:
+        jobbed = [c for c in cards if not c["draft"]]
+        pick = _topic(topic, jobbed, decide) if jobbed else None
+        if pick and pick[1] >= MIN_TOPIC:
+            c = pick[0]
+            return f"{c['name']} handles that: {c['job']}"
+        home = next((c for c in cards if c["home"]), cards[0] if cards else None)
+        if home:
+            return f"Nobody has that as their job yet, so {home['name']} takes it."
+    rows = [f"{c['name']}: {c['job'] if not c['draft'] else (c['role'] or 'no job written yet')}" for c in cards]
+    return "\n".join(rows) or "There are no bots yet."
+
+
+# ---------------------------------------------------------------------------- 4. topic, with Laya
+
+def laya(state: str, questions: dict, url: str = LAYA_URL, timeout: float = LAYA_TIMEOUT) -> dict | None:
+    """Laya's answers, or None when it is off, slow or fails (the caller then decides without it)."""
+    try:
+        req = urllib.request.Request(f"{url}/decide", json.dumps({"state": state[:4000], "questions": questions}).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            return json.load(res).get("answers")
+    except Exception:  # noqa: BLE001 - the router works without Laya
+        return None
+
+
+def _topic(text: str, cards: list[dict], decide=None) -> tuple[dict, float, list[tuple[dict, float]]] | None:
+    """(best card, its probability, all cards ranked) from Laya, or None without it."""
+    if not cards:
+        return None
+    if len(cards) == 1:
+        return cards[0], 1.0, [(cards[0], 1.0)]
+    criteria = {c["profile"]: f"{c['name']}: {c['job']}" for c in cards}
+    q = {"bot": {"type": "choice", "instructions": "Which teammate's job covers this message?", "criteria": criteria}}
+    answers = (decide or laya)(text, q)
+    probs = ((answers or {}).get("bot") or {}).get("probabilities") or {}
+    said = _stems(text)
+    scores = {c["profile"]: float(probs.get(c["profile"], 0)) + WORD_WEIGHT * len(said & _stems(c["job"])) for c in cards}
+    if not probs and not any(scores.values()):
+        return None
+    by = {c["profile"]: c for c in cards}
+    ranked = sorted(((by[k], v) for k, v in scores.items()), key=lambda x: -x[1])
+    return ranked[0][0], ranked[0][1], ranked
+
+
+def _stems(text: str) -> set[str]:
+    """Rough word stems (trips -> trip, cooking -> cook), so a bot's job words can be found in a message."""
+    out = set()
+    for w in re.findall(r"[a-zA-Z]{4,}", text.lower()):
+        if w in STOP:
+            continue
+        for end in ("ing", "es", "s"):
+            if w.endswith(end) and len(w) - len(end) >= 4:
+                w = w[: -len(end)]
+                break
+        out.add(w)
+    return out
+
+
+# ---------------------------------------------------------------------------- tier
+
+def tier_for(text: str, attachments: int = 0) -> tuple[str, str]:
+    """fast or deep, with the reason. Unsure goes deep: a hard message is never sent to the cheap model on purpose."""
+    tier, why = router.classify(text, attachments)
+    if tier == "deep":
+        return tier, why
+    m = HARD_TASK.search(text)
+    if m:
+        return "deep", f"needs careful work ({m.group(0).strip().lower()[:30]})"
+    return tier, why
+
+
+def model_for(c: dict, tier: str) -> dict | None:
+    """The model inside the bot's own range. A bot set to one model (Owner's lock) keeps it."""
+    mode = c.get("mode", "single")
+    if mode == "single":
+        return c.get("fast")
+    if mode in ("fast", "deep"):
+        return c.get(mode)
+    return c.get(tier) or c.get("fast")
+
+
+# ---------------------------------------------------------------------------- the whole decision
+
+def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: str | None = None,
+          attachments: int = 0, busy: dict[str, str] | None = None, decide=None, last_age: float | None = None,
+          topic_live: bool = True) -> dict:
+    """One decision: {kind: bot|ask|answer, bot, task, tier, model, reason, options?, answer?}."""
+    started = time.time()
+    visible = [c for c in cards if c]
+    if not visible:
+        return {"kind": "answer", "answer": "There are no bots yet. Add one first.", "reason": "no bots"}
+    home = next((c for c in visible if c["home"]), visible[0])
+
+    def done(c: dict, task: str, reason: str, tier: str | None = None, why: str = "") -> dict:
+        if tier is None:
+            tier, why = tier_for(task, attachments)
+        return {"kind": "bot", "bot": c["profile"], "name": c["name"], "task": task, "tier": tier,
+                "model": model_for(c, tier), "reason": reason, "tierReason": why,
+                "ms": round((time.time() - started) * 1000)}
+
+    named = named_bot(text, visible)
+    if named:
+        c, task = named
+        return done(c, task, f"you named {_first(c['name'])}")
+    if team_question(text):
+        return {"kind": "answer", "answer": answer_team(text, visible, busy or {}, decide),
+                "reason": "answered from the team list", "ms": round((time.time() - started) * 1000)}
+    by = {c["profile"]: c for c in visible}
+    words = len(text.split())
+    recent = last_age is not None and last_age < 600
+    if last in by and ((FOLLOW_UP.match(text) and words <= 12) or (recent and words <= 5 and not HARD_TASK.search(text))):
+        tier = last_tier if last_tier in ("fast", "deep") else None
+        return done(by[last], text, "follow-up", tier, "same as the message before" if tier else "")
+    jobbed = [c for c in visible if not c["draft"]]
+    if not jobbed or (len(jobbed) == 1 and jobbed[0]["home"]):
+        return done(home, text, f"{_first(home['name'])} is the main bot" if not jobbed else "main bot's job")
+    pool = jobbed if home in jobbed else [*jobbed, {**home, "job": home["job"] or "everything else"}]
+    pick = _topic(text, pool, decide)
+    if not pick:
+        return done(home, text, "topic check unavailable, main bot")
+    best, p, ranked = pick
+    if not topic_live:  # shadow mode: log what it would have done, send to the main bot
+        out = done(home, text, f"{_first(home['name'])} is the main bot")
+        return {**out, "shadow": {"bot": best["profile"], "score": round(p, 2)}}
+    if p < MIN_TOPIC:
+        return done(home, text, "no clear owner, main bot")
+    if len(ranked) > 1 and ranked[1][1] >= MIN_TOPIC * 0.6 and p - ranked[1][1] < ASK_MARGIN:
+        a, b = ranked[0][0], ranked[1][0]
+        tier, why = tier_for(text, attachments)
+        return {"kind": "ask", "task": text, "tier": tier, "tierReason": why,
+                "options": [{"bot": a["profile"], "name": a["name"]}, {"bot": b["profile"], "name": b["name"]}],
+                "reason": f"{_first(a['name'])} and {_first(b['name'])} both fit",
+                "ms": round((time.time() - started) * 1000)}
+    return done(best, text, f"{(best['job'] or best['role'])[:48].rstrip(' ,.')}")
+
+
+# ---------------------------------------------------------------------------- the log behind the dashboard
+
+def log_decision(path: Path, decision: dict, text: str) -> None:
+    row = {"t": round(time.time()), "kind": decision.get("kind"), "bot": decision.get("bot"),
+           "tier": decision.get("tier"), "reason": decision.get("reason"), "ms": decision.get("ms"),
+           "words": len(text.split()), "shadow": (decision.get("shadow") or {}).get("bot")}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError:
+        pass
+
+
+def log_change(path: Path, kind: str, bot: str, to: str | None = None) -> None:
+    """Owner pressed Stronger or Change bot: what the router learns from."""
+    try:
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": round(time.time()), "kind": kind, "bot": bot, "to": to}) + "\n")
+    except OSError:
+        pass
+
+
+def stats(path: Path, days: int = 7) -> dict:
+    """Numbers for the router dashboard, from the decision log."""
+    since = time.time() - days * 86400
+    rows = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("t", 0) >= since:
+                rows.append(r)
+    except OSError:
+        pass
+    picks = [r for r in rows if r.get("kind") in ("bot", "ask", "answer")]
+    changes = [r for r in rows if r.get("kind") in ("stronger", "change")]
+    per_bot: dict[str, dict] = {}
+    for r in picks:
+        if r.get("bot"):
+            b = per_bot.setdefault(r["bot"], {"messages": 0, "deep": 0, "changed": 0})
+            b["messages"] += 1
+            b["deep"] += r.get("tier") == "deep"
+    for r in changes:
+        if r.get("bot") in per_bot:
+            per_bot[r["bot"]]["changed"] += 1
+    total = len(picks)
+    ms = sorted(r.get("ms") or 0 for r in picks)
+    return {
+        "days": days, "messages": total,
+        "asked": sum(r["kind"] == "ask" for r in picks),
+        "answeredFree": sum(r["kind"] == "answer" for r in picks),
+        "deep": sum(r.get("tier") == "deep" for r in picks),
+        "stronger": sum(r["kind"] == "stronger" for r in changes),
+        "changedBot": sum(r["kind"] == "change" for r in changes),
+        "medianMs": ms[len(ms) // 2] if ms else 0,
+        "bots": per_bot,
+    }
