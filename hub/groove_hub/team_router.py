@@ -4,8 +4,9 @@ Order for each message, first match wins:
   1. Owner named a bot ("@Chef ...", "give this to Chef", "ask Chef to ...")  -> that bot.
   2. A question about the team ("who handles visas?", "what is everyone doing?") -> answered from the directory,
      no bot woken, free.
-  3. A follow-up ("yes", "try again", "cheaper") -> the bot that had the last message, same tier as before.
-  4. Topic: Laya (local decision model, laya_server.py) picks among bots whose job is written. Two close fits ->
+  3. A request to buy something, of any kind and in any language  -> the Buyer (KHA-133, buy_intent.py).
+  4. A follow-up ("yes", "try again", "cheaper") -> the bot that had the last message, same tier as before.
+  5. Topic: Laya (local decision model, laya_server.py) picks among bots whose job is written. Two close fits ->
      ask Owner with two buttons. Bots with no job yet (a draft card) are never picked by topic: the home bot takes it.
 The tier (fast or deep) comes from the rules in router.py plus HARD_TASK below; when unsure it goes deep.
 Inside a bot, the tier maps to that bot's own fast or deep model (its range), and a bot set to one model keeps it.
@@ -18,10 +19,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import router
+from . import buy_intent, example_router, router
+from .expert import depth
 
 LAYA_URL = "http://127.0.0.1:7431"
 LAYA_TIMEOUT = 1.0  # seconds; slower than this and the rules decide alone (a new team list takes ~0.5 s once)
+BUYER = "buyer"  # the only bot that may buy (abilities.BUYER_PROFILE)
 ASK_MARGIN = 0.12  # two bots this close on topic: ask Owner instead of guessing
 MIN_TOPIC = 0.35  # below this no specialist clearly owns it: the home bot takes it
 WORD_WEIGHT = 0.2  # each word of a bot's job found in the message adds this to Laya's probability
@@ -52,6 +55,7 @@ TEAM_Q = re.compile(
     r"who(?:'s| is) (?:busy|working|free)|list (?:my )?bots)",
     re.IGNORECASE,
 )
+ARTICLE = re.compile(r"^(?:el|la|los|las|le|les|the|der|die|das)\s+", re.IGNORECASE)
 DRAFT_JOBS = re.compile(r"^\s*-?\s*(specialist|assistant|a helpful assistant(?: named [^.]*)?)\.?\s*$", re.IGNORECASE)
 
 
@@ -75,6 +79,9 @@ def _first(name: str) -> str:
 def _names(c: dict) -> list[str]:
     out = {c["profile"].lower(), c["name"].lower(), _first(c["name"]).lower()}
     out.add(c["profile"].replace("-", " ").lower())
+    bare = ARTICLE.sub("", c["name"]).strip().lower()  # "El Cucuy" also answers to @cucuy (KHA-130)
+    if bare and bare != c["name"].lower():
+        out.add(bare)
     return sorted((n for n in out if len(n) >= 2), key=len, reverse=True)
 
 
@@ -148,12 +155,22 @@ def laya(state: str, questions: dict, url: str = LAYA_URL, timeout: float = LAYA
         return None
 
 
-def _topic(text: str, cards: list[dict], decide=None) -> tuple[dict, float, list[tuple[dict, float]]] | None:
-    """(best card, its probability, all cards ranked) from Laya, or None without it."""
+def _topic(text: str, cards: list[dict], decide=None, examples=None) -> tuple[dict, float, list[tuple[dict, float]]] | None:
+    """(best card, its probability, all cards ranked): from the job-card examples when the bots have them
+    (KHA-130), else from Laya, else None. A test that passes its own decide gets Laya only, unless it passes
+    examples too."""
     if not cards:
         return None
     if len(cards) == 1:
         return cards[0], 1.0, [(cards[0], 1.0)]
+    if examples is None and decide is None:
+        examples = example_router.probabilities
+    probs = examples(text, [c["profile"] for c in cards]) if examples else None
+    if probs:
+        by = {c["profile"]: c for c in cards}
+        ranked = sorted(((by[k], v) for k, v in probs.items()), key=lambda x: -x[1])
+        ranked += [(c, 0.0) for c in cards if c["profile"] not in probs]
+        return ranked[0][0], ranked[0][1], ranked
     criteria = {c["profile"]: f"{c['name']}: {c['job']}" for c in cards}
     q = {"bot": {"type": "choice", "instructions": "Which teammate's job covers this message?", "criteria": criteria}}
     answers = (decide or laya)(text, q)
@@ -208,7 +225,7 @@ def model_for(c: dict, tier: str) -> dict | None:
 
 def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: str | None = None,
           attachments: int = 0, busy: dict[str, str] | None = None, decide=None, last_age: float | None = None,
-          topic_live: bool = True) -> dict:
+          topic_live: bool = True, examples=None) -> dict:
     """One decision: {kind: bot|ask|answer, bot, task, tier, model, reason, options?, answer?}."""
     started = time.time()
     visible = [c for c in cards if c]
@@ -231,19 +248,27 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
         return {"kind": "answer", "answer": answer_team(text, visible, busy or {}, decide),
                 "reason": "answered from the team list", "ms": round((time.time() - started) * 1000)}
     by = {c["profile"]: c for c in visible}
+    buying = BUYER in by and buy_intent.wants_to_buy(text)
+    shop = buying and (by.get(buying_bot(text)) or by[BUYER])  # an expert picks first, then the Buyer buys (KHA-134)
+    why_shop = "you asked to buy something" if not shop or shop["profile"] == BUYER else "picks the best one, then the Buyer buys it"
+    if buying and topic_live and not (last in by and buy_intent.points_back(text)):
+        return done(shop, text, why_shop)
     words = len(text.split())
     recent = last_age is not None and last_age < 600
     if last in by and ((FOLLOW_UP.match(text) and words <= 12) or (recent and words <= 5 and not HARD_TASK.search(text))):
         tier = last_tier if last_tier in ("fast", "deep") else None
         return done(by[last], text, "follow-up", tier, "same as the message before" if tier else "")
+    if buying and topic_live:  # "buy it" with nobody to follow up
+        return done(shop, text, why_shop)
     jobbed = [c for c in visible if not c["draft"]]
     if not jobbed or (len(jobbed) == 1 and jobbed[0]["home"]):
         return done(home, text, f"{_first(home['name'])} is the main bot" if not jobbed else "main bot's job")
     pool = jobbed if home in jobbed else [*jobbed, {**home, "job": home["job"] or "everything else"}]
-    pick = _topic(text, pool, decide)
+    pick = _topic(text, pool, decide, examples)
     if not pick:
         return done(home, text, "topic check unavailable, main bot")
     best, p, ranked = pick
+    best = shop if buying else best  # trial mode: logged, not sent
     if not topic_live:  # shadow mode: log what it would have done, send to the main bot
         out = done(home, text, f"{_first(home['name'])} is the main bot")
         return {**out, "shadow": {"bot": best["profile"], "score": round(p, 2)}}
@@ -256,7 +281,36 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
                 "options": [{"bot": a["profile"], "name": a["name"]}, {"bot": b["profile"], "name": b["name"]}],
                 "reason": f"{_first(a['name'])} and {_first(b['name'])} both fit",
                 "ms": round((time.time() - started) * 1000)}
-    return done(best, text, f"{(best['job'] or best['role'])[:48].rstrip(' ,.')}")
+    return done(best, text, f"{(best['job'] or best['role']).lstrip('- ')[:48].rstrip(' ,.')}")
+
+
+HINT_SURE, HINT_NOT_MINE = 0.6, 0.04  # another bot this likely and this one this unlikely: tell the bot whose job it is
+HINT_MIN_WORDS = 4
+
+
+def buying_bot(text: str) -> str:
+    """Who starts a purchase: the bot that knows these goods, or the Buyer when the thing is already chosen or nobody's."""
+    return BUYER if depth.already_chosen(text) else depth.area(text) or BUYER
+
+
+def other_owner(text: str, profile: str, cards: list[dict], examples=None) -> dict | None:
+    """The bot a message sent straight to `profile` clearly belongs to, or None when it may well be this bot's, when he
+    named a bot, or when it only goes on with the chat (KHA-133: the Strategist searched the lectures itself)."""
+    others = [c for c in cards if c["profile"] != profile and not c["draft"]]
+    mine = next((c for c in cards if c["profile"] == profile and not c["draft"]), None)
+    if not mine or not others or named_bot(text, cards):
+        return None
+    if buy_intent.wants_to_buy(text):
+        if profile in (wanted := buying_bot(text), BUYER):  # the expert picks first; the Buyer never sends a purchase back
+            return None
+        return next((c for c in others if c["profile"] == wanted), None) or next((c for c in others if c["profile"] == BUYER), None)
+    if len(text.split()) < HINT_MIN_WORDS or FOLLOW_UP.match(text):
+        return None
+    probs = (examples or example_router.probabilities)(text, [c["profile"] for c in [mine, *others]])
+    if not probs or probs.get(profile, 1.0) > HINT_NOT_MINE:
+        return None
+    best = max(others, key=lambda c: probs.get(c["profile"], 0.0))
+    return best if probs.get(best["profile"], 0.0) >= HINT_SURE else None
 
 
 # ---------------------------------------------------------------------------- the log behind the dashboard

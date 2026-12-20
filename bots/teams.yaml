@@ -1,0 +1,28 @@
+# Ghost Bot teams v2 (KHA-130). Plan: "ghost bot/BOT-TEAMS-2026-12-19.md".
+# Order here is the order of the groups in the app. Each team has exactly one lead (set in its card).
+timezone: Europe/London
+teams:
+  - id: command
+    name: Command
+    about: khalil's day and week, time, reminders, anything no other team fits.
+    color: "#F4F1EA"
+  - id: training
+    name: Training
+    about: gym, runs, conditioning, recovery, food.
+    color: "#E4572E"
+  - id: school
+    name: School
+    about: university studies, his own lectures and books, exams, revision.
+    color: "#2E86AB"
+  - id: learn
+    name: Learn
+    about: what he is curious about outside school, and new studies.
+    color: "#59A96A"
+  - id: content
+    name: Content
+    about: MMA content for Instagram, TikTok, YouTube and X.
+    color: "#9B5DE5"
+  - id: shopping
+    name: Shopping
+    about: buying things online; the Buyer is the only bot that can pay.
+    color: "#F2B134"

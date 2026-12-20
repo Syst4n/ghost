@@ -118,3 +118,11 @@ def test_dollar_caps_only_stop_pay_per_use():
     assert caps.blocked("chef", "openrouter", {"chef": 0.5}, spent).startswith("reached its $0.50")
     assert caps.blocked("dana", "openai-codex", {"dana": 0.01}, {"dana": 50}) is None
     assert caps.clean_caps({"a": 2, "b": -1, "c": "x", "d": 5000}) == {"a": 2.0}
+
+
+def test_handle_without_article_names_the_bot():
+    """KHA-130: "El Cucuy" answers to @cucuy, not only to @el cucuy."""
+    cards = [tr.card("default", "El Cucuy", "Team lead", "khalil's day and week", None, True),
+             tr.card("coach", "Coach", "Team lead", "training sessions and recovery", None, False)]
+    hit = tr.named_bot("@cucuy what do I have today", cards)
+    assert hit is not None and hit[0]["profile"] == "default" and hit[1] == "what do I have today"

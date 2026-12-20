@@ -73,6 +73,10 @@ def _old_about(index: Path) -> dict[str, str]:
     return out
 
 
+def _bot_page(stem: str) -> str:
+    return f"what {stem[4:].replace('-', ' ').title()} learned in its own chats, for that bot" if stem.startswith("bot-") else "details"
+
+
 def render(folder: Path) -> str:
     about = {**ABOUT, **_old_about(folder / "index.md")}
     lines = [HEADER]
@@ -90,7 +94,7 @@ def render(folder: Path) -> str:
                 subjects.append(s)
         links = sorted({m for m in LINK.findall(text) if m != page.stem})
         when = datetime.fromtimestamp(page.stat().st_mtime).strftime("%d %b")
-        row = f"- [[{page.stem}]]: {about.get(page.stem, 'details')}. {len(items)} line{'s' if len(items) != 1 else ''}, updated {when}."
+        row = f"- [[{page.stem}]]: {about.get(page.stem) or _bot_page(page.stem)}. {len(items)} line{'s' if len(items) != 1 else ''}, updated {when}."
         if subjects:
             row += " Covers: " + ", ".join(subjects[:12]) + ("…" if len(subjects) > 12 else "") + "."
         if links:

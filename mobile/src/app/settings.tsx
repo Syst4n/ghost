@@ -141,6 +141,7 @@ export default function Settings() {
             <Row icon="gearshape" iconColor={TINT.gear} title="General" onPress={() => openPage('general')} />
             <Row icon="arrow.triangle.branch" iconColor="#ff8a3d" title="Routing" onPress={() => router.push('/routing')} />
             <Row icon="chart.bar.xaxis" iconColor={TINT.usage} title="Usage and Costs" onPress={() => router.push('/usage')} />
+            <Row icon="cart" iconColor="#F2B134" title="Buyer" subtitle="Money limits and orders" onPress={() => router.push('/buyer')} />
             <Row icon="bell" iconColor={TINT.bell} title="Notifications" onPress={() => openPage('notifications')} />
             <Row icon="puzzlepiece.extension" iconColor={TINT.plug} title="Connectors and Plugins" onPress={() => router.push('/connect-apps')} />
             <Row icon="lock.shield" iconColor={TINT.lock} title="Privacy and Security" onPress={() => openPage('privacy')} />

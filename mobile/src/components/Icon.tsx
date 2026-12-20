@@ -56,6 +56,7 @@ const FALLBACK: Record<string, keyof typeof Ionicons.glyphMap> = {
   'trash': 'trash-outline',
   'mic': 'mic-outline',
   'pencil': 'pencil',
+  'cart': 'cart-outline',
   'bell': 'notifications-outline',
   'hand.raised': 'hand-left-outline',
   'bubble.left': 'chatbubble-outline',

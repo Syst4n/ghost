@@ -22,7 +22,7 @@ and the iPhone app all talk to it. The bots are Hermes Agent profiles. This page
 ```bash
 git clone https://github.com/Syst4n/ghost.git ~/GhostBot && cd ~/GhostBot
 cd app && pnpm install && pnpm build && cd ..        # builds the web app the hub serves
-scripts/mac/install-hub-agent.sh                     # starts the hub now and at every login
+scripts/mac/install-hub-agent.sh                     # starts the hub now and at every login, then installs Laya
 ```
 
 Open <http://127.0.0.1:7430> on the Mac. Settings → your name (the bots use it).

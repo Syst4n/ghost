@@ -32,6 +32,7 @@ from hermes_constants import reset_hermes_home_override, set_hermes_home_overrid
 
 SHARED_DIR = guard.SHARED_DIR  # outside AppData on purpose, see guard.py
 BROWSER_DIR = SHARED_DIR / "browser"
+BUYER_PROFILE = "buyer"  # buyer.BUYER; kept here so this module needs no hub imports
 HOOK_FILE = SHARED_DIR / "hooks" / "groove_guard.py"
 BOTCTL_FILE = SHARED_DIR / "tools" / "botctl.py"
 TAG_IMAGE_FILE = SHARED_DIR / "tools" / "tag_image.py"
@@ -215,6 +216,9 @@ def browser_dir(profile: str) -> Path:
     # One Ghost Bot browser profile shared by every bot (23 Nov 2026): sign in to a site once and every bot is signed in,
     # like Grok. Before, bots browsed a copy of the everyday Chrome profile, which Windows locks while Chrome is open,
     # so they mostly got a fresh signed-out browser ("your Chrome profile was locked").
+    # The Buyer (KHA-133) is the one exception: its own profile, so no other bot can reach a signed-in shop.
+    if profile == BUYER_PROFILE:
+        return BROWSER_DIR / "buyer"
     return BROWSER_DIR / "shared"
 
 

@@ -1,0 +1,12 @@
+name: ghost-buyer
+version: 0.2.0
+description: "The Buyer bot's fill tools: types saved logins, delivery details and the Ghost Bot card from Bitwarden into the shop page. The bot never sees the values."
+author: Ghost Bot
+provides_tools:
+  - buyer_status
+  - buyer_identities
+  - buyer_fill_login
+  - buyer_fill_delivery
+  - buyer_pay
+  - buyer_click
+  - buyer_new_account

@@ -44,6 +44,8 @@ export type HubMessage =
   | ({ type: 'signin' } & SignInCard)
   | { type: 'roster' }
   | { type: 'threads' }
+  /** A bot handed its job to the right one: `to` is the new thread's chat key (KHA-133). */
+  | { type: 'moved'; profile: string; thread?: string | null; to: string }
   | { type: 'bot-edits' }
   | { type: 'code-update' | 'phone-update' }
   | { type: 'reaction'; profile: string; key: string; emoji: string; actor: string; on: boolean }

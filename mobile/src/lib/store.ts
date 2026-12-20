@@ -18,6 +18,7 @@ import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
 import { useApprovals } from './approvals'
 import { isThreadKey, isUnnamed, profileOf, threadOf, useThreads } from './threads'
+import { movedKeys, tellMoved } from '@shared/lib/moved'
 import { eventChatKey, singleLoads } from '@shared/lib/chatSync'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { buildSnapshot, createStartupCache, hydrateChats, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
@@ -645,6 +646,11 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'threads') {
     void useThreads.getState().load()
+    return
+  }
+  if (msg.type === 'moved') {
+    const moved = movedKeys(msg)
+    if (moved) void useThreads.getState().load().then(() => tellMoved(moved))
     return
   }
   if (msg.type === 'roster' || msg.type === 'bot-edits') {

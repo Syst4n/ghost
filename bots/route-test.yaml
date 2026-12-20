@@ -1,0 +1,92 @@
+# Held-out messages for the Sauron topic test (KHA-130). NOT used to pick the bot: the router only learns from
+# the examples on the cards. Written once, before tuning; don't edit these to raise the score.
+default:
+  - remind me in 20 minutes to take the laundry out
+  - what are my priorities for tomorrow
+  - how do you say thank you in Arabic
+  - convert 65 dollars to euros
+  - what's left on my to-do list
+planner:
+  - put a 2 hour block for groceries and cleaning on Saturday
+  - I can't make the 10:00 block, move it to the afternoon
+  - is Thursday evening free in my calendar
+  - book an hour in the calendar for the barber on Monday
+  - reschedule tomorrow, I woke up sick
+coach:
+  # to buy in this bot's area: it picks, then hands over to the Buyer (KHA-134)
+  - order me a new pair of shin guards
+  - could you order me a pull-up bar for home workouts
+  - I slept badly, should I still lift heavy
+  - what warm-up should I do before squats
+  - "did deadlift 140 for 3 today, log it"
+  - my knee clicks when I lunge, is that bad
+  - build me a conditioning session on the treadmill
+chef:
+  # to buy in this bot's area: it picks, then hands over to the Buyer (KHA-134)
+  - buy me konjac noodles
+  - please order eggs, rice and salmon for tonight
+  - get me some oat milk
+  - find a recipe for ramen and order the ingredients
+  - I have chickpeas and spinach, what can I cook
+  - save my mom's lentil soup recipe
+  - what's a cheap lunch I can bring to uni
+  - "log dinner: salmon with rice"
+  - give me a new idea for breakfast, I'm tired of oats
+  # food questions that are not a purchase stay with Chef (KHA-133)
+  - what can I cook with konjac noodles
+  - what should I buy for a chicken curry recipe
+  - how long do I boil rice noodles
+librarian:
+  - what do our lectures say about the indications for extraction
+  - send me the cariology lecture on caries risk assessment
+  - explain the cast post and core slide in simple words
+  - where is linear regression covered in my materials
+  - what's the definition of apexification in my notes
+study-planner:
+  - how many days do I have before the statistics exam
+  - plan my revision for the next two weeks
+  - which subject should I study first this weekend
+  - my orthodontics test got moved to next Monday
+  - what classes do I have on Wednesday
+recall:
+  - test me on orthodontic appliances
+  - give me 5 questions about caries risk
+  - throw me a clinical scenario about a fractured incisor
+  - which topics did I get wrong last time
+  - flashcards on root canal irrigants
+mentor:
+  - I want to learn guitar, where do I begin
+  - one short video about how the brain learns
+  - teach me something interesting about history today
+  - put learning to code on my later list
+  - how do airplanes stay in the air
+researcher:
+  - what does the latest research say about saunas and recovery
+  - is there good evidence that ashwagandha lowers stress
+  - find me recent papers on blood flow restriction training
+  - check if this is true, eating late ruins your sleep
+  - how strong is the science on vitamin D for athletes
+strategist:
+  - what should my next TikTok be about
+  - give me an idea for a weekly series about upcoming fights
+  - which MMA topics are hot this week
+  - plan three posts for fight week
+  - why do my Instagram reels get few views
+writer:
+  - write the script for my video about the title fight
+  - give me a caption for this knockout clip
+  - make me 5 hashtags for an Instagram post about jiu-jitsu
+  - rewrite this hook so it grabs attention in 2 seconds
+  - turn my notes into a 60 second voiceover
+buyer:
+  - buy the cheapest USB-C charger that ships to Berlin
+  - can you purchase this book for me
+  - get a new backpack delivered, under 50 euros
+  - order refills for my water filter
+  - order a pizza
+  - reorder the creatine I got last time
+  - buy this https://www.example.com/whey-protein
+  - buy dental loupes for uni
+  - purchase the Netter anatomy flashcards
+  - köp konjaknudlar till mig
+  - nupirk man baltymų

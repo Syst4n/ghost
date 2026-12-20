@@ -86,7 +86,7 @@ Some internal names still say "groove" (the `groove_hub` Python package, the `Gr
 ```bash
 git clone https://github.com/Syst4n/ghost.git ~/GhostBot
 cd ~/GhostBot/app && pnpm install --frozen-lockfile && pnpm build && cd ..
-bash scripts/mac/install-hub-agent.sh      # starts the hub now and at every login (launchd)
+bash scripts/mac/install-hub-agent.sh      # starts the hub now and at every login (launchd), then installs Laya
 ```
 
 - `~/GhostBot` is the project folder (the code). The owner's own data lives outside it:

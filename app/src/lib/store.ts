@@ -11,6 +11,7 @@ import { isPhoneLayout } from './phoneLayout'
 import { currentSubscription } from './notifications'
 import { useApprovals } from './approvalsLive'
 import { isThreadKey, profileOf, threadOf, useThreads } from './threads'
+import { movedKeys, tellMoved } from './moved'
 import { eventChatKey, singleLoads } from './chatSync'
 import type {
   Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef,
@@ -721,6 +722,21 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'threads') {
     void useThreads.getState().load()
+    return
+  }
+  if (msg.type === 'moved') {
+    const moved = movedKeys(msg)
+    if (!moved) return
+    const follow = s.page === 'chat' && onScreen(moved.from)
+    void useThreads.getState().load().then(() => {
+      tellMoved(moved)
+      const now = useGroove.getState()
+      if (!follow || now.page !== 'chat' || !onScreen(moved.from)) return  // Owner went somewhere else meanwhile
+      const to = profileOf(moved.to)
+      now.set({ chatTab: { ...now.chatTab, [to]: moved.to } })
+      void now.openBot(to)
+      void loadChat(moved.to)
+    })
     return
   }
   if (msg.type === 'link') {

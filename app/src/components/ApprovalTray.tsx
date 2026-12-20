@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { Avatar } from './Avatar'
+import { PayCard } from './PayCard'
 import { useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvalsLive'
 import { approvalAge, approvalBadge, approvalHeadline, approvalReason, type PendingApproval } from '../lib/approvals'
@@ -77,6 +78,7 @@ export function ApprovalCardView({ item, floating = false }: { item: PendingAppr
   const [open, setOpen] = useState(false)
   const name = bot?.name ?? item.profile
   const openChat = () => { if (Date.now() - draggedAt > 400) void useGroove.getState().openBot(item.profile) }
+  if (item.checkout) return <PayCard item={item} checkout={item.checkout} name={name} />
   return (
     <div className={`approval-card kind-${item.kind}`} role="alertdialog" aria-label={approvalHeadline(name, item)}>
       {floating && (

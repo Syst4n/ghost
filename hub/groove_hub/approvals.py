@@ -22,6 +22,7 @@ from typing import Any, Awaitable, Callable
 log = logging.getLogger("groove.approvals")
 
 CHOICES = ("once", "deny")
+LOCAL_CHOICES = ("once", "deny", "change")  # the hub's own asks (the Buyer's pay card) can also say "change"
 KEEP_S = 24 * 3600  # a request nobody answered or withdrew in a day is dropped from the list
 DETAIL_MAX = 600
 GUARD_TEXT = re.compile(r'^Ghost Bot: \S+ wants to (?P<action>.+?)\.(?: Your rule: "(?P<rule>.*)"\.)?$', re.S)
@@ -83,6 +84,28 @@ class Approvals:
         self.alert = alert    # async (profile, entry): Owner's notification for a new request
         self.audit = audit    # guard.audit(profile, kind, decision, summary, tool)
         self.pending: dict[str, dict] = {}
+        self._waiting: dict[str, asyncio.Future] = {}  # the hub's own asks: id -> the answer it waits for
+
+    async def ask(self, profile: str, card: dict) -> dict:
+        """The hub's own question to Owner (not a Hermes request): a card like the others, and the answer comes back
+        here as {"choice": once | deny | change, ...}. Used by the Buyer's pay step (buyer_pay.py)."""
+        self._prune()
+        entry = {"id": secrets.token_urlsafe(16), "profile": profile, "requestId": "", "sessionId": "", "local": True,
+                 "ts": time.time(), "tool": str(card.get("tool") or "")[:80], "action": str(card.get("action") or "")[:200],
+                 "detail": str(card.get("detail") or "")[:DETAIL_MAX], "rule": "", "kind": str(card.get("kind") or "other"),
+                 "step": str(card.get("step") or "")[:300], "why": str(card.get("why") or "")[:200]}
+        if isinstance(card.get("checkout"), dict):
+            entry["checkout"] = card["checkout"]
+        future = asyncio.get_running_loop().create_future()
+        self.pending[entry["id"]] = entry
+        self._waiting[entry["id"]] = future
+        await self._announce(profile, entry)
+        try:
+            return await future
+        finally:
+            self._waiting.pop(entry["id"], None)
+            if self.pending.pop(entry["id"], None) is not None:  # timed out or cancelled: close the card everywhere
+                await self.hub.send({"type": "approval-done", "id": entry["id"], "profile": profile, "status": "withdrawn"})
 
     # --- what Hermes sends
     def on_request(self, profile: str, frame: dict) -> bool:
@@ -194,14 +217,21 @@ class Approvals:
         self._prune()
         return sorted(self.pending.values(), key=lambda e: e["ts"])
 
-    async def answer(self, approval_id: str, choice: str) -> dict:
-        if choice not in CHOICES:
+    async def answer(self, approval_id: str, choice: str, extra: dict | None = None) -> dict:
+        held = self.pending.get(str(approval_id or ""))
+        if choice not in (LOCAL_CHOICES if held and held.get("local") else CHOICES):
             raise ValueError("Choose once or deny.")
         entry = self.pending.pop(str(approval_id or ""), None)
         if entry is None:
             raise LookupError("This request is no longer waiting: it was answered, withdrawn or timed out.")
         try:
-            if entry.get("promptId"):
+            if entry.get("local"):
+                future = self._waiting.get(entry["id"])
+                if future is None or future.done():
+                    raise LookupError("This request is no longer waiting: it was answered, withdrawn or timed out.")
+                future.set_result({"choice": choice, **{k: str(v)[:60] for k, v in (extra or {}).items()
+                                                        if k in ("identity", "contact")}})
+            elif entry.get("promptId"):
                 await self.link(entry["profile"]).call("approval.respond", {
                     "session_id": entry["sessionId"], "prompt_id": entry["promptId"], "request_id": entry["promptId"],
                     "execution_generation": entry.get("generation"), "choice": choice}, timeout=30)
@@ -210,7 +240,7 @@ class Approvals:
         except Exception:
             self.pending[entry["id"]] = entry  # not delivered: the card stays so Owner can try again
             raise
-        status = "denied" if choice == "deny" else "approved"
+        status = {"deny": "denied", "change": "changed"}.get(choice, "approved")
         self.audit(entry["profile"], "answer", f"{status} by user", entry["action"][:200], entry["tool"] or "approval card")
         await self.hub.send({"type": "approval-done", "id": entry["id"], "profile": entry["profile"], "status": status})
         if entry["requestId"]:
@@ -227,7 +257,7 @@ class Approvals:
 
     def _prune(self) -> None:
         cutoff = time.time() - KEEP_S
-        for key in [k for k, e in self.pending.items() if e["ts"] < cutoff]:
+        for key in [k for k, e in self.pending.items() if e["ts"] < cutoff and not e.get("local")]:
             self.pending.pop(key, None)
 
     def _spawn(self, coro: Awaitable) -> None:

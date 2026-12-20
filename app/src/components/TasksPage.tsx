@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { addWords, DictateMic, useDictation } from './DictateMic'
+import { onMoved } from '../lib/moved'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
 import { homeBot } from '../lib/home'
 import { deleteThread, endThread } from './ThreadParts'
@@ -406,6 +407,12 @@ export function TasksPage() {
   const withThreads = bots.filter((b) => tasks.some((t) => t.profile === b.profile))
   // The router's chip at the top of an open thread (as Dana's is in her chat): back to the router for a new task.
   const askRouter = () => { setOpenKey(undefined); requestAnimationFrame(() => startBox.current?.querySelector('textarea')?.focus()) }
+  // The open thread's bot handed the job to another one: go on there (KHA-133).
+  useEffect(() => onMoved(({ from, to }) => {
+    if (from !== openKey) return
+    setOpenKey(to)
+    void loadChat(to)
+  }), [openKey])
   const current = openKey ? tasks.find((t) => t.chatKey === openKey) : undefined
   const toggleArchive = (task: BotTask) => {
     if (task.chatKey === task.profile) return toggleLocal(task.key)

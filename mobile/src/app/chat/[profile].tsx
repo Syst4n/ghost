@@ -17,6 +17,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn, ZoomOut, useAnimatedStyle } from 'react-native-reanimated'
 import { foldRelays, groupSteps, isDeleted, isSilent, messageKey, type DeletedKeys } from '@shared/lib/chat'
 import { visitRows } from '@shared/lib/home'
+import { onMoved } from '@shared/lib/moved'
 import { placeThreads, type ThreadRow } from '@shared/lib/threadRows'
 import { filesInText } from '@shared/lib/files'
 import { splitCards } from '@shared/lib/cards'
@@ -443,6 +444,14 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     if (onSwitch) onSwitch(key)
     else router.replace({ pathname: '/chat/[profile]', params: { profile: key } })
   }, [onSwitch])
+  // This chat's bot handed the job to another one: go on there (KHA-133). Home stays under the new chat.
+  const isHome = !!home
+  const isShown = homeActive
+  useEffect(() => onMoved(({ from, to }) => {
+    if (from !== chatKey || !isShown) return
+    if (isHome) router.push({ pathname: '/chat/[profile]', params: { profile: to } })
+    else switchTo(to)
+  }), [chatKey, isHome, isShown, switchTo])
   const renderItem = useCallback(({ item }: { item: Row }) => {
     if (!bot) return null
     // Every row is keyed by its message: FlashList reuses a row's component for another message as you scroll,

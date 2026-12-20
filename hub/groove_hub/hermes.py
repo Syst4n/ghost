@@ -16,6 +16,8 @@ import sys
 import threading
 from typing import Any
 
+from . import buyer_asks
+from .expert import shown as shown_research
 from .config import HERMES_AGENT, HERMES_EXE, ROOT, add_hermes_to_path, profile_home
 from .transcript import visible_messages
 
@@ -95,6 +97,7 @@ class GatewayLink:
         self.attached: set[str] = set()
         self.moved: dict[str, str] = {}  # stored session id -> the id Hermes gave it on resume
         self.stored_of: dict[str, str] = {}  # the id Hermes gave a session on resume or create -> its stored id
+        self.stream = shown_research.Stream()
         self.task = asyncio.create_task(self._run(), name=f"link:{profile}")
 
     def status(self) -> dict:
@@ -136,13 +139,16 @@ class GatewayLink:
                         if frame.get("method") == "event":
                             if params.get("type") in NOISY_EVENTS:
                                 continue
-                            # The stored id too (KHA-90): apps find a thread by it even when the live id changed.
-                            live = str(params.get("session_id") or "")
-                            stored = {"stored": self.stored_id(live)} if live else {}
-                            await HUB.send({"type": "event", "profile": self.profile, "event": params, **stored})
-                            for watcher in HUB.watchers:
-                                with contextlib.suppress(Exception):
-                                    watcher(self.profile, params)
+                            for params in self.stream.events(params):  # a checked answer goes in whole (KHA-134)
+                                # The stored id too (KHA-90): apps find a thread by it even when the live id changed.
+                                live = str(params.get("session_id") or "")
+                                stored = {"stored": self.stored_id(live)} if live else {}
+                                # The Buyer's approvals offer Allow once / Deny only (buyer_asks.py, KHA-133).
+                                shown = buyer_asks.narrow_event(self.profile, params)
+                                await HUB.send({"type": "event", "profile": self.profile, "event": shown, **stored})
+                                for watcher in HUB.watchers:
+                                    with contextlib.suppress(Exception):
+                                        watcher(self.profile, params)
                         else:  # server -> client request (sudo, secret, clarify, ...)
                             if not _hub_takes(self.profile, frame):
                                 await HUB.send({"type": "request", "profile": self.profile, "frame": frame})
@@ -203,7 +209,7 @@ class GatewayLink:
                 if stored:
                     self.stored_of[fresh] = self.stored_of.get(stored, stored)
         if method in ("session.resume", "session.history") and isinstance(result, dict) and isinstance(result.get("messages"), list):
-            result = {**result, "messages": visible_messages(result["messages"])}
+            result = {**result, "messages": shown_research.messages(visible_messages(result["messages"]))}
         return result
 
     def stored_id(self, session_id: str) -> str:

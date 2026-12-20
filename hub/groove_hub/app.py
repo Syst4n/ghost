@@ -47,6 +47,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
 from . import agent_bridge, approvals, caps, chat_search, context_refresh, history_pages, send_ready, team_router
+from . import backup_model, buy_intent, hand_over
+from .expert import desk as expert_desk
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -56,6 +58,7 @@ from .hermes import vault_worker as hermes_vault_worker
 from .vault_worker import same_site
 from . import mcp_repair
 from . import workflows as workflow_store, workflow_plugin, thread_plugin
+from . import buyer, buyer_asks, buyer_pay, buyer_plugin
 from .config import HERMES_AGENT
 
 log = logging.getLogger("groove.hub")
@@ -714,7 +717,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 74
+NOTES_VERSION = 77
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -921,6 +924,8 @@ Saved for you:
 def write_guides(profile: str) -> None:
     """Write the guide files for one bot, only where they changed. Never stops the notes from being written."""
     with contextlib.suppress(Exception):
+        if not profile_home(profile).is_dir():
+            return  # a bot being created: Hermes refuses a profile folder that already exists (KHA-130)
         folder = guides_dir(profile)
         folder.mkdir(parents=True, exist_ok=True)
         for name, text in _guides(profile).items():
@@ -998,7 +1003,8 @@ def _operating_notes(profile: str) -> str:
 - Work out simple sums and conversions yourself (15% of 240 is 36). Use a tool only for long or exact calculations.
 - ALWAYS speak before you act. The moment a request needs any tool, browser, file or search, your FIRST output is one short plain line, on its own, saying what you're about to do: "On it — checking your calendar now." or "Sure, I'll pull up your roster." Send that line, THEN make your tool calls. Never open a turn with a silent tool call: Owner must see you start, not a blank "Steps" row. Skip this only for an instant one-line answer that needs no tools.
 - If the work runs long (past ~30 seconds or many steps), drop one short progress line ("Still going — comparing three options."). Finish with a short, direct result as its own message. Keep these as separate short bubbles, not one long block.
-- Research, comparing or shopping: work like a sharp personal shopper. Search SEVERAL sources, not one. Open with a short verdict in one line ("Namshi has the best price; H&M the closest fit."). Then list the real options as cards, each with its link, the facts that matter (price, size, discount, rating) and a photo. End with ONE clear next-step question and buttons ("Which one, and what size?"). Never a wall of text: a verdict, the cards, one question. Send the "On it" line first, as always.
+- Anything where the best choice, advice or evidence matters ("what's best", "should I", "recommend"), and always health, medicine, money, safety and things to buy: call `expert_research` first and give him its checked answer the way the tool says. If it returns questions, ask them in one short message with a choices block. Plain facts, his own files, log, lectures and calendar don't need it. "Quick" from Owner means skip it.
+- Other comparing (places, routes, things to do): work like a sharp personal shopper. Search SEVERAL sources, not one. Open with a short verdict in one line ("Namshi has the best price; H&M the closest fit."). Then list the real options as cards, each with its link, the facts that matter (price, size, discount, rating) and a photo. End with ONE clear next-step question and buttons ("Which one, and what size?"). Never a wall of text: a verdict, the cards, one question. Send the "On it" line first, as always.
 - Plans, itineraries, how-tos and research answers (Owner, 9 Dec 2026): the reply itself is the full answer, never a summary of it. Open with one bold line that sums it up, then one bullet per step or item that starts with its time or name in bold and gives the real specifics (place, address, price, opening hours, what to order). Add a "pick one" or backup line when it helps. Back each fact from the web with a link to the page you read, written as the site's name right after it, like ([liveriga.com](https://www.liveriga.com/en/...)); only pages you actually opened. A page or file is an extra copy, never a reason to leave details out, so never write "the plan includes times and prices" without giving them. Never write citation markers like cite or turn0search1, never paste a file path (pages and files show as cards by themselves), and don't mention a preview or check you couldn't run unless the user has to do something about it.
 - Live or current facts (flight status, delays, prices, opening hours, news, "today"): search and read pages first (web_search, then web_extract on the best results), check at least two live sources such as the airport board and the airline, and cite them. Use today's date unless Owner names another; a date in your memory or an old booking is not today's. Don't stop at "check the app yourself" while a source you haven't read could answer it. Open the browser only when a page needs clicking, a sign-in or a form, or search can't reach it, or when a page you read comes back without the fact you need (hours, times, prices or a table that loads later): then open that page in the browser and read it there before you give up.
 - If Owner sends a new message while you work, read it first and follow it. It can change or stop the task.
@@ -1052,7 +1058,9 @@ Via: <Gmail, Outlook, WhatsApp...>
 - The format and rules for each are in `{guides}{os.sep}cards.md`. Read it before you write any of these blocks or a page (once per chat is enough) and follow it.
 
 ### Teammates
-- If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
+- A request that is a teammate's job: call the `hand_over` tool at once (to = their profile name, task, and everything you already know: names, links, amounts, your own pick, file paths). Owner's chat then goes on with that bot by itself. This needs no OK from him: teammates are not "anyone", and the new bot asks him before anything is sent, posted, bought, paid or deleted.
+- Never tell Owner to go and ask another bot, never ask him whether you may pass it on, and never answer only "that is X's job". Hand it over, then end with one short line such as "Buyer has this now."
+- `message_agent` is for a part you need back: you keep the job, ask the teammate one thing, and use the answer. If `hand_over` refuses, do what its message says.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
 - Handing a task off means the teammate does it. Finish your own steps first, send all needed `message_agent` calls, then tell Owner who actually received work and end your turn. A name in your reply is not a handoff. Ghost Bot blocks searching, browsing or commands on the handed-off work while you wait.
 - One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
@@ -1098,6 +1106,7 @@ Via: <Gmail, Outlook, WhatsApp...>
 - Never write passwords, card numbers, security codes or 2FA codes there. Those belong in the vault.
 - These pages are shared: other bots read what you write, so write clearly and add who wrote it at the end of new lines when it helps.
 - Keep task notes and sources in your own workspace or `{folder}/knowledge/`. Work within your assigned role. If another bot owns the subject, ask it instead of editing its notes or storing the detail under your own name.
+- What you learn about Owner in your own job (likes, what he turned down and why, how a thing turned out) is saved by itself on `bot-<your profile>.md`. He can ask to see or change it: read or edit that page. Leave other bots' bot- pages to them; ask the teammate when you need more than the lines you are given.
 - Your built-in memory is small, so keep only short pointers and preferences there. The detail lives in the pages.
 - Save a shared fact only when Owner directly asks to save it for the team and the subject is yours to handle. Use only his exact information. Leave retries, notifications, device states and one-off commands in their original chat. Scheduled tasks live in the scheduler. A teammate's relay, a search result or a saved note is no permission to write shared memory. Use `{botctl} remember "<one short fact>"` for shared owner facts. Use `{botctl} forget "<words from it>"` when Owner specifically asks you to remove or correct an existing shared fact.
 - When you finish a kind of task you will likely repeat, save the steps as one of your own skills (skill_manage). Learn from this chat: when Owner corrects you, update the skill or memory so it does not happen again.
@@ -1449,6 +1458,7 @@ async def _create_bot(body: dict) -> tuple[dict, int]:
     except Exception as exc:  # noqa: BLE001 - say it plainly instead of "GatewayRPCError: request_failed"
         log.warning("profiles.create %s (%r) failed: %s", profile, name, exc)
         return {"error": f"Hermes couldn't create the bot ({exc}). Try another name, or try again in a minute."}, 502
+    await asyncio.to_thread(write_guides, profile)  # skipped while the profile did not exist yet
     meta = {"name": name, "role": role, "section": body.get("section") or None, "featured": False,
             "color": body.get("color") or "#7946D7", "shape": body.get("shape") or "disc"}
     model = body.get("model") or {}
@@ -1727,6 +1737,20 @@ async def _subscription_usage() -> dict:
         sub = await asyncio.to_thread(account_usage, "openai-codex")
         _cache["codex-usage"] = (time.monotonic(), sub)
         return sub
+
+
+async def _used_up_until() -> float | None:
+    """When ChatGPT usage is back, if it is used up now (backup_model.py). Waits for a fresh reading only near the limit."""
+    hit = _cache.get("codex-usage")
+    old = not hit or time.monotonic() - hit[0] >= backup_model.FRESH_S
+    if old:
+        reading = asyncio.create_task(_subscription_usage())
+        _BACKGROUND.add(reading)
+        reading.add_done_callback(_BACKGROUND.discard)
+        if not hit or backup_model.near(hit[1]):
+            with contextlib.suppress(Exception):  # no reading: the message goes out on the usual model
+                return backup_model.back_at(await asyncio.wait_for(asyncio.shield(reading), 6))
+    return backup_model.back_at(hit[1]) if hit else None
 
 
 SPEND_DAYS = 7
@@ -2845,7 +2869,7 @@ def now_note(now: float | None = None) -> str:
     """Today's date and time on this computer, on every turn (KHA-106, 13 Dec 2026).
 
     Hermes keeps a Bot Chat's system prompt for days (the cache), so its date can be the day the chat began or the last
-    rebuild, and some Hermes builds drop the date from Bot Chat prompts altogether. In the Kaunas flight test the bot
+    rebuild, and some Hermes builds drop the date from Bot Chat prompts altogether. In the Berlin flight test the bot
     took a saved "December 20" booking for today's flight. The line rides on the message, after the cached prefix."""
     stamp = time.localtime(now if now is not None else time.time())
     zone = time.strftime("%Z", stamp) or time.strftime("UTC%z", stamp)
@@ -2874,7 +2898,7 @@ async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list
     # light command actually needs — so it is kept on every turn; it is not a source of latency.)
     with contextlib.suppress(Exception):
         names = {b["name"] for b in team_rows} | {b["profile"] for b in team_rows} | {owner_first_name()}
-        found = await asyncio.to_thread(memory_keeper.recall, KNOWLEDGE, text, ignore=names)
+        found = await asyncio.to_thread(memory_keeper.recall, KNOWLEDGE, text, ignore=names, own=profile)
         if found:
             # One line, like every other hub note, so the apps hide it from the owner's bubble (25 Nov 2026: the
             # multi-line form showed up under "Hi ghost" on the phone).
@@ -2931,7 +2955,11 @@ def _lyrics_note(out: dict, composio_signed_in: bool = False) -> str:
 
 @guard
 async def chat_send(request: Request) -> Response:
-    body = await request.json()
+    return await _chat_send(await request.json())
+
+
+async def _chat_send(body: dict) -> Response:
+    """One message to a bot's chat or thread (POST /api/chat/send; also a bot's hand-over, KHA-133)."""
     profile, session_id = body["profile"], body["sessionId"]
     text = str(body.get("text", ""))
     # "shared": files sent from the iPhone share sheet (the Ghost Bot shortcut) before a bot was picked.
@@ -2996,10 +3024,13 @@ async def chat_send(request: Request) -> Response:
     attachments += [a for a in (store.upload(i) for i in abilities.refs_note(text)[1])
                     if a and a["profile"] == profile and a["id"] not in picked]
     target = policy.get(tier) if tier else policy.get("fast") if mode == "single" else None
+    used_up = await _used_up_until() if target and target.get("provider") == backup_model.PRIMARY else None
+    if on_backup := backup_model.applies(profile, target, used_up):
+        target, reason = backup_model.MODEL, "ChatGPT usage is used up"
     if target and target.get("model"):
         try:
             primary = policy.get("deep") if mode == "deep" else policy.get("fast")
-            save = mode == "single" or _same(target, primary)
+            save = not on_backup and (mode == "single" or _same(target, primary))
             if await set_bot_model(profile, target["provider"], target["model"], save) != "unchanged":
                 _chat_thinking.pop(profile, None)  # a model switch can reset the chat's thinking level
                 await HUB.send({"type": "roster"})
@@ -3075,7 +3106,14 @@ async def chat_send(request: Request) -> Response:
     # Paying with a saved card: bots kept stopping at the vault's no_origin answer and telling Owner to re-save the
     # card, because their cached prompt predates the pay notes (4 Dec 2026). This note rides on the turn itself.
     # Skip when the message is a lyrics card request ("send lyrics card" matched "card" here).
-    if songs.query_from_message(text) is None and re.search(r"\b(?:pay|paid|payment|card|vault|checkout|check out|buy|order|salik|purchase)\b", text, re.I):
+    owner = None
+    if text.strip() and not text.lstrip().startswith("/") and not body.get("handNote"):  # whose job is it (KHA-133)
+        with contextlib.suppress(Exception):  # a help, never a reason to drop the message
+            owner = await asyncio.to_thread(team_router.other_owner, text, profile, await _team_cards("default"))
+            if owner:
+                final += "\n\n" + hand_over.hint(owner, buy_intent.wants_to_buy(text))
+    # With a Buyer on the team nobody else pays, so the saved-card steps are only for teams without one (KHA-133).
+    if not _has_buyer() and songs.query_from_message(text) is None and re.search(r"\b(?:pay|paid|payment|card|vault|checkout|check out|buy|order|salik|purchase)\b", text, re.I):
         botctl = _botctl_cmd()
         final += ("\n\n[Groove payments: to pay with Owner's saved card, open the checkout page and run "
                   f"{botctl} pay --site <checkout page address> \"<what you are paying for, total with currency>\". "
@@ -3094,8 +3132,16 @@ async def chat_send(request: Request) -> Response:
         with contextlib.suppress(Exception):  # notes are a help, never a reason to drop the message
             for note in await _turn_notes(profile, text, bool(planned), _team_names(rows, seed)):
                 final += "\n\n" + note
+        if isinstance(body.get("handNote"), str) and body["handNote"]:  # a teammate handed this over (KHA-133)
+            final += "\n\n" + body["handNote"]
+        if not owner:  # how deep to go (KHA-134); a job that goes to a teammate is theirs to research
+            with contextlib.suppress(Exception):
+                for note in (EXPERT.note(profile, text, str(body.get("handNote") or "")), EXPERT.follow_up(profile)):
+                    final += "\n\n" + note if note else ""
         if FOLLOW_UP.search(text):
             final += "\n\n" + CONTINUITY_NOTE
+        if on_backup:
+            final += "\n\n" + backup_model.note(used_up)
     input_id = secrets.token_hex(16)
     if not in_thread(profile, session_id):  # a thread's message is not the bot chat's latest (KHA-77)
         remember_reply(profile, text if text.strip() else ("Sent an attachment" if attachments else ""))
@@ -3133,6 +3179,9 @@ async def chat_send(request: Request) -> Response:
         task.add_done_callback(_BACKGROUND.discard)
         return JSONResponse({**answer, "waitingFor": blocking})
     await submit()
+    if on_backup:
+        with contextlib.suppress(Exception):
+            await _expert_step(profile, session_id, backup_model.line(used_up))
     return JSONResponse(answer)
 
 
@@ -4738,6 +4787,73 @@ async def _botctl_signin(actor: str, slug: str, reason: str, rows: list[dict]) -
                                              "then wait for his next message before using it."})
 
 
+async def _hand_over(actor: str, body: dict, rows: list[dict], seed: dict) -> Response:
+    """The hand_over tool: the job goes to its owner in a new thread and the apps follow it there (hand_over.py)."""
+    team = [{**b} for b in _team_names(rows, seed)]
+    me = next((b for b in team if b["profile"] == actor), None)
+    if me is None:
+        return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+    task, context, session = (str(body.get(k) or "").strip() for k in ("value", "context", "session"))
+    if not task:
+        return JSONResponse({"error": "Say what the job is (task)."}, status_code=400)
+    chat = await asyncio.to_thread(hand_over.read_chat, profile_home(actor) / "state.db", session)
+    old = next((t for t in THREADS.of(actor) if chat and t["sessionId"] in chat.ids), None)
+    to = hand_over.resolve(str(body.get("target") or ""), team)
+    why_not = hand_over.refusal(actor, to, chat, (old or {}).get("route"), team)
+    if not why_not and not hand_over.is_own_chat(chat, old is not None):
+        why_not = "This isn't one of khalil's chats, so there is nothing to move. Use message_agent instead."
+    if why_not:
+        return JSONResponse({"error": why_not}, status_code=409)
+    key = (actor, chat.ids[-1], to["profile"], len(chat.asks))  # one hand-over per bot for each thing he said
+    if key in _HANDING:
+        return JSONResponse({"ok": True, "to": to["name"], "note": f"{to['name']} already has this. End your turn."})
+    _HANDING.add(key)
+    try:
+        row = await _open_handed(actor, me["name"], to, chat, old, task, context)
+    except Exception as exc:  # noqa: BLE001 - the bot must hear that nothing moved
+        _HANDING.discard(key)
+        log.warning("hand-over %s -> %s failed: %s", actor, to["profile"], exc)
+        return JSONResponse({"error": f"{to['name']} could not be reached, nothing was handed over. Try once more; if it "
+                                      "fails again, tell Owner plainly."}, status_code=502)
+    action_guard.audit(actor, "handoff", "handed over", f"to {to['profile']}: {task[:160]}", "hand_over")
+    await asyncio.to_thread(team_router.log_change, TEAM_LOG, "handed", actor, to["profile"])
+    await HUB.send({"type": "moved", "profile": actor, "thread": (old or {}).get("id"), "to": f"{to['profile']}~{row['id']}"})
+    return JSONResponse({"ok": True, "to": to["name"], "note": (
+        f"Done: {to['name']} has the job and Owner's chat goes on there. Write one short line saying so (\"{to['name']} has "
+        "this now.\") and end your turn. Don't work on it yourself and don't ask him anything.")})
+
+
+_HANDING: set[tuple] = set()  # hand-overs made since the hub started, so a repeated call doesn't start a job twice
+
+
+async def _open_handed(actor: str, sender: str, to: dict, chat: hand_over.Chat, old: dict | None, task: str, context: str) -> dict:
+    """Open the new owner's thread, send it the job, and end the old thread if this was all it was about."""
+    profile, words = to["profile"], hand_over.khalils_words(chat, task)
+    tier, _why = team_router.tier_for(words)
+    bot = link(profile)
+    made = await bot.call("session.create", {"title": SESSION_PREFIX + secrets.token_hex(4), "hidden": True,
+                                             "follow_profile_config": True}, timeout=60)
+    stored = made.get("stored_session_id") or made.get("session_id")
+    if not stored:
+        raise RuntimeError("Hermes did not open a session")
+    row = THREADS.add(profile, stored, words)
+    THREADS.update(profile, row["id"], route=hand_over.route(sender, actor, chat, (old or {}).get("route"), task, tier, ""))
+    try:
+        snap = await bot.call("session.resume", {"session_id": stored}, timeout=60)
+        sent = await _chat_send({"profile": profile, "sessionId": snap.get("session_id") or stored, "text": words,
+                                 "tier": tier, "handNote": hand_over.note(sender, task, context)})
+        if sent.status_code >= 400:
+            raise RuntimeError(f"send answered {sent.status_code}")
+    except Exception:
+        THREADS.remove(profile, row["id"])  # an empty thread nobody asked for
+        raise
+    _name_later(profile, row, words)
+    if old and len(chat.asks) <= 1:
+        THREADS.update(actor, old["id"], done=True)
+    await HUB.send({"type": "threads"})
+    return row
+
+
 SIGNINS: list[dict] = []  # sign-in and take-over cards from the last day, for apps that open later
 CARD_KEEP_S = 24 * 3600
 
@@ -4865,6 +4981,15 @@ async def _botctl_pay(actor: str, site: str, card_hint: str, reason: str, rows: 
                                              f"{reason}. Tell him in one line, then end your turn. When he taps Allow you "
                                              f"get a message: then run {_botctl_cmd()} fill-card --site {origin} on that "
                                              "page and finish the payment."})
+
+
+def _has_buyer() -> bool:
+    """With a Buyer on the team, its own pay card is the only way to pay (KHA-133)."""
+    return profile_home(buyer.BUYER).is_dir()
+
+
+ONLY_BUYER_PAYS = ("Only the Buyer pays, and only after Owner's OK on its pay card. Buyer: use buyer_pay. Any other bot: call "
+                   "hand_over with to=buyer and what is being bought.")
 
 
 def _botctl_cmd() -> str:
@@ -5585,6 +5710,16 @@ async def botctl(request: Request) -> Response:
     if command == "snapshot":
         mode = "desktop" if body.get("mode") == "desktop" else "browser"
         return await _botctl_snapshot(actor, rows, mode)
+    if command in ("pay", "fill-card") and _has_buyer():
+        return JSONResponse({"error": ONLY_BUYER_PAYS}, status_code=403)
+    if command == "hand-over":
+        return await _hand_over(actor, body, rows, seed)
+    if command == "expert-research":
+        if not any(r["name"] == actor for r in rows):
+            return JSONResponse({"error": "Unknown requesting bot."}, status_code=403)
+        session = str(body.get("session") or "")[:80]
+        return JSONResponse(await EXPERT.research(actor, str(body.get("value") or ""), str(body.get("answers") or ""), body.get("deep") is True,
+                                                  session, ask=await _he_can_answer(actor, session)))
     if command == "pay":
         return await _botctl_pay(actor, str(body.get("url") or ""), str(body.get("target") or ""),
                                  str(body.get("value") or ""), rows)
@@ -5716,6 +5851,42 @@ async def _queue_bot_edit(edit: dict) -> Response:
     action_guard.audit(actor, "edit_bot", "asked", f"{command} for {target}", "botctl")
     await HUB.send({"type": "bot-edits"})
     return JSONResponse({"status": "pending", "id": key}, status_code=202)
+
+
+async def _he_can_answer(profile: str, session: str) -> bool:
+    """Only khalil's own chats can ask him something; a teammate's question, a workflow step or a routine can't wait for him."""
+    chat = await asyncio.to_thread(hand_over.read_chat, profile_home(profile) / "state.db", session)
+    if chat is None or not chat.asks or hand_over.FROM_BOT.match(chat.asks[-1]) or hand_over.SYSTEM_TURN.match(chat.asks[-1]):
+        return False
+    return hand_over.is_own_chat(chat, any(t["sessionId"] in chat.ids for t in THREADS.of(profile)))
+
+
+async def _expert_step(profile: str, session: str, text: str) -> None:
+    """What a running research is doing, as a step line in the chat it runs in. It also tells the runaway guard the turn is alive."""
+    if turn := RUNAWAY.turns.get(profile):
+        turn.last = time.time()
+    if not session:
+        return
+    stored = link(profile).stored_of
+    live = next((fresh for fresh, kept in reversed(stored.items()) if kept == session), session)
+    with contextlib.suppress(Exception):
+        store.add_interim(profile, text, session=session)
+    await HUB.send({"type": "event", "profile": profile, "event": {"type": "message.interim", "session_id": live, "payload": {"text": text}}})
+
+
+async def _expert_team() -> list[dict]:
+    return [{"profile": c["profile"], "name": c["name"], "role": c["role"], "job": c["job"]} for c in await _team_cards("default")]
+
+
+async def _expert_fact(profile: str, fact: str) -> bool:
+    return (await _botctl_facts(profile, "remember", fact[:FACT_LEN], await roster_rows())).status_code == 200
+
+
+EXPERT = expert_desk.Desk(
+    STATE, KNOWLEDGE, profile_home, owner_first_name, owner_facts, _expert_fact, _expert_team,
+    lambda profile, system, user, timeout: complete(profile, system, user, timeout=timeout, model=expert_desk.LEARNER),
+    _runaway_tell, _expert_step, buyer_pay.orders, used_up=_used_up_until,
+    may_write=lambda profile: abilities.settings(profile).get("setup") != "read-only")
 
 
 async def _botctl_facts(actor: str, command: str, value: str, rows: list[dict]) -> Response:
@@ -6050,6 +6221,26 @@ async def workflows_delete(request: Request) -> Response:
 
 
 @guard
+async def buyer_fill_api(request: Request) -> Response:
+    """The Buyer bot's fill tool (KHA-133, buyer.py). Loopback only, the Buyer's own token on top of the hub's.
+    The answer says which fields were filled, never a value."""
+    if not direct_loopback(request):
+        return JSONResponse({"error": "The fill tool only works on this computer."}, status_code=403)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "Send JSON."}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Send JSON."}, status_code=400)
+    try:
+        result = await buyer.handle(str(body.get("profile") or ""), request.headers.get("x-buyer-token") or "", body)
+    except buyer.Refused as exc:
+        action_guard.audit(str(body.get("profile") or "?")[:64], "guard", "blocked (Buyer only)", "call the fill tool", "buyer")
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return JSONResponse(result)
+
+
+@guard
 async def workflows_run(request: Request) -> Response:
     """Runs a workflow. {id, node?, by?}: `by` is the bot that started it (from its workflow tools); the app leaves
     it out. With no responsible bot set on the workflow, that bot leads the run and reports the result."""
@@ -6114,6 +6305,21 @@ async def _approval_alert(profile: str, entry: dict) -> None:
 
 
 APPROVALS = approvals.Approvals(HUB, link, _approval_alert, action_guard.audit)
+buyer_pay.ASK = APPROVALS.ask  # the Buyer's pay card is the hub's own ask (KHA-133 step 4)
+
+
+@guard
+async def buyer_settings_view(request: Request) -> Response:
+    """Settings > Buyer: the money limits (euros) and the order history. POST {perPurchase?, perMonth?} saves limits."""
+    if request.method == "POST":
+        try:
+            body = await request.json()
+            buyer_pay.set_limits(body if isinstance(body, dict) else {})
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc) or "Send {perPurchase, perMonth}."}, status_code=400)
+        action_guard.audit("owner", "settings", "changed", f"Buyer limits {buyer_pay.limits()}", "buyer limits")
+    rows = sorted(buyer_pay.orders(), key=lambda o: -float(o.get("ts") or 0))[:200]
+    return JSONResponse({"limits": buyer_pay.limits(), "monthSpent": buyer_pay.month_spent(), "orders": rows})
 
 
 @guard
@@ -6132,7 +6338,8 @@ async def approval_answer_view(request: Request) -> Response:
     if not isinstance(body, dict):
         return JSONResponse({"error": "Send {id, choice}."}, status_code=400)
     try:
-        result = await APPROVALS.answer(str(body.get("id") or ""), str(body.get("choice") or ""))
+        result = await APPROVALS.answer(str(body.get("id") or ""), str(body.get("choice") or ""),
+                                        {k: body[k] for k in ("identity", "contact") if isinstance(body.get(k), str)})
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except LookupError as exc:
@@ -6605,7 +6812,11 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if msg.get("type") == "reply":  # answer to a server -> client request
                 if APPROVALS.owns_reply(msg.get("profile") or "default", msg.get("frame") or {}):
                     return  # an older app declining an approval the hub holds: the card stays up
-                await link(msg.get("profile")).reply(msg["frame"])
+                frame = msg["frame"]
+                if isinstance(frame, dict) and isinstance(frame.get("result"), dict) and "choice" in frame["result"]:
+                    frame = {**frame, "result": {**frame["result"], "choice": buyer_asks.narrow_choice(
+                        msg.get("profile") or "default", str(frame["result"]["choice"]))}}
+                await link(msg.get("profile")).reply(frame)
                 # Other phones and windows close the same card. Only the id goes out, never the answer.
                 frame_id = (msg.get("frame") or {}).get("id")
                 if frame_id is not None:
@@ -6626,6 +6837,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 result = await history_pages.older(msg.get("profile") or "default", params, full_rows)
                 await ws.send_text(json.dumps({"type": "result", "id": rid, "result": result}, default=str))
                 return
+            if msg.get("method") == "approval.respond" and "choice" in params:
+                # A wider grant for the Buyer counts as this one time (buyer_asks.py, KHA-133).
+                params["choice"] = buyer_asks.narrow_choice(msg.get("profile") or "default", str(params["choice"]))
             keep = params.pop("tail", None) if msg.get("method") == "session.resume" else None
             result = await link(msg.get("profile")).call(msg["method"], params,
                                                           timeout=float(msg.get("timeout") or 60))
@@ -6674,6 +6888,10 @@ async def lifespan(_app):
     with contextlib.suppress(Exception):
         await asyncio.to_thread(thread_plugin.install, run_hermes, thread_plugin.BROWSER_PLUGIN,
                                 thread_plugin.BROWSER_SOURCE)
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(buyer_plugin.install, run_hermes)  # the Buyer's fill tools, that bot only (KHA-133)
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(thread_plugin.install, run_hermes, thread_plugin.EXPERT_PLUGIN, thread_plugin.EXPERT_SOURCE)
 
     HUB.request_watchers.append(APPROVALS.on_request)
     HUB.connect_watchers.append(APPROVALS.resync)
@@ -6771,6 +6989,19 @@ async def lifespan(_app):
             await asyncio.sleep(600)
     _BACKGROUND.add(spend_task := asyncio.get_running_loop().create_task(spend_loop()))
     spend_task.add_done_callback(_BACKGROUND.discard)
+
+    async def expert_loop() -> None:
+        """Every few minutes: learn from chats that went quiet, note new purchases, ask how a two-week-old one was (KHA-134)."""
+        await asyncio.sleep(90)
+        while True:
+            for job in (lambda: EXPERT.learn_round(_chat_touched, bool(TURNING)), EXPERT.orders_round):
+                try:
+                    await job()
+                except Exception as exc:  # noqa: BLE001 - the next round tries again
+                    log.warning("expert round failed: %s: %s", type(exc).__name__, exc)
+            await asyncio.sleep(180)
+    _BACKGROUND.add(expert_task := asyncio.get_running_loop().create_task(expert_loop()))
+    expert_task.add_done_callback(_BACKGROUND.discard)
 
     async def index_loop() -> None:
         # The knowledge map follows the pages: a bot writes a page, the index says what is on it within a minute.
@@ -6910,6 +7141,8 @@ def create_app() -> Starlette:
             Route("/api/workflows/delete", workflows_delete, methods=["POST"]),
             Route("/api/workflows/media-models", workflows_media_models),
             Route("/api/workflows/versions", workflows_versions),
+            Route("/api/buyer/settings", buyer_settings_view, methods=["GET", "POST"]),
+            Route("/api/buyer/fill", buyer_fill_api, methods=["POST"]),
             Route("/api/workflows/run", workflows_run, methods=["POST"]),
             Route("/api/workflows/resume", workflows_resume, methods=["POST"]),
             Route("/api/workflows/media-make", workflows_media_make, methods=["POST"]),

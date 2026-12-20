@@ -69,6 +69,7 @@ function Navigation() {
               <Stack.Screen name="agents" options={{ title: 'Claude and Codex', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="owner-rules" options={{ title: 'Rules for Every Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="approval-rules" options={{ title: 'Approval Rules', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
+              <Stack.Screen name="buyer" options={{ title: 'Buyer', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="vault" options={{ title: 'Vault', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="takeover" options={{ title: 'Browser', presentation: 'fullScreenModal', headerShown: false, gestureEnabled: false, contentStyle: { backgroundColor: colors.bg } }} />
               <Stack.Screen name="versions" options={{ title: 'Version history', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />

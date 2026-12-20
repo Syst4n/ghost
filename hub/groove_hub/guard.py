@@ -33,6 +33,7 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 # Everything Hermes itself must read lives outside AppData. A hub started from a packaged (MSIX) app,
 # such as the Claude desktop app, gets a private copy of AppData\Local, so files written there are
@@ -47,7 +48,7 @@ BROWSER_LEASE = "_shared_browser"
 # A bot that hands a task to a teammate waits for the answer instead of doing the same work itself, and reports the
 # answer instead of redoing it. HANDOFF_DIR remembers, per bot, the turn in which it handed something off.
 HANDOFF_DIR = SHARED_DIR / "handoff"
-RESEARCH_TOOL = re.compile(r"^(web_search|web_extract|x_search|delegate_task|browser\w*|computer\w*)$", re.I)
+RESEARCH_TOOL = re.compile(r"^(web_search|web_extract|x_search|expert_research|delegate_task|browser\w*|computer\w*)$", re.I)
 RUN_TOOLS = ("terminal", "shell", "bash", "powershell", "execute_command", "execute_code", "code")
 DESKTOP_LEASE = "_desktop"  # lease name while Owner drives the whole PC: every bot's computer tools wait
 
@@ -520,11 +521,12 @@ def owner_ask(profile: str, session: str) -> str:
     return text if len(text) <= ASK_MAX else text[:ASK_MAX - 1].rstrip() + "…"
 
 
-def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: str = "", args=None, session: str = "") -> dict:
+def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: str = "", args=None, session: str = "",
+         step: str = "") -> dict:
     """Hermes' approval question. The first line is what the apps already read ("Ghost Bot: <bot> wants to ...");
     the lines after it say what will run (Step), which message of Owner's it is for (For) and the exact command
     (Command), because Hermes' own card shows only "<terminal> (plugin approval rule)" for a hook's question."""
-    step = plain_step(tool, args)
+    step = redact(step[:STEP_MAX]) if step else plain_step(tool, args)
     command = ""
     if isinstance(args, dict):
         command = str(args.get("command") or args.get("cmd") or args.get("code") or "").strip()
@@ -673,6 +675,171 @@ def handoff(profile: str, tool: str, args, session: str, turn: str) -> dict | No
     return None
 
 
+# --------------------------------------------------------------------------- the Buyer (KHA-133)
+
+BUYER = "buyer"  # abilities.BUYER_PROFILE (this file imports nothing from the hub)
+BUYER_STATE = SHARED_DIR / "buyer" / "state.json"  # written by the hub: masked delivery details, card on the page
+CARD_WINDOW = 20 * 60  # after the card was typed, every action on the page asks until this has passed
+# Where the Buyer's secrets and token live, and the ways to reach them. No bot command may touch these: the hub's
+# fill tool is the only way in. /api/approvals too: the pay card there holds Owner's full address, and a bot must
+# never answer its own card.
+BUYER_SECRETS = re.compile(
+    r"ghostbot\.buyer|find-generic-password|find-internet-password|dump-keychain|\bsecurity\s+(?:find|dump|export)-?|"
+    r"\bbw(?:\.exe)?\s+(?:unlock|login|logout|get|list|export|serve|config|sync|create|edit|send|generate|status|encode)\b|"
+    r"\bBW_(?:SESSION|PASSWORD|CLIENTID|CLIENTSECRET)\b|buyer-bitwarden|bitwarden cli|/api/buyer|/api/approvals|ghost-buyer|"
+    r"browser[\\/]buyer|groovebot[\\/]buyer|vault\.bitwarden\.(?:eu|com)|api\.bitwarden|identity\.bitwarden|"
+    r"@bitwarden/cli", re.I)
+BUYER_ASK = {"buyer_new_account": "send"}  # buyer_pay asks with the hub's own pay card (buyer_pay.py)
+
+
+# Plain words for the Buyer's browser cards (KHA-133, 20 Dec 2026)
+BUYER_BUTTON = [re.compile(p, re.I | re.S) for p in (
+    r"innerText\.trim\(\)\s*={2,3}\s*['\"]([^'\"\n]{1,40})['\"]",
+    r"(?:textContent|innerText)[^'\"\n]{0,40}(?:includes|===?)\s*\(?\s*['\"]([^'\"\n]{1,40})['\"]",
+    r"(?:get_by_text|getByText|get_by_role\([^)]*name\s*=|text=)\s*\(?\s*['\"]([^'\"\n]{1,40})['\"]",
+    r"\"(?:element|text|button|label)\"\s*:\s*\"([^\"\n]{1,40})\"",
+)]
+BUYER_URL = re.compile(r"https?://[^\s'\"<>)]+", re.I)
+BUYER_CART = re.compile(r"^(köp|buy|add to (?:cart|bag|basket)|lägg i (?:varukorg|kundvagn)en?|lägg till|i varukorgen|"
+                        r"add|köp nu|į krepšelį|pirkti|in den warenkorb|kaufen)$", re.I)
+BUYER_CHECKOUT = re.compile(r"checkout|kassa|cart|varukorg|kundvagn|basket|bag|payment|betal|order|krepsel|warenkorb", re.I)
+
+
+def _buyer_button(text: str) -> str:
+    for pattern in BUYER_BUTTON:
+        hit = pattern.search(text)
+        if hit:
+            return " ".join(hit.group(1).split())
+    return ""
+
+
+def _buyer_page(text: str, titles: list[tuple[str, str]]) -> tuple[str, str, str]:
+    """(site, product words, url) from the address in the call, else the Buyer's open tab."""
+    urls = BUYER_URL.findall(text)
+    url = urls[0] if urls else (titles[0][0] if titles else "")
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    title = next((t for u, t in titles if u == url and t), "")
+    if not title and url:
+        slug = unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
+        slug = re.sub(r"\.(html?|php|aspx?)$", "", slug)
+        words = re.sub(r"[-_+]+", " ", slug).strip()
+        title = words if len(words) > 3 and not words.isdigit() else ""
+    return host, title[:80], url
+
+
+def buyer_describe(text: str, titles: list[tuple[str, str]] | None = None) -> tuple[str, str]:
+    """(summary for "Buyer wants to …", the "It will …" step) for a Buyer browser action."""
+    button = _buyer_button(text)
+    host, product, url = _buyer_page(text, titles or [])
+    where = f" at {host}" if host else ""
+    if button and BUYER_CART.match(button) and not BUYER_CHECKOUT.search(urlsplit(url).path if url else ""):
+        thing = f"“{product}”" if product else "this item"
+        return (f"add {thing} to the cart{where} (presses “{button}”)",
+                f"press “{button}” on the product page, which puts it in the cart. Paying comes later, on the pay card "
+                "with the total and a picture")
+    if button:
+        return (f"press “{button}”{where}" + (f" on “{product}”" if product else ""),
+                f"press “{button}”{where}. If that is the shop's pay or place-order button, tap Deny: the Buyer pays "
+                "only through the pay card")
+    return (f"act on the page{where}" + (f" (“{product}”)" if product else ""),
+            "act on the shop page in its browser. If this would pay or place the order, tap Deny: the Buyer pays only "
+            "through the pay card")
+
+
+def buyer_tabs(port_of=None) -> list[tuple[str, str]]:
+    """(url, title) of the Buyer's open tabs, or [] (only the tab list Chrome serves on localhost)."""
+    import urllib.request
+    try:
+        port = port_of(BUYER) if port_of else _buyer_port()
+        if not port:
+            return []
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=1.5) as res:  # noqa: S310 - local Chrome
+            rows = json.loads(res.read().decode("utf-8", "replace"))
+        return [(str(r.get("url") or ""), str(r.get("title") or "")) for r in rows if r.get("type") == "page"][:10]
+    except Exception:  # noqa: BLE001 - the card says less, never fails
+        return []
+
+
+def _buyer_port() -> int:
+    """The port Chrome wrote into the Buyer's own browser folder (0 when it isn't running)."""
+    try:
+        first = (SHARED_DIR / "browser" / BUYER / "DevToolsActivePort").read_text(encoding="utf-8").split()[0]
+        return int(first)
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def buyer_state(now: float | None = None) -> dict:
+    try:
+        data = json.loads(BUYER_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def delivery_line(state: dict | None = None) -> str:
+    """The masked delivery details the Buyer typed last, for the buying card."""
+    d = (state if state is not None else buyer_state()).get("delivery") or {}
+    parts = [x for x in (d.get("email"), d.get("phone")) if x]
+    if not parts:
+        return "delivery details: the shop's own (the Buyer did not type any)"
+    who = d.get("identity") or "chosen"
+    contact = d.get("contact") or who
+    said = f"deliver to the {who} address" + (f", contact from {contact}" if contact != who else "")
+    return said + " (" + " · ".join(parts) + "). To change, tap Deny and tell the Buyer which details to use"
+
+
+def card_on_page(state: dict | None = None, now: float | None = None) -> str:
+    """The shop where the card was typed in the last CARD_WINDOW seconds ('' when none)."""
+    c = (state if state is not None else buyer_state()).get("card") or {}
+    now = time.time() if now is None else now
+    try:
+        fresh = now - float(c.get("at") or 0) < CARD_WINDOW
+    except (TypeError, ValueError):
+        fresh = False
+    return str(c.get("site") or "the shop") if fresh else ""
+
+
+def _site(args) -> str:
+    url = str(args.get("url") or "") if isinstance(args, dict) else ""
+    host = re.sub(r"^[a-z]+://", "", url, flags=re.I).split("/")[0][:80]
+    return host or "the open shop page"
+
+
+def buyer_gate(profile: str, tool: str, args, session: str = "") -> dict | None:
+    """The Buyer's rules, before any setting or rule of Owner's: only the Buyer has buyer_* tools; nobody's command
+    touches the Buyer's secrets; a card fill and a new account always ask; after the card is on a page, every action
+    there asks (it may be the pay button, whatever it is called)."""
+    low = (tool or "").lower()
+    if low.startswith("buyer_"):
+        if profile != BUYER:
+            audit(profile, "guard", "blocked (Buyer only)", f"use {tool}", tool)
+            return {"action": "block", "message": "Ghost Bot: only the Buyer bot can fill logins and cards. Hand the "
+                                                  "buying job to the Buyer instead."}
+        kind = BUYER_ASK.get(low)
+        if not kind:
+            return None
+        a = args if isinstance(args, dict) else {}
+        site = _site(a)
+        summary = f"make a new account at {site} (Bitwarden makes and saves the password first)"
+        step = f"save a new Bitwarden login for {site}, then type the email and password into the sign-up form"
+        return _ask(profile, kind, summary, tool, _text(args), "", args, session, step=step)
+    text = _text(args)
+    reaches = bool(re.search(r"terminal|shell|bash|powershell|exec|code|process|file|read|write|patch|edit|browser|computer", low))
+    if reaches and BUYER_SECRETS.search(text):
+        audit(profile, "guard", "blocked (Buyer secrets)", f"use {tool} on the Buyer's Bitwarden access", tool)
+        return {"action": "block", "message": "Ghost Bot blocked this: the Buyer's Bitwarden access, Keychain items, "
+                                              "browser profile and fill tool are off-limits to commands and files. "
+                                              "Only the Buyer's fill tools use them."}
+    if profile == BUYER and "browser" in low and not re.search(r"snapshot|screenshot|vision|navigate|back|forward|tabs?$|close|wait|scroll|console|get", low):
+        shop = card_on_page()
+        if shop:
+            said, _ = buyer_describe(text, buyer_tabs())
+            return _ask(profile, "buy", f"{said} after the card was typed at {shop} (this may pay)", tool,
+                        text, "", args, session, step=f"{plain_step(tool, args)}; {delivery_line()}")
+    return None
+
+
 def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> dict | None:
     """The hook's answer for one tool call (None = let it run without comment)."""
     low_tool = (tool or "").lower()
@@ -689,6 +856,11 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
             audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the browser", tool)
             return {"action": "block", "message": "Ghost Bot: Owner is using your browser right now (take-over). Don't use the "
                                                   "browser until his next message says he's done. Tell him what you were about to do."}
+    gated = buyer_gate(profile, tool, args, session)
+    if gated or (tool or "").lower().startswith("buyer_"):
+        return gated
+    if low_tool == "hand_over":
+        return None  # a job goes to its owner inside the team; words like "buy" in it are not an action (KHA-133)
     waiting = handoff(profile, tool, args, session, turn)
     if waiting:
         return waiting
@@ -720,6 +892,14 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     kind, summary = found
     settings = abilities(profile, state)
     mode = "ask" if kind == "guard" else settings["editBots" if kind == "edit_bot" else "actions"]
+    step = ""
+    if profile == BUYER:
+        # The Buyer asks every time (no "allow" setting or allow rule counts), in plain words (KHA-133).
+        if mode == "allow":
+            mode = "ask"
+        rules = {**rules, "allow": []}
+        if kind in ("buy", "send") and re.search(r"browser|computer|code|execute|python", low_tool):
+            summary, step = buyer_describe(detail, buyer_tabs())
     if summary == "request a bot profile change" and mode == "ask":
         return None  # botctl can only queue here. The hub requires a separate approval to apply it.
     if mode not in MODES:
@@ -730,7 +910,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
         return {"action": "block", "message": f"Ghost Bot blocked this: {profile} is not allowed {what}. "
                                               "Tell the user; they can change it in the bot's Details > Abilities."}
     if asked_by:
-        return _ask(profile, kind, summary, tool, detail, asked_by, args, session)
+        return _ask(profile, kind, summary, tool, detail, asked_by, args, session, step=step)
     if mode == "allow":
         audit(profile, kind, "allowed by setting", summary, tool)
         return None
@@ -738,7 +918,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     if allowed_by:
         audit(profile, kind, "allowed by your rule", f'{summary} (rule: "{allowed_by[:120]}")', tool)
         return None
-    return _ask(profile, kind, summary, tool, detail, "", args, session)
+    return _ask(profile, kind, summary, tool, detail, "", args, session, step=step)
 
 
 def main() -> int:

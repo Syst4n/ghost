@@ -39,3 +39,6 @@ app/src-tauri/native-ui/target/
 
 # this PC's own bot team (see hub/seed/roster.json)
 hub/seed/roster.local.json
+
+# the owner's own details for the research test
+bots/*.local.yaml
