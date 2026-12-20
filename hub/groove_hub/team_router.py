@@ -13,21 +13,41 @@ Inside a bot, the tier maps to that bot's own fast or deep model (its range), an
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 import time
 import urllib.request
 from pathlib import Path
 
 from . import router
 
-LAYA_URL = "http://127.0.0.1:7431"
-LAYA_TIMEOUT = 1.0  # seconds; slower than this and the rules decide alone (a new team list takes ~0.5 s once)
+# Laya's port: 7431, or 7432 on Windows, where the web relay (work-web/home.mjs) already listens on 7431.
+# GHOST_LAYA_PORT overrides it here and in laya_server.py alike.
+LAYA_PORT = int(os.environ.get("GHOST_LAYA_PORT") or (7432 if sys.platform == "win32" else 7431))
+LAYA_URL = f"http://127.0.0.1:{LAYA_PORT}"
+# Laya on a PC's CPU takes 0.5 to 0.8 s once warm (20 Dec 2026, 12 bots), and the first pick after idling more: at 1 s
+# half the picks timed out and went to the main bot. Topic picks only run for new tasks, so 2.5 s is fine.
+LAYA_TIMEOUT = 2.5
 ASK_MARGIN = 0.12  # two bots this close on topic: ask Owner instead of guessing
-MIN_TOPIC = 0.35  # below this no specialist clearly owns it: the home bot takes it
-WORD_WEIGHT = 0.2  # each word of a bot's job found in the message adds this to Laya's probability
+MIN_TOPIC = 0.35  # at or above this one specialist clearly owns it
+# With many bots Laya's probabilities spread thin (12 bots: an even split is 0.08 each), so a clear winner can sit
+# under MIN_TOPIC: "I feel really anxious today" gave the wellbeing bot 0.30 and went to the main bot. A pick this many
+# times an even split, well ahead of the next bot, counts too.
+CLEAR_TIMES_EVEN = 2.5
+TOPIC_FLOOR = 0.2  # never pick, or offer in an "ask", a bot below this
+WORD_WEIGHT = 0.2  # a word only this bot's job has adds this to Laya's probability (less when other jobs share it)
+WORD_CAP = 0.4  # at most this much from job words: two words only one job has are enough when Laya is off
+JOB_CHARS = 220  # Laya reads each bot's role and the start of its job; a long persona drowned the topic
 STOP = frozenset("about with from that this your their them they have will what when where which into over under "
                  "more most some such only also other than then just like make help questions question things stuff "
-                 "everyday everything else general".split())
+                 "everyday everything else general "
+                 # Words any job or request can have (20 Dec 2026: "Check if the tools are connected" went to the
+                 # lights bot because its job says check, tools and connected).
+                 "check tool tools connect connected connection status find look show open need want work working "
+                 "task tasks today tomorrow time thing please give send tell know keep sure able using use used "
+                 "handle handles owner hadi main assistant team bot bots teammate teammates request requests "
+                 "anything everyone someone something always never directly own".split())
 
 # Hard work the rules in router.py missed on real messages (19 Dec 2026, 150 labelled messages): shopping and booking
 # searches, comparisons, long or detailed writing, health and dosage questions, installs, multi-step requests.
@@ -74,6 +94,8 @@ def _first(name: str) -> str:
 
 def _names(c: dict) -> list[str]:
     out = {c["profile"].lower(), c["name"].lower(), _first(c["name"]).lower()}
+    # "ask Luna to ..." for a bot named Chef Luna (words of 4+ letters that aren't everyday words like "help")
+    out |= {w.lower() for w in c["name"].split() if len(w) >= 4 and w.lower() not in STOP}
     out.add(c["profile"].replace("-", " ").lower())
     return sorted((n for n in out if len(n) >= 2), key=len, reverse=True)
 
@@ -125,7 +147,7 @@ def answer_team(text: str, cards: list[dict], busy: dict[str, str], decide=None)
     if topic:
         jobbed = [c for c in cards if not c["draft"]]
         pick = _topic(topic, jobbed, decide) if jobbed else None
-        if pick and pick[1] >= MIN_TOPIC:
+        if pick and strong_pick(pick[2]) and not close_call(pick[2]):
             c = pick[0]
             return f"{c['name']} handles that: {c['job']}"
         home = next((c for c in cards if c["home"]), cards[0] if cards else None)
@@ -148,23 +170,72 @@ def laya(state: str, questions: dict, url: str = LAYA_URL, timeout: float = LAYA
         return None
 
 
+def _short_job(job: str) -> str:
+    """The start of a job, whole sentences up to JOB_CHARS: what the bot is for, not every rule it follows."""
+    job = re.sub(r"\s+", " ", job or "").strip()
+    if len(job) <= JOB_CHARS:
+        return job
+    out = ""
+    for sentence in re.split(r"(?<=[.!?;])\s+", job):
+        if out and len(out) + len(sentence) + 1 > JOB_CHARS:
+            break
+        out = f"{out} {sentence}".strip()
+    return out[:JOB_CHARS].rstrip(" ,;")
+
+
+def criterion(c: dict) -> str:
+    """How Laya sees one bot: its name, its role and what its job is about."""
+    role = (c.get("role") or "").strip()
+    head = f"{c['name']} ({role})" if role and role.lower() not in c["name"].lower() else c["name"]
+    return f"{head}: {_short_job(c['job'])}"
+
+
+def _word_bonus(text: str, cards: list[dict]) -> dict[str, float]:
+    """Job words found in the message. A word in one job only counts fully; a word many jobs share counts little."""
+    said = _stems(text)
+    words = {c["profile"]: _stems(f"{c.get('role') or ''} {c['job']}") for c in cards}
+    shared: dict[str, int] = {}
+    for ws in words.values():
+        for w in ws:
+            shared[w] = shared.get(w, 0) + 1
+    return {p: min(WORD_CAP, sum(WORD_WEIGHT / shared[w] for w in said & ws)) for p, ws in words.items()}
+
+
+def warm() -> bool:
+    """One tiny pick so Laya stays loaded and quick (the hub calls this every few minutes). True when it answered."""
+    q = {"bot": {"type": "choice", "instructions": "Which teammate's job covers this message?",
+                 "criteria": {"a": "Lights: turn lights on and off", "b": "Cooking: recipes and meals"}}}
+    return laya("turn on the lights", q, timeout=15) is not None
+
+
 def _topic(text: str, cards: list[dict], decide=None) -> tuple[dict, float, list[tuple[dict, float]]] | None:
-    """(best card, its probability, all cards ranked) from Laya, or None without it."""
+    """(best card, its score, all cards ranked) from Laya plus job words, or None without either."""
     if not cards:
         return None
     if len(cards) == 1:
         return cards[0], 1.0, [(cards[0], 1.0)]
-    criteria = {c["profile"]: f"{c['name']}: {c['job']}" for c in cards}
+    criteria = {c["profile"]: criterion(c) for c in cards}
     q = {"bot": {"type": "choice", "instructions": "Which teammate's job covers this message?", "criteria": criteria}}
     answers = (decide or laya)(text, q)
     probs = ((answers or {}).get("bot") or {}).get("probabilities") or {}
-    said = _stems(text)
-    scores = {c["profile"]: float(probs.get(c["profile"], 0)) + WORD_WEIGHT * len(said & _stems(c["job"])) for c in cards}
+    bonus = _word_bonus(text, cards)
+    scores = {c["profile"]: float(probs.get(c["profile"], 0)) + bonus[c["profile"]] for c in cards}
     if not probs and not any(scores.values()):
         return None
     by = {c["profile"]: c for c in cards}
     ranked = sorted(((by[k], v) for k, v in scores.items()), key=lambda x: -x[1])
     return ranked[0][0], ranked[0][1], ranked
+
+
+def strong_pick(ranked: list[tuple[dict, float]]) -> bool:
+    """The top bot stands out: a high score, or (with many bots) far above an even split. Not yet: ahead of the next."""
+    p = ranked[0][1]
+    return p >= MIN_TOPIC or p >= max(TOPIC_FLOOR, CLEAR_TIMES_EVEN / len(ranked))
+
+
+def close_call(ranked: list[tuple[dict, float]]) -> bool:
+    """The second bot is nearly as good as the first: ask Owner rather than guess."""
+    return len(ranked) > 1 and ranked[1][1] >= TOPIC_FLOOR and ranked[0][1] - ranked[1][1] < ASK_MARGIN
 
 
 def _stems(text: str) -> set[str]:
@@ -247,9 +318,9 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
     if not topic_live:  # shadow mode: log what it would have done, send to the main bot
         out = done(home, text, f"{_first(home['name'])} is the main bot")
         return {**out, "shadow": {"bot": best["profile"], "score": round(p, 2)}}
-    if p < MIN_TOPIC:
+    if not strong_pick(ranked):
         return done(home, text, "no clear owner, main bot")
-    if len(ranked) > 1 and ranked[1][1] >= MIN_TOPIC * 0.6 and p - ranked[1][1] < ASK_MARGIN:
+    if close_call(ranked):
         a, b = ranked[0][0], ranked[1][0]
         tier, why = tier_for(text, attachments)
         return {"kind": "ask", "task": text, "tier": tier, "tierReason": why,

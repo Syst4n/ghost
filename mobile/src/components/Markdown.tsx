@@ -3,9 +3,10 @@
  * write: paragraphs, bold, italic, inline code, code blocks, headings, lists, quotes, tables and links.
  */
 import { memo, useMemo, type ReactNode } from 'react'
-import { Linking, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
+import { Linking, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native'
 import { router } from 'expo-router'
-import { handleTarget, linkBotTags, linkHandles, splitBotTags, type Network } from '@shared/lib/mentions'
+import { handleTarget, linkBotNames, linkBotTags, linkHandles, splitBotTags, type Network } from '@shared/lib/mentions'
+import { SideScroll } from './SideScroll'
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { openLink, SiteIcon } from './Links'
 import { Avatar } from './Avatar'
@@ -119,6 +120,31 @@ function BotTag({ profile, label, size, tint }: { profile: string; label: string
   )
 }
 
+/** A bot's name written plainly in a reply ("Forge" in a table): its logo, then the name in the words' own colour and
+ *  weight. Tap opens its chat. */
+function BotName({ profile, label }: { profile: string; label: string }) {
+  const s = useStyles()
+  const bot = useGroove((st) => st.bots.find((b) => b.profile === profile))
+  if (!bot) return <Text>{label}</Text>
+  return (
+    <Text accessibilityRole="link" accessibilityLabel={`${label}, open chat`}
+      onPress={() => { useGroove.getState().openChat(profile); router.push({ pathname: '/chat/[profile]', params: { profile } }) }}>
+      <View style={s.nameLogo}><Avatar bot={bot} size={15} /></View>{'\u2009'}{label}
+    </Text>
+  )
+}
+
+/** Column widths for a table: each column as wide as its longest cell needs, within limits, so short columns stay
+ *  narrow and long ones wrap instead of running off. */
+function columnWidths(rows: string[][]): number[] {
+  const n = Math.max(...rows.map((r) => r.length))
+  return Array.from({ length: n }, (_, c) => {
+    const longest = Math.max(...rows.map((r) => plainCell(r[c] ?? '').length), 1)
+    return Math.round(Math.min(220, Math.max(84, longest * 8.4 + 24)))
+  })
+}
+const plainCell = (cell: string) => cell.replace(/\[([^\]]+)\]\(botname:[^)]+\)/g, '\u2003$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|`/g, '')
+
 /** The network's mark next to a handle (Instagram in its gradient), as on the PC. */
 function SocialGlyph({ net, size = 15 }: { net: Network; size?: number }) {
   if (net === 'ig') {
@@ -150,6 +176,7 @@ function InlineLink({ href, label, color }: { href: string; label: string; color
   const colors = useColors()
   const s = useStyles()
   if (href.startsWith('bot:')) return <BotTag profile={href.slice(4)} label={label} />
+  if (href.startsWith('botname:')) return <BotName profile={href.slice(8)} label={label} />
   const handle = handleTarget(href)
   if (handle) {
     return (
@@ -260,7 +287,7 @@ export const Markdown = memo(function Markdown({ text, color: foreground, linkCo
   const linkColor = link ?? colors.link
   const bots = useGroove((st) => st.bots)
   const blocks = useMemo(() => {
-    return parse(linkHandles(tagBots(text, bots)))
+    return parse(linkHandles(linkBotNames(tagBots(text, bots), bots)))
   }, [text, bots])
   return (
     <View style={s.root}>
@@ -296,17 +323,9 @@ export const Markdown = memo(function Markdown({ text, color: foreground, linkCo
             )
           case 'table':
             return (
-              <ScrollView key={k} horizontal style={s.table} showsHorizontalScrollIndicator={false}>
-                <View>
-                  {[b.head, ...b.rows].map((row, r) => (
-                    <View key={r} style={[s.tr, r === 0 && s.th]}>
-                      {row.map((cell, c) => (
-                        <Text key={c} style={[s.td, r === 0 && s.bold, { color }]}>{inline(s, cell, `${k}-${r}-${c}`, linkColor)}</Text>
-                      ))}
-                    </View>
-                  ))}
-                </View>
-              </ScrollView>
+              <Table key={k} head={b.head} rows={b.rows} render={(cell, r, c) => (
+                <Text style={[s.td, r === 0 && s.bold, { color }]}>{inline(s, cell, `${k}-${r}-${c}`, linkColor)}</Text>
+              )} />
             )
           case 'hr':
             return <View key={k} style={s.hr} />
@@ -315,6 +334,28 @@ export const Markdown = memo(function Markdown({ text, color: foreground, linkCo
     </View>
   )
 })
+
+/** A table that scrolls sideways when it is wider than the message (it was cut off at the bubble's edge). */
+function Table({ head, rows, render }: { head: string[]; rows: string[][]; render: (cell: string, r: number, c: number) => ReactNode }) {
+  const s = useStyles()
+  const all = useMemo(() => [head, ...rows], [head, rows])
+  const widths = useMemo(() => columnWidths(all), [all])
+  // Never wider than a reply bubble (the list's 14 pt sides, the bubble's 86% and its 14 pt padding), so a wide
+  // table scrolls inside the bubble instead of stretching it past the screen.
+  const { width: screen } = useWindowDimensions()
+  const most = Math.round((screen - 28) * 0.86) - 30
+  return (
+    <SideScroll style={[s.table, { maxWidth: most }]}>
+      <View>
+        {all.map((row, r) => (
+          <View key={r} style={[s.tr, r === 0 && s.th]}>
+            {widths.map((w, c) => <View key={c} style={{ width: w }}>{render(row[c] ?? '', r, c)}</View>)}
+          </View>
+        ))}
+      </View>
+    </SideScroll>
+  )
+}
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   root: { gap: 8 },
@@ -343,6 +384,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   table: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong },
   tr: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
   th: { borderTopWidth: 0, backgroundColor: colors.subtle },
-  td: { width: 132, paddingHorizontal: 10, paddingVertical: 7, fontFamily: font.text, fontSize: 15, lineHeight: 20 },
+  td: { paddingHorizontal: 10, paddingVertical: 7, fontFamily: font.text, fontSize: 15, lineHeight: 20 },
+  nameLogo: { width: 15, height: 15, transform: [{ translateY: 2 }] },
   hr: { height: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong, marginVertical: 4 },
 }))

@@ -16,7 +16,7 @@ registerHooks({
 
 const { applyEvent, foldRelays, groupSteps, itemsFromHistory, mergeInterim, previewDetailsOf, reconcile } = await import('../src/lib/chat.ts')
 
-const { linkBotTags, splitBotTags } = await import('../src/lib/mentions.ts')
+const { linkBotNames, linkBotTags, splitBotTags } = await import('../src/lib/mentions.ts')
 
 const bots = [
   { profile: 'default', name: 'Annatar' },
@@ -56,4 +56,19 @@ test('your own message: tags split out of plain text', () => {
   assert.deepEqual(splitBotTags('@Gandalf', bots), [{ profile: 'gandalf', label: '@Gandalf' }])
   assert.deepEqual(splitBotTags('Ghost bot is the app, @Ghost is different', bots), ['Ghost bot is the app, ', { profile: 'ghost', label: '@Ghost' }, ' is different'])
   assert.deepEqual(splitBotTags('', bots), [])
+})
+
+test('a bot name written plainly gets its logo, in tables and sentences', () => {
+  const names = [...bots, { profile: 'hope', name: 'Hope' }]
+  assert.equal(linkBotNames('| Luma | Lights |\n| **Gandalf** | Tutoring |', names), '| [Luma](botname:luma) | Lights |\n| **[Gandalf](botname:gandalf)** | Tutoring |')
+  assert.equal(linkBotNames('Ask Witch-king or Luma.', names), 'Ask [Witch-king](botname:witch-king) or [Luma](botname:luma).')
+  assert.equal(linkBotNames('I hope Hope is fine', names), 'I hope [Hope](botname:hope) is fine')
+})
+
+test('plain bot names leave words, the app, tags, code and links alone', () => {
+  const names = [...bots, { profile: 'hope', name: 'Hope' }]
+  assert.equal(linkBotNames('Hope this helps. - Hope you like it', names), 'Hope this helps. - Hope you like it')
+  assert.equal(linkBotNames('Ghost Bot is the app; ghost and luma are words', names), 'Ghost Bot is the app; ghost and luma are words')
+  assert.equal(linkBotNames('`Luma` [Luma](https://luma.com) C:\\Luma\\x Luma-like Lumas', names), '`Luma` [Luma](https://luma.com) C:\\Luma\\x Luma-like Lumas')
+  assert.equal(linkBotNames(linkBotTags('@Luma', names), names), '[@Luma](bot:luma)')
 })

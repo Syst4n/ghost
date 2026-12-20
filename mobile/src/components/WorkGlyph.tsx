@@ -85,10 +85,12 @@ function lidsAt(mode: WorkMode | null, t: number, blink: number): number {
 type AvatarBot = Pick<Bot, 'color' | 'shape' | 'avatar'>
 
 /** A bot's avatar that acts out its working state; a still avatar when `mode` is null. */
-export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode, dots = true }: {
+export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode, dots = true, tight = false }: {
   bot: AvatarBot; size: number; mode: WorkMode | null
   /** false where a name sits right under the bot: the dots would sit on it, and the nod says it alone. */
   dots?: boolean
+  /** Keeps the browsing orbit close to the bot, where a name sits just under it (the chat's header). */
+  tight?: boolean
 }) {
   const colors = useColors()
   const t = useClock(mode ? ROUND[mode] : 0)
@@ -128,7 +130,7 @@ export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode, do
           </>
         )}
       </Animated.View>
-      {mode && <Effects key={mode} mode={mode} size={size} t={t} dots={dots} />}
+      {mode && <Effects key={mode} mode={mode} size={size} t={t} dots={dots} tight={tight} />}
     </View>
   )
 })
@@ -146,7 +148,7 @@ function Bit({ t, size, style, at, opacity, x, y, scale }: {
 }
 
 /** What appears around the bot in each state. Sizes are for a 96 pt avatar and scale with it. */
-function Effects({ mode, size, t, dots }: { mode: WorkMode; size: number; t: SharedValue<number>; dots: boolean }) {
+function Effects({ mode, size, t, dots, tight }: { mode: WorkMode; size: number; t: SharedValue<number>; dots: boolean; tight: boolean }) {
   const colors = useColors()
   const s = size / 96
   const dot = (d: number) => ({ position: 'absolute' as const, width: d * s + 1, height: d * s + 1, borderRadius: d, backgroundColor: colors.text2 })
@@ -160,7 +162,7 @@ function Effects({ mode, size, t, dots }: { mode: WorkMode; size: number; t: Sha
       <Bit t={t} size={size} style={[dot(12), { right: -16 * s, top: -18 * s }]} at={[0, 0.125, 0.375, 0.725, 1]} opacity={[0, 0, 0.85, 0, 0]} y={[6, 6, 0, -8, -8]} scale={[0.5, 0.5, 1, 1.1, 1.1]} />
     </>
   } else if (mode === 'browsing' || mode === 'working') {
-    const inset = -14 * s
+    const inset = (tight ? -6 : -14) * s
     fx = (
       <Animated.View style={[{ position: 'absolute', left: inset, top: inset, right: inset, bottom: inset, borderRadius: size, borderWidth: mode === 'browsing' ? 1.5 * s + 0.5 : 0, borderColor: colors.lineStrong }, orbit]}>
         <View style={{ position: 'absolute', top: -5 * s - 1, left: '50%', marginLeft: -5 * s - 1, width: 10 * s + 2, height: 10 * s + 2, borderRadius: 10, backgroundColor: colors.text, shadowColor: colors.text, shadowOpacity: 0.9, shadowRadius: 6 * s, shadowOffset: { width: 0, height: 0 } }} />
@@ -260,11 +262,12 @@ export function useShownMode(now: WorkMode | null, hello = false): WorkMode | nu
 }
 
 /** Grows a little with a soft spring while `up` is set: the bot at the top of the chat when Owner sends. */
-export function GrowOnWork({ up, children }: { up: boolean; children: ReactNode }) {
+export function GrowOnWork({ up, fromBottom = false, children }: { up: boolean; fromBottom?: boolean; children: ReactNode }) {
   const v = useSharedValue(0)
   useEffect(() => { v.value = withSpring(up ? 1 : 0, { damping: 13, stiffness: 170, mass: 0.8, reduceMotion: RM }) }, [up, v])
   const style = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.12 * v.value }] }))
-  return <Animated.View style={style}>{children}</Animated.View>
+  // fromBottom: grows up and out, never down onto a name under it.
+  return <Animated.View style={[fromBottom ? { transformOrigin: 'bottom' } : null, style]}>{children}</Animated.View>
 }
 
 /** The status row under a working bot's messages: the bot, small, acting it out, and one short word. */

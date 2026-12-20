@@ -1,6 +1,6 @@
 /** The rows of a chat transcript: message bubbles, step rows, meta lines, question cards, errors. */
 import { createContext, memo, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -36,7 +36,8 @@ import { askStep, foldedQuestion, stepLabel } from '@shared/lib/askSteps'
 import { agentBot, findBot } from '@shared/lib/agents'
 import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, shortPaths, withoutFileLines } from '@shared/lib/files'
 import { revealDrag, revealEnd, useReveal } from './Reveal'
-import { usePageSwipe } from '../lib/pageSwipe'
+import { MessageSwipe, usePageSwipe } from '../lib/pageSwipe'
+import { SideScroll } from './SideScroll'
 
 /** New messages rise a little and fade in with a soft spring; history and Reduce Motion skip it. */
 
@@ -177,9 +178,42 @@ function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onRe
         <Animated.View style={[s.swipeIcon, icon]} pointerEvents="none">
           <Icon name="arrowshape.turn.up.left" size={14} color={colors.text} />
         </Animated.View>
-        <Animated.View style={slide}>{children}</Animated.View>
+        {/* A wide table inside scrolls sideways first (SideScroll). */}
+        <MessageSwipe.Provider value={pan}><Animated.View style={slide}>{children}</Animated.View></MessageSwipe.Provider>
       </View>
     </GestureDetector>
+  )
+}
+
+/** Several photos in one message, one big photo at a time: swipe sideways to move between them, tap to open it full
+ *  screen at that photo (where you can swipe on), hold for the message menu. Dots and "2 / 5" show there are more. */
+function PhotoStrip({ pictures, mine, onHold }: { pictures: { url: string; name: string }[]; mine: boolean; onHold: () => void }) {
+  const s = useStyles()
+  const { width: screen } = useWindowDimensions()
+  const w = Math.min(Math.round(screen * 0.62), 260)
+  const [at, setAt] = useState(0)
+  const list = useMemo(() => pictures.map((p) => p.url), [pictures])
+  const pic = pictures[Math.min(at, pictures.length - 1)]!
+  return (
+    <View style={[s.strip, { width: w }, mine ? s.stripMine : null]}>
+      <SideScroll paging style={[s.stripTrack, { width: w }]}
+        onScroll={(e) => { const i = Math.round(e.nativeEvent.contentOffset.x / w); if (i !== at && i >= 0 && i < pictures.length) { setAt(i); haptic('selection') } }}>
+        {pictures.map((p, i) => (
+          <Pressable key={`${i}-${p.url}`} onPress={() => openFile({ ...p, mime: 'image/*', list, at: i })} onLongPress={onHold} delayLongPress={320}
+            accessibilityRole="imagebutton" accessibilityLabel={`Open photo ${i + 1} of ${pictures.length}`}>
+            <Image source={{ uri: p.url }} style={{ width: w, height: Math.round(w * 1.1) }} contentFit="cover" transition={150} cachePolicy="memory-disk" recyclingKey={p.url} />
+          </Pressable>
+        ))}
+      </SideScroll>
+      <View style={s.stripCount} pointerEvents="none"><Text style={s.stripCountText}>{at + 1} / {pictures.length}</Text></View>
+      <Pressable onPress={() => { haptic('selection'); void saveFile({ url: pic.url, name: pic.name || 'picture.jpg' }) }} hitSlop={6}
+        style={({ pressed }) => [s.picSave, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={`Save photo ${at + 1}`}>
+        <Icon name="square.and.arrow.down" size={14} color="#fff" />
+      </Pressable>
+      <View style={s.stripDots} pointerEvents="none">
+        {pictures.map((p, i) => <View key={`${i}-${p.url}`} style={[s.stripDot, i === at && s.stripDotOn]} />)}
+      </View>
+    </View>
   )
 }
 
@@ -258,28 +292,25 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
   // What you sent sits above your text; what a bot made sits under its reply, as on the PC.
   const attached = (pictures.length > 0 || docs.length > 0) && (
     <>
-      {pictures.length > 0 && (
-        <SwipeToReply inline mine={mine} onReply={() => { haptic('selection'); reply(pictures.length > 1 ? `\u{1F4F7} ${pictures.length} photos` : '\u{1F4F7} Photo') }}>
+      {pictures.length === 1 && (
+        <SwipeToReply inline mine={mine} onReply={() => { haptic('selection'); reply('\u{1F4F7} Photo') }}>
         <View style={s.pics}>
-          {pictures.slice(0, 3).map((pic, i, shown) => {
-            const more = i === shown.length - 1 ? pictures.length - shown.length : 0
-            return (
-              <Pressable key={i} onPress={() => openFile({ ...pic, mime: 'image/*', list: pictures.map((p) => p.url), at: i })}
-                onLongPress={() => { haptic('hold'); setHeld(item.text || '\u{1F4F7} Photo') }} delayLongPress={320}
-                accessibilityRole="imagebutton" accessibilityLabel={more ? `Open photo and ${more} more` : 'Open photo'}>
-                <Image source={{ uri: pic.url }} style={[s.pic, pictures.length === 1 ? s.picOne : pictures.length === 2 && s.picTwo]} contentFit="cover" transition={150} cachePolicy="memory-disk" recyclingKey={pic.url} />
-                {more > 0 && <View style={s.picMore}><Text style={s.picMoreText}>+{more}</Text></View>}
-                {!more && (
-                  <Pressable onPress={() => { haptic('selection'); void saveFile({ url: pic.url, name: pic.name || 'picture.jpg' }) }} hitSlop={6}
-                    style={({ pressed }) => [s.picSave, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Save photo">
-                    <Icon name="square.and.arrow.down" size={14} color="#fff" />
-                  </Pressable>
-                )}
-              </Pressable>
-            )
-          })}
+          <Pressable onPress={() => openFile({ ...pictures[0]!, mime: 'image/*' })}
+            onLongPress={() => { haptic('hold'); setHeld(item.text || '\u{1F4F7} Photo') }} delayLongPress={320}
+            accessibilityRole="imagebutton" accessibilityLabel="Open photo">
+            <Image source={{ uri: pictures[0]!.url }} style={[s.pic, s.picOne]} contentFit="cover" transition={150} cachePolicy="memory-disk" recyclingKey={pictures[0]!.url} />
+            <Pressable onPress={() => { haptic('selection'); void saveFile({ url: pictures[0]!.url, name: pictures[0]!.name || 'picture.jpg' }) }} hitSlop={6}
+              style={({ pressed }) => [s.picSave, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Save photo">
+              <Icon name="square.and.arrow.down" size={14} color="#fff" />
+            </Pressable>
+          </Pressable>
         </View>
         </SwipeToReply>
+      )}
+      {/* Several photos: swipe sideways between them right in the chat (Owner, 20 Dec 2026). The sideways swipe is
+          the photos', so Reply is in the hold menu here. */}
+      {pictures.length > 1 && (
+        <PhotoStrip pictures={pictures} mine={mine} onHold={() => { haptic('hold'); setHeld(item.text || `\u{1F4F7} ${pictures.length} photos`) }} />
       )}
       {docs.filter((f) => isPageFile(f.name)).map((f) => (
         <SwipeToReply key={f.key} inline mine={mine} onReply={() => { haptic('selection'); reply(`\u{1F4C4} ${f.name}`) }}>
@@ -693,11 +724,16 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   // several pictures: one row of up to three tiles, "+N" on the last, as on the PC
   pics: { flexDirection: 'row', gap: 4, justifyContent: 'flex-end' },
   pic: { width: 96, height: 96, borderRadius: 14, backgroundColor: colors.surface2 },
-  picTwo: { width: 132, height: 132 },
   picOne: { width: 220, height: 220, borderRadius: 18 },
+  strip: { alignSelf: 'flex-start' },
+  stripMine: { alignSelf: 'flex-end' },
+  stripTrack: { borderRadius: 18, backgroundColor: colors.surface2 },
+  stripCount: { position: 'absolute', top: 8, left: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.55)' },
+  stripCountText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  stripDots: { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 7 },
+  stripDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.text3, opacity: 0.45 },
+  stripDotOn: { backgroundColor: colors.text, opacity: 1 },
   picSave: { position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
-  picMore: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  picMoreText: { color: '#fff', fontSize: 22, fontWeight: '600' },
   file: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 10, paddingRight: 14, height: 56, borderRadius: 18, backgroundColor: colors.surface2, maxWidth: 280, flexShrink: 1 },
   fileRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
   fileRowMine: { flexDirection: 'row-reverse' },

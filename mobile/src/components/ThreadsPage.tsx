@@ -36,7 +36,8 @@ import { PullHint, usePullToSearch } from './PullSearch'
 import { GhostLogo } from './GhostLogo'
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
 import { Glass } from './Glass'
-import { pickOffered, RouterAsked, RouterBox, RouterHero, RouterReply, RouterThinking, WorkCard, type RouterNote } from './RouterHome'
+import { pickOffered, RouterAsked, RouterBox, RouterHero, RouterReply, RouterThinking, useMinute, useRoutinesSoon, WorkCard, type RouterNote } from './RouterHome'
+import { routerHome, type RouterSuggestion } from '@shared/lib/routerHome'
 import { Sauron } from './Sauron'
 import { useRouter } from '../lib/router'
 import { size, themedStyles, useColors } from '../theme'
@@ -445,6 +446,22 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
   // The threads at work, or waiting on you, as cards under the router (newest first, at most four).
   const atWork = useMemo(() => tasks.filter((t) => !archived.has(t.key) && !ended.has(t.key) &&
     (t.state === 'working' || t.state === 'approval' || t.state === 'question')).sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 4), [tasks, archived, ended])
+  // What the front door says and offers (lib/routerHome.ts): what waits on you, answers to read, a routine due,
+  // then asks for the time of day. Chats already shown as work cards below aren't repeated.
+  const unread = useGroove((st) => st.unread)
+  const routines = useRoutinesSoon(visible, conn === 'open' || conn === 'demo')
+  const now = useMinute()
+  const [visit] = useState(() => Math.random())
+  const home = useMemo(() => routerHome({
+    bots: visible, tasks, hidden: new Set([...archived, ...ended]), shown: new Set(atWork.map((t) => t.chatKey)),
+    unread, routines, now, pick: visit,
+  }), [visible, tasks, archived, ended, atWork, unread, routines, now, visit])
+  const suggest = (item: RouterSuggestion) => {
+    const a = item.action
+    if (a.kind === 'open') onOpen(a.chatKey)
+    else if (a.kind === 'routine') router.push({ pathname: '/routines', params: { profile: a.profile } })
+    else send.current?.(a.text)
+  }
   const pick = (bot: string) => {
     if (note?.kind !== 'ask') return
     const offered = note
@@ -456,7 +473,7 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 48, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...scroll}>
         <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
-          {!talking && <RouterHero bots={visible} examples={!focused && !text.trim()} onExample={(t) => send.current?.(t)} />}
+          {!talking && <RouterHero bots={visible} home={home} examples={!focused && !text.trim()} onSuggest={suggest} />}
           {talking && (
             <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={s.talkHead}>
               <Sauron size={40} glow label={routerName} />

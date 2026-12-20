@@ -10,8 +10,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated'
 import { homeBot } from '@shared/lib/home'
+import type { RouterHome as RouterHomeView, RouterHomeInput, RouterSuggestion } from '@shared/lib/routerHome'
 import { taskTitle, type BotTask } from '@shared/lib/tasks'
-import type { Bot } from '@shared/types'
+import type { Bot, Routine } from '@shared/types'
+import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { atQuery, fillAt, firstName, routeAndStart, sendFeedback, startRouted, useRouter, type RouteDecision } from '../lib/router'
 import { Avatar } from './Avatar'
@@ -30,34 +32,66 @@ export type RouterNote =
 
 const FIRE = '#ff8a3d'
 
-/** The big face, its name, the question and the example tasks. */
-export function RouterHero({ bots, onExample, examples: showExamples = true }: { bots: Bot[]; onExample: (text: string) => void; examples?: boolean }) {
+/** Upcoming routines of every shown bot, for the front door (read again every 5 minutes while it is up). */
+export function useRoutinesSoon(bots: Bot[], live: boolean): RouterHomeInput['routines'] {
+  const [list, setList] = useState<RouterHomeInput['routines']>([])
+  const profiles = bots.map((b) => b.profile).join(',')
+  useEffect(() => {
+    if (!live || !profiles) return
+    let gone = false
+    const read = () => void Promise.all(profiles.split(',').map((profile) =>
+      hub.rest<{ routines?: Routine[] }>(`/api/routines?profile=${encodeURIComponent(profile)}`)
+        .then((d) => (d.routines ?? []).map((routine) => ({ profile, routine }))).catch(() => [])))
+      .then((rows) => { if (!gone) setList(rows.flat()) })
+    read()
+    const timer = setInterval(read, 5 * 60_000)
+    return () => { gone = true; clearInterval(timer) }
+  }, [profiles, live])
+  return list
+}
+
+/** The time, a minute at a time: the headline and "in 12 min" stay true while the page is open. */
+export function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t) }, [])
+  return now
+}
+
+/** The big face, its name, a headline about what is going on, and what to tap next (Owner, 20 Dec 2026: suggestions
+ *  "that i really do need to see instead of showing static options"; lib/routerHome.ts picks them). */
+export function RouterHero({ bots, home, onSuggest, examples: showExamples = true }: {
+  bots: Bot[]; home: RouterHomeView; onSuggest: (s: RouterSuggestion) => void; examples?: boolean
+}) {
   const s = useStyles()
+  const colors = useColors()
   const name = useRouter((st) => st.settings.name)
-  // A named example uses a real bot of yours, so a tap shows how @ works with your own team.
-  const named = bots.find((b) => b.profile !== homeBot(bots)?.profile) ?? bots[0]
-  const examples = [
-    { text: 'Plan a weekend in Rome' },
-    ...(named ? [{ text: `@${firstName(named.name)} hotels near Termini`, bot: named }] : []),
-    { text: 'What is everyone doing?' },
-  ]
+  const tint: Partial<Record<RouterSuggestion['tone'], string>> = { needs: colors.warn, failed: '#f0605d', answer: colors.success, reply: colors.success }
   return (
     <View style={s.hero}>
       <View style={s.face}><Sauron size={92} big glow label={name} /></View>
       <Text style={s.kicker}>{name.toUpperCase()}</Text>
-      <Text style={s.ask} accessibilityRole="header">Who should I put to work?</Text>
-      <Text style={s.sub}>Give me a task, or type @ to name a bot.</Text>
-      {showExamples && <Animated.View style={s.examples} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}
+      <Text style={s.ask} accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>{home.title}</Text>
+      <Text style={s.sub} numberOfLines={2}>{home.sub ?? 'Give me a task, or type @ to name a bot.'}</Text>
+      {showExamples && home.suggestions.length > 0 && <Animated.View style={s.examples} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}
         exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)}>
-        {examples.map((e) => (
-          <PressScale key={e.text} onPress={() => { haptic('selection'); onExample(e.text) }}
-            accessibilityRole="button" accessibilityLabel={`Example: ${e.text}`}>
-            <Glass interactive style={s.example}>
-              {e.bot && <Avatar bot={e.bot} size={22} />}
-              <Text style={s.exampleText} numberOfLines={1}>{e.text}</Text>
-            </Glass>
-          </PressScale>
-        ))}
+        {home.suggestions.map((e) => {
+          const bot = e.profile ? bots.find((b) => b.profile === e.profile) : undefined
+          return (
+            <Animated.View key={e.id} entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(140).reduceMotion(ReduceMotion.System)}>
+              <PressScale onPress={() => { haptic('selection'); onSuggest(e) }}
+                accessibilityRole="button" accessibilityLabel={e.detail ? `${e.text}, ${e.detail}` : e.text}>
+                <Glass interactive style={[s.example, e.detail ? s.exampleTall : null]}>
+                  {bot ? <Avatar bot={bot} size={e.detail ? 30 : 22} /> : e.tone === 'routine' ? <Icon name="clock" size={16} color={colors.text3} /> : null}
+                  <View style={{ flex: 1, gap: 1 }}>
+                    <Text style={s.exampleText} numberOfLines={1}>{e.text}</Text>
+                    {e.detail ? <Text style={[s.exampleDetail, tint[e.tone] ? { color: tint[e.tone] } : null]} numberOfLines={1}>{e.detail}</Text> : null}
+                  </View>
+                  {e.action.kind !== 'send' && <Icon name="chevron.right" size={12} color={colors.text4} />}
+                </Glass>
+              </PressScale>
+            </Animated.View>
+          )
+        })}
       </Animated.View>}
     </View>
   )
@@ -260,7 +294,9 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   sub: { color: colors.text3, fontSize: 15, marginTop: 8, textAlign: 'center' },
   examples: { alignSelf: 'stretch', gap: 9, marginTop: 20 },
   example: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 48, paddingHorizontal: 16, borderRadius: 24 },
-  exampleText: { color: colors.text, fontSize: 16, flex: 1 },
+  exampleText: { color: colors.text, fontSize: 16 },
+  exampleTall: { minHeight: 58, paddingVertical: 8 },
+  exampleDetail: { color: colors.text3, fontSize: 13 },
   askedRow: { alignItems: 'flex-end', marginHorizontal: 14, marginTop: 14 },
   asked: { maxWidth: '82%', backgroundColor: colors.control, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
   askedText: { color: colors.text, fontSize: 16, lineHeight: 22 },
