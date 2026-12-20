@@ -3,7 +3,7 @@
  * with sheet tabs), and with the web view in the build, HTML pages and PDFs. Video and audio open in the in-app
  * Safari sheet, which plays them. The header has Download (share sheet: Save to Files, Save Image) and Safari.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { isPageApp, isPageDoc, pageAppTitle, pageText, pageViewUrl } from '@shared/lib/page'
@@ -157,13 +157,23 @@ function Photo({ url }: { url: string }) {
   )
 }
 
-/** Several pictures: swipe sideways between them, pinch any one to zoom. */
+/** Several pictures: swipe sideways between them, pinch any one to zoom. Opens at the one tapped in the chat (also
+ *  where contentOffset isn't applied, e.g. the web preview), and the "2 of 5" title follows while you swipe. */
 function Photos({ list, start, onPage }: { list: string[]; start: number; onPage: (i: number) => void }) {
   const { width } = useWindowDimensions()
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null)
+  const placed = useRef(false)
+  const shown = useRef(start)
+  const page = (x: number) => {
+    const i = Math.max(0, Math.min(list.length - 1, Math.round(x / width)))
+    if (i !== shown.current) { shown.current = i; onPage(i) }
+  }
   return (
-    <ScrollView horizontal pagingEnabled style={{ flex: 1 }} showsHorizontalScrollIndicator={false}
+    <ScrollView ref={ref} horizontal pagingEnabled style={{ flex: 1 }} showsHorizontalScrollIndicator={false}
       contentOffset={{ x: start * width, y: 0 }}
-      onMomentumScrollEnd={(e) => onPage(Math.round(e.nativeEvent.contentOffset.x / width))}>
+      onContentSizeChange={(w) => { if (!placed.current && w >= (start + 1) * width) { placed.current = true; if (start > 0) ref.current?.scrollTo({ x: start * width, animated: false }) } }}
+      scrollEventThrottle={32} onScroll={(e) => page(e.nativeEvent.contentOffset.x)}
+      onMomentumScrollEnd={(e) => page(e.nativeEvent.contentOffset.x)}>
       {list.map((u) => <Photo key={u} url={u} />)}
     </ScrollView>
   )
