@@ -150,16 +150,51 @@ EXTRACT_CHAR_LIMIT = 8000
 FIRECRAWL_URL = os.environ.get("GROOVE_FIRECRAWL_URL", "http://127.0.0.1:3002")
 
 
-def _web_changes(web: dict) -> dict:
-    """The web settings a bot is missing (empty when it already has them all)."""
+# 20 Dec 2026 on Windows: nothing answers at FIRECRAWL_URL (no local Firecrawl there yet, KHA-132), so every page read
+# waited ~30 s for Hermes' retries before its fallback, and bots opened the browser instead. While the hub's local
+# Firecrawl doesn't answer, bots read pages with Tavily (the hub's reader before KHA-94); once it answers, the next
+# hub start moves them back. A Firecrawl Owner set up elsewhere (another address in the bot's .env) is never touched.
+READER_FALLBACK = "tavily"
+
+
+def firecrawl_up(url: str = FIRECRAWL_URL, timeout: float = 2.0) -> bool:
+    """True when anything answers at the local Firecrawl address (any HTTP status counts)."""
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:  # noqa: BLE001 - refused, timed out, no such host
+        return False
+
+
+def _web_changes(web: dict, reader_up: bool = True, hub_reader: bool = False) -> dict:
+    """The web settings a bot is missing (empty when it already has them all). `reader_up`: the hub's local Firecrawl
+    answers. `hub_reader`: the bot's Firecrawl address is the hub's local one."""
     changes: dict = {}
     if str(web.get("search_backend") or "") in WEB_UNSET:
         changes["search_backend"] = WEB_BACKEND
-    if str(web.get("extract_backend") or "") in EXTRACT_REPLACEABLE:
-        changes["extract_backend"] = EXTRACT_BACKEND
+    reader = str(web.get("extract_backend") or "")
+    want = EXTRACT_BACKEND if reader_up else READER_FALLBACK
+    if reader in EXTRACT_REPLACEABLE or (reader == EXTRACT_BACKEND and hub_reader and not reader_up):
+        if reader != want:
+            changes["extract_backend"] = want
     if not web.get("extract_char_limit"):
         changes["extract_char_limit"] = EXTRACT_CHAR_LIMIT
     return changes
+
+
+def _env_firecrawl_url(profile: str) -> str:
+    env = profile_home(profile) / ".env"
+    try:
+        for line in env.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("FIRECRAWL_API_URL="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
 
 
 def _ensure_firecrawl_url(profile: str) -> bool:
@@ -174,13 +209,16 @@ def _ensure_firecrawl_url(profile: str) -> bool:
     return True
 
 
-def ensure_web_search(profile: str) -> bool:
+def ensure_web_search(profile: str, reader_up: bool | None = None) -> bool:
     """Give the bot a web search and page reader that work. True when its config or .env was changed."""
+    if reader_up is None:
+        reader_up = firecrawl_up()
+    hub_reader = _env_firecrawl_url(profile) == FIRECRAWL_URL
     web = _in_home(profile, _raw_config).get("web") or {}
-    changes = _web_changes(web)
+    changes = _web_changes(web, reader_up, hub_reader)
     if changes:
         def change(cfg: dict) -> None:
-            cfg["web"] = {**(cfg.get("web") or {}), **_web_changes(cfg.get("web") or {})}
+            cfg["web"] = {**(cfg.get("web") or {}), **_web_changes(cfg.get("web") or {}, reader_up, hub_reader)}
         _edit_config(profile, change)
     reads_firecrawl = (changes.get("extract_backend") or web.get("extract_backend")) == EXTRACT_BACKEND
     wrote_url = reads_firecrawl and _ensure_firecrawl_url(profile)
@@ -820,6 +858,30 @@ def team_note(profile: str, text: str, bots: list[dict]) -> str:
 
 
 HANDLES = {"default": "hermes"}
+
+
+# Owner, 20 Dec 2026: "small tasks shouldn't be sent to Ghost immediately". The main bot passed every quick lookup
+# (one Amazon price check, a few skin photos) to the shopping bot, because its job says "assign work" and the
+# shopping bot's says "information gathering". A short ask that names no teammate and isn't an errand gets this line.
+SMALL_TASK_MAX_WORDS = 30
+SMALL_TASK_NOTE = ("[Groove small task: this looks like a quick ask. Do it yourself now with your own tools (search, "
+                   "page reading, a download) instead of handing it to a teammate. Hand off only if it needs that "
+                   "teammate's own tools or saved data, or it is an action a teammate owns (lights, a payment or order, "
+                   "a saved mode).]")
+
+
+ASKS_FOR = re.compile(r"\?|\b(get|git|give|show|fetch|look|search|see|photos?|pictures?|pics?|images?|price|deals?)\b", re.I)
+
+
+def small_task_note(text: str, team_size: int) -> str:
+    """The small-task line for a short ask on a team (empty for chat, errands, long requests and a bot alone)."""
+    s = text.strip()
+    words = len(s.split())
+    if team_size < 2 or not 2 <= words <= SMALL_TASK_MAX_WORDS or ERRAND.search(s):
+        return ""
+    if not (TASK.search(s) or QUESTION.match(s) or ASKS_FOR.search(s)):
+        return ""  # "good morning", "thanks a lot": nothing to do
+    return SMALL_TASK_NOTE
 
 
 MEMORY_REQUEST = re.compile(r"^(?:please\s+)?(?:remember\b|save\b[^\n]{0,40}\bmemory\b)", re.I)

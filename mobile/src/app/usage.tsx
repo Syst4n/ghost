@@ -106,6 +106,7 @@ export default function UsageScreen() {
           {credit ? <Text style={s.note}>{credit}</Text> : null}
         </View>
         {usage.subscription ? <SubscriptionUsage sub={usage.subscription} /> : null}
+        {(usage.subscriptions ?? []).map((sub) => <SubscriptionUsage key={sub.provider} sub={sub} />)}
         <Label>By day</Label>
         <View style={s.box}>
           {shown ? <Text style={s.dayValue}>{shown.label} · <Text style={s.dayValueNum}>{shown.display}</Text></Text> : null}

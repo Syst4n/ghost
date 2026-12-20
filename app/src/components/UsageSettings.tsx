@@ -93,6 +93,7 @@ export function UsageSettings() {
         <div className="usage-headline">{usageHeadline(usage)}</div>
         {credit ? <div className="usage-note">{credit}</div> : null}
         {usage.subscription ? <SubscriptionUsage sub={usage.subscription} /> : null}
+        {(usage.subscriptions ?? []).map((sub) => <SubscriptionUsage key={sub.provider} sub={sub} />)}
         <h3 className="usage-h">By day</h3>
         <div className="usage-days" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
           {columns.map((c, i) => (

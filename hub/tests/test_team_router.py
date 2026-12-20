@@ -118,3 +118,61 @@ def test_dollar_caps_only_stop_pay_per_use():
     assert caps.blocked("chef", "openrouter", {"chef": 0.5}, spent).startswith("reached its $0.50")
     assert caps.blocked("mira", "openai-codex", {"mira": 0.01}, {"mira": 50}) is None
     assert caps.clean_caps({"a": 2, "b": -1, "c": "x", "d": 5000}) == {"a": 2.0}
+
+
+# A synthetic team with twelve bots: Laya's probabilities spread thin, and some jobs
+# carry everyday words.
+BIG = {
+    "main": ("Atlas", "Chief coordinator", "Main assistant and chief coordinator. Answer directly when no specialist is needed."),
+    "lights": ("Lumen", "Lights", "Control the smart lights: turn them on and off, colours, scenes. Check the tools are connected."),
+    "shop": ("Copper", "Finance and shopping", "Own finance tracking, shopping, orders and expenses."),
+    "air": ("Desk", "Office work", "Office work, guides and the meeting plan."),
+    "coder": ("Onyx", "Coding", "Write and fix code for apps and scripts."),
+    "tutor": ("Sage", "Tutor", "Teach and explain subjects, quizzes and study plans."),
+    "calm": ("Cedar", "Mental health", "Support for stress, anxiety and mood."),
+    "prompts": ("Reed", "Projects and prompts", "Write prompts, lead projects and shortcuts."),
+    "life": ("Wren", "Personal life", "Reminders, birthdays, family plans."),
+    "phone": ("Pocketbook", "iPhone shortcuts", "iPhone shortcuts and automations."),
+    "songs": ("Verse", "", "Specialist"),
+    "local": ("Pico", "Private chats", "Private chats that stay on this computer."),
+}
+
+
+def big_team():
+    return [tr.card(p, n, r, j, None, p == "main") for p, (n, r, j) in BIG.items()]
+
+
+def thin(picks):
+    """Laya's answer for 12 bots: the given ones, the rest share what is left evenly."""
+    rest = [p for p in BIG if p not in picks]
+    left = max(0.0, 1 - sum(picks.values())) / len(rest)
+    return fake({**{p: left for p in rest}, **picks})
+
+
+def test_everyday_job_words_dont_win_a_message():
+    # Before: check + tools + connected in the lights bot's job gave it +0.6 and it took the message.
+    d = tr.route("Check if the tools are connected", big_team(), decide=thin({"lights": 0.08}))
+    assert d["bot"] == "main"
+
+
+def test_clear_winner_among_many_bots_is_picked_under_the_old_cut_off():
+    d = tr.route("I feel really anxious today", big_team(), decide=thin({"calm": 0.30}), topic_live=True)
+    assert d["bot"] == "calm"
+
+
+def test_two_close_bots_among_many_ask_instead_of_falling_back():
+    d = tr.route("what meetings are planned tomorrow", big_team(), decide=thin({"prompts": 0.32, "air": 0.23}))
+    assert d["kind"] == "ask" and {o["bot"] for o in d["options"]} == {"prompts", "air"}
+
+
+def test_no_standout_goes_to_main_bot():
+    d = tr.route("hmm, interesting", big_team(), decide=thin({"tutor": 0.14, "coder": 0.12}))
+    assert d["bot"] == "main"
+
+
+def test_laya_sees_role_and_short_job():
+    long_job = "Run the office side of things. " + "Follow every rule in the binder carefully. " * 20
+    c = tr.card("air", "Desk", "Office work", long_job, None, False)
+    text = tr.criterion(c)
+    assert text.startswith("Desk (Office work): Run the office side of things.") and len(text) < 300
+    assert tr.LAYA_TIMEOUT >= 2

@@ -11,11 +11,15 @@ from datetime import datetime
 
 # Paid by subscription or running on this computer: never capped, never counted.
 FREE_PROVIDERS = frozenset({"openai-codex", "codex", "ollama", "llamacpp", "custom", "local", "nous", "copilot",
-                            "claude-code", "anthropic-oauth"})
+                            "claude-code", "anthropic-oauth", "google-ai-ultra", "google-account"})
+# Providers the owner is on a monthly plan for right now (subscriptions.py fills it: Claude while it is signed in with
+# Pro/Max and has no API key, since Hermes uses the one name "anthropic" for both).
+PLAN_PROVIDERS: set[str] = set()
 
 
 def pay_per_use(provider: str | None) -> bool:
-    return bool(provider) and str(provider).lower() not in FREE_PROVIDERS
+    name = str(provider or "").lower()
+    return bool(name) and name not in FREE_PROVIDERS and name not in PLAN_PROVIDERS
 
 
 def day_start(now: float | None = None) -> float:
