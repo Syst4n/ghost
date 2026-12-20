@@ -25,6 +25,8 @@ mod quick_ask_extras;
 mod selection_mac;
 #[cfg(windows)]
 mod selection_windows;
+#[cfg(windows)]
+mod win_glass;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -243,6 +245,19 @@ fn target_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     })
 }
 
+/// Windows: whether Mica is behind the window (win_glass.rs), so the page can let it show through its side columns.
+#[tauri::command]
+fn window_glass() -> bool {
+    #[cfg(windows)]
+    {
+        win_glass::applied()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// The bot a notification click launched the app for, if any.
 #[tauri::command]
 fn launch_target() -> Option<String> {
@@ -451,6 +466,9 @@ pub fn run() {
             #[cfg(all(desktop, windows))]
             {
                 std::thread::spawn(register_protocol);
+                if let Some(window) = _app.get_webview_window("main") {
+                    win_glass::apply(&window);
+                }
                 quick_ask::install(_app.handle())?;
             }
             #[cfg(target_os = "macos")]
@@ -472,6 +490,7 @@ pub fn run() {
             desktop_updates_supported,
             restart_into_new_build,
             launch_target,
+            window_glass,
             pending_replies,
             pending_approvals,
             update_mac_shell,

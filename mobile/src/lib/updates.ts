@@ -8,7 +8,7 @@ import { AppState } from 'react-native'
 import * as Updates from 'expo-updates'
 import { APP_VERSION } from '@shared/lib/releases'
 import { hub } from './hub'
-import { isNewerVersion } from './updateVersion'
+import { canOfferUpdate } from './updateVersion'
 
 export type UpdateState = 'off' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'current' | 'error'
 
@@ -74,8 +74,10 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
         const running = Updates.updateId
         const runningAt = Updates.createdAt?.getTime() ?? 0
         const previous = waiting?.id
-        // A fresh build already holds the release the PC offers (KHA-56): only a later version counts.
-        waiting = newest && newest.id !== running && Date.parse(newest.createdAt) > runningAt && isNewerVersion(newest.version, APP_VERSION) ? newest : null
+        const offeredAt = newest ? Date.parse(newest.createdAt) : 0
+        // A same-version update still needs to be newer than this build (KHA-56).
+        waiting = newest && newest.id !== running && offeredAt > runningAt &&
+          canOfferUpdate(newest.version, APP_VERSION, offeredAt, runningAt) ? newest : null
         given = !!waiting && view.released?.id === waiting.id
         if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), version: waiting.version ?? '', fromPc: given && view.sent?.by === 'pc',
           checkedAt: Date.now(), dismissed: quiet && waiting.id === previous ? get().dismissed : false })
@@ -84,10 +86,14 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
       }
       waiting = null
       const found = await Updates.checkForUpdateAsync()
-      if (found.isAvailable && isNewerVersion(versionOf(found.manifest), APP_VERSION)) {
+      if (found.isAvailable && canOfferUpdate(
+        versionOf(found.manifest), APP_VERSION,
+        Date.parse((found.manifest as { createdAt?: string }).createdAt ?? ''),
+        Updates.createdAt?.getTime() ?? 0,
+      )) {
         set({ state: 'available', notes: notesOf(found.manifest), version: versionOf(found.manifest), fromPc: false, checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
       } else {
-        set({ state: 'current', checkedAt: Date.now() })
+        set({ state: 'current', checkedAt: Date.now(), version: '', fromPc: false })
       }
     } catch (e) {
       // No Tailscale or the PC is off: quiet checks say nothing, a tap in Settings shows why.
