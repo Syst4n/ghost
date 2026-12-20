@@ -23,6 +23,8 @@ import { installAppTips } from './lib/appTips'
 if (isTauri()) document.documentElement.classList.add('tauri')
 // The Mac app keeps macOS's own window buttons (tauri.macos.conf.json), so it draws no Windows ones.
 if (isTauri() && isMacDesktop()) document.documentElement.classList.add('mac')
+// Windows (the app and Edge): page switches skip the fade, see styles/desktop.css.
+if (isWindowsDesktop()) document.documentElement.classList.add('windows')
 routeExternalLinks()
 installLabelledCopy()
 installFocusRing()
@@ -44,5 +46,10 @@ if (windowLabel() === 'island') {
   if (isWindowsDesktop()) document.documentElement.classList.add('quick-ask-windows')
   void import('./components/QuickAsk').then(({ QuickAsk }) => createRoot(document.getElementById('root')!).render(<QuickAsk />))
 } else {
+  // The Windows app with Mica behind the window (src-tauri/src/win_glass.rs): the side columns let it show through.
+  if (isTauri() && isWindowsDesktop()) {
+    void import('@tauri-apps/api/core').then(({ invoke }) => invoke<boolean>('window_glass'))
+      .then((on) => { if (on) document.documentElement.classList.add('win-glass') }).catch(() => {})
+  }
   createRoot(document.getElementById('root')!).render(<App />)
 }

@@ -95,12 +95,19 @@ function LeadPicker({ bots, lead, onPick }: { bots: Bot[]; lead?: string; onPick
   )
 }
 
+type WorkflowsReply = { workflows: Workflow[]; runs: Record<string, WfRun[]>; live: WfRun[] }
+/** The last list the hub sent, so a first visit draws it at once instead of "No workflows yet" and a pop-in (the
+ *  app fetches it in the background once it has settled, App.tsx). */
+let lastReply: WorkflowsReply | null = null
+const fetchWorkflows = () => hub.rest<WorkflowsReply>('/api/workflows').then((d) => { lastReply = d; return d })
+export function prefetchWorkflows(): void { if (!lastReply) void fetchWorkflows().catch(() => {}) }
+
 export default function WorkflowsPage() {
   const bots = useGroove((s) => s.bots)
   const say = useGroove((s) => s.say)
-  const [workflows, setWorkflows] = useState<Workflow[]>([])
-  const [runs, setRuns] = useState<Record<string, WfRun[]>>({})
-  const [live, setLive] = useState<Record<string, WfRun>>({})
+  const [workflows, setWorkflows] = useState<Workflow[]>(() => lastReply?.workflows ?? [])
+  const [runs, setRuns] = useState<Record<string, WfRun[]>>(() => lastReply?.runs ?? {})
+  const [live, setLive] = useState<Record<string, WfRun>>(() => Object.fromEntries((lastReply?.live ?? []).map((r) => [r.workflow, r])))
   const [openId, setOpenIdRaw] = useState<string | undefined>(() => kept(OPEN_KEY))
   const setOpenId = useCallback((id?: string) => { setOpenIdRaw(id); keep(OPEN_KEY, id) }, [])
   useEffect(() => {
@@ -110,7 +117,7 @@ export default function WorkflowsPage() {
   }, [])
   const [listShown, setListShown] = useState(() => kept(LIST_KEY) !== 'hidden')
   const showList = (on: boolean) => { setListShown(on); keep(LIST_KEY, on ? undefined : 'hidden') }
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(() => lastReply !== null)
   const [error, setError] = useState<string>()
   const timers = useRef(new Map<string, number>())
   const undo = useRef<Workflow[]>([])
@@ -118,7 +125,7 @@ export default function WorkflowsPage() {
   const lastPush = useRef(0)
 
   useEffect(() => {
-    const load = () => hub.rest<{ workflows: Workflow[]; runs: Record<string, WfRun[]>; live: WfRun[] }>('/api/workflows')
+    const load = () => fetchWorkflows()
       .then((d) => {
         // A workflow a bot saved comes in; one Owner is editing here keeps its unsaved changes.
         setWorkflows((mine) => d.workflows.map((w) => (timers.current.has(w.id) ? mine.find((m) => m.id === w.id) ?? w : w)))
