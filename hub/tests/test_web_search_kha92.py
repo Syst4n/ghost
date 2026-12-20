@@ -7,7 +7,7 @@ from groove_hub import abilities
 
 
 class EnsureWebSearchTest(unittest.TestCase):
-    def _run(self, cfg: dict) -> tuple[bool, dict]:
+    def _run(self, cfg: dict, reader_up: bool = True, env_url: str = "") -> tuple[bool, dict]:
         state = copy.deepcopy(cfg)
 
         def fake_edit(_profile, change):
@@ -16,8 +16,9 @@ class EnsureWebSearchTest(unittest.TestCase):
         with mock.patch.object(abilities, "_in_home", side_effect=lambda _p, fn: fn()), \
              mock.patch.object(abilities, "_raw_config", side_effect=lambda: copy.deepcopy(state)), \
              mock.patch.object(abilities, "_edit_config", side_effect=fake_edit), \
+             mock.patch.object(abilities, "_env_firecrawl_url", return_value=env_url), \
              mock.patch.object(abilities, "_ensure_firecrawl_url", return_value=False) as url:
-            changed = abilities.ensure_web_search("charles-oliveira")
+            changed = abilities.ensure_web_search("charles-oliveira", reader_up)
         self.url_written = url.called
         return changed, state
 
@@ -57,6 +58,27 @@ class EnsureWebSearchTest(unittest.TestCase):
         changed, _ = self._run(out)
         self.assertFalse(changed)
 
+    def test_reads_with_tavily_while_the_local_firecrawl_is_down(self) -> None:
+        changed, out = self._run({}, reader_up=False)
+        self.assertTrue(changed)
+        self.assertEqual(out["web"]["extract_backend"], "tavily")
+        self.assertFalse(self.url_written)
+
+    def test_moves_a_hub_set_firecrawl_reader_off_while_it_is_down_and_back_after(self) -> None:
+        hub_set = {"web": {"search_backend": "tavily", "extract_backend": "firecrawl", "extract_char_limit": 8000}}
+        changed, out = self._run(hub_set, reader_up=False, env_url=abilities.FIRECRAWL_URL)
+        self.assertTrue(changed)
+        self.assertEqual(out["web"]["extract_backend"], "tavily")
+        changed, back = self._run(out, reader_up=True, env_url=abilities.FIRECRAWL_URL)
+        self.assertTrue(changed)
+        self.assertEqual(back["web"]["extract_backend"], "firecrawl")
+
+    def test_keeps_a_firecrawl_owner_set_up_elsewhere(self) -> None:
+        own = {"web": {"search_backend": "tavily", "extract_backend": "firecrawl", "extract_char_limit": 8000}}
+        changed, out = self._run(own, reader_up=False, env_url="https://firecrawl.example.com")
+        self.assertFalse(changed)
+        self.assertEqual(out["web"]["extract_backend"], "firecrawl")
+
 
 class FirecrawlUrlTest(unittest.TestCase):
     def test_writes_the_url_once_and_keeps_other_keys(self) -> None:
@@ -69,7 +91,6 @@ class FirecrawlUrlTest(unittest.TestCase):
             self.assertFalse(abilities._ensure_firecrawl_url("charles-oliveira"))
             lines = (Path(tmp) / ".env").read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines, ["TAVILY_API_KEY=x", f"FIRECRAWL_API_URL={abilities.FIRECRAWL_URL}"])
-
 
 if __name__ == "__main__":
     unittest.main()

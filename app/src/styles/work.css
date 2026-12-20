@@ -133,31 +133,36 @@
     background: transparent;
     border-color: transparent;
     box-shadow: none;
-    backdrop-filter: none;
+    /* -webkit- first: the CSS build keeps only the last of the pair, and Windows (Chromium) needs the plain one */
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
   .head-center .bot-title.bot-hero:is(:hover, :focus-visible) { background: light-dark(var(--focus), #1c1c1c); }
-  /* the name on a native macOS material (Owner, 19 Dec 2026: the mirror stripe looked cheap): a quiet frosted
-     pill like a Finder or Control Center surface, a hairline edge and a soft shadow, no painted reflection */
+  /* the name on Liquid Glass, the same glass as the back button and the menus (Owner, 20 Dec 2026: "liquid glass
+     rather than the one we have"): a clear capsule over the chat, no painted reflection */
   .bot-hero .bot-title-name {
     position: relative;
     z-index: 0;
-    min-width: 128px;
-    margin-top: -21px;
-    padding: 20px 18px 7px;
-    border-radius: 14px;
+    min-width: 112px;
+    margin-top: 4px;
+    padding: 7px 18px;
+    border-radius: 999px;
     text-align: center;
     font-size: 13px; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em;
     color: var(--text);
-    background: light-dark(rgb(246 246 248 / 0.78), rgb(44 44 46 / 0.72));
-    border: 0.5px solid light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
-    box-shadow: inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.08)), 0 1px 2px rgb(0 0 0 / 0.18), 0 8px 24px rgb(0 0 0 / 0.22);
-    backdrop-filter: blur(30px) saturate(1.8);
-    -webkit-backdrop-filter: blur(30px) saturate(1.8);
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-line);
+    box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 -1px 0 rgba(255, 255, 255, 0.03), var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
   }
   .bot-hero .bot-title-chevron { display: none; }
-  /* the bot sits over the pill's top edge, lifted by a soft shadow (KHA-121) */
-  .bot-hero .head-avatar { position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.45)); }
+  /* the bot sits above its name, never over it: its moves (the browsing orbit, the grow when Owner sends) covered
+     the name (Owner, 20 Dec 2026). It grows from its bottom and its orbit stays close, so both stay above the name. */
+  .bot-hero .head-avatar { position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.45)); transform-origin: 50% 100%; }
+  .bot-hero .head-avatar .fx-orbit { inset: calc(-6px * var(--s)); }
+  /* the shade behind the title is lighter and stops above the name (Owner, 20 Dec 2026: "too dark") */
+  .app main.chat .chat-head::before { inset: 0 0 46px 0; background: linear-gradient(color-mix(in srgb, var(--bg) 88%, transparent), color-mix(in srgb, var(--bg) 55%, transparent) 55%, transparent); }
   .app main.chat .transcript-inner { padding-top: 130px; }
   .app main.chat:has(.thread-bar) .transcript-inner { padding-top: 164px; }
   .app main.chat .thread-bar { top: 112px; }

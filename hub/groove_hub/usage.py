@@ -22,7 +22,8 @@ from typing import Any, Iterable
 from . import catalog, spend
 from .config import profile_home
 
-SUBSCRIPTION = {"openai-codex", "copilot", "claude-code", "nous"}
+# Mutable on purpose: subscriptions.py adds "anthropic" while Claude runs on a Pro/Max sign-in without an API key.
+SUBSCRIPTION = {"openai-codex", "copilot", "claude-code", "nous", "google-ai-ultra", "google-account"}
 # Your own endpoints (a local server, or a "custom" base URL such as the ChatGPT one): no public price applies, so only
 # a cost Hermes recorded counts.
 OWN_ENDPOINT = {"custom", "ollama", "llamacpp", "lmstudio", ""}

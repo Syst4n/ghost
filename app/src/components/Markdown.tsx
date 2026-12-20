@@ -7,7 +7,7 @@ import { hub } from '../lib/hub'
 import { downloadFile, nameFromUrl } from '../lib/files'
 import { Avatar } from './Avatar'
 import { LinkCard } from './Cards'
-import { handleTarget, linkBotTags, linkHandles, splitBotTags, type Network } from '../lib/mentions'
+import { handleTarget, linkBotNames, linkBotTags, linkHandles, splitBotTags, type Network } from '../lib/mentions'
 
 export function BotChip({ profile, label }: { profile: string; label?: string }) {
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
@@ -18,6 +18,19 @@ export function BotChip({ profile, label }: { profile: string; label?: string })
       style={{ '--chip-color': readableOn(bot.color) } as React.CSSProperties}>
       <Avatar bot={bot} size={16} rest />
       <span>{bot.name}</span>
+    </button>
+  )
+}
+
+/** A bot's name written plainly in a reply: its logo, then the name in the words' own colour and weight. Opens its chat. */
+function BotName({ profile, children }: { profile: string; children: ReactNode }) {
+  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
+  const open = useGroove((s) => s.openBot)
+  if (!bot) return <>{children}</>
+  return (
+    <button type="button" className="bot-name" onClick={() => void open(profile)} aria-label={`Open ${bot.name}`}>
+      <Avatar bot={bot} size={16} rest />
+      <span>{children}</span>
     </button>
   )
 }
@@ -89,6 +102,7 @@ function textOf(node: ReactNode): string {
 const components = (): Components => ({
   a({ href = '', children }) {
     if (href.startsWith('bot:')) return <BotChip profile={href.slice(4)} label={String(children).replace(/^@/, '')} />
+    if (href.startsWith('botname:')) return <BotName profile={href.slice(8)}>{children}</BotName>
     if (href.startsWith('handle:')) return <HandleChip href={href} />
     // Email addresses (remark-gfm links them as mailto:) are blue, with no site logo.
     if (/^mailto:/i.test(href)) return <a className="link-email" href={href}>{children}</a>
@@ -137,10 +151,10 @@ export const Markdown = memo(function Markdown({ text, streaming }: { text: stri
   return (
     <div className={`md selectable${streaming ? ' streaming' : ''}`}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={comps} urlTransform={(url, key) => {
-        if (url.startsWith('bot:') || url.startsWith('handle:') || (key === 'src' && /^(?:[a-z]:[\\/]|data:image\/)/i.test(url))) return url
+        if (url.startsWith('bot:') || url.startsWith('botname:') || url.startsWith('handle:') || (key === 'src' && /^(?:[a-z]:[\\/]|data:image\/)/i.test(url))) return url
         return defaultUrlTransform(url)
       }}>
-        {linkHandles(linkBotTags(unwrapSources(text), bots))}
+        {linkHandles(linkBotNames(linkBotTags(unwrapSources(text), bots), bots))}
       </ReactMarkdown>
     </div>
   )

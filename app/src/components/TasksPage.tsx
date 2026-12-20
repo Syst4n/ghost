@@ -3,11 +3,13 @@
  *  Waiting / Archived; a click opens the task in a panel on the right (components/TaskThread). A task started here
  *  waits a few seconds so Undo can take it back. The data is the bots' own chats (lib/tasks.ts). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronRight, Clock, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { addWords, DictateMic, useDictation } from './DictateMic'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
 import { homeBot } from '../lib/home'
+import { routerHome, type RouterHomeInput, type RouterSuggestion } from '../lib/routerHome'
+import { hub } from '../lib/hub'
 import { deleteThread, endThread } from './ThreadParts'
 import { useApprovals } from '../lib/approvalsLive'
 import { useTaskArchive } from '../lib/taskArchive'
@@ -23,7 +25,7 @@ import { Sauron } from './Sauron'
 import { AnimatedAvatar, useShownMode } from './WorkGlyph'
 import { workMode } from '../lib/workMode'
 import { usePhoneLayout } from '../lib/phoneLayout'
-import type { Bot } from '../types'
+import type { Bot, Routine } from '../types'
 import '../styles/tasks.css'
 
 const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
@@ -80,8 +82,10 @@ function heldAsTask(h: HeldTask): BotTask {
 
 /** The router's front door (KHA-124): no bot picker. Owner types the task; the router picks the bot (or Owner names
  *  one with @Name or "give this to Name"), asks when two bots fit, and answers team questions itself. */
-function StartBox({ bots, home, onAnswer, onOpen }: {
+function StartBox({ bots, home, onAnswer, onOpen, sendRef }: {
   bots: Bot[]; home: string; onAnswer: (a: RouterNote | undefined) => void; onOpen: (chatKey: string) => void
+  /** Lets the page send a suggestion straight away, as if typed. */
+  sendRef?: React.MutableRefObject<((text: string) => void) | null>
 }) {
   const say = useGroove((s) => s.say)
   const routerName = useRouter((s) => s.settings.name)
@@ -112,7 +116,11 @@ function StartBox({ bots, home, onAnswer, onOpen }: {
   }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    const value = text.trim()
+    await run(text)
+  }
+  useEffect(() => { if (sendRef) sendRef.current = (words: string) => { void run(words) } })
+  const run = async (words: string) => {
+    const value = words.trim()
     if (!value || !home || busy) return
     setBusy(true)
     onAnswer(undefined)
@@ -380,6 +388,54 @@ function ThreadHeadAvatar({ bot, chatKey }: { bot: Bot; chatKey: string }) {
   return <span className="head-avatar"><AnimatedAvatar bot={bot} size={56} mode={mode} rest /></span>
 }
 
+/** Upcoming routines of every shown bot, for the router's page (read again every 5 minutes while it is open). */
+function useRoutinesSoon(bots: Bot[]): RouterHomeInput['routines'] {
+  const [list, setList] = useState<RouterHomeInput['routines']>([])
+  const profiles = bots.map((b) => b.profile).join(',')
+  useEffect(() => {
+    if (!profiles) return
+    let gone = false
+    const read = () => void Promise.all(profiles.split(',').map((profile) =>
+      hub.rest<{ routines?: Routine[] }>(`/api/routines?profile=${encodeURIComponent(profile)}`)
+        .then((d) => (d.routines ?? []).map((routine) => ({ profile, routine }))).catch(() => [])))
+      .then((rows) => { if (!gone) setList(rows.flat()) })
+    read()
+    const timer = setInterval(read, 5 * 60_000)
+    return () => { gone = true; clearInterval(timer) }
+  }, [profiles])
+  return list
+}
+
+/** The time, a minute at a time, so the headline and "in 12 min" stay true. */
+function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t) }, [])
+  return now
+}
+
+/** The rows under the router's box: what to open, or an ask to hand him. */
+function RouterSuggestions({ items, bots, onPick }: { items: RouterSuggestion[]; bots: Bot[]; onPick: (s: RouterSuggestion) => void }) {
+  if (!items.length) return null
+  return (
+    <div className="router-suggest" role="list" aria-label="Suggestions">
+      {items.map((item) => {
+        const bot = item.profile ? bots.find((b) => b.profile === item.profile) : undefined
+        return (
+          <button type="button" role="listitem" key={item.id} className={`router-suggest-row tone-${item.tone}`} onClick={() => onPick(item)}
+            aria-label={item.detail ? `${item.text}, ${item.detail}` : item.text}>
+            {bot ? <Avatar bot={bot} size={item.detail ? 26 : 18} rest /> : item.tone === 'routine' ? <Clock size={15} /> : null}
+            <span className="router-suggest-body">
+              <span className="router-suggest-text">{item.text}</span>
+              {item.detail && <span className="router-suggest-detail">{item.detail}</span>}
+            </span>
+            {item.action.kind !== 'send' && <ChevronRight size={14} className="router-suggest-go" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function TasksPage() {
   const allBots = useGroove((s) => s.bots)
   const bots = useMemo(() => allBots.filter((b) => !b.hidden), [allBots])
@@ -395,6 +451,22 @@ export function TasksPage() {
   const loadRouter = useRouter((st) => st.load)
   useEffect(() => { void loadRouter() }, [loadRouter])
   const [note, setNote] = useState<RouterNote>()
+  // What the router's page says and offers (lib/routerHome.ts, Owner 20 Dec 2026): what waits on you, answers to
+  // read, a routine due, then asks for the time of day, instead of fixed examples.
+  const send = useRef<((text: string) => void) | null>(null)
+  const unread = useGroove((s) => s.unread)
+  const routines = useRoutinesSoon(bots)
+  const now = useMinute()
+  const [visit] = useState(() => Math.random())
+  const front = useMemo(() => routerHome({ bots, tasks, hidden: archived, unread, routines, now, pick: visit }),
+    [bots, tasks, archived, unread, routines, now, visit])
+  const suggest = (item: RouterSuggestion) => {
+    const a = item.action
+    if (a.kind === 'send') send.current?.(a.text)
+    else if (a.kind === 'routine') { void useGroove.getState().openBot(a.profile); useGroove.getState().set({ panelOpen: true, panel: 'activity', phoneDetail: 'routines' }) }
+    else if (threadIdOf(a.chatKey)) { setOpenKey(a.chatKey); void loadChat(a.chatKey) }
+    else openTaskInChat({ profile: a.profile, chatKey: a.chatKey })
+  }
   const [botFilter, setBotFilter] = useState<string>()
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -464,11 +536,12 @@ export function TasksPage() {
             <div className="router-hero">
               <Sauron size={120} big glow label={routerName} />
               <span className="router-label">{routerName}</span>
-              <h1>Who should I put to work?</h1>
-              <p className="router-sub">Give me a task and I'll pick the bot and model. Type @ to name one yourself.</p>
+              <h1>{front.title}</h1>
+              <p className="router-sub">{front.sub ?? 'Give me a task and I\'ll pick the bot and model. Type @ to name one yourself.'}</p>
             </div>
-            <StartBox bots={bots} home={home} onAnswer={setNote} onOpen={(key) => { setOpenKey(key); void loadChat(key) }} />
+            <StartBox bots={bots} home={home} sendRef={send} onAnswer={setNote} onOpen={(key) => { setOpenKey(key); void loadChat(key) }} />
             {note && <RouterReply note={note} bots={bots} onClose={() => setNote(undefined)} />}
+            {!note && <RouterSuggestions items={front.suggestions} bots={bots} onPick={suggest} />}
             <TookStrip bots={bots} onOpen={(key) => (threadIdOf(key) ? setOpenKey(key) : openTaskInChat({ profile: key, chatKey: key }))} />
           </div>
         </div>

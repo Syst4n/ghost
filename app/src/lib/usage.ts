@@ -32,10 +32,12 @@ export interface Usage {
   daily: UsageDay[]
   openrouter: KeyCheck | null
   subscription?: Subscription
+  /** Claude and Gemini plans, when signed in (the ChatGPT plan stays in `subscription`). */
+  subscriptions?: Subscription[]
 }
 
 const PROVIDERS: Record<string, string> = {
-  openrouter: 'OpenRouter', 'openai-codex': 'ChatGPT', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google',
+  openrouter: 'OpenRouter', 'openai-codex': 'ChatGPT', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google', 'google-ai-ultra': 'Gemini',
   google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', get custom() { return `This ${computerWord()}` }, get ollama() { return `This ${computerWord()}` }, zai: 'Z.ai', nous: 'Nous',
 }
 const providerName = (slug: string) => PROVIDERS[slug] ?? slug
@@ -214,7 +216,8 @@ export function usageNote(u: Usage, where: string): string {
   const from = u.billed?.source === 'openrouter'
     ? `OpenRouter money is OpenRouter's own count for your key, split by model, bot and day from each bot's records on ${where}.`
     : `From each bot's own records on ${where}; OpenRouter's bill can differ a little.`
-  const plan = u.models.some((m) => m.subscription) ? ` A ${planWho('openai-codex')} plan is included in its monthly price.` : ''
+  const plans = [...new Set(u.models.filter((m) => m.subscription).map((m) => planWho(m.provider)))]
+  const plan = plans.length ? ` A ${plans.join(' or ')} plan is included in its monthly price.` : ''
   return `${from} Days start at midnight your time.${u.total.estimated ? ' "~" marks an estimate.' : ''}${plan}`
 }
 
@@ -233,7 +236,8 @@ export function resetLabel(resetAt: number | null | undefined): string {
 
 /** The plan heading, e.g. "ChatGPT Plus plan" when known, else "ChatGPT subscription". */
 /** The plan's maker in one word everywhere ("ChatGPT", not Codex or ChatGPT subscription in other places). */
-export const planWho = (provider: string) => (provider === 'openai-codex' ? 'ChatGPT' : providerName(provider))
+const PLAN_WHO: Record<string, string> = { 'openai-codex': 'ChatGPT', anthropic: 'Claude', 'google-ai-ultra': 'Gemini', 'google-account': 'Gemini' }
+export const planWho = (provider: string) => PLAN_WHO[provider] ?? providerName(provider)
 
 export function subscriptionTitle(s: Subscription): string {
   const who = planWho(s.provider ?? '')

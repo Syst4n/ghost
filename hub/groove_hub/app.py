@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, caps, chat_search, context_refresh, history_pages, send_ready, team_router
+from . import agent_bridge, approvals, caps, chat_search, context_refresh, history_pages, send_ready, subscriptions, team_router
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -714,7 +714,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 74
+NOTES_VERSION = 75
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -1043,6 +1043,7 @@ Via: <Gmail, Outlook, WhatsApp...>
 - Before you write a file path in a reply, check the file is really there and not empty (terminal: `dir "<path>"`). If a download or save failed, say so plainly in one line and offer another way. Never name a path you didn't just check; Ghost Bot marks a missing file as "Not found on the PC".
 - Write web links in full (https://...). A link alone on its own line becomes a preview card.
 - When Owner asks for a photo, picture or image, send the picture itself, not a link to a page. Find the direct image address (it ends in .jpg, .png or .webp, for example the original file on Wikimedia), download it into your folder (terminal: `curl -L -o name.jpg "<image address>"`), check the file is an image, and write its full path on its own line. Ghost Bot shows it in the chat with a Save button.
+- Pictures and quick facts from the web are a search-and-download job: web_search (add "image" or "jpg" to the query), web_extract on the best page to find the image address, then download it in the terminal (curl, or a few lines of Python with a browser User-Agent when a site refuses curl). Open your browser only when that fails twice or the page needs clicking or a sign-in. Never use computer use, the owner's own Chrome, a take over card or PC control to fetch public pictures or facts: those are for things only he can do.
 - If he only asked for the picture, the reply is the picture's path and at most one short line. No source link, no markdown image, no list of details, unless he asks for them.
 - Keep the details inside the picture instead: `{tag_image} "<image path>" --title "<what it shows>" --source "<page it came from>" --note "<date, place, credit>"`. If that says it can't, send the picture as it is.
 - When Owner asks for a file from Drive, Gmail, OneDrive, a website or any app ("grab me the invoice from my drive"), send the file itself: download it into your folder and write its path. Google Docs, Sheets and Slides: export them first (PDF, or DOCX/XLSX when he wants to edit). Send a link only when the file can't be downloaded, it is too big (over 60 MB), or he asked for the link, and say why in one line.
@@ -1052,10 +1053,11 @@ Via: <Gmail, Outlook, WhatsApp...>
 - The format and rules for each are in `{guides}{os.sep}cards.md`. Read it before you write any of these blocks or a page (once per chat is enough) and follow it.
 
 ### Teammates
-- If a request belongs to a teammate, hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
+- Small tasks you do yourself, right away: a quick lookup, a few searches, a picture or file from the web, one price check, a short answer or summary. Do them with your own tools even when a teammate's job covers the topic and even when your own job says to assign work: a hand-off adds a minute and another bot's whole context for something you can finish in a few steps. Hand work over only when Owner names the teammate, it needs that teammate's own tools, connectors or saved data, it is an action a teammate owns (lights, a payment or order, a saved mode, its tracking or records), or it is long work (many sites, a detailed comparison, following something over time).
+- If a request belongs to a teammate (by the rule above), hand it over with `message_agent` (target = their profile name) and tell Owner who has it.
 - When Owner asks you to give a teammate a task or a message, expect their reply (never expects_reply false): their answer comes back to you, not to him, and you tell him what they answered. Their chat only keeps the thread between you two.
 - Handing a task off means the teammate does it. Finish your own steps first, send all needed `message_agent` calls, then tell Owner who actually received work and end your turn. A name in your reply is not a handoff. Ghost Bot blocks searching, browsing or commands on the handed-off work while you wait.
-- One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
+- One job, one owner (your teammate lines and the shared team page say who owns what). Your own job you do yourself. A small task (above) is nobody's job: answering it doesn't take over a teammate's work. Anything else goes straight to its owner and to nobody else: never to a bot whose job it isn't, never to two bots for the same job, never through a middle bot. Whoever owns a thing both saves it (a preset, a mode, a rule) and runs it. A request with parts from two jobs: each owner gets only its own part. If nobody clearly owns it, don't guess: ask Owner which bot should, and remember the answer on the team page. If a teammate sends you something outside your job, don't pass it on; tell them who owns it.
 - For a saved mode that combines PC actions and smart lights, split it before dispatching. Send the PC steps to the PC owner and send the lighting instructions directly to the lights owner with `message_agent` and `expects_reply: true`. If you own one part, do that part yourself and send the other part directly. If a teammate sends you the whole mode, do only your part and tell them which step still needs its owner. Only the lights owner may change the lights. If that owner can't be reached or reports a tool failure, report the lights step as incomplete. Never work around it with a local script, another bot, or a previous tool report.
 - When their answer arrives, pass on their result and stop. Don't search or browse to re-check it, add your own picks or send a second set of results unless Owner asks for that.
 - When you talk to Owner, call teammates by their name as the roster shows it, never by a target or profile name such as "hermes" or "default". The bot on the default profile has the target hermes.
@@ -1370,10 +1372,13 @@ async def refresh_operating_notes() -> dict[str, str]:
 async def web_search_every_bot() -> dict[str, str]:
     """Give every bot a web search and page reader that work (abilities.ensure_web_search, KHA-92/94), once per hub start."""
     results: dict[str, str] = {}
+    reader_up = await asyncio.to_thread(abilities.firecrawl_up)  # one check for every bot
+    if not reader_up:
+        log.warning("no local Firecrawl at %s: bots read pages with %s", abilities.FIRECRAWL_URL, abilities.READER_FALLBACK)
     for row in await roster_rows():
         profile = row["name"]
         try:
-            changed = await asyncio.to_thread(abilities.ensure_web_search, profile)
+            changed = await asyncio.to_thread(abilities.ensure_web_search, profile, reader_up)
             results[profile] = "set" if changed else "kept"
             if changed:  # the Firecrawl address may be new in its .env (KHA-94)
                 with contextlib.suppress(Exception):
@@ -1620,21 +1625,37 @@ async def models_view(request: Request) -> Response:
 # to every bot's own Hermes through the gateway's model.save_key, which writes it into that profile's .env. The key is
 # never stored by the hub, returned to an app, or written to a log (errors log only the exception type).
 
+# Claude and Gemini API keys (20 Dec 2026): the safe way to Claude (Anthropic doesn't allow Pro/Max sign-in in other
+# apps) and the way to Gemini for anyone without the Google AI Ultra plan (subscriptions.py). Hermes reads the same
+# variables: `anthropic` and the Google plugin's `gemini` provider. Only OpenRouter reports credit.
 KEY_PROVIDERS = {"openrouter": {"name": "OpenRouter", "env": "OPENROUTER_API_KEY",
-                                "check": "https://openrouter.ai/api/v1/key"}}
+                                "check": "https://openrouter.ai/api/v1/key"},
+                 "anthropic": {"name": "Claude", "env": "ANTHROPIC_API_KEY",
+                               "check": "https://api.anthropic.com/v1/models?limit=1",
+                               "headers": {"x-api-key": "{key}", "anthropic-version": "2023-06-01"}},
+                 "gemini": {"name": "Gemini", "env": "GEMINI_API_KEY",
+                            "check": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+                            "headers": {"x-goog-api-key": "{key}"}}}
 API_KEY_SHAPE = re.compile(r"[A-Za-z0-9_\-\.:]{20,300}")
 
 
 def _key_check(slug: str, key: str) -> dict:
     """Ask the provider about the key: is it valid, and how much of its credit limit is used. No secrets come back."""
-    request = urllib.request.Request(KEY_PROVIDERS[slug]["check"], headers={"Authorization": f"Bearer {key}"})
+    spec = KEY_PROVIDERS[slug]
+    headers = {k: v.replace("{key}", key) for k, v in (spec.get("headers") or {"Authorization": "Bearer {key}"}).items()}
+    request = urllib.request.Request(spec["check"], headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=12) as resp:  # noqa: S310 - fixed provider URL
-            data = json.loads(resp.read().decode("utf-8")).get("data") or {}
+            body = json.loads(resp.read().decode("utf-8"))
+            data = (body.get("data") or {}) if slug == "openrouter" else {}
     except urllib.error.HTTPError as exc:
-        return {"valid": False, "status": exc.code}
+        # For Claude and Gemini only 400/401/403 mean a bad key; a rate limit or an outage says nothing about it
+        bad = slug == "openrouter" or exc.code in (400, 401, 403)
+        return {"valid": False, "status": exc.code} if bad else {"valid": None, "status": exc.code}
     except Exception as exc:  # noqa: BLE001 - offline: the key may still be fine
         return {"valid": None, "error": type(exc).__name__}
+    if slug != "openrouter":
+        return {"valid": True}
     def money(value: Any) -> float | None:
         return round(float(value), 4) if isinstance(value, (int, float)) else None
     # daily/weekly/monthly: this UTC day, week (from Monday) and month, as OpenRouter counts them (spend.py).
@@ -1794,6 +1815,8 @@ async def _usage_payload(days: int, tz: int) -> dict:
     out = await asyncio.to_thread(usage.summary, team, days, tz, ledger=LEDGER, billed_key=key_id)
     out["openrouter"] = credit
     out["subscription"] = subscription
+    with contextlib.suppress(Exception):  # Claude and Gemini plans, when signed in (old apps ignore it)
+        out["subscriptions"] = await _plan_usage()
     return out
 
 
@@ -1889,6 +1912,122 @@ async def provider_key_save(request: Request) -> Response:
     return JSONResponse({"ok": not failed, "bots": len(profiles) - len(failed), "failed": failed, "check": check,
                          "reason": reasons[0] if reasons else None, "connected": await _provider_connected(slug)})
 
+
+
+# ---------------------------------------------------------------------------- subscriptions (ChatGPT, Gemini, Claude)
+# Sign in once in Settings (PC or phone) and every bot can pick that plan's models. Hermes runs the sign-in and keeps
+# the credential; the hub only shows its link, code and questions (subscriptions.py). Never through a chat.
+
+def _plans_changed() -> None:
+    _cache.pop("models", None)
+    _cache.pop("plan-usage", None)
+    _USAGE.clear()
+
+
+PLANS = subscriptions.Plans(on_change=_plans_changed)
+
+
+def _plan_status(fresh: bool = False) -> dict[str, dict]:
+    """Hermes' answer for every plan, and the providers that cost nothing extra now (Usage and the daily caps)."""
+    status = PLANS.status(fresh)
+    on_plan = PLANS.plan_providers(status, claude_key=bool(_saved_key("anthropic")))
+    usage.SUBSCRIPTION.discard(subscriptions.CLAUDE)
+    usage.SUBSCRIPTION.update(on_plan & {subscriptions.CLAUDE})
+    caps.PLAN_PROVIDERS.clear()
+    caps.PLAN_PROVIDERS.update(on_plan)
+    return status
+
+
+def _plan_id(body: dict) -> str:
+    pid = str(body.get("provider") or "")
+    if pid not in subscriptions.shown():
+        raise ValueError("Unknown plan.")
+    return pid
+
+
+async def _plans_payload(fresh: bool = False) -> dict:
+    status = await asyncio.to_thread(_plan_status, fresh)
+    return {"plans": PLANS.rows(status), "keys": list(KEY_PROVIDERS)}
+
+
+@guard
+async def plans_view(request: Request) -> Response:
+    return JSONResponse(await _plans_payload(request.query_params.get("fresh") == "1"))
+
+
+async def _plan_action(request: Request, action: str) -> Response:
+    try:
+        pid = _plan_id(await request.json())
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    run = await asyncio.to_thread(PLANS.start, pid, action)
+    for _ in range(40):  # up to ~8 s for the link or code, so the app can show it at once
+        if not run.open or run.url or run.ask:
+            break
+        await asyncio.sleep(0.2)
+    return JSONResponse(await _plans_payload())
+
+
+@guard
+async def plan_signin(request: Request) -> Response:
+    return await _plan_action(request, "add")
+
+
+@guard
+async def plan_signout(request: Request) -> Response:
+    return await _plan_action(request, "logout")
+
+
+@guard
+async def plan_answer(request: Request) -> Response:
+    """The code or address the provider showed, typed in Settings. Goes only to Hermes' sign-in, never to a log."""
+    body = await request.json()
+    try:
+        pid = _plan_id(body)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    run = PLANS.running.get(pid)
+    text = str(body.get("text") or "")
+    if not run or not run.open:
+        return JSONResponse({"error": "That sign-in has ended. Start it again."}, status_code=409)
+    if not text.strip() or len(text) > 4000:
+        return JSONResponse({"error": "Paste the code or address."}, status_code=400)
+    if not run.answer(text):
+        return JSONResponse({"error": "The sign-in didn't take it. Start it again."}, status_code=409)
+    text = ""
+    for _ in range(25):  # Hermes swaps the code for a sign-in in a few seconds
+        if not run.open or run.ask:
+            break
+        await asyncio.sleep(0.2)
+    return JSONResponse(await _plans_payload())
+
+
+@guard
+async def plan_cancel(request: Request) -> Response:
+    try:
+        pid = _plan_id(await request.json())
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    run = PLANS.running.pop(pid, None)
+    if run:
+        await asyncio.to_thread(run.cancel)
+    return JSONResponse(await _plans_payload())
+
+
+async def _plan_usage() -> list[dict]:
+    """The allowance windows of every signed-in plan other than ChatGPT (that one stays in `subscription`)."""
+    hit = _cache.get("plan-usage")
+    if hit and time.monotonic() - hit[0] < 60:
+        return hit[1]
+    try:
+        status = await asyncio.to_thread(_plan_status)
+    except Exception:  # noqa: BLE001
+        status = {}
+    wanted = [pid for pid in subscriptions.shown() if pid != subscriptions.CODEX and (status.get(pid) or {}).get("plan")]
+    got = await asyncio.gather(*(asyncio.to_thread(account_usage, pid) for pid in wanted)) if wanted else []
+    out = [{**g, "provider": pid, "name": subscriptions.PLANS[pid]["name"]} for pid, g in zip(wanted, got)]
+    _cache["plan-usage"] = (time.monotonic(), out)
+    return out
 
 # Stealth browsing. The bots browse through Hermes' real Chrome, which runs headless by default; many shops
 # (noon, namshi, zara...) block headless browsers outright. On Windows, stealth runs Chrome headed with the
@@ -2868,6 +3007,8 @@ async def _turn_notes(profile: str, text: str, force_plan: bool, team_rows: list
     notes += guide_notes(profile, text)
     if team_line := abilities.team_note(profile, text, team_rows):
         notes.append(team_line)
+    elif small := abilities.small_task_note(text, len(team_rows)):
+        notes.append(small)
     # Recall (24 Nov 2026): the saved lines that match this message go with it, so a bot answers from memory instead
     # of saying it doesn't know. Plain word matching on the pages, so it only ever hands back what is saved.
     # (Measured 04 Dec 2026: the scan is ~4 ms and returns only the few matching lines — e.g. the bulb IPs/presets a
@@ -6726,6 +6867,8 @@ async def lifespan(_app):
         with contextlib.suppress(Exception):
             await fill_last_seen()
             await HUB.send({"type": "roster"})
+        with contextlib.suppress(Exception):  # which plans are signed in: Usage and the daily caps need it
+            await asyncio.to_thread(_plan_status)
         # Prewarm the slow-on-first-open endpoints so the first "@" and the Usage page are instant
         # (Owner, 29 Nov 2026: both were ~2.4 s cold). Best-effort, in the background.
         with contextlib.suppress(Exception):
@@ -6780,6 +6923,19 @@ async def lifespan(_app):
             await asyncio.sleep(60)
     _BACKGROUND.add(index_task := asyncio.get_running_loop().create_task(index_loop()))
     index_task.add_done_callback(_BACKGROUND.discard)
+
+    async def laya_warm_loop() -> None:
+        # The router's topic model answers slowly after a quiet spell (20 Dec 2026 on the PC: the first pick dropped,
+        # later ones 0.5-0.8 s), so a pick for a new task timed out and went to the main bot. A tiny pick every few
+        # minutes keeps it ready. Nothing happens when Laya isn't installed or routing is off.
+        await asyncio.sleep(60)
+        while True:
+            if _team_conf().get("enabled"):
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(team_router.warm)
+            await asyncio.sleep(240)
+    _BACKGROUND.add(laya_task := asyncio.get_running_loop().create_task(laya_warm_loop()))
+    laya_task.add_done_callback(_BACKGROUND.discard)
 
     async def phone_update_later() -> None:
         # New phone code reaches the iPhone on its own: 90 s after start, then every 10 minutes, publish when
@@ -6899,6 +7055,11 @@ def create_app() -> Starlette:
             Route("/api/usage", usage_view),
             Route("/api/providers/key", provider_key_view),
             Route("/api/providers/key/save", provider_key_save, methods=["POST"]),
+            Route("/api/subscriptions", plans_view),
+            Route("/api/subscriptions/signin", plan_signin, methods=["POST"]),
+            Route("/api/subscriptions/signout", plan_signout, methods=["POST"]),
+            Route("/api/subscriptions/answer", plan_answer, methods=["POST"]),
+            Route("/api/subscriptions/cancel", plan_cancel, methods=["POST"]),
             Route("/api/browser-stealth", browser_stealth_view, methods=["GET", "POST"]),
             Route("/api/chat/send", chat_send, methods=["POST"]),
             Route("/api/threads", threads_view),

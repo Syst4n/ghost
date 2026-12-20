@@ -14,7 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 
 os.environ.setdefault("USE_TF", "0")
-PORT = int(os.environ.get("GHOST_LAYA_PORT", "7431"))
+# 7432 on Windows (the web relay has 7431); keep in step with team_router.LAYA_PORT.
+PORT = int(os.environ.get("GHOST_LAYA_PORT") or (7432 if sys.platform == "win32" else 7431))
 MODEL = os.environ.get("GHOST_LAYA_MODEL", "convaiinnovations/laya")
 MAX_STATE = 4000
 

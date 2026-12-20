@@ -221,3 +221,18 @@ svg.lord{transition:scale .18s cubic-bezier(.22,1,.36,1)}
 .rt-editor .model-card{margin:0}
 .rt-editor-done{align-self:flex-end}
 .rt-tr > .rt-dim{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Sauron's page: live suggestions under the box (feat/sauron-home-live, Owner 20 Dec 2026) */
+.router-suggest{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.router-suggest-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px;border:1px solid var(--line-strong,rgba(255,255,255,.14));
+  border-radius:22px;background:var(--hover,rgba(255,255,255,.04));color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background var(--t-fast,150ms)}
+.router-suggest-row:hover{background:var(--row-hover,rgba(255,255,255,.08))}
+.router-suggest-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.router-suggest-text,.router-suggest-detail{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.router-suggest-text{font-size:14px}
+.router-suggest-detail{font-size:12px;color:var(--text-3)}
+.router-suggest-row.tone-needs .router-suggest-detail{color:var(--warn)}
+.router-suggest-row.tone-failed .router-suggest-detail{color:var(--danger)}
+.router-suggest-row.tone-answer .router-suggest-detail,.router-suggest-row.tone-reply .router-suggest-detail{color:var(--success)}
+.router-suggest-row > svg{flex:none;color:var(--text-3)}
+.router-suggest-go{opacity:.6}

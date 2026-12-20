@@ -13,3 +13,14 @@ export function isNewerVersion(offered: string | undefined, running: string | un
   }
   return false
 }
+
+/** A rebuilt bundle can be newer than the installed bundle even when both share a release version. */
+export function canOfferUpdate(
+  offered: string | undefined,
+  running: string | undefined,
+  offeredAt: number,
+  runningAt: number,
+): boolean {
+  if (isNewerVersion(offered, running)) return true
+  return !!offered && offered === running && runningAt > 0 && offeredAt > runningAt
+}

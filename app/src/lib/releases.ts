@@ -3,13 +3,23 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.8'
+export const APP_VERSION = '0.3.8-beta.9'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    // Same number as the Windows PC and its iPhone (20 Dec 2026).
+    version: '0.3.8-beta.9', date: '20 Dec 2026', notes: [
+      'The router\'s page shows what needs you now, with a headline that changes.',
+      'Small tasks stay with the bot you asked; pictures come from search; Laya picks the right bot more often.',
+      'Chat header with the bot\'s logo, swipeable photos, wide tables that scroll, bot logos beside their names.',
+      'Claude and Gemini next to ChatGPT: plan sign-in and API keys in Settings > Models and API keys.',
+      'Windows: Laya installs with one script (port 7432); sidebar lag, Mica glass and page column fixes; same-version iPhone updates.',
+    ],
+  },
   {
     version: '0.3.8', date: '9 Dec 2026', notes: [
       'Approve / Deny card: one tap to allow or stop a bot\'s send, post, pay or delete, on every device and in the bot\'s chat.',

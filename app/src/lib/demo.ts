@@ -5,6 +5,7 @@
  */
 import type { HubMessage } from './hub'
 import type { Bot, ModelPolicy, Routine } from '../types'
+import { demoPlans } from './plans'
 
 const now = () => Date.now() / 1000
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -77,12 +78,20 @@ const HISTORY: Record<string, Row[]> = {
   ],
 }
 
+/** A local time `hours` from now as the hub writes a routine's next run ("2026-12-20T21:00:00"), so Sauron's page
+ *  has a routine coming up in the demo. */
+const inHours = (hours: number) => {
+  const d = new Date(Date.now() + hours * 3600_000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:00`
+}
+
 const ROUTINES: Record<string, Routine[]> = {
   maestro: [
-    { id: 'r1', name: 'Morning brief', schedule: 'Every day at 07:00', enabled: true, next: null },
+    { id: 'r1', name: 'Morning brief', schedule: 'Every day at 07:00', enabled: true, next: inHours(14) },
     { id: 'r2', name: 'Weekly review', schedule: 'Sundays at 18:00', enabled: false, next: null },
   ],
-  lumen: [{ id: 'r3', name: 'Sunset warm lights', schedule: 'Every day at sunset', enabled: true, next: null }],
+  lumen: [{ id: 'r3', name: 'Sunset warm lights', schedule: 'Every day at sunset', enabled: true, next: inHours(1.5) }],
 }
 
 const DEMO_FILES: Record<string, { id: string; name: string; mime: string; size: number; ts: number; url: string; source: string }[]> = {
@@ -123,6 +132,7 @@ export class DemoBackend {
   /** Demo bot cards: an Add to your Vault card in the first bot's chat, so the preview shows it. */
   private signins: any[] = [{ id: 'demo-ask', kind: 'vault-add', want: 'login', profile: 'maestro', slug: '', url: '', site: 'https://www.netflix.com',
     reason: 'To check what is new on your watch list', at: Date.now() - 60_000 }]
+  private plans: { gemini: '' | 'waiting' | 'done' } = { gemini: '' }
   private vault: any[] = [
     { key: 'login|amazon|https://www.amazon.ae', kind: 'login', label: 'Amazon', origin: 'https://www.amazon.ae', username: 'you@example.com', hint: 'Personal shopping', bots: [] as string[] },
     { key: 'login|github.com|https://github.com', kind: 'login', label: 'github.com', origin: 'https://github.com', username: 'you', two_step: true, hint: '', bots: [] as string[] },
@@ -317,6 +327,16 @@ export class DemoBackend {
       case '/api/phone-update/publish':
       case '/api/phone-update/send':
         return this.phoneUpdate(url.pathname)
+      case '/api/subscriptions':
+        return demoPlans(this.plans)
+      case '/api/subscriptions/signin':
+      case '/api/subscriptions/answer':
+      case '/api/subscriptions/cancel':
+      case '/api/subscriptions/signout':
+        if (body?.provider === 'google-ai-ultra') {
+          this.plans.gemini = url.pathname.endsWith('signin') ? 'waiting' : url.pathname.endsWith('answer') ? 'done' : ''
+        }
+        return demoPlans(this.plans)
       case '/api/local-models':
         return { hold: '30m', loaded: [{ name: 'qwen-hauhau-9b', sizeVram: 6.1 * 1024 ** 3, size: 6.4 * 1024 ** 3, expiresAt: new Date(Date.now() + 22 * 60000).toISOString(), busy: [] }] }
       case '/api/local-models/unload':

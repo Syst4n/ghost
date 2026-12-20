@@ -61,6 +61,36 @@ export function splitBotTags(text: string, bots: Pick<Bot, 'name' | 'profile'>[]
   return out
 }
 
+/** Words after a name at the start of a sentence that mean it is the plain word, not the bot ("Hope this helps"). */
+const NOT_A_NAME_AFTER = /^\s+(?:this|that|these|those|you|it|we|i|so|to|for|is|was)\b/i
+
+/**
+ * A bot's name written plainly in a reply ("Forge", "Luma" in a table) shows the bot's logo beside it (Owner, 20 Dec
+ * 2026). Markdown: `[Forge](botname:forge)`; the apps draw the logo and keep the words' own colour and weight.
+ * Exact name and capitals only, so "hope" or "the forge" stay words; never "Ghost Bot" (the app), never inside code,
+ * links or URLs, and an explicit "@name" stays a tag (run after linkBotTags).
+ */
+export function linkBotNames(text: string, bots: Pick<Bot, 'name' | 'profile'>[]): string {
+  const table = new Map<string, string>()
+  for (const b of bots) if (b.name && b.name.trim().length >= 3) table.set(b.name.trim(), b.profile)
+  const names = [...table.keys()].sort((a, b) => b.length - a.length)
+  if (!names.length) return text
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_@/\\\\.\\-#[])(${names.map(escape).join('|')})(?![\\p{L}\\p{N}_]|[-.][\\p{L}\\p{N}_]|\\s+Bot\\b|\\]\\()`, 'gu')
+  const swap = (piece: string) => piece.replace(re, (m: string, name: string, at: number) => {
+    const before = piece.slice(0, at)
+    const opens = /(?:^|[.!?:|]\s*|\n)\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__)?$/.test(before)
+    if (opens && NOT_A_NAME_AFTER.test(piece.slice(at + m.length))) return m
+    return `[${m}](botname:${table.get(name)})`
+  })
+  let out = ''
+  let last = 0
+  for (const m of text.matchAll(SKIP)) {
+    out += swap(text.slice(last, m.index)) + m[0]
+    last = (m.index ?? 0) + m[0].length
+  }
+  return out + swap(text.slice(last))
+}
+
 export type Network = 'ig' | 'x' | 'tt' | 'yt'
 const NETWORKS: [Network, RegExp][] = [
   ['ig', /instagram|\binsta\b|\breels?\b/i],
