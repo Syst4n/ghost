@@ -9,3 +9,7 @@ export type PagePan = ReturnType<typeof usePanGesture>
  */
 export const PageSwipe = createContext<PagePan | null>(null)
 export const usePageSwipe = () => useContext(PageSwipe)
+
+/** The message's own swipe (reply, times), for something inside a message that scrolls sideways and must win over it. */
+export const MessageSwipe = createContext<PagePan | null>(null)
+export const useMessageSwipe = () => useContext(MessageSwipe)

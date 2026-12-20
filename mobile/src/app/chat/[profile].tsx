@@ -29,11 +29,13 @@ import { AnimatedAvatar, GrowOnWork, useShownMode } from '../../components/WorkG
 /** The bot at the top of the chat (KHA-121): a bigger avatar, then its name on a mirror-glass pill. The whole block
  *  hangs below the status bar and Dynamic Island instead of growing up into them. */
 const HERO_AVATAR = 62
-/** The avatar sits over the pill's top edge by this much, like a badge on a card (Owner: "premium look"). */
-const HERO_OVERLAP = 16
-const HERO_NAME = HERO_OVERLAP + 28
+/** Room between the bot and its name. The bot sits above the name, not over it: its moves (the browsing orbit, the
+ *  grow when Owner sends) covered the name (Owner, 20 Dec 2026). The header bot's orbit is drawn tight and grows from
+ *  its bottom, so it stays inside this gap. */
+const HERO_GAP = 10
+const HERO_NAME = 30
 const HERO_SUB = 16
-const heroHeight = (sub: boolean) => HERO_AVATAR - HERO_OVERLAP + HERO_NAME + (sub ? HERO_SUB : 0)
+const heroHeight = (sub: boolean) => HERO_AVATAR + HERO_GAP + HERO_NAME + (sub ? HERO_SUB : 0)
 import { isWorking, workMode } from '@shared/lib/workMode'
 import { ApprovalCard, Bubble, ChatKey, ClampAnchor, ErrorLine, isPagePath, LatestPages, MetaLine, StatusLine, ToolRow, type KeepInPlace } from '../../components/ChatItems'
 import { Composer } from '../../components/Composer'
@@ -131,6 +133,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const heroTop = insets.top + 4
   const header = heroTop + heroHeight(!!thread) + 10
   const buttonTop = heroTop + (HERO_AVATAR - size.button) / 2
+  const shade = heroTop + HERO_AVATAR + HERO_GAP
   const lift = home?.lift ?? dock?.lift ?? 0
   const since = home ? home.since : null
   const homeActive = home?.active ?? true
@@ -627,8 +630,15 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
       {/* Floating glass header, as on Grok Bot: back, the bot (opens its profile), and a menu. */}
       {/* Messages fade out under the buttons instead of staying readable behind them (KHA-57): solid under the status
           bar, mostly covered by the buttons' bottom edge, clear a little below them. */}
-      <LinearGradient colors={[colors.bg, colors.bg + 'f2', colors.bg + 'd9', colors.bg + '00']}
-        locations={[0, insets.top / (header + 36), (header - 6) / (header + 36), 1]} style={[s.fade, { height: header + 36 }]} pointerEvents="none" />
+      {/* In a bot's chat the shade is lighter and stops above the name (Owner, 20 Dec 2026: "too dark and taking so much
+          of the screen"): mostly solid under the status bar, then clearing by the bottom of the bot. */}
+      {home ? (
+        <LinearGradient colors={[colors.bg, colors.bg + 'f2', colors.bg + 'd9', colors.bg + '00']}
+          locations={[0, insets.top / (header + 36), (header - 6) / (header + 36), 1]} style={[s.fade, { height: header + 36 }]} pointerEvents="none" />
+      ) : (
+        <LinearGradient colors={[colors.bg + 'f2', colors.bg + 'a6', colors.bg + '4d', colors.bg + '00']}
+          locations={[0, insets.top / shade, 0.72, 1]} style={[s.fade, { height: shade }]} pointerEvents="none" />
+      )}
       {olderExists && (pull > 0 || (home && !rows.length)) && (
         <View style={[s.pullHint, { top: header + 6 }]} pointerEvents="none">
           <Icon name={pull === 2 ? 'arrow.up' : 'arrow.down'} size={12} color={colors.text3} />
@@ -644,10 +654,9 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
                 send (Owner, 18 Dec 2026, KHA-120). */}
             <View style={s.hero}>
               <View style={s.heroBot}><HeadBot key={chatKey} bot={bot} chatKey={chatKey} /></View>
-              {/* The name on mirror glass: Liquid Glass with a light sheen across its top half (KHA-121). */}
-              <Glass style={s.namePill}>
-                <LinearGradient colors={['rgba(255,255,255,0.28)', 'rgba(255,255,255,0.06)', 'rgba(255,255,255,0)']} locations={[0, 0.5, 0.51]}
-                  style={StyleSheet.absoluteFill} pointerEvents="none" />
+              {/* The name on plain Liquid Glass, the same glass as the back and menu buttons (Owner, 20 Dec 2026: the
+                  painted sheen and outline read as a grey card, not glass). */}
+              <Glass style={s.namePill} interactive>
                 <Text style={s.heroName} numberOfLines={1}>{thread ? thread.title : bot.name}</Text>
                 {thread ? <Text style={s.heroSub} numberOfLines={1}>{bot.name}</Text> : null}
               </Glass>
@@ -706,14 +715,12 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   pillThread: { color: colors.text, fontSize: 15, fontWeight: '600' },
   pillSub: { color: colors.text3, fontSize: 12 },
   hero: { alignItems: 'center', maxWidth: 260 },
-  // The bot sits over the pill's top edge, lifted by a soft shadow (KHA-121).
-  heroBot: { zIndex: 2, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
-  namePill: { minWidth: 132, marginTop: -HERO_OVERLAP, paddingTop: HERO_OVERLAP + 4, paddingBottom: 7, paddingHorizontal: 18,
-    borderRadius: 20, alignItems: 'center', overflow: 'hidden', zIndex: 1,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.35)' },
+  // The bot sits above its name, lifted by a soft shadow.
+  heroBot: { marginBottom: HERO_GAP, shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  namePill: { minWidth: 112, minHeight: HERO_NAME, paddingVertical: 6, paddingHorizontal: 18, borderRadius: HERO_NAME / 2,
+    alignItems: 'center', justifyContent: 'center' },
   heroSub: { color: colors.text3, fontSize: 11.5, marginTop: 1, textAlign: 'center' },
-  heroName: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center', letterSpacing: 0.2,
-    textShadowColor: 'rgba(255,255,255,0.35)', textShadowOffset: { width: 0, height: 0.5 }, textShadowRadius: 1 },
+  heroName: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center', letterSpacing: 0.2 },
   found: { backgroundColor: 'rgba(245,165,36,0.14)', borderRadius: 24, margin: -4, padding: 4 },
   dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   findRow: { flexDirection: 'row', alignItems: 'center', gap: size.gap, paddingHorizontal: size.edge, paddingTop: 8 },
@@ -747,5 +754,5 @@ function HeadBot({ bot, chatKey }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar'
   const chat = useGroove((st) => st.chats[chatKey])
   const now = workMode(chat)
   const mode = useShownMode(now, true)
-  return <GrowOnWork up={isWorking(chat) || !!now}><AnimatedAvatar bot={bot} size={HERO_AVATAR} mode={mode} dots={false} /></GrowOnWork>
+  return <GrowOnWork up={isWorking(chat) || !!now} fromBottom><AnimatedAvatar bot={bot} size={HERO_AVATAR} mode={mode} dots={false} tight /></GrowOnWork>
 }

@@ -17,6 +17,8 @@ import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
+import { Subscriptions, useSubscriptions } from './Subscriptions'
+import { keysToShow } from '../lib/plans'
 import { RouterDashboard, RouterSettings } from './RouterSettings'
 import { AppUpdateSettings } from './AppUpdates'
 import { AgentBridgeSettings } from './AgentBridge'
@@ -342,6 +344,18 @@ function ProviderKey({ slug }: { slug: string }) {
       </div>
       {note && <div className="tile-desc">{note}</div>}
     </div>
+  )
+}
+
+/** Subscriptions (ChatGPT, Gemini, Claude) and then the API keys (Claude, Gemini, OpenRouter). */
+function ModelSources() {
+  const plans = useSubscriptions()
+  if (hub.demo) return <Subscriptions {...plans} />
+  return (
+    <>
+      <Subscriptions {...plans} />
+      {keysToShow(plans.info).map((slug) => <ProviderKey key={slug} slug={slug} />)}
+    </>
   )
 }
 
@@ -744,8 +758,8 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
             </div>
           ))}
         </div>
-        <ProviderKey slug="openrouter" />
-        <p className="page-note">Pick each bot's model in its details panel. Sign in to more providers with Hermes (for example ChatGPT/Codex).</p>
+        <ModelSources />
+        <p className="page-note">Pick each bot's model in its details panel.</p>
       </section>
 
       <section {...sec('local-models')}>

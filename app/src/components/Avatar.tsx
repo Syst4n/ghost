@@ -108,29 +108,40 @@ const CARD_SEL = '.look, .featured-wrap, .msg, .hello, .panel-hero, .phone-hero,
 export function followPointerInChat(): () => void {
   let frame = 0
   let last: PointerEvent | null = null
+  // Holders that are looking now, so only they are reset when the pointer leaves their card.
+  let looking = new Set<HTMLElement>()
+  const rest = (holder: HTMLElement) => {
+    holder.style.removeProperty('--lx')
+    holder.style.removeProperty('--ly')
+  }
+  // Only the cards under the pointer are searched, never the whole page: the old version measured every avatar in
+  // the app (the hidden chat included) on each frame the mouse moved, which made the PC sidebar lag on hover.
   const run = () => {
     frame = 0
     if (!last) return
-    const nodes = document.querySelectorAll<HTMLElement>(LOOK_SEL)
     const target = last.target instanceof Element ? last.target : null
-    for (const body of nodes) {
-      const holder = body.parentElement
-      if (!holder) continue
-      const card = holder.closest(CARD_SEL)
-      if (!target || !card || !card.contains(target)) {
-        if (holder.style.getPropertyValue('--lx')) {
-          holder.style.removeProperty('--lx')
-          holder.style.removeProperty('--ly')
-        }
-        continue
+    const found: { holder: HTMLElement; body: HTMLElement; card: Element }[] = []
+    for (let card = target?.closest(CARD_SEL) ?? null; card; card = card.parentElement?.closest(CARD_SEL) ?? null) {
+      for (const body of card.querySelectorAll<HTMLElement>(LOOK_SEL)) {
+        const holder = body.parentElement
+        if (holder && holder.closest(CARD_SEL) === card) found.push({ holder, body, card })
       }
-      const r = body.getBoundingClientRect()
-      if (!r.width) continue
-      // The card's edges are the far ends of the look: far left, right, up and down inside the card.
-      const { lx, ly } = gaze(r, card.getBoundingClientRect(), last.clientX, last.clientY, LOOK_NEAR)
-      holder.style.setProperty('--lx', lx.toFixed(3))
-      holder.style.setProperty('--ly', ly.toFixed(3))
     }
+    // Read every box first, then write, so the browser lays the page out once per frame.
+    const looks = found.map(({ holder, body, card }) => {
+      const r = body.getBoundingClientRect()
+      // The card's edges are the far ends of the look: far left, right, up and down inside the card.
+      return r.width ? { holder, ...gaze(r, card.getBoundingClientRect(), last!.clientX, last!.clientY, LOOK_NEAR) } : null
+    })
+    const now = new Set<HTMLElement>()
+    for (const look of looks) {
+      if (!look) continue
+      now.add(look.holder)
+      look.holder.style.setProperty('--lx', look.lx.toFixed(3))
+      look.holder.style.setProperty('--ly', look.ly.toFixed(3))
+    }
+    for (const holder of looking) if (!now.has(holder)) rest(holder)
+    looking = now
   }
   const move = (event: PointerEvent) => {
     if (event.pointerType !== 'mouse') return
@@ -139,10 +150,8 @@ export function followPointerInChat(): () => void {
   }
   const away = () => {
     last = null
-    for (const body of document.querySelectorAll<HTMLElement>(LOOK_SEL)) {
-      body.parentElement?.style.removeProperty('--lx')
-      body.parentElement?.style.removeProperty('--ly')
-    }
+    for (const holder of looking) rest(holder)
+    looking = new Set()
   }
   window.addEventListener('pointermove', move, { passive: true })
   document.documentElement.addEventListener('pointerleave', away)

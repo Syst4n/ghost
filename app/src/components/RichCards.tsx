@@ -137,7 +137,10 @@ export function ProductCarousel({ cards, onReply }: { cards: ProductData[]; onRe
   const measure = useCallback(() => {
     const el = row.current
     if (!el) return
-    setEdges({ atStart: el.scrollLeft <= 2, atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 })
+    const atStart = el.scrollLeft <= 2
+    const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2
+    // Same edges: keep the old object so a window or sidebar resize doesn't re-render the chat.
+    setEdges((last) => last.atStart === atStart && last.atEnd === atEnd ? last : { atStart, atEnd })
   }, [])
   useLayoutEffect(() => {
     measure()

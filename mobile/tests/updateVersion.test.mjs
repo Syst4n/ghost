@@ -1,4 +1,4 @@
-import { isNewerVersion } from '../src/lib/updateVersion.ts'
+import { canOfferUpdate, isNewerVersion } from '../src/lib/updateVersion.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -17,4 +17,13 @@ test('a later version is an update', () => {
 test('an update without a version number is still offered', () => {
   assert.equal(isNewerVersion(undefined, '0.3.5'), true)
   assert.equal(isNewerVersion('', '0.3.5'), true)
+})
+
+test('a later bundle with the same version is offered to an older build', () => {
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 100), true)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 200), false)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 300), false)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 0), false)
+  assert.equal(canOfferUpdate('0.3.7', '0.3.8', 200, 100), false)
+  assert.equal(canOfferUpdate('0.3.9', '0.3.8', 200, 0), true)
 })

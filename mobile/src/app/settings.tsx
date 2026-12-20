@@ -29,7 +29,7 @@ import { font, useColors, themedStyles } from '../theme'
 import { MODES, loadMode, pickMode, type Mode } from '../lib/permissions'
 import { LocalModels } from '../components/LocalModels'
 import { PhoneAlerts } from '../components/PhoneAlerts'
-import { ProviderKey } from '../components/ProviderKey'
+import { Subscriptions } from '../components/Subscriptions'
 import { useUpdates, updatesOn, versionLine } from '../lib/updates'
 import { PcUpdate } from '../components/PcUpdate'
 import { BETA } from '@shared/lib/releases'
@@ -166,7 +166,7 @@ export default function Settings() {
               {shown === 'notifications' && (live ? <PhoneAlerts /> : <Text style={s.note}>Pair with your PC to set up alerts.</Text>)}
               {shown === 'privacy' && <PrivacyPage stealth={stealth} setStealth={setStealth} />}
               {shown === 'models' && <>
-                {conn === 'open' ? <ProviderKey /> : null}
+                {live ? <Subscriptions /> : null}
                 {live ? <LocalModels /> : null}
                 {!live && <Text style={s.note}>Pair with your PC to see its models.</Text>}
               </>}
