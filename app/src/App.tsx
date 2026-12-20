@@ -1,4 +1,4 @@
-import { Activity, lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Activity, lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import { openWhenListed, useGroove, type Page } from './lib/store'
 import { menuOwnsKey, startMacShell } from './lib/macShell'
@@ -94,11 +94,42 @@ function Lightbox() {
     }
   }, [])
   const many = (view?.list.length ?? 0) > 1
+  // Several pictures: swipe sideways (touch, pen or a mouse drag) or scroll sideways on a trackpad to move between
+  // them, as well as the arrows and the arrow keys (Owner, 20 Dec 2026). A swipe doesn't count as the click that closes.
+  const drag = useRef<{ x: number; y: number } | null>(null)
+  const swiped = useRef(false)
+  const wheel = useRef({ sum: 0, until: 0 })
+  const swipe = many ? {
+    onPointerDown: (e: ReactPointerEvent) => { drag.current = { x: e.clientX, y: e.clientY }; swiped.current = false },
+    onPointerUp: (e: ReactPointerEvent) => {
+      const from = drag.current
+      drag.current = null
+      if (!from) return
+      const dx = e.clientX - from.x
+      const dy = e.clientY - from.y
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) { swiped.current = true; step(dx < 0 ? 1 : -1) }
+    },
+    onPointerCancel: () => { drag.current = null },
+    onWheel: (e: ReactWheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
+      const w = wheel.current
+      const now = performance.now()
+      if (now < w.until) return // one trackpad swipe keeps sending scroll after it moved a picture
+      w.sum += e.deltaX
+      if (Math.abs(w.sum) > 60) { step(w.sum > 0 ? 1 : -1); w.sum = 0; w.until = now + 450 }
+    },
+  } : {}
+  const clickGuard = (e: ReactMouseEvent, own: boolean) => {
+    if (swiped.current) { swiped.current = false; e.stopPropagation(); return true }
+    if (own) e.stopPropagation()
+    return false
+  }
   return (
     <AnimatePresence>
       {view && (
-        <motion.div className="lightbox" onClick={close} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-          <motion.img key={view.list[view.at]} src={view.list[view.at]} alt="" onClick={(e) => many && e.stopPropagation()}
+        <motion.div className={many ? 'lightbox many' : 'lightbox'} {...swipe} onClick={(e) => { if (!clickGuard(e, false)) close() }}
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+          <motion.img key={view.list[view.at]} src={view.list[view.at]} alt="" draggable={false} onClick={(e) => clickGuard(e, many)}
             initial={{ scale: 0.96, opacity: 0.6 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96 }} transition={{ type: 'spring', stiffness: 260, damping: 28 }} />
           {many && <>
             <button className="lightbox-nav prev" aria-label="Previous picture" onClick={(e) => { e.stopPropagation(); step(-1) }}><ChevronLeft size={22} /></button>

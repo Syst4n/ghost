@@ -3,7 +3,7 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.8-beta.9'
+export const APP_VERSION = '0.3.8-beta.10'
 /** First stable (non-beta) release. */
 export const BETA = false
 
@@ -12,6 +12,11 @@ export interface Release { version: string; date: string; notes: string[] }
 export const RELEASES: Release[] = [
   {
     // Same number as the Windows PC and its iPhone (20 Dec 2026).
+    version: '0.3.8-beta.10', date: '20 Dec 2026', notes: [
+      'Several photos show as tiles in the chat again; open one and swipe to the rest (trackpad and swipe on PC and Mac too).',
+    ],
+  },
+  {
     version: '0.3.8-beta.9', date: '20 Dec 2026', notes: [
       'The router\'s page shows what needs you now, with a headline that changes.',
       'Small tasks stay with the bot you asked; pictures come from search; Laya picks the right bot more often.',

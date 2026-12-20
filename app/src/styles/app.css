@@ -5073,39 +5073,6 @@ button.card-face:hover { transform: translateY(-2px); }
 .browser-card-open { right: 8px; bottom: 8px; }
 
 /* ───────────── chat-header-photos-tables (20 Dec 2026) ───────────── */
-/* Several pictures from one message: one big picture at a time, swiped sideways, with a count and dots. */
-.photo-strip { position: relative; width: 280px; max-width: 100%; }
-.photo-strip-track {
-  display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  border-radius: var(--r-xl);
-}
-.photo-strip-track::-webkit-scrollbar { display: none; }
-.photo-strip-page { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
-.photo-strip .image-tile { aspect-ratio: 10 / 11; border-radius: 0; }
-.photo-strip-count {
-  position: absolute; top: 8px; left: 8px;
-  padding: 3px 8px; border-radius: 999px;
-  font-size: 12px; font-weight: 600; color: #fff;
-  background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px);
-  pointer-events: none;
-}
-.photo-strip-nav {
-  position: absolute; top: calc(50% - 12px); translate: 0 -50%;
-  width: 30px; height: 30px; display: grid; place-items: center; padding: 0;
-  border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px);
-  opacity: 0; transition: opacity 0.15s;
-}
-.photo-strip-nav.prev { left: 8px; }
-.photo-strip-nav.next { right: 8px; }
-.photo-strip:hover .photo-strip-nav, .photo-strip-nav:focus-visible { opacity: 1; }
-@media (hover: none) { .photo-strip-nav { display: none; } }
-.photo-strip-dots { display: flex; justify-content: center; gap: 5px; margin-top: 7px; }
-.photo-strip-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); opacity: 0.45; transition: opacity 0.15s, transform 0.15s; }
-.photo-strip-dots i.on { opacity: 1; transform: scale(1.15); background: var(--text); }
 /* A bot's name written plainly in a reply: its logo beside the name, in the words' own colour and weight. */
 .bot-name {
   display: inline-flex; align-items: center; gap: 4px;
@@ -5128,3 +5095,8 @@ button.card-face:hover { transform: translateY(-2px); }
 .plans .plan-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 18px; letter-spacing: 0.08em; padding: 4px 12px; border-radius: 10px; background: var(--surface); user-select: all; }
 .plans .plan-help { margin-top: 6px; }
 .plans .form-row { margin-top: 10px; }
+
+/* ───────────── photo-grid-viewer-swipe (20 Dec 2026) ───────────── */
+/* Several pictures in the full-screen viewer: a sideways swipe moves between them, so the browser leaves it alone. */
+.lightbox.many { touch-action: pan-y pinch-zoom; }
+.lightbox.many img { user-select: none; -webkit-user-drag: none; }

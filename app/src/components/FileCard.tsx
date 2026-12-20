@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '../lib/uploadTypes'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DocIcon } from './DocIcon'
-import { ChevronLeft, ChevronRight, CornerUpLeft, Download, ExternalLink, File, FileText, Film, Globe, Music, Sheet, X } from 'lucide-react'
+import { CornerUpLeft, Download, ExternalLink, File, FileText, Film, Globe, Music, Sheet, X } from 'lucide-react'
 import { downloadFile, extOf, fileKind, fileMissing, fileSubtitle, type FileKind } from '../lib/files'
 import { columnName, isTable, loadTable, type Sheet as TableSheet } from '../lib/tables'
 import { Markdown, SaveImage } from './Markdown'
@@ -107,58 +107,34 @@ function WithReply({ snippet, onReply, children }: { snippet: string; onReply?: 
 export const fileSnippet = (name: string) => `\u{1F4C4} ${name}`
 export const photoSnippet = (count: number) => (count > 1 ? `\u{1F4F7} ${count} photos` : '\u{1F4F7} Photo')
 
-/**
- * Several pictures in one message: one big picture at a time, swiped sideways (touch, trackpad, or the arrows on
- * hover), with dots and "2 / 5" so you know there are more (Owner, 20 Dec 2026). Tapping opens the full-screen
- * gallery at that picture.
- */
-function PhotoStrip({ pics }: { pics: FileRef[] }) {
-  const strip = useRef<HTMLDivElement>(null)
-  const [at, setAt] = useState(0)
-  const urls = pics.map((p) => p.url)
-  const go = (i: number) => {
-    const el = strip.current
-    if (!el) return
-    const to = Math.max(0, Math.min(pics.length - 1, i))
-    el.scrollTo({ left: to * el.clientWidth, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  }
-  return (
-    <div className="photo-strip" onKeyDown={(e) => {
-      if (e.key === 'ArrowRight') { e.preventDefault(); go(at + 1) }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); go(at - 1) }
-    }}>
-      <div className="photo-strip-track" ref={strip} onScroll={(e) => {
-        const el = e.currentTarget
-        const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth))
-        if (i !== at) setAt(i)
-      }}>
-        {pics.map((p, i) => (
-          <span key={p.url} className="image-save-wrap tile photo-strip-page">
-            <button type="button" className="image-tile" onClick={() => openGallery(urls, i)} aria-label={`Open picture ${i + 1} of ${pics.length}: ${p.name}`}>
-              <img src={p.url} alt="" loading={i < 2 ? 'eager' : 'lazy'} draggable={false} />
-            </button>
-            <SaveImage file={p} />
-          </span>
-        ))}
-      </div>
-      <span className="photo-strip-count" aria-hidden="true">{at + 1} / {pics.length}</span>
-      {at > 0 && <button type="button" className="photo-strip-nav prev" onClick={() => go(at - 1)} aria-label="Previous picture"><ChevronLeft size={18} /></button>}
-      {at < pics.length - 1 && <button type="button" className="photo-strip-nav next" onClick={() => go(at + 1)} aria-label="Next picture"><ChevronRight size={18} /></button>}
-      <span className="photo-strip-dots" aria-hidden="true">
-        {pics.map((p, i) => <i key={p.url} className={i === at ? 'on' : undefined} />)}
-      </span>
-    </div>
-  )
-}
-
+/** Several pictures sit in one row of up to three tiles, the last showing "+N" for the rest; tapping one opens the
+ *  full-screen viewer at that picture, where you swipe or scroll to the rest. Other files follow as cards. */
 export function FileGroup({ files, onReply }: { files: FileRef[]; onReply?: (snippet: string) => void }) {
   const pics = files.filter((f) => fileKind(f.name, f.mime) === 'image')
   const docs = files.filter((f) => fileKind(f.name, f.mime) !== 'image')
+  const urls = pics.map((p) => p.url)
+  const shown = pics.slice(0, 3)
   return (
     <>
       {pics.length === 1 && <WithReply snippet={photoSnippet(1)} onReply={onReply}><ImageCard file={pics[0]!} /></WithReply>}
       {pics.length > 1 && (
-        <WithReply snippet={photoSnippet(pics.length)} onReply={onReply}><PhotoStrip pics={pics} /></WithReply>
+        <WithReply snippet={photoSnippet(pics.length)} onReply={onReply}>
+        <div className={`image-grid n${shown.length}`}>
+          {shown.map((p, i) => {
+            const more = i === shown.length - 1 ? pics.length - shown.length : 0
+            return (
+              <span key={p.url} className="image-save-wrap tile">
+                <button type="button" className="image-tile" onClick={() => openGallery(urls, i)}
+                  aria-label={more ? `Open ${p.name} and ${more} more` : `Open image: ${p.name}`}>
+                  <img src={p.url} alt="" loading="lazy" />
+                  {more > 0 && <span className="image-more">+{more}</span>}
+                </button>
+                {!more && <SaveImage file={p} />}
+              </span>
+            )
+          })}
+        </div>
+        </WithReply>
       )}
       {docs.map((f) => (
         <WithReply key={f.url} snippet={fileSnippet(f.name)} onReply={onReply}>
