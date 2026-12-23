@@ -378,6 +378,11 @@ export class HubClient {
     return `${this.base}${path}${sep}token=${encodeURIComponent(this.token)}`
   }
 
+  /** Address and headers of a hub route, for a download iOS runs itself (lib/liveWait). Null in the demo. */
+  request(path: string): { url: string; headers: Record<string, string> } | null {
+    return this.demo || !this.base ? null : { url: `${this.base}${path}`, headers: { 'X-Groove-Token': this.token } }
+  }
+
   /** A file a bot saved on the PC and named in its reply. */
   localFile(path: string): string {
     return this.media(`/api/file?path=${encodeURIComponent(path)}`)

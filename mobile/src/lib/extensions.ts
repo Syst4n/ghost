@@ -11,12 +11,19 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { requireOptionalNativeModule } from 'expo'
 import { PATHS, TILT } from '@shared/lib/avatarShapes'
 import type { Bot } from '@shared/types'
-import { isInboxId, pendingRoute, sharedBots } from './sharedBots'
+import { isInboxId, pendingRoute, pickGroup, sharedBots } from './sharedBots'
 import { hub } from './hub'
 import { useGroove } from './store'
 import { useRouter } from './router'
 
-const GROUP: string = Constants.expoConfig?.extra?.appGroup ?? ''
+function signedGroups(): string[] {
+  try {
+    return Object.keys(Paths.appleSharedContainers ?? {})
+  } catch {
+    return []
+  }
+}
+const GROUP: string = Platform.OS === 'ios' ? pickGroup(Constants.expoConfig?.extra?.appGroup ?? '', signedGroups()) : ''
 // Only in an app build that has the widget's native module. An iPhone app installed before it gets this code as a
 // cloud update (same runtime version) and must keep working: there the extensions just stay off (Owner, 7 Dec 2026).
 type Storage = { set(key: string, value: string): void; get(key: string): string | null | undefined; remove(key: string): void }
@@ -41,7 +48,7 @@ function container(): Directory | null {
 }
 
 /** Each bot's photo, saved where the widget and Share Sheet can read it; downloaded again only when it changed. */
-async function savePhotos(bots: Bot[], dir: Directory): Promise<void> {
+async function savePhotos(bots: Bot[], dir: Directory): Promise<boolean> {
   const avatars = new Directory(dir, 'avatars')
   avatars.create({ intermediates: true, idempotent: true })
   const known = new File(avatars, 'sources.json')
@@ -52,6 +59,7 @@ async function savePhotos(bots: Bot[], dir: Directory): Promise<void> {
     sources = {}
   }
   const next: Record<string, string> = {}
+  let all = true
   for (const bot of bots) {
     if (!bot.avatar) continue
     const target = new File(avatars, `${bot.profile}.img`)
@@ -63,13 +71,17 @@ async function savePhotos(bots: Bot[], dir: Directory): Promise<void> {
       await File.downloadFileAsync(hub.media(bot.avatar), target, { idempotent: true })
       next[bot.profile] = bot.avatar
     } catch (e) {
+      all = false
       console.warn(`Widget photo for ${bot.profile} not saved:`, (e as Error).message)
     }
   }
   known.write(JSON.stringify(next))
+  return all
 }
 
 let lastWritten = ''
+/** Photos the PC didn't give are asked for again this many times. */
+let photoRetries = 5
 
 /** Write the bot list for the extensions and refresh the widgets, when it changed. */
 export async function syncBots(bots: Bot[]): Promise<void> {
@@ -81,7 +93,9 @@ export async function syncBots(bots: Bot[]): Promise<void> {
   const dir = container()
   if (dir) {
     try {
-      await savePhotos(bots.filter((b) => list.some((s) => s.profile === b.profile)), dir)
+      const all = await savePhotos(bots.filter((b) => list.some((s) => s.profile === b.profile)), dir)
+      // A photo the PC didn't give yet (the app was still connecting) is tried again with the next roster.
+      if (!all && lastWritten === text && photoRetries-- > 0) lastWritten = ''
     } catch (e) {
       console.warn('Widget photos not saved:', (e as Error).message)
     }

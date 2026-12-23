@@ -34,6 +34,7 @@ import { useUpdates, updatesOn, versionLine } from '../lib/updates'
 import { PcUpdate } from '../components/PcUpdate'
 import { BETA } from '@shared/lib/releases'
 import { HomeBotSetting } from '../components/HomeBotSetting'
+import ConnectApps from './connect-apps'
 
 const CONN_LABEL: Record<string, string> = {
   open: 'Connected', connecting: 'Connecting…', closed: 'Reconnecting…', demo: 'Demo data',
@@ -48,17 +49,17 @@ const UPDATE_LABEL: Record<string, string> = {
 const layout = LinearTransition.duration(220).reduceMotion(ReduceMotion.System)
 const slide = { duration: 300, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }
 
-type Page = 'account' | 'bots' | 'general' | 'notifications' | 'privacy' | 'models' | 'pc' | 'about'
+type Page = 'account' | 'bots' | 'general' | 'notifications' | 'connectors' | 'privacy' | 'models' | 'pc' | 'about'
 const TITLES: Record<Page, string> = {
   account: 'Your Account', bots: 'Customize Bots', general: 'General', notifications: 'Notifications',
-  privacy: 'Privacy and Security', models: 'Models and API Keys', pc: 'This PC', about: 'About Ghost Bot',
+  connectors: 'Connectors & Plugins', privacy: 'Privacy and Security', models: 'Models and API Keys', pc: 'This PC', about: 'About Ghost Bot',
 }
 
 /** The icons' colours, one per row, like iOS's own Settings (Owner's ChatGPT "Customize" screenshot). */
 const TINT = {
   gear: '#9a9aa0', usage: '#34c77b', bell: '#ff5e57', plug: '#22c3b6', lock: '#4f8dff', cpu: '#a873ff',
   pc: '#5ac8fa', info: '#9a9aa0', rules: '#ff9f2e', memory: '#ffb340', agents: '#d97757', perms: '#f2c94c',
-  vault: '#b38cff', approvals: '#4f8dff', person: '#5ac8fa', profile: '#34c77b', clock: '#9a9aa0', hidden: '#9a9aa0',
+  vault: '#b38cff', approvals: '#4f8dff', person: '#5ac8fa', clock: '#9a9aa0', hidden: '#9a9aa0',
   theme: '#8e8ef0', history: '#9a9aa0', update: '#34c77b', link: '#4f8dff',
 }
 
@@ -96,6 +97,8 @@ export default function Settings() {
   const back = usePanGesture({
     activeOffsetX: 16,
     failOffsetY: [-12, 12],
+    // Connectors has a row of chips that scrolls sideways, so there only the left edge swipes back.
+    hitSlop: shown === 'connectors' ? { left: 0, width: 32 } : undefined,
     onUpdate: (e) => { 'worklet'; x.value = Math.max(0, Math.min(1, 1 - e.translationX / width)) },
     onDeactivate: (e) => {
       'worklet'
@@ -142,7 +145,7 @@ export default function Settings() {
             <Row icon="arrow.triangle.branch" iconColor="#ff8a3d" title="Routing" onPress={() => router.push('/routing')} />
             <Row icon="chart.bar.xaxis" iconColor={TINT.usage} title="Usage and Costs" onPress={() => router.push('/usage')} />
             <Row icon="bell" iconColor={TINT.bell} title="Notifications" onPress={() => openPage('notifications')} />
-            <Row icon="puzzlepiece.extension" iconColor={TINT.plug} title="Connectors and Plugins" onPress={() => router.push('/connect-apps')} />
+            <Row icon="puzzlepiece.extension" iconColor={TINT.plug} title="Connectors and Plugins" onPress={() => openPage('connectors')} />
             <Row icon="lock.shield" iconColor={TINT.lock} title="Privacy and Security" onPress={() => openPage('privacy')} />
             <Row icon="cpu" iconColor={TINT.cpu} title="Models and API Keys" onPress={() => openPage('models')} />
             <Row icon="desktopcomputer" iconColor={TINT.pc} title="This PC" value={CONN_LABEL[conn]}
@@ -158,6 +161,9 @@ export default function Settings() {
       {shown && (
         <GestureDetector gesture={back}>
           <Animated.View style={[StyleSheet.absoluteFill, s.page, pageStyle]}>
+            {/* A page of this sheet, not a second sheet on top of it: iOS can refuse a sheet shown over a sheet
+                that is still moving, and react-native-screens then shows no more sheets until the app is restarted. */}
+            {shown === 'connectors' ? <ConnectApps left={<GlassButton icon="chevron.left" label="Back" onPress={closePage} />} /> : (
             <Sheet title={TITLES[shown]} contentStyle={s.content}
               left={<GlassButton icon="chevron.left" label="Back" onPress={closePage} />}>
               {shown === 'account' && <AccountPage host={host} />}
@@ -173,6 +179,7 @@ export default function Settings() {
               {shown === 'pc' && <PcPage health={health} host={host} onPaired={closePage} />}
               {shown === 'about' && <AboutPage />}
             </Sheet>
+            )}
           </Animated.View>
         </GestureDetector>
       )}
@@ -203,7 +210,6 @@ function AccountPage({ host }: { host: string | null }) {
       <Card icons>
         <Row icon="pencil" iconColor={TINT.person} title="Your name" value={userName || undefined} onPress={Platform.OS === 'ios' && live ? rename : undefined} />
         <Row icon="person.text.rectangle" iconColor={TINT.person} title="About you" subtitle="What every bot knows about you." onPress={() => router.push('/owner-facts')} />
-        <Row icon="doc.text" iconColor={TINT.profile} title="Your profile" subtitle="Paste a profile about you; every bot reads it." onPress={() => router.push('/owner-profile')} />
         <Row icon="clock" iconColor={TINT.clock} title="Time zone" subtitle="Your bots follow this phone's time zone." value={Intl.DateTimeFormat().resolvedOptions().timeZone} chevron={false} />
       </Card>
     </>

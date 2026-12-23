@@ -288,6 +288,29 @@ html.tauri.mac, html.tauri.mac body { background: transparent; }
   html.windows .stage > .page,
   html.windows .stage > .tasks-page,
   html.windows .stage-chat .chat-body > .transcript-wrap { animation: none; }
+
+  /* The inner scroller has its own entrance, independent of the stage. */
+  html.tauri.windows .chat .transcript { animation: none; }
+  html.tauri.windows .page-rail :is(.rail-btn, .rail-tip),
+  html.tauri.windows .sidebar :is(.row, .featured) { transition: none; }
+
+  /* Keep each pin's preview beside its own button as the sidebar changes width. */
+  html.tauri.windows .featured-wrap { anchor-scope: --pin; }
+  html.tauri.windows .featured { anchor-name: --pin; }
+  html.tauri.windows .featured-card {
+    position-anchor: --pin;
+    left: calc(anchor(right) + 10px);
+    top: clamp(8px, anchor(top), 100vh - 110px);
+    max-width: calc(100vw - anchor(right) - 18px);
+  }
+}
+
+/* Only photos need clipping. Keep mascot motion, badges and effects outside the circle. */
+html.tauri.windows .bot-anim > .avatar-img {
+  overflow: clip;
+  border-radius: 50%;
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
 }
 
 /* Windows 11 app: Mica behind the window (src-tauri/src/win_glass.rs). Like the Mac, the page column and the bots

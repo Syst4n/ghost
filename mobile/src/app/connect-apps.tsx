@@ -4,7 +4,7 @@
  * connected once on the PC's Hermes account and shared by every bot; the last group is the MCP
  * servers on the main bot, which can be switched on and off.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -50,7 +50,8 @@ function ConnectButton({ state, onPress }: { state: 'connect' | 'connected' | 'b
   )
 }
 
-export default function ConnectApps() {
+/** Also drawn inside Settings, which passes its own back button as `left` (see settings.tsx). */
+export default function ConnectApps({ left }: { left?: ReactNode }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
@@ -174,7 +175,7 @@ export default function ConnectApps() {
   )
 
   return (
-    <Sheet title="Connectors & Plugins" contentStyle={s.content}
+    <Sheet title="Connectors & Plugins" left={left} contentStyle={s.content}
       below={<Chips items={chips} value={filter} onChange={setFilter} />}
       footer={
         <View style={[s.dock, { paddingBottom: Math.max(insets.bottom, 12) }]}>

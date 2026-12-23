@@ -3,12 +3,13 @@ import { appearance } from '../lib/webAppearance'
 import { appearanceOptions, preferenceOf } from '../lib/appearance'
 import { HomeBotSetting } from './HomeBotSetting'
 import { ConnectorsPage } from './ConnectorsPage'
+import { loadAbout, saveAbout, type OwnerAbout } from '../lib/ownerAbout'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Activity, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Route, Search, Settings, Shield, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
 import { Dialog } from './NewBotDialog'
 import type { Skill } from '../types'
-import { hub, isHostedHubPage, isTauri, computerWord } from '../lib/hub'
+import { hub, isHostedHubPage, isTauri, isWindowsDesktop, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { Avatar } from './Avatar'
@@ -234,35 +235,30 @@ function SharedList({ path, field, label, hint, placeholder, noun }: {
   )
 }
 
-const OwnerFacts = () => (
-  <SharedList path="/api/owner-facts" field="facts" noun="Facts" label="What every bot knows about you"
-    hint="Facts about you, one per line: who you are, your work, your family, your things. Every bot knows them, and a bot can add one when you tell it about yourself."
-    placeholder={'I work from home.\nI have a dog called Milo.'} />
-)
-
-/** Your own profile, pasted in once (from ChatGPT's memory, a note, anything): who you are, how to talk to you, the
- *  workflows you taught your bots. It is saved on your PC as the shared knowledge page profile.md, and every bot
- *  reads it. Each user loads their own; nothing about anyone is built into the app. */
-function OwnerProfile() {
-  const [text, setText] = useState<string | null>(null)
-  const [saved, setSaved] = useState('')
+/** About you: your own words and the facts your bots saved, in one box (lib/ownerAbout.ts). It is saved on your PC
+ *  and every bot reads it. Each user loads their own; nothing about anyone is built into the app. */
+function AboutYou() {
+  const [about, setAbout] = useState<OwnerAbout | null>(null)
+  const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [max, setMax] = useState(40000)
-  useEffect(() => {
-    hub.rest<{ text: string; max?: number }>('/api/owner-profile')
-      .then((r) => { setText(r.text ?? ''); setSaved(r.text ?? ''); if (r.max) setMax(r.max) })
-      .catch(() => setText(''))
-  }, [])
+  const [error, setError] = useState('')
+  const rest = <T,>(path: string, body?: unknown) => hub.rest<T>(path, body)
+  // Nothing is editable until both halves are read, so a failed read can't be saved over them.
+  const load = () => {
+    setError('')
+    loadAbout(rest).then((a) => { setAbout(a); setText(a.text) }, (e: Error) => setError(e.message))
+  }
+  useEffect(load, [])
   const save = async () => {
-    if (text === null) return
+    if (!about) return
     setBusy(true)
     try {
-      const r = await hub.rest<{ text: string }>('/api/owner-profile', { text })
-      setSaved(r.text ?? '')
-      setText(r.text ?? '')
-      useGroove.getState().say(r.text ? 'Profile saved. Every bot reads it from now on.' : 'Profile removed.')
+      const next = await saveAbout(rest, text, about.facts)
+      setAbout(next)
+      setText(next.text)
+      useGroove.getState().say('Saved. Every bot reads it from now on.')
     } catch (e) {
-      useGroove.getState().say(`Profile not saved: ${(e as Error).message}`)
+      useGroove.getState().say(`Not saved: ${(e as Error).message}`)
     } finally {
       setBusy(false)
     }
@@ -270,15 +266,18 @@ function OwnerProfile() {
   return (
     <div className="owner-rules">
       <div className="tile-desc">
-        Paste a profile about yourself, for example the one ChatGPT or another assistant made for you: who you are, how you
-        like to be spoken to, your projects and the routines you want your bots to follow. It stays on this {computerWord()} and every bot reads it.
+        Who you are, your work, your family, how you like to be spoken to, your projects and routines. You can paste a
+        profile another assistant made for you. It stays on this {computerWord()}, every bot reads it, and a bot can add a
+        line when you tell it about yourself.
       </div>
-      <textarea className="field" rows={12} aria-label="Your profile" value={text ?? ''} disabled={text === null}
-        maxLength={max} onChange={(e) => setText(e.target.value)}
-        placeholder={'About me\n- Call me …\n\nHow to talk to me\n- Lead with the answer …\n\nWorkflows\n- …'} />
+      <textarea className="field" rows={14} aria-label="About you" value={text} disabled={!about}
+        maxLength={about ? Math.max(about.max, about.text.length) : undefined} onChange={(e) => setText(e.target.value)}
+        placeholder={'I work from home.\nI have a dog called Milo.\nLead with the answer.'} />
       <div className="owner-profile-foot">
-        <button className="pill-btn" disabled={busy || text === null || text === saved} onClick={() => void save()}>{busy ? 'Saving…' : 'Save profile'}</button>
-        {text !== null && <small className="tile-desc">{text.length.toLocaleString()} / {max.toLocaleString()} characters</small>}
+        <button className="pill-btn" disabled={busy || !about || text === about.text} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+        {about && <small className="tile-desc">{text.length.toLocaleString()} / {about.max.toLocaleString()} characters</small>}
+        {error && <small className="tile-desc">{error}</small>}
+        {error && !about && <button className="pill-btn" onClick={load}>Try again</button>}
       </div>
     </div>
   )
@@ -499,7 +498,7 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
 // This PC and About. Section ids stay the same so deep links keep working; a group shows its sections as cards.
 type SettingsGroup = { id: string; label: string; icon: React.ReactNode; sections?: string[]; block?: number }
 const SETTINGS_GROUPS: SettingsGroup[] = [
-  { id: 'you', label: 'You', icon: <User size={16} />, sections: ['profile', 'about-you', 'my-profile'], block: 0 },
+  { id: 'you', label: 'You', icon: <User size={16} />, sections: ['profile', 'about-you'], block: 0 },
   { id: 'bots', label: 'Customize Bots', icon: <SlidersHorizontal size={16} />, sections: ['rules', 'memory', 'agents', 'chats', 'hidden'], block: 1 },
   { id: 'routing', label: 'Routing', icon: <Route size={16} />, sections: ['routing'] },
   { id: 'router-dashboard', label: 'Router dashboard', icon: <Activity size={16} />, sections: ['router-dashboard'] },
@@ -516,7 +515,7 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
 const groupOf = (section?: string) => SETTINGS_GROUPS.find((g) => g.id === section || g.sections?.includes(section ?? ''))
 
 export function SettingsModal({ onClose, initialSection }: { onClose: () => void; initialSection?: 'usage' | 'connectors' }) {
-  const reduce = useReducedMotion()
+  const reduce = useReducedMotion() || (initialSection === 'connectors' && isTauri() && isWindowsDesktop())
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', key)
@@ -546,7 +545,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
     if (!pane) return
     pane.scrollTop = 0
     // The chosen group's cards fade in instead of popping (Owner asked for smooth switches, 8 Dec 2026).
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!(desk && group === 'connectors' && isTauri() && isWindowsDesktop()) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       pane.querySelector('.settings-content')?.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
     }
   }, [group])
@@ -690,13 +689,8 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       )}
 
       <section {...sec('about-you')}>
-        <h2>What every bot knows about you</h2>
-        <OwnerFacts />
-      </section>
-
-      <section {...sec('my-profile')}>
-        <h2>Your profile</h2>
-        <OwnerProfile />
+        <h2>About you</h2>
+        {shown.has('about-you') && <AboutYou />}
       </section>
 
       <section {...sec('routing')} className="page-section router-sec">
@@ -791,7 +785,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
   // The same three blocks as the iPhone: you, Customize Bots, then everything else.
   const blocks = [0, 1, 2].map((b) => SETTINGS_GROUPS.filter((g, i) => (g.block ?? SETTINGS_GROUPS.slice(0, i).reverse().find((x) => x.block !== undefined)?.block) === b))
   const DETAIL: Record<string, string | undefined> = {
-    you: 'Name, about you, your profile',
+    you: 'Name, about you',
     bots: 'Rules, memory, Claude and Codex, hidden bots',
     computer: health?.hostname,
     updates: `Version ${__APP_VERSION__}${BETA ? ' Beta' : ''} · history`,

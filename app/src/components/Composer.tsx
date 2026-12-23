@@ -549,8 +549,9 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
               )}
             </AnimatePresence>
           </div>
-          {/* Dictation sits beside the record button only while the box is empty: Send takes the place once you type (KHA-87). */}
-          {!phone && !hasContent && <button className="round-btn mic" onClick={() => void voice.start()} disabled={voice.status === 'starting'} aria-label="Dictate">
+          {/* Dictation stays beside Send once you type: the words go after what is in the box (KHA-139, Owner, 21 Dec 2026).
+              On a phone's width an empty box has its one mic where Send goes. */}
+          {(!phone || hasContent) && <button className="round-btn mic" onClick={() => void voice.start()} disabled={voice.status === 'starting'} aria-label="Dictate">
             {voice.status === 'starting' ? <span className="spinner sm" /> : <Mic size={18} strokeWidth={2.1} />}
           </button>}
           <AnimatePresence mode="popLayout" initial={false}>

@@ -93,6 +93,23 @@ export function oldestAsk<T extends { id: string; profile: string; ts: number; k
   }
 }
 
+/**
+ * The tasks to believe. A chat that isn't loaded over the current connection still says "working" from before the
+ * phone slept; the bot may have answered long ago. Such a task is left out, and when it is the one being shown the
+ * activity is left alone (null) until the chat has loaded.
+ */
+export function believable<T extends LiveTask>(tasks: T[], loaded: (chatKey: string) => boolean, shown?: string): T[] | null {
+  const unsure = (t: T) => t.state === 'working' && !loaded(t.chatKey)
+  if (shown && tasks.some((t) => t.chatKey === shown && unsure(t))) return null
+  return tasks.filter((t) => !unsure(t))
+}
+
+/** What to leave behind when the hub says how the shown turn ended: null ends the activity at once. */
+export function endedOf(last: LiveWork, end: 'done' | 'failed' | 'stopped' | null): LiveWork | null {
+  if (end !== 'done' && end !== 'failed') return null
+  return finalOf(last, [{ key: last.chat, chatKey: last.chat, profile: last.profile, request: '', state: end === 'done' ? 'answered' : 'failed' }])
+}
+
 /** The state to leave on the lock screen when the shown task stops: its answer, or its error. Null ends at once. */
 export function finalOf(last: LiveWork, tasks: LiveTask[]): LiveWork | null {
   const now = tasks.find((t) => t.chatKey === last.chat)

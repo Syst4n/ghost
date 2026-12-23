@@ -18,6 +18,7 @@ import { haptic } from '../lib/haptics'
 import { useColors, themedStyles } from '../theme'
 import { Icon } from './Icon'
 import { Glass } from './Glass'
+import { freezeChat } from '../lib/chatFreeze'
 
 /** Eleven reactions and a button for any other emoji: two rows of six, like the reference card. */
 export const REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '🔥', '👀', '🙏', '😢', '💯']
@@ -55,6 +56,12 @@ export function MessageMenu({
   const y = useSharedValue(screenH)
   const spring = { damping: 26, stiffness: 300, mass: 0.9, reduceMotion: ReduceMotion.System }
   useEffect(() => { if (open) y.value = withSpring(0, spring) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The chat under the menu holds still while it is up (lib/chatFreeze).
+  useEffect(() => {
+    if (!open) return
+    freezeChat(true)
+    return () => freezeChat(false)
+  }, [open])
   const finish = () => { setSelecting(false); onClose() }
   /** Slides the sheet away, then closes. Actions call this so the menu leaves the way it came. */
   const close = () => { y.value = withTiming(screenH, { duration: 200, reduceMotion: ReduceMotion.System }, (done) => { if (done) scheduleOnRN(finish) }) }

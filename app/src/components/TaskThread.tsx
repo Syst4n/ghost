@@ -194,8 +194,8 @@ function ThreadComposer({ task, name, focusKey }: { task: BotTask; name: string;
           if (e.key === 'Enter' && !e.shiftKey) submit(e)
           else if (e.key === 'Escape' && dictation.listening) void dictation.voice.finish('cancel')
         }} />
-      {/* Empty box: the mic (and Stop while the bot works); once something is typed, Send in the mic's place (KHA-87). */}
-      {(!text.trim() || dictation.listening) && <DictateMic dictation={dictation} />}
+      {/* The mic (and Stop while the bot works); once something is typed, Send beside the mic (KHA-139). */}
+      <DictateMic dictation={dictation} />
       {working && !text.trim()
         ? <button className="task-send" type="button" onClick={() => void stop(task.chatKey)} aria-label="Stop"><Square size={11} fill="currentColor" /></button>
         : text.trim() && !dictation.listening ? <button className="task-send" type="submit" aria-label="Send"><ArrowUp size={16} /></button> : null}

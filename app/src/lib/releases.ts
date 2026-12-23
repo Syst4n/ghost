@@ -3,13 +3,36 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.8-beta.10'
+export const APP_VERSION = '0.3.8-beta.13'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.3.8-beta.13', date: '22 Dec 2026', notes: [
+      'iPhone: the scroll bar runs all the way down the chat, messages line up with the message box, and wide tables have a small scroll bar.',
+      'iPhone: a smaller name card closer to the bot, and the thinking bubbles stay on the screen.',
+      'Dynamic Island: goes away when the bot is done, shows the bot\'s picture, and says what it is doing in plain words.',
+      'Settings: About you and Your profile are one page. iPhone: Connectors and Plugins opens inside Settings.',
+      'The mic stays beside Send while you type, so you can speak the rest of a message.',
+    ],
+  },
+  {
+    version: '0.3.8-beta.12', date: '21 Dec 2026', notes: [
+      'iPhone: messages no longer draw over each other after you hold one or swipe it to reply.',
+      'iPhone: the Paste menu no longer pops up by itself when you tap the message box.',
+      'iPhone: the chat stays at your newest message after you send, and when you come back to the app.',
+    ],
+  },
+  {
+    version: '0.3.8-beta.11', date: '21 Dec 2026', notes: [
+      'iPhone: messages in long chats no longer draw on top of each other, and the chat scrolls all the way to the last message.',
+      'iPhone: no more big empty gap under a long reply.',
+      'Windows: faster page switching and chat display, sidebar photos and previews fixed.',
+    ],
+  },
   {
     // Same number as the Windows PC and its iPhone (20 Dec 2026).
     version: '0.3.8-beta.10', date: '20 Dec 2026', notes: [
