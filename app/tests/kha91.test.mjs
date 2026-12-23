@@ -96,3 +96,16 @@ test('the line is read back from the turn after a reload', () => {
   // Nothing from an earlier request.
   assert.equal(liveLineOf([{ id: 't0', kind: 'tool', callId: 'c', name: 'web_search', args: {}, status: 'done' }, user]), '')
 })
+
+// The lock screen showed "2446\\.79|2,446\\.79|PS5…" (Owner, 22 Dec 2026): the raw input of a file search.
+test('a step never shows its raw input as the live line', () => {
+  const line = (tool_name, context, args) => run(empty(), [['message.start', {}], ['tool.start', { tool_name, tool_call_id: 'c1', context, args }]]).liveLine
+  assert.equal(line('search_files', '2446\\.79|2,446\\.79|PS5', { pattern: '2446\\.79|2,446\\.79|PS5' }), 'Searching files…')
+  assert.equal(line('search_files', '2446\\.79|2,446\\.79|PS5', undefined), 'Searching files…')
+  assert.equal(line('terminal', 'python3 -c "print(1)"', { command: 'python3 -c "print(1)"' }), 'Running python3…')
+  assert.equal(line('terminal', 'git status now please', undefined), 'Running a command…')
+  assert.equal(line('browser_click', '@e12', { ref: '@e12' }), 'Clicking on the page…')
+  assert.equal(line('web_search', 'flights Kaunas Riga', undefined), 'Searching: flights Kaunas Riga…')
+  assert.equal(line('terminal', 'Read the departures board', {}), 'Read the departures board…')
+  assert.equal(liveLineOf([{ id: 't', kind: 'tool', callId: 'c', name: 'search_files', args: {}, label: '2446\\.79|PS5', status: 'running' }]), 'Searching files…')
+})

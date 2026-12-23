@@ -1,9 +1,9 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
-import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, Clock, LayoutGrid, ListChecks, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
-import { hub } from '../lib/hub'
+import { hub, isTauri, isWindowsDesktop } from '../lib/hub'
 import { UsageMeter } from './UsageMeter'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { rowPreview } from '../lib/chat'
@@ -33,7 +33,9 @@ function lastActiveLabel(timestamp: number): string {
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-function Row({ bot, active }: { bot: Bot; active: boolean }) {
+// A page or chat switch only changes the previous and next selections.
+const Row = isTauri() && isWindowsDesktop() ? memo(BotRow) : BotRow
+function BotRow({ bot, active }: { bot: Bot; active: boolean }) {
   const open = useGroove((s) => s.openBot)
   const chat = useGroove((s) => s.chats[bot.profile])
   const unread = useGroove((s) => s.unread[bot.profile])

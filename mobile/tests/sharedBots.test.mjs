@@ -1,4 +1,4 @@
-import { sharedBots, pendingRoute, isInboxId, MAX_SHARED_BOTS } from '../src/lib/sharedBots.ts'
+import { sharedBots, pendingRoute, pickGroup, isInboxId, MAX_SHARED_BOTS } from '../src/lib/sharedBots.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -51,4 +51,16 @@ test('inbox ids are plain names, never paths', () => {
   assert.equal(isInboxId('3f2a9c1e-0b7d-4c55-9a1e-2b6f0d9e7a11'), true)
   assert.equal(isInboxId('../secrets'), false)
   assert.equal(isInboxId('a/b/c/d/e'), false)
+})
+
+test('the App Group is the one the build was signed with, not the PC config that came with an update', () => {
+  assert.equal(pickGroup('group.ai.groove.bot.native', ['group.ai.ghostbot.hadi']), 'group.ai.ghostbot.hadi')
+  assert.equal(pickGroup('group.a', ['group.b', 'group.a']), 'group.a')
+  assert.equal(pickGroup('group.a', []), 'group.a')
+})
+
+test('a missing name or color never reaches the strict Swift reader', () => {
+  const [b] = sharedBots([bot({ name: null, color: null })], paths, tilts)
+  assert.equal(b.name, 'p')
+  assert.match(b.color, /^#/)
 })

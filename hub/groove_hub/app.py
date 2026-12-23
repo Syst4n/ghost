@@ -46,7 +46,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import HUB_VERSION, abilities, addons, cards, catalog, code_updates, desktop, knowledge_index, login_keeper, login_sync, local_models, mac_notify, memory_keeper, notify, phone_updates, previews, router, runaway, songs, souls, spend, store, stt, takeover, usage, vault
 from . import guard as action_guard
-from . import agent_bridge, approvals, caps, chat_search, context_refresh, history_pages, send_ready, subscriptions, team_router
+from . import agent_bridge, approvals, caps, chat_search, context_refresh, history_pages, live_wait, send_ready, subscriptions, team_router
 from .threads import SESSION_PREFIX, SHORT_TITLE_SYSTEM, Threads, clean_title, short_title
 from .avatar_color import avatar_color
 from .config import (tls_context, AVATAR_DIR, DIST, HERMES_EXE, HERMES_HOME, LLAMACPP_ENABLED, LLAMACPP_URL, OLLAMA_URL, STATE, STATE_DIR, UPLOAD_DIR,
@@ -3312,6 +3312,18 @@ async def search_messages_view(request: Request) -> Response:
     groups = await asyncio.gather(*(asyncio.to_thread(chat_search.search_bot, name, profile_home(name), query, THREADS.of(name))
                                     for name in names if profile_home(name).is_dir()))
     return JSONResponse({"hits": chat_search.merge(groups)})
+
+
+LIVE_TURNS = live_wait.Turns()
+
+
+@guard
+async def live_wait_view(request: Request) -> Response:
+    """Held open until the bot's turn in this chat is over: the iPhone's Live Activity waits on it (live_wait.py)."""
+    profile = request.query_params.get("profile") or "default"
+    session = request.query_params.get("session") or ""
+    return StreamingResponse(LIVE_TURNS.wait(profile, session), media_type="application/json",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @guard
@@ -6825,6 +6837,7 @@ async def lifespan(_app):
     HUB.watchers.append(_watch_turns)
     HUB.watchers.append(_watch_interim)
     HUB.watchers.append(RUNAWAY.on_event)
+    HUB.watchers.append(LIVE_TURNS.on_event)
     RUNAWAY.start()
     with contextlib.suppress(Exception):
         stt.preload()  # the first voice message doesn't wait for Whisper to load
@@ -7077,6 +7090,7 @@ def create_app() -> Starlette:
             Route("/api/workflows/answer", workflows_answer, methods=["POST"]),
             Route("/api/workflows/stop", workflows_stop, methods=["POST"]),
 Route("/api/interim", interim_view),
+            Route("/api/live/wait", live_wait_view, methods=["GET"]),
             Route("/api/search/messages", search_messages_view),
                         Route("/api/reactions", reactions_view),
             Route("/api/chat/reads", chat_reads, methods=["GET", "POST"]),
