@@ -1,4 +1,4 @@
-import { pickLive, finalOf, startOf, oldestAsk } from '../src/lib/livePick.ts'
+import { believable, endedOf, pickLive, finalOf, startOf, oldestAsk } from '../src/lib/livePick.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -89,4 +89,22 @@ test('the last state left on the lock screen has no buttons', () => {
   assert.equal(last.state, 'done')
   assert.equal(last.ask, undefined)
   assert.equal(last.allow, undefined)
+})
+
+// Owner, 22 Dec 2026: the island still said Working after the answer.
+test('a working state from before the phone slept is not believed until its chat has loaded', () => {
+  const old = task({ key: 'a' })
+  const other = task({ key: 'b', profile: 'charles', chatKey: 'charles' })
+  const only = (key) => (k) => k === key
+  assert.equal(believable([old, other], only('charles'), 'dana'), null)
+  assert.deepEqual(believable([old, other], only('charles')).map((t) => t.key), ['b'])
+  assert.deepEqual(believable([task({ state: 'answered' })], () => false, 'dana').length, 1)
+})
+
+test("the hub's word on the turn ends the activity: a check, an error, or nothing", () => {
+  const last = pickLive([task()], bots, new Map(), NOW)
+  assert.equal(endedOf(last, 'done').state, 'done')
+  assert.equal(endedOf(last, 'failed').state, 'failed')
+  assert.equal(endedOf(last, 'stopped'), null)
+  assert.equal(endedOf(last, null), null)
 })

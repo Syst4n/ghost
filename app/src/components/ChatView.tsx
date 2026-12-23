@@ -3,7 +3,7 @@ import { Activity as ReactActivity, createContext, Fragment, memo, useCallback, 
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerUpLeft, FileText, Forward, History, MailOpen, MessageSquare, MoreHorizontal, Search, SmilePlus, SquarePen, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react'
-import { hub, computerWord } from '../lib/hub'
+import { hub, computerWord, isTauri, isWindowsDesktop } from '../lib/hub'
 import { HOME_SINCE, loadChat, loadOlderHistory, useGroove, type LiveWorkflowRun } from '../lib/store'
 import { profileOf, threadKey, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
@@ -654,7 +654,9 @@ function Scrubber({ scroller }: { scroller: React.RefObject<HTMLDivElement | nul
 }
 
 /** Rows drawn in the first frame of a chat that just opened (a screen or two); the rest follow a frame later. */
-const QUICK_ROWS = 14
+const windowsApp = isTauri() && isWindowsDesktop()
+const useTranscriptResize = windowsApp ? useLayoutEffect : useEffect
+const QUICK_ROWS = windowsApp ? 8 : 14
 
 /** One greeting per visit, as on the iPhone: picked when the app opens, kept while it stays open. */
 const HOME_PICK = Math.random()
@@ -774,7 +776,8 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
 
   useLayoutEffect(() => {
     stick.current = true
-    toBottom()
+    // WebView2 measures once after the composer and transcript have both laid out (observer below).
+    if (!windowsApp) toBottom()
     mounted.current = false
     const t = setTimeout(() => (mounted.current = true), 250)
     return () => clearTimeout(t)
@@ -784,9 +787,16 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   // unless the reader has scrolled up.
   const loaded = Boolean(chat?.loaded)
   const shown = useGroove((s) => s.mobileView === 'chat' && s.active === bot.profile)
+  const behindPage = useGroove((s) => windowsApp && s.page !== 'chat' && s.page !== 'settings' && s.page !== 'connectors')
+  const wasBehind = useRef(behindPage)
   useLayoutEffect(() => {
-    if (stick.current) toBottom()
-  }, [loaded, shown, toBottom])
+    if (!windowsApp && stick.current) toBottom()
+    if (wasBehind.current && !behindPage) {
+      if (stick.current) toBottom()
+      else if (scroller.current) scroller.current.scrollTop = lastTop.current
+    }
+    wasBehind.current = behindPage
+  }, [loaded, shown, behindPage, toBottom])
 
   // A long chat opens with its newest few screens; older ones are added as the reader scrolls up (lib/chatWindow).
   // The first drawn row is kept by its id, not its position: an older page from the PC or a refresh adds rows
@@ -858,7 +868,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   }, [start, hidden, rendered.length, setHidden, olderOnPC, fetchingOlder, chatKey, quick])
   // The rest of the first screens went in above: stay at the newest message in the same frame (no flash of the
   // older rows before the scroll catches up).
-  useLayoutEffect(() => { if (!quick && stick.current) toBottom() }, [quick, toBottom])
+  useLayoutEffect(() => { if (!windowsApp && !quick && stick.current) toBottom() }, [quick, toBottom])
   // Older rows went in above: keep the row the reader was looking at where it was, then check again
   // (a short chat fills up to a few screens at once).
   useLayoutEffect(() => {
@@ -876,12 +886,15 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   const seenLength = useRef(0)
   useEffect(() => { seenLength.current = grouped.length })
 
-  useEffect(() => {
+  useTranscriptResize(() => {
     const el = inner.current
     if (!el) return
     let frame = 0
     const ro = new ResizeObserver(() => {
       if (!stick.current || frame) return
+      // ResizeObserver already runs after layout and before paint. This also covers
+      // the first frame when Activity restores a cached transcript.
+      if (windowsApp) return toBottom()
       frame = requestAnimationFrame(() => { frame = 0; toBottom() })
     })
     ro.observe(el)
@@ -902,7 +915,8 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
 
   const onScroll = () => {
     const el = scroller.current
-    if (!el) return
+    // WebView2 clamps scrollTop when the stage is hidden. That isn't the reader scrolling up.
+    if (!el || behindPage) return
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
     stick.current = followsBottom(stick.current, lastTop.current, el.scrollTop, gap)
     lastTop.current = el.scrollTop
@@ -1001,6 +1015,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
 
 /** Chats kept drawn (hidden) on the PC after you leave them, so going back to one is instant. */
 const KEPT_CHATS = 4
+const KeptTranscript = windowsApp ? memo(Transcript) : Transcript
 
 /**
  * The open chat's transcript, plus the last few chats you had open, kept drawn but hidden (React's Activity), so
@@ -1037,7 +1052,7 @@ function ChatStack({ bot, chatKey, opening }: { bot: Bot; chatKey: string; openi
         if (!owner) return null
         return (
           <ReactActivity key={key} mode={shown ? 'visible' : 'hidden'}>
-            {shown && opening ? <div className="chat-loading"><span className="spinner" /></div> : <Transcript bot={owner} chatKey={key} />}
+            {shown && opening ? <div className="chat-loading"><span className="spinner" /></div> : <KeptTranscript bot={owner} chatKey={key} />}
           </ReactActivity>
         )
       })}

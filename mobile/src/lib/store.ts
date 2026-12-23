@@ -222,7 +222,10 @@ export const useGroove = create<State>()((set, get) => ({
           // The other chats and the Libraries wait until the first screen is drawn and the phone is idle: loading
           // them all at once with it made the first taps lag (KHA-86, Owner, 10 Dec 2026).
           whenIdle(() => {
-            const rest = ordered.filter((p) => !first.includes(p))
+            // A thread that was at work when the connection dropped (the phone slept) may be done by now. Without its
+            // reload it said "working" until you opened it, and so did the Dynamic Island (Owner, 22 Dec 2026).
+            const busy = Object.entries(get().chats).filter(([key, c]) => isThreadKey(key) && !c.loaded && c.status !== 'idle').map(([key]) => key)
+            const rest = [...busy, ...ordered].filter((p) => !first.includes(p))
             void warmProfiles(rest, loadChat, 2).then(() => warmProfiles(ordered, loadLibrary, 2))
           })
         }).finally(() => set({ startupReady: true }))

@@ -261,13 +261,15 @@ export function RouterBox({ lift, bots, text, setText, onStarted, onNote, inputR
             <TextInput ref={box} style={[s.input, recording && s.away]} value={text} onChangeText={setText}
               placeholder="Tell me what to do…" placeholderTextColor={colors.text4} multiline keyboardAppearance={colors.scheme}
               submitBehavior="newline" onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} accessibilityLabel={`Give ${routerName} a task`} />
-            {OptionalRecorder && (recording || !typed) && !busy ? (
+            {/* The mic stays beside Send once something is typed: speaking adds to the text (KHA-139). */}
+            {OptionalRecorder && !busy && (
               <View style={recording ? s.recording : null}>
                 <OptionalRecorder accent={colors.text} onActive={setRecording}
-                  onText={(t) => { setRecording(false); setText(text ? `${text} ${t}` : t) }}
-                  onSend={(t) => { setRecording(false); void submit(t) }} />
+                  onText={(t) => { setRecording(false); setText(typed ? `${text.trimEnd()} ${t}` : t) }}
+                  onSend={(t) => { setRecording(false); void submit(typed ? `${text.trim()} ${t}` : t) }} />
               </View>
-            ) : (
+            )}
+            {!recording && (typed || busy || !OptionalRecorder) && (
               <Pressable onPress={() => void submit()} disabled={!typed || busy} hitSlop={10} accessibilityRole="button" accessibilityLabel="Send"
                 style={[s.send, { backgroundColor: typed && !busy ? colors.text : colors.subtle }]}>
                 <Icon name="arrow.up" size={16} color={typed && !busy ? colors.bg : colors.text4} />

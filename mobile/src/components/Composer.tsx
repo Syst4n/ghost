@@ -10,7 +10,7 @@ import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import type { Attachment, Bot, ModelPolicy, ModelRef } from '@shared/types'
 import { fileQuote, isLongText, mimeOf, pastedTextName, shortPaths } from '@shared/lib/files'
 import * as Clipboard from 'expo-clipboard'
-import { canPasteFiles, clipboardHasFile, onPastedFiles, pastedFiles, showPasteMenu } from '../../modules/ghost-paste'
+import { canPasteFiles, clipboardHasFile, onPastedFiles, pastedFiles } from '../../modules/ghost-paste'
 import { File, Paths } from 'expo-file-system'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
@@ -54,10 +54,6 @@ export const OptionalRecorder = Recorder
 type Pick = { uri: string; name: string; mime: string }
 type Pending = { key: string; pick: Pick; done?: Attachment; failed?: string }
 const LONG_PASTE_JUMP = 400 // more text than this arriving in one change is a paste, not typing
-/** A focus this soon after a finger touched the box came from that tap (not from a reply or a widget). */
-const PASTE_TAP_MS = 800
-/** Wait for the keyboard before showing the Paste menu at the cursor. */
-const PASTE_MENU_DELAY_MS = 350
 
 // The @-mention list (Owner, 29 Nov 2026: match the PC). A choice is a bot, a routine or a plugin.
 type MentionChoice = { id: string; label: string; type: 'Bot' | 'Routine' | 'Plugin'; bot?: Bot; note?: string }
@@ -221,15 +217,9 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
     } catch (e) { Alert.alert('Nothing to paste', (e as Error).message) }
   }
   // A very long paste into the field becomes a Markdown file in the tray instead of a wall of text (Owner, 24 Nov).
-  // Pasting is iOS's own (KHA-81, Owner 9 Dec 2026): the "Paste copied file" chip is gone. One tap on the empty box
-  // brings up the keyboard and the system menu with Paste next to AutoFill; Paste takes text and any copied file.
-  const tappedAt = useRef(0)
-  const offerPaste = () => {
-    if (Date.now() - tappedAt.current > PASTE_TAP_MS || text.length) return
-    tappedAt.current = 0
-    // After the keyboard has come up, so the menu points at the cursor where it settled.
-    setTimeout(() => { if (input.current?.isFocused()) void showPasteMenu() }, PASTE_MENU_DELAY_MS)
-  }
+  // Pasting is iOS's own (KHA-81): tap the box once it has the cursor (or hold it) for iOS's menu with Paste, which
+  // takes text and any copied file. The menu no longer pops up by itself on the first tap: it showed up whenever
+  // you only meant to type, and a moment late, over the keyboard as it rose (Owner, 21 Dec 2026).
   useEffect(() => onPastedFiles((picks) => {
     // Every chat's composer hears it; only the one being typed in takes the files.
     if (!picks.length || !input.current?.isFocused()) return
@@ -295,8 +285,8 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const accent = accentFor(colors, bot)
   const showStop = busy && !ready
   const live = ready || showStop
-  // Empty box: the mic sits where Send goes. Once you type (or attach), Send takes its place (KHA-87, Owner,
-  // 10 Dec 2026: "a microphone, that gets replaced with the send button as we start typing").
+  // Empty box: the mic sits where Send goes. Once you type (or attach), Send takes that place and the mic moves
+  // beside it, so you can still speak the rest (KHA-139, Owner, 21 Dec 2026; KHA-87 had taken the mic away then).
   const hasDraft = text.trim().length > 0 || files.length > 0
   const showSend = hasDraft || showStop
 
@@ -382,8 +372,6 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
       value={text}
       onChangeText={changeText}
       onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
-      onPressIn={() => { tappedAt.current = Date.now() }}
-      onFocus={offerPaste}
       placeholder={`Ask ${bot.name}`}
       placeholderTextColor={colors.text4}
       multiline
@@ -395,7 +383,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   )
   const micButton = (!uploading || recording) && (Recorder
     ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal} paused={paused} onHint={setHoldHint}
-        onText={(t) => { setRecording(false); setText((cur) => (cur ? `${cur} ${t}` : t)) }}
+        onText={(t) => { setRecording(false); setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${t}` : t)) }}
         onSend={(t) => { setRecording(false); sendText(text.trim() ? `${text.trim()} ${t}` : t) }} />
     : (
       <Pressable onPress={() => Alert.alert('Dictation', 'This needs the new app build. Rebuild Ghost Bot from your Mac once, then the mic works here.')}
@@ -484,7 +472,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
                 {plus}
                 {!recording && <View style={{ flex: 1 }} />}
                 {modelButton}
-                {(recording || !hasDraft) && mic}
+                {mic}
                 {sendButton}
               </View>
             </>
@@ -493,7 +481,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
               {plus}
               {field}
               {!text && modelButton}
-              {(recording || !hasDraft) && mic}
+              {mic}
               {sendButton}
             </View>
           )}

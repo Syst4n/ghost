@@ -18,6 +18,18 @@ export function asLiveLine(text: string): string {
   return `${cut}…`
 }
 
+/**
+ * Hermes sends a few words with a step. For many tools they are only the raw input (a search pattern such as
+ * "2446\.79|2,446\.79|PS5", a command, "@e12"), which showed up on the lock screen as if it were news (Owner,
+ * 22 Dec 2026). True only for words written for people: a capital, three words or more, and no code signs.
+ */
+export function readsAsWords(label: string): boolean {
+  const text = label.trim()
+  if (!/^\p{L}/u.test(text) || /^\p{Ll}/u.test(text)) return false
+  if (/[\\|{}<>=$^~\[\]@;_]|\.\*|\/\/|--/.test(text)) return false
+  return (text.match(/\p{L}{2,}/gu) ?? []).length >= 3
+}
+
 /** The first sentence of the bot's commentary between steps ("Let me check the airport's site. Then …"). */
 export function firstSentence(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()

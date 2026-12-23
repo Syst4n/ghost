@@ -89,7 +89,8 @@ export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode, do
   bot: AvatarBot; size: number; mode: WorkMode | null
   /** false where a name sits right under the bot: the dots would sit on it, and the nod says it alone. */
   dots?: boolean
-  /** Keeps the browsing orbit close to the bot, where a name sits just under it (the chat's header). */
+  /** The chat's header: a name sits just under the bot and the status bar just above, so the orbit stays on the
+   *  bot's edge and everything else stays beside it rather than over its head. */
   tight?: boolean
 }) {
   const colors = useColors()
@@ -158,11 +159,11 @@ function Effects({ mode, size, t, dots, tight }: { mode: WorkMode; size: number;
   let fx: ReactNode = null
   if (mode === 'thinking') {
     fx = <>
-      <Bit t={t} size={size} style={[dot(9), { right: -4 * s, top: -2 * s }]} at={[0, 0.25, 0.6, 1]} opacity={[0, 0.85, 0, 0]} y={[6, 0, -8, -8]} scale={[0.5, 1, 1.1, 1.1]} />
-      <Bit t={t} size={size} style={[dot(12), { right: -16 * s, top: -18 * s }]} at={[0, 0.125, 0.375, 0.725, 1]} opacity={[0, 0, 0.85, 0, 0]} y={[6, 6, 0, -8, -8]} scale={[0.5, 0.5, 1, 1.1, 1.1]} />
+      <Bit t={t} size={size} style={[dot(9), { right: -4 * s, top: tight ? 30 * s : -2 * s }]} at={[0, 0.25, 0.6, 1]} opacity={[0, 0.85, 0, 0]} y={[6, 0, -8, -8]} scale={[0.5, 1, 1.1, 1.1]} />
+      <Bit t={t} size={size} style={[dot(12), { right: -16 * s, top: tight ? 14 * s : -18 * s }]} at={[0, 0.125, 0.375, 0.725, 1]} opacity={[0, 0, 0.85, 0, 0]} y={[6, 6, 0, -8, -8]} scale={[0.5, 0.5, 1, 1.1, 1.1]} />
     </>
   } else if (mode === 'browsing' || mode === 'working') {
-    const inset = (tight ? -6 : -14) * s
+    const inset = (tight ? 0 : -14) * s
     fx = (
       <Animated.View style={[{ position: 'absolute', left: inset, top: inset, right: inset, bottom: inset, borderRadius: size, borderWidth: mode === 'browsing' ? 1.5 * s + 0.5 : 0, borderColor: colors.lineStrong }, orbit]}>
         <View style={{ position: 'absolute', top: -5 * s - 1, left: '50%', marginLeft: -5 * s - 1, width: 10 * s + 2, height: 10 * s + 2, borderRadius: 10, backgroundColor: colors.text, shadowColor: colors.text, shadowOpacity: 0.9, shadowRadius: 6 * s, shadowOffset: { width: 0, height: 0 } }} />
@@ -179,7 +180,7 @@ function Effects({ mode, size, t, dots, tight }: { mode: WorkMode; size: number;
   } else if (mode === 'question') {
     const d = 30 * s + 4
     fx = (
-      <Animated.View style={[{ position: 'absolute', right: -14 * s, top: -14 * s, width: d, height: d, borderRadius: d / 2, borderBottomLeftRadius: d * 0.18, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' }, bob]}>
+      <Animated.View style={[{ position: 'absolute', right: -14 * s, top: tight ? 14 * s : -14 * s, width: d, height: d, borderRadius: d / 2, borderBottomLeftRadius: d * 0.18, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' }, bob]}>
         <Text style={{ color: colors.bg, fontSize: 18 * s + 3, fontWeight: '700', lineHeight: 18 * s + 6 }}>?</Text>
       </Animated.View>
     )
@@ -188,12 +189,12 @@ function Effects({ mode, size, t, dots, tight }: { mode: WorkMode; size: number;
   } else if (mode === 'stuck') {
     const d = 26 * s + 4
     fx = (
-      <Animated.View entering={ZoomIn.springify().reduceMotion(RM)} style={{ position: 'absolute', right: -12 * s, top: -10 * s, width: d, height: d, borderRadius: d / 2, backgroundColor: '#e0745f', alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View entering={ZoomIn.springify().reduceMotion(RM)} style={{ position: 'absolute', right: -12 * s, top: tight ? 6 * s : -10 * s, width: d, height: d, borderRadius: d / 2, backgroundColor: '#e0745f', alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: '#1a0f0c', fontSize: 16 * s + 3, fontWeight: '800', lineHeight: 16 * s + 6 }}>!</Text>
       </Animated.View>
     )
   } else if (mode === 'done') {
-    const rays: [number, number][] = [[-58, -40], [58, -40], [-66, 10], [66, 10], [0, -66]]
+    const rays: [number, number][] = [[-58, -40], [58, -40], [-66, 10], [66, 10], [0, tight ? -40 : -66]]
     fx = <>{rays.map(([x, y], i) => (
       <Bit key={i} t={t} size={size} style={[dot(7), { left: '50%', top: '50%', marginLeft: -3.5 * s, marginTop: -3.5 * s }]}
         at={[0, 0.25, 0.35, 0.75, 1]} opacity={[0, 0, 1, 0, 0]} x={[0, 0, x * 0.25, x, x]} y={[0, 0, y * 0.25, y, y]} scale={[1, 1, 1, 0.4, 0.4]} />

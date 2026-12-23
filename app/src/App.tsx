@@ -17,7 +17,7 @@ import { ConnectorsPage } from './components/ConnectorsPage'
 import { TasksPage } from './components/TasksPage'
 import { SearchPalette } from './components/SearchPalette'
 import { PageViewer } from './components/FileCard'
-import { hub, isTauri, computerWord } from './lib/hub'
+import { hub, isTauri, isWindowsDesktop, computerWord } from './lib/hub'
 import { WindowControls } from './components/WindowControls'
 import { AskHost } from './components/AskHost'
 import { DesktopUpdatePrompt } from './components/AppUpdates'
@@ -218,7 +218,8 @@ const KeptInfoPanel = memo(InfoPanel)
 const KEPT_PAGES: readonly Page[] = ['tasks', 'workflows', 'canvas', 'skills']
 
 /** One page of the stage other than the chat. */
-function StagePage({ page }: { page: Page }): ReactNode {
+const StagePage = isTauri() && isWindowsDesktop() ? memo(PageContent) : PageContent
+function PageContent({ page }: { page: Page }): ReactNode {
   return page === 'tasks' ? <TasksPage />
     : page === 'workflows' ? (WorkflowsLoaded ? <WorkflowsLoaded /> : <Suspense fallback={<div role="status" className="empty-note">Opening Workflows…</div>}><WorkflowsPage /></Suspense>)
     : page === 'canvas' ? (CanvasLoaded ? <CanvasLoaded /> : <Suspense fallback={<div role="status" className="empty-note">Opening Canvas…</div>}><WorkflowCanvas /></Suspense>)

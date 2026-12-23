@@ -65,7 +65,6 @@ function Navigation() {
               <Stack.Screen name="bot-model" options={{ title: 'Model', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="bot-skills" options={{ title: 'Skills', presentation: 'formSheet', sheetAllowedDetents: [0.7, 1], sheetGrabberVisible: true, sheetCornerRadius: 38, headerShown: false }} />
               <Stack.Screen name="owner-facts" options={{ title: 'About You', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="owner-profile" options={{ title: 'Your Profile', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="agents" options={{ title: 'Claude and Codex', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="owner-rules" options={{ title: 'Rules for Every Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="approval-rules" options={{ title: 'Approval Rules', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />

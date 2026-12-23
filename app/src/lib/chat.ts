@@ -9,7 +9,7 @@ import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem
 import { baseName, fileKind, mimeOf, uploadRef, withoutFileLines } from './files'
 import { standaloneLink } from './links'
 import { approvalCommand, approvalStep } from './approvals'
-import { asLiveLine, deltaText, firstSentence, keepReasoning, reasoningHeading } from './liveLine'
+import { asLiveLine, deltaText, firstSentence, keepReasoning, readsAsWords, reasoningHeading } from './liveLine'
 
 let counter = 0
 export const uid = (p = 'i') => `${p}${Date.now().toString(36)}${(counter++).toString(36)}`
@@ -621,6 +621,7 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
     if (/exec|eval|script/.test(n)) return 'Working in the browser'
     return 'Reading a page'
   }
+  if (/^search_files?$/.test(n)) return 'Searching files'
   if (isComputerTool(n)) return 'Using the computer'
   if (/memory|recall|remember/.test(n)) return /save|write|add|store/.test(n) ? 'Saving to memory' : 'Checking memory'
   if (/session_search|history/.test(n)) return 'Looking through past chats'
@@ -640,6 +641,15 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
   return `Using ${name.replace(/^mcp_+/, '').replace(/_/g, ' ')}`
 }
 
+/** The live line of one step: Hermes' words for it when they are words, else the step in plain words. A web search
+ *  keeps what it looks for, which Hermes may send only as its words. */
+function stepLine(name: string, args: any, label?: string): string {
+  const raw = Object.values(args ?? {}).some((v) => typeof v === 'string' && v.trim() === label?.trim())
+  if (label && !raw && readsAsWords(label)) return asLiveLine(label)
+  const query = label && /search/i.test(name) && /web|google|brave|tavily|exa/i.test(name) && !args?.query && !/[\\|]/.test(label) ? { query: label } : {}
+  return asLiveLine(activityFor(name, { ...args, ...query }))
+}
+
 /**
  * The live line of a running turn read back from its rows (KHA-91 follow-up), for a chat that was reloaded or opened
  * on another device while the bot was already working: the events that set `liveLine` were missed there, so the
@@ -650,7 +660,7 @@ export function liveLineOf(items: Item[]): string {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i]
     if (it.kind === 'user') break
-    if (it.kind === 'tool') return asLiveLine(it.label || activityFor(it.name, it.args ?? {}))
+    if (it.kind === 'tool') return stepLine(it.name, it.args ?? {}, it.label)
     if (it.kind === 'computer') return asLiveLine(it.description || 'Using the computer')
     if (it.kind !== 'assistant' || !it.text.trim() || isSilent(it.text)) continue
     return it.interim ? asLiveLine(firstSentence(it.text)) : 'Writing the answer…'
@@ -792,8 +802,9 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       const label = typeof p.context === 'string' ? p.context : typeof p.label?.text === 'string' ? p.label.text : undefined
       if (label && started.kind === 'tool') started.label = label.slice(0, 140)
       next.thinking = true
-      // The Threads list says what this step does (KHA-91): Hermes' own words for it, else its name in plain words.
-      next.liveLine = asLiveLine(label || activityFor(name, p.args ?? {}))
+      // The Threads list says what this step does (KHA-91): Hermes' own words for it, else its name in plain
+      // words, never the raw input (a search pattern, a command).
+      next.liveLine = stepLine(name, p.args ?? {}, label)
       next.reasoningTail = undefined
       // The live status line shows what the step really does ("Opening zara.com", "Searching: white t-shirt"), like
       // the steps list; the phone showed only "Reading a page" over and over (Owner, 4 Dec 2026).
