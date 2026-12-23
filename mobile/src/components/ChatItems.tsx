@@ -5,6 +5,7 @@ import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, Re
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Image } from 'expo-image'
+import { useLayoutState } from '@shopify/flash-list'
 import { LinearGradient } from 'expo-linear-gradient'
 import * as Clipboard from 'expo-clipboard'
 import { hub } from '../lib/hub'
@@ -30,6 +31,7 @@ import { Markdown, MineText } from './Markdown'
 import { LinkCard } from './Links'
 import { openFile, saveFile } from './openFile'
 import { MessageMenu } from './MessageMenu'
+import { freezeChat } from '../lib/chatFreeze'
 import { standaloneLink } from '@shared/lib/links'
 import { choiceText } from '@shared/lib/choiceText'
 import { askStep, foldedQuestion, stepLabel } from '@shared/lib/askSteps'
@@ -39,6 +41,27 @@ import { revealDrag, revealEnd, useReveal } from './Reveal'
 import { MessageSwipe, usePageSwipe } from '../lib/pageSwipe'
 
 /** New messages rise a little and fade in with a soft spring; history and Reduce Motion skip it. */
+
+/**
+ * Wraps one row of the chat list and tells the list again whenever the row's height changes after it was drawn (a
+ * photo or card loading, a long message clamping, a step group opening). Without it the list could keep a row's
+ * old height: the next message then drew on top of it and the chat stopped short of the last message, or a wide
+ * empty gap stayed under it (Owner, 21 Dec 2026).
+ */
+export function RowSize({ children }: { children: ReactNode }) {
+  const [, relayout] = useLayoutState(0)
+  const height = useRef(0)
+  return (
+    <View onLayout={(e) => {
+      const h = e.nativeEvent.layout.height
+      const before = height.current
+      height.current = h
+      if (before > 0 && Math.abs(h - before) > 0.5) relayout((n) => n + 1)
+    }}>
+      {children}
+    </View>
+  )
+}
 
 /** A long message (a pasted prompt, a long reply) shows its first lines, then "Show more", as in Grok. */
 const CLAMP = { mine: 600, theirs: 960 } // heights in points; shorter messages show in full (Owner, 5 Dec 2026)
@@ -74,11 +97,15 @@ function guessHeight(text: string) {
 function Clamp({ max, fade, text, children }: { max: number; fade: string; text?: string; children: ReactNode }) {
   const colors = useColors()
   const s = useStyles()
-  const [full, setFull] = useState(() => {
+  // useLayoutState, not useState: these change the message's height, and the chat list has to hear about it at once.
+  // With plain state the list kept the old height of a long message that clamped or opened after it was measured,
+  // so the next message drew on top of it (and the chat couldn't scroll to its end), or a wide empty gap stayed
+  // under it (Owner, 21 Dec 2026).
+  const [full, setFull] = useLayoutState(() => {
     const guess = text ? guessHeight(text) : 0
     return guess > max + 120 ? guess : 0
   })
-  const [limit, setLimit] = useState(max)
+  const [limit, setLimit] = useLayoutState(max)
   const box = useRef<ComponentRef<typeof View>>(null)
   const keep = useContext(ClampAnchor)
   // Only clamp when there is clearly more to show, not for a line or two over the limit.
@@ -93,7 +120,7 @@ function Clamp({ max, fade, text, children }: { max: number; fade: string; text?
   return (
     <View ref={box} collapsable={false}>
       <View style={shut ? { maxHeight: limit, overflow: 'hidden' } : null}>
-        <View onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); setFull((f) => (h > f + 1 ? h : f)) }}>{children}</View>
+        <View onLayout={(e) => { const h = Math.round(e.nativeEvent.layout.height); if (h > full + 1) setFull((f) => (h > f + 1 ? h : f)) }}>{children}</View>
         {shut && /^#[0-9a-f]{6}$/i.test(fade) && (
           <LinearGradient colors={[`${fade}00`, fade]} style={s.fade} pointerEvents="none" />
         )}
@@ -268,7 +295,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
             const more = i === shown.length - 1 ? pictures.length - shown.length : 0
             return (
               <Pressable key={i} onPress={() => openFile({ ...pic, mime: 'image/*', list: pictures.map((p) => p.url), at: i })}
-                onLongPress={() => { haptic('hold'); setHeld(item.text || '\u{1F4F7} Photo') }} delayLongPress={320}
+                onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(item.text || '\u{1F4F7} Photo') }} delayLongPress={320}
                 accessibilityRole="imagebutton" accessibilityLabel={more ? `Open photo and ${more} more` : 'Open photo'}>
                 <Image source={{ uri: pic.url }} style={[s.pic, pictures.length === 1 ? s.picOne : pictures.length === 2 && s.picTwo]} contentFit="cover" transition={150} cachePolicy="memory-disk" recyclingKey={pic.url} />
                 {more > 0 && <View style={s.picMore}><Text style={s.picMoreText}>+{more}</Text></View>}
@@ -292,7 +319,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
       {docs.filter((f) => !isPageFile(f.name)).map((f) => (
         <SwipeToReply key={f.key} inline mine={mine} onReply={() => { haptic('selection'); reply(`\u{1F4CE} ${f.name}`) }}>
         <View style={[s.fileRow, mine && s.fileRowMine]}>
-          <Pressable onPress={() => openFile(f)} onLongPress={() => { haptic('hold'); setHeld(item.text || `\u{1F4CE} ${f.name}`) }} delayLongPress={320}
+          <Pressable onPress={() => openFile(f)} onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(item.text || `\u{1F4CE} ${f.name}`) }} delayLongPress={320}
             style={({ pressed }) => [s.file, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
             <View style={[s.fileIcon, s.fileIconPdf]}><DocIcon name={f.name} mime={uploadType(f.url) ?? f.mime} size={32} /></View>
             <View style={s.fileText}>
@@ -337,7 +364,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
         if (card) return <SwipeToReply key={i} inline mine={mine} onReply={swipe}><LinkCard {...card} color={link} /></SwipeToReply>
         return (
         <SwipeToReply key={i} inline mine={mine} onReply={swipe}>
-        <Pressable onPressIn={() => { touched.current = part }} onLongPress={() => { haptic('hold'); setHeld(part) }} delayLongPress={320}
+        <Pressable onPressIn={() => { touched.current = part }} onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(part) }} delayLongPress={320}
           style={({ pressed }) => [s.bubble, mine ? [s.mine, { backgroundColor: accent.bubble }] : s.theirs, mine && item.pending && s.pending, pressed && s.pressed]}>
           {streaming ? <Markdown text={part} linkColor={link} selectable={false} /> : (
             <Clamp max={mine ? CLAMP.mine : CLAMP.theirs} fade={mine ? accent.bubble : colors.bubbleTop} text={part}>
@@ -533,7 +560,7 @@ export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
   // The bot's in-between lines ride along inside the menu but don't count as steps.
   const tools = all.filter((t) => t.name !== '__note')
   const group = all[0]?.id ?? ''
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useLayoutState<string | null>(null)
   const open = openId === group
   const setOpen = (next: boolean) => setOpenId(next ? group : null)
   const running = tools.some((t) => t.status === 'running')
@@ -575,7 +602,7 @@ export function ApprovalCard({ item, profile }: { item: ApprovalItem; profile: s
   const step = useGroove((st) => (clarify ? stepLabel(askStep(st.chats[profile]?.items ?? [], item.id)) : ''))
   const folded = useGroove((st) => clarify && foldedQuestion(st.chats[profile]?.items ?? [], item.id))
   const [typed, setTyped] = useState('')
-  const [showCommand, setShowCommand] = useState(false)
+  const [showCommand, setShowCommand] = useLayoutState(false)
   const settled = item.status !== 'open'
   const label = (c: string) => (c === 'once' ? 'Allow once' : c === 'always' ? 'Always allow' : c === 'deny' ? 'Deny' : c === 'session' ? 'Allow in this chat' : c)
   const said = item.answer ? (clarify ? choiceText(item.answer).label : label(item.answer)) : clarify && item.status === 'answered' ? 'Skipped' : item.status

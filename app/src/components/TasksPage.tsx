@@ -171,9 +171,8 @@ function StartBox({ bots, home, onAnswer, onOpen, sendRef }: {
           ))}
         </div>
       )}
-      {!text.trim() || listening || voice.status === 'transcribing'
-        ? <DictateMic dictation={dictation} disabled={!home} />
-        : <button type="submit" className="task-send" disabled={!home || busy} aria-label="Send"><ArrowUp size={16} /></button>}
+      <DictateMic dictation={dictation} disabled={!home} />
+      {text.trim() && !listening && voice.status !== 'transcribing' && <button type="submit" className="task-send" disabled={!home || busy} aria-label="Send"><ArrowUp size={16} /></button>}
     </form>
   )
 }

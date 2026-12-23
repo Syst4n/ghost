@@ -12,7 +12,7 @@ import { openLink, SiteIcon } from './Links'
 import { Avatar } from './Avatar'
 import type { Bot } from '@shared/types'
 import { useGroove } from '../lib/store'
-import { darken, font, useColors, themedStyles } from '../theme'
+import { darken, font, size, useColors, themedStyles } from '../theme'
 
 type Block =
   | { t: 'p'; text: string }
@@ -340,12 +340,12 @@ function Table({ head, rows, render }: { head: string[]; rows: string[][]; rende
   const s = useStyles()
   const all = useMemo(() => [head, ...rows], [head, rows])
   const widths = useMemo(() => columnWidths(all), [all])
-  // Never wider than a reply bubble (the list's 14 pt sides, the bubble's 86% and its 14 pt padding), so a wide
+  // Never wider than a reply bubble (the list's sides, the bubble's 86% and its 14 pt padding), so a wide
   // table scrolls inside the bubble instead of stretching it past the screen.
   const { width: screen } = useWindowDimensions()
-  const most = Math.round((screen - 28) * 0.86) - 30
+  const most = Math.round((screen - size.edge * 2) * 0.86) - 30
   return (
-    <SideScroll style={[s.table, { maxWidth: most }]}>
+    <SideScroll bar style={[s.table, { maxWidth: most }]}>
       <View>
         {all.map((row, r) => (
           <View key={r} style={[s.tr, r === 0 && s.th]}>

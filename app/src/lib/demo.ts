@@ -316,6 +316,8 @@ export class DemoBackend {
       }
       case '/api/owner-facts':
         return { facts: ['Their name is Sam.', 'They work from home.'], max: 40 }
+      case '/api/owner-profile':
+        return { text: String(body?.text ?? ''), max: 40000 }
       case '/api/owner-rules':
         return { rules: ['Use this computer\'s local time for dates, times and reminders.', 'Write in simple, plain English.'] }
       case '/api/code-update':

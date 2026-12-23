@@ -1,8 +1,7 @@
 /**
  * The mic of a small message box (the Threads start box, a thread's reply box) on the Mac and PC. It writes what
- * Owner says into the box; the box's arrow sends it. Shown while the box is empty, and Send takes its place once
- * something is typed (KHA-87, Owner, 10 Dec 2026: "a microphone, that gets replaced with the send button as we
- * start typing").
+ * Owner says into the box, after anything already typed; the box's arrow sends it. It stays beside Send once
+ * something is typed (KHA-139, Owner, 21 Dec 2026; KHA-87 had hidden it then).
  */
 import { Mic, Square } from 'lucide-react'
 import { hub } from '../lib/hub'

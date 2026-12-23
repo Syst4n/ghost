@@ -9,6 +9,15 @@ export interface SharedBot { profile: string; name: string; role: string; color:
 
 export const MAX_SHARED_BOTS = 40
 
+/**
+ * The App Group to write to: the one this build was signed with. The app's config names it too, but an update made on
+ * the PC carries the PC's config, so a Mac build with its own bundle id had the app writing the bots to a group that
+ * doesn't exist, and the Dynamic Island drew a plain dot (Owner, 22 Dec 2026).
+ */
+export function pickGroup(fromConfig: string, signed: string[]): string {
+  return signed.includes(fromConfig) ? fromConfig : signed.find((g) => g.startsWith('group.')) ?? fromConfig
+}
+
 /** Visible bots, featured first then in list order, with the mascot outline each one is drawn with. */
 export function sharedBots(
   bots: Pick<Bot, 'profile' | 'name' | 'role' | 'color' | 'shape' | 'avatar' | 'hidden' | 'featured' | 'order'>[],
@@ -22,9 +31,10 @@ export function sharedBots(
     .slice(0, MAX_SHARED_BOTS)
     .map((b) => ({
       profile: b.profile,
-      name: b.name,
+      // Swift reads the list strictly: one missing value would lose every bot.
+      name: b.name || b.profile,
       role: b.role || '',
-      color: b.color,
+      color: b.color || '#905AFB',
       path: paths[b.shape] ?? fallback,
       tilt: tilts[b.shape] ?? 0,
       photo: !!b.avatar,
