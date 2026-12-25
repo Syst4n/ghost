@@ -21,7 +21,7 @@ test('the menu opens down-right of the pointer and flips at the edges', () => {
 
 test('a thread shows where it began, before the first later message', () => {
   const rows = [{ kind: 'user', id: 'u1', ts: 10 }, { kind: 'assistant', id: 'a1', ts: 12 }, { kind: 'user', id: 'u2', ts: 30 }]
-  const out = placeThreads(rows, [{ id: 'late', sessionId: 's2', title: 'Late', created: 40 }, { id: 't', sessionId: 's', title: 'Kaunas', created: 20 }])
+  const out = placeThreads(rows, [{ id: 'late', sessionId: 's2', title: 'Late', created: 40 }, { id: 't', sessionId: 's', title: 'Oslo', created: 20 }])
   assert.deepEqual(out.map((r) => r.id), ['u1', 'a1', 'thread-t', 'u2', 'thread-late'])
-  assert.equal(out[2].thread.title, 'Kaunas')
+  assert.equal(out[2].thread.title, 'Oslo')
 })

@@ -18,7 +18,7 @@ export interface ApprovalState {
   hide: (id: string) => void
   load: () => Promise<void>
   /** Send Owner's answer. True when the hub passed it on (or the request had already ended). */
-  decide: (id: string, choice: ApprovalChoice) => Promise<boolean>
+  decide: (id: string, choice: ApprovalChoice, change?: { identity: string; contact: string }) => Promise<boolean>
   /** Apply a hub message; true when it was about approvals. */
   receive: (msg: { type: string }) => boolean
 }
@@ -38,11 +38,11 @@ export function createApprovalStore(hub: HubLike, say: (text: string) => void) {
         // An older hub has no list: the cards still arrive live.
       }
     },
-    decide: async (id, choice) => {
+    decide: async (id, choice, change) => {
       if (get().busy[id]) return false
       set({ busy: { ...get().busy, [id]: choice } })
       try {
-        await hub.rest('/api/approvals/answer', { id, choice })
+        await hub.rest('/api/approvals/answer', { id, choice, ...(choice === 'change' && change ? change : {}) })
         set({ list: withoutApproval(get().list, id) })
         return true
       } catch (e) {

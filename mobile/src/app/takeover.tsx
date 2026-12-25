@@ -11,29 +11,34 @@ import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Image } from 'expo-image'
 import * as Clipboard from 'expo-clipboard'
 import {
   pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress, typedDiff,
   type TakeoverKey, type TakeoverMode, type TakeoverTab,
 } from '@shared/lib/takeover'
+import { latestPicture, sameSize } from '@shared/lib/latestPicture'
 import { hub } from '../lib/hub'
+import { answerCard } from '../lib/cardAnswer'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { GlassButton } from '../components/GlassButton'
 import { GlassMenu } from '../components/GlassMenu'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
+import { LivePicture } from '../components/LivePicture'
 import { font, useColors, themedStyles } from '../theme'
 
 const KEYS: { key: TakeoverKey; label: string }[] = [{ key: 'Enter', label: 'Enter' }, { key: 'Backspace', label: 'Delete' }, { key: 'Tab', label: 'Tab' }]
 const HOLD_MS = 550
 const WATCH_RETRY_MS = 3000
+const TOOLBAR = 46 // the browser toolbar and its gap, there only while taking over
+const SCROLL_MS = 16 // one scroll step per screen refresh; the hub adds up what the page can't keep up with
+const GLIDE = 0.95 // how much speed a flicked page keeps each step
 
 export default function Takeover() {
   const colors = useColors()
   const s = useStyles()
-  const params = useLocalSearchParams<{ profile: string; card?: string; mode?: string; site?: string; watch?: string }>()
+  const params = useLocalSearchParams<{ profile: string; card?: string; chat?: string; mode?: string; site?: string; watch?: string }>()
   const { profile, card } = params
   const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
   const insets = useSafeAreaInsets()
@@ -42,7 +47,9 @@ export default function Takeover() {
   const [watching, setWatching] = useState(params.watch === '1')
   const [addr, setAddr] = useState('')
   const [addrEditing, setAddrEditing] = useState(false)
-  const [frame, setFrame] = useState<{ uri: string; w: number; h: number } | null>(null)
+  // Only the picture's size lives in this screen; the picture itself redraws alone (LivePicture).
+  const [frame, setFrame] = useState<{ w: number; h: number } | null>(null)
+  const [picture] = useState(latestPicture)
   const [tabs, setTabs] = useState<{ list: TakeoverTab[]; current: string; browser: string }>({ list: [], current: '', browser: '' })
   const [state, setState] = useState<'connecting' | 'open' | 'closed'>('connecting')
   const [paused, setPaused] = useState('')
@@ -64,9 +71,10 @@ export default function Takeover() {
   const area = box ?? guess
   const link = useRef<TakeoverLink | null>(null)
   const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const drag = useRef({ x: 0, y: 0, lastY: 0, moved: false, sent: 0, at: 0 })
-  const live = useRef({ state, mode, watching })
-  live.current = { state, mode, watching }
+  const drag = useRef({ x: 0, y: 0, lastY: 0, moved: false, sent: 0, at: 0, speed: 0 })
+  const glide = useRef(0)
+  const live = useRef({ state, mode, watching, area })
+  live.current = { state, mode, watching, area }
 
   const say = (text: string) => { setNote(text); setTimeout(() => setNote((n) => (n === text ? '' : n)), 3500) }
 
@@ -74,9 +82,13 @@ export default function Takeover() {
     link.current?.close()
     setPaused('')
     setError('')
-    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site, live.current.watching, true)), {
+    const l = new TakeoverLink(hub.socket(takeoverPath(profile, m, params.card, params.site, live.current.watching, live.current.area)), {
       message: (msg) => {
-        if (msg.type === 'frame') { setFrame({ uri: `data:image/jpeg;base64,${msg.data}`, w: msg.w, h: msg.h }); setError('') }
+        if (msg.type === 'frame') {
+          picture.put({ uri: `data:image/jpeg;base64,${msg.data}`, n: msg.n })
+          setFrame((before) => sameSize(before, { w: msg.w, h: msg.h }))
+          setError('')
+        }
         else if (msg.type === 'tabs') setTabs({ list: msg.tabs, current: msg.current, browser: msg.browser ?? '' })
         else if (msg.type === 'clipboard') {
           if (msg.text) { void Clipboard.setStringAsync(msg.text); haptic('success'); say('Copied to your iPhone.') }
@@ -102,13 +114,26 @@ export default function Takeover() {
   }, [profile])
 
   // Watching: the bot opens and closes its browser between steps (and closes it when its turn ends), so a closed view
-  // looks again every few seconds by itself instead of sitting on "isn't open" with Try again (khalil, 18 Dec 2026).
+  // looks again every few seconds by itself instead of sitting on "isn't open" with Try again (Owner, 18 Dec 2026).
   useEffect(() => {
     if (!watching || state !== 'closed' || paused) return
     const t = setTimeout(() => connect(), WATCH_RETRY_MS)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watching, state, paused])
+
+  // The area changes with the toolbar and the keyboard: the page follows, like in Safari.
+  useEffect(() => {
+    if (state !== 'open' || watching || mode !== 'browser') return
+    const t = setTimeout(() => link.current?.send({ t: 'size', w: area.w, h: area.h }), 120)
+    return () => clearTimeout(t)
+  }, [state, watching, mode, area.w, area.h])
+
+  // A new picture size or area starts at zoom 1, on a fresh scroll view.
+  const zoomKey = `${mode}-${frame?.w ?? 0}x${frame?.h ?? 0}-${Math.round(area.w)}x${Math.round(area.h)}`
+  useEffect(() => { setZoomed(false) }, [zoomKey])
+  useEffect(() => { link.current?.send({ t: 'zoom', on: zoomed }) }, [zoomed, state])
+  useEffect(() => () => cancelAnimationFrame(glide.current), [])
 
   const switchMode = (m: TakeoverMode) => {
     haptic('selection')
@@ -128,28 +153,57 @@ export default function Takeover() {
   const point = (e: GestureResponderEvent) => pagePoint(e.nativeEvent.locationX, e.nativeEvent.locationY, shown?.w ?? 0, shown?.h ?? 0)
   const send = (msg: Parameters<TakeoverLink['send']>[0]) => link.current?.send(msg)
 
+  // A flick keeps scrolling and slows down, as on any phone.
+  const startGlide = (at: { x: number; y: number }, speed: number) => {
+    let v = speed * SCROLL_MS
+    const step = () => {
+      if (Math.abs(v) < 0.5) return
+      send({ t: 'wheel', ...at, dy: v })
+      v *= GLIDE
+      glide.current = requestAnimationFrame(step)
+    }
+    step()
+  }
+
   const finish = (tellBot: boolean) => {
     link.current?.finish()
     if (tellBot && card) {
       useGroove.setState((st) => ({ signins: st.signins.map((c) => (c.id === card ? { ...c, done: 'done' as const } : c)) }))
       void hub.rest('/api/signins/done', { id: card, how: 'done' }).catch(() => {})
-      useGroove.getState().send(profile, TAKEOVER_DONE)
+      void answerCard({ profile, chat: params.chat }, TAKEOVER_DONE)
       haptic('success')
     }
     router.back()
   }
 
+  // I'm done. Opened from the live picture, it hands the browser back and keeps watching, as on the Mac: leaving the
+  // screen looked like the browser had closed (KHA-151).
+  const done = () => {
+    if (card || params.watch !== '1') { finish(Boolean(card)); return }
+    link.current?.finish()
+    haptic('success')
+    input.current?.blur()
+    live.current = { ...live.current, watching: true }
+    setWatching(true)
+    setMode('browser')
+    setFrame(null)
+    connect('browser')
+  }
+
   // Typing as you go: each change in the hidden field goes to the page (new letters, or Backspaces).
+  // Compared with the last text that came in, not the last one drawn: fast typing or autofill sends several at once.
+  const typed = useRef('')
+  const setText = (text: string) => { typed.current = text; setBuf(text) }
   const onType = (next: string) => {
-    const d = typedDiff(buf, next)
+    const d = typedDiff(typed.current, next)
     for (let i = 0; i < d.back; i++) send({ t: 'key', key: 'Backspace' })
     if (d.text) send({ t: 'text', text: d.text })
-    setBuf(next.length > 200 ? '' : next)
+    setText(next.length > 200 ? '' : next)
   }
   const openKeyboard = () => {
     haptic('selection')
     if (typing) { input.current?.blur(); return }
-    setBuf('')
+    setText('')
     setTyping(true)
     setTimeout(() => input.current?.focus(), 30)
   }
@@ -172,7 +226,7 @@ export default function Takeover() {
   const where = mode === 'desktop' && tabs.list.length > 1 ? `Whole PC · screen ${at}` : takeoverWhere(tabs.browser, page?.url, mode)
   const takeOver = () => {
     haptic('selection')
-    live.current = { ...live.current, watching: false }
+    live.current = { ...live.current, watching: false, area: { w: area.w, h: area.h - TOOLBAR } }
     setWatching(false)
     setFrame(null)
     connect()
@@ -237,32 +291,39 @@ export default function Takeover() {
         {frame && shown ? (
           // A fixed box the size of the area, the picture centred in it. centerContent plus a growing box placed the
           // picture off-centre, low and to the right (Owner, 4 Dec 2026); a new picture size or area starts at zoom 1.
-          <ScrollView key={`-x-x`} style={StyleSheet.absoluteFill}
+          <ScrollView key={zoomKey} style={StyleSheet.absoluteFill}
             contentContainerStyle={[s.zoomBox, { width: area.w, height: area.h }]}
             minimumZoomScale={1} maximumZoomScale={5} bouncesZoom bounces={false}
             scrollEnabled={zoomed} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}
             scrollEventThrottle={32} onScroll={(e) => { const z = (e.nativeEvent.zoomScale ?? 1) > 1.02; if (z !== zoomed) setZoomed(z) }}>
             <View style={{ width: shown.w, height: shown.h }}
               onStartShouldSetResponder={() => !watching}
-              onResponderGrant={(e) => { drag.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, lastY: e.nativeEvent.pageY, moved: false, sent: 0, at: Date.now() } }}
+              onResponderGrant={(e) => {
+                cancelAnimationFrame(glide.current)
+                drag.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, lastY: e.nativeEvent.pageY, moved: false, sent: 0, at: Date.now(), speed: 0 }
+              }}
               onResponderMove={(e) => {
                 const d = drag.current
                 if (Math.abs(e.nativeEvent.pageY - d.y) > 8 || Math.abs(e.nativeEvent.pageX - d.x) > 8) d.moved = true
-                if (!d.moved || zoomed || Date.now() - d.sent < 40) return
+                if (!d.moved || zoomed || Date.now() - d.sent < SCROLL_MS) return
                 // Drag down to see what's above, as on any phone: the page scrolls the other way from the finger.
                 const dy = (d.lastY - e.nativeEvent.pageY) * (frame.h / shown.h)
                 d.lastY = e.nativeEvent.pageY
+                const took = Math.max(SCROLL_MS, Math.min(100, Date.now() - (d.sent || Date.now() - SCROLL_MS)))
+                d.speed = d.speed * 0.4 + (dy / took) * 0.6
                 d.sent = Date.now()
                 send({ t: 'wheel', ...point(e), dy })
               }}
               onResponderRelease={(e) => {
-                if (drag.current.moved) return
+                if (drag.current.moved) {
+                  if (!zoomed && Date.now() - drag.current.sent < 60) startGlide(point(e), drag.current.speed)
+                  return
+                }
                 const right = Date.now() - drag.current.at > HOLD_MS
                 haptic(right ? 'hold' : 'light')
                 send({ t: 'click', ...point(e), ...(right ? { button: 'right' as const } : {}) })
               }}>
-              <Image source={{ uri: frame.uri }} style={{ width: shown.w, height: shown.h }} contentFit="fill" transition={0}
-                cachePolicy="none" onLoad={() => send({ t: 'ack' })} pointerEvents="none" accessibilityLabel={`${name}'s screen`} />
+              <LivePicture from={picture} w={shown.w} h={shown.h} label={`${name}'s screen`} seen={(n) => send({ t: 'ack', n })} />
             </View>
           </ScrollView>
         ) : (
@@ -303,7 +364,7 @@ export default function Takeover() {
       {typing && (
         <View style={s.keys}>
           {KEYS.map((k) => (
-            <Pressable key={k.key} onPress={() => { haptic('light'); send({ t: 'key', key: k.key }); if (k.key === 'Enter') setBuf('') }}
+            <Pressable key={k.key} onPress={() => { haptic('light'); send({ t: 'key', key: k.key }); if (k.key === 'Enter') setText('') }}
               style={({ pressed }) => [s.chip, pressed && s.pressed]} accessibilityRole="button">
               <Text style={s.chipText}>{k.label}</Text>
             </Pressable>
@@ -312,8 +373,8 @@ export default function Takeover() {
         </View>
       )}
       <TextInput ref={input} style={s.hidden} value={buf} onChangeText={onType} caretHidden
-        onKeyPress={(e) => { if (e.nativeEvent.key === 'Backspace' && !buf) send({ t: 'key', key: 'Backspace' }) }}
-        onSubmitEditing={() => { send({ t: 'key', key: 'Enter' }); setBuf('') }} blurOnSubmit={false} returnKeyType="go"
+        onKeyPress={(e) => { if (e.nativeEvent.key === 'Backspace' && !typed.current) send({ t: 'key', key: 'Backspace' }) }}
+        onSubmitEditing={() => { send({ t: 'key', key: 'Enter' }); setText('') }} blurOnSubmit={false} returnKeyType="go"
         onBlur={() => setTyping(false)} keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} spellCheck={false}
         textContentType="oneTimeCode" autoComplete="off" importantForAutofill="no" accessibilityLabel="Type into the page" />
 
@@ -331,7 +392,7 @@ export default function Takeover() {
           { id: 'paste', label: 'Paste from Phone', icon: 'doc.on.clipboard', onPress: () => void paste() },
           { id: 'copy', label: 'Copy to Phone', icon: 'doc.on.doc', onPress: () => send({ t: 'copy' }) },
         ]} />
-        <Pressable onPress={() => finish(Boolean(card))} style={({ pressed }) => [s.pill, s.pillLight, s.done, pressed && s.pressed]} accessibilityRole="button">
+        <Pressable onPress={done} style={({ pressed }) => [s.pill, s.pillLight, s.done, pressed && s.pressed]} accessibilityRole="button">
           <Text style={s.pillDark}>I'm done</Text>
         </Pressable>
         <GlassButton icon={typing ? 'keyboard.chevron.compact.down' : 'keyboard'} label={typing ? 'Hide the keyboard' : 'Type'} onPress={openKeyboard} />

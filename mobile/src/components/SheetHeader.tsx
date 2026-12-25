@@ -8,7 +8,8 @@
  * descriptions ran into the title, and the X / Save / Done buttons could not be tapped (the list took the touch).
  * Fix (2026-11-17): full-height sheets are iOS page sheets (presentation 'modal' in _layout.tsx), where nothing
  * resizes the list from native code: the list fills the sheet and the header floats above it in z-order, so the
- * buttons always get taps. Half-height form sheets pass `half` and keep the header-above-list flow they always had.
+ * buttons always get taps. The last two half-height form sheets (Skills, Send to) had the same fault on first open and
+ * are page sheets too since KHA-159.
  * (Putting the list first inside a full-height form sheet left it empty on the iPhone.)
  */
 import { useState, type ReactNode } from 'react'
@@ -61,46 +62,15 @@ type SheetProps = {
   children?: ReactNode
   contentStyle?: StyleProp<ViewStyle>
   scrollProps?: Omit<ScrollViewProps, 'children' | 'contentContainerStyle' | 'style'>
-  /** For a half-height form sheet (sheetAllowedDetents like [0.6, 1]): the header sits above the list in the flow,
-   *  the layout those sheets have always used on the iPhone. Full-height sheets are page sheets and float the header. */
-  half?: boolean
 }
 
-export function Sheet({ title, right, left, onClose, below, footer, children, contentStyle, scrollProps, half }: SheetProps) {
+export function Sheet({ title, right, left, onClose, below, footer, children, contentStyle, scrollProps }: SheetProps) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const [head, setHead] = useState(HEAD_GUESS)
   const [foot, setFoot] = useState(0)
   const bottom = (footer ? foot : Math.max(insets.bottom, 12)) + 28
-  if (half) {
-    return (
-      <View style={s.sheet}>
-        {/* Unflattened, so react-native-screens sizes the list below it. */}
-        <View collapsable={false} style={s.halfHead}>
-          <SheetHeader title={title} right={right} left={left} onClose={onClose} />
-          {below ? <View style={s.below}>{below}</View> : null}
-        </View>
-        <ScrollView
-          style={s.scroll}
-          contentContainerStyle={[s.content, contentStyle, { paddingTop: 6, paddingBottom: bottom }]}
-          contentInsetAdjustmentBehavior="never"
-          automaticallyAdjustKeyboardInsets
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          {...scrollProps}
-        >
-          {children}
-        </ScrollView>
-        {footer ? (
-          <View style={s.foot} pointerEvents="box-none" onLayout={(e) => setFoot(Math.round(e.nativeEvent.layout.height))}>
-            <LinearGradient colors={[colors.sheet + '00', colors.sheet + 'f0', colors.sheet]} locations={[0, 0.4, 1]} style={s.footFade} pointerEvents="none" />
-            {footer}
-          </View>
-        ) : null}
-      </View>
-    )
-  }
   return (
     <View style={s.sheet}>
       {/* First child on purpose, see the note at the top of this file. */}
@@ -146,7 +116,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   right: { alignItems: 'flex-end' },
   title: { position: 'absolute', top: TOP, height: size.button, lineHeight: size.button, textAlign: 'center', color: colors.text, fontSize: 17, fontWeight: '600' },
   below: { paddingTop: 10 },
-  halfHead: { paddingBottom: 10, backgroundColor: colors.sheet },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   footFade: { position: 'absolute', top: -30, left: 0, right: 0, bottom: 0 },
 }))

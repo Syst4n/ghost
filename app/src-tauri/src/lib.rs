@@ -501,6 +501,7 @@ pub fn run() {
             quick_ask::quick_ask_send,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_hide,
+            quick_ask::quick_ask_reopen,
             #[cfg(any(target_os = "macos", windows))]
             quick_ask::quick_ask_fit,
             #[cfg(any(target_os = "macos", windows))]

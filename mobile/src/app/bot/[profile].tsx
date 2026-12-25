@@ -8,7 +8,8 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
+import Animated from 'react-native-reanimated'
+import { softIn } from '../../lib/soft'
 import type { LibraryItem, Routine } from '@shared/types'
 import { useGroove } from '../../lib/store'
 import { hub } from '../../lib/hub'
@@ -72,7 +73,7 @@ export default function BotProfile() {
   return (
     <View style={s.screen}>
       <ScrollView contentContainerStyle={[s.content, { paddingTop: insets.top + 6 + size.button + 20, paddingBottom: insets.bottom + 40 }]}>
-        <Animated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)} style={s.top}>
+        <Animated.View entering={softIn} style={s.top}>
           <Avatar bot={bot} size={110} />
           <Text style={s.name}>{bot.name}</Text>
           {!!(bot.description || bot.role) && <Text style={s.role} numberOfLines={3}>{bot.description || bot.role}</Text>}

@@ -122,7 +122,7 @@ export default function ShareTo() {
   const hasSomething = !!(file || text || inbox?.files.length)
   const gone = !!inboxId && !inbox
   return (
-    <Sheet half title="Send to" contentStyle={s.content}>
+    <Sheet title="Send to" contentStyle={s.content}>
       <Text style={s.what} numberOfLines={2}>{gone ? 'This was already sent.' : describe(inbox, file, text)}</Text>
       {routed?.kind === 'busy' && <ActivityIndicator style={s.spinner} />}
       {routed?.kind === 'answer' && <Text style={s.what}>{routed.text}</Text>}

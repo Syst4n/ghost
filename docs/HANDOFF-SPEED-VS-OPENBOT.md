@@ -88,12 +88,12 @@ first thing to check when Charles stops answering again.
 * OpenBot: `~/Library/Application Support/OpenBot/logs/trace.ndjson` (turn durations and outcomes) and
   `logs/providers/providers.log` (how and when it starts Hermes).
 
-## Part 2 (in progress, paused 11 Dec 2026 07:17): why the answers were lazy in khalil's side-by-side test
+## Part 2 (in progress, paused 11 Dec 2026 07:17): why the answers were lazy in the owner's side-by-side test
 
-khalil asked both apps "check why my Kaunas to Copenhagen flight is delayed" (and a Gothenburg transit
+The owner asked both apps "check why my Oslo to Copenhagen flight is delayed" (and a city transit
 follow-up). Ghost Bot's main bot (Dana White, default profile) answered first but wrong ("your
-December 20 flight... nine days away"); OpenBot checked the live boards and cited them. It also left
-Chrome for Testing windows open (one stuck on a Cloudflare check on kaunas-airport.lt).
+flight... days away"); OpenBot checked the live boards and cited them. It also left
+Chrome for Testing windows open (one stuck on a Cloudflare check on oslo-airport.test).
 
 Found so far in `~/GhostHermes/logs/agent.log` (11 Dec, 07:02 to 07:08 local):
 
@@ -128,7 +128,7 @@ Every web question since the switch has been answered from thin, keyless results
 
 * The bots run a **visible** Chrome for Testing window, not a hidden one, with a throwaway profile
   for each session (no `user_data_dir`). A fresh profile with no cookies is exactly what Cloudflare
-  challenges, hence the "Performing security verification" page on kaunas-airport.lt.
+  challenges, hence the "Performing security verification" page on oslo-airport.test.
 * The thread run opened **five separate browsers** in two minutes, one per named session
   (`cphfr`, `cphbus`, `cphtrain`, `cphsas`, `kundefr`): one window per site it checked.
 * They are not left open forever. Hermes closes a browser after `browser.inactivity_timeout: 120`
@@ -196,7 +196,7 @@ up as a separate Chrome window.
 3. When the browser is needed: one saved profile, tabs instead of new windows, ideally shown inside the
    Ghost Bot app (KHA-91 would show what it's doing).
 
-## Part 4: khalil's follow-up questions (11 Dec 2026)
+## Part 4: the owner's follow-up questions (11 Dec 2026)
 
 * **Local Firecrawl:** none found on this Mac (no Firecrawl process, no Docker, no `firecrawl` CLI, no
   Firecrawl MCP server). Hermes' Firecrawl backend needs either a Firecrawl key or a self-hosted server
@@ -232,7 +232,7 @@ Plan:
 2. **Phone view.** The same stream on the iPhone, sized to the phone. Optionally let the bot's Chrome
    use a phone-sized window while the phone is watching, so the page renders as a mobile site.
 3. **No windows on the Mac screen.** The stealth setting places Chrome at -32000,-32000, but macOS keeps
-   windows on a screen, so it still appeared (khalil's screenshots). Options: put the window behind the
+   windows on a screen, so it still appeared (the owner's screenshots). Options: put the window behind the
    app on a hidden space, or run headless for sites that allow it, and watch through the stream instead.
 4. **Tabs, not windows.** One browser per bot with a tab per task, and the existing saved Ghost Bot
    profile (`abilities.browser_dir`), so sign-ins carry over and Cloudflare challenges less.
@@ -247,7 +247,7 @@ need a closer look at how Hermes opens browsers, about 1 to 2 days more.
   The main bot was on a throwaway profile; it was moved live. The hub moves any other bot still on a
   throwaway profile once at start-up, and new bots start on the saved profile. Owner's own Chrome
   profile stays an opt-in per bot (riskier: a bad page could steer a bot while it's signed in).
-* **Watch view:** delayed by khalil; written down in KHA-91 with the plan in Part 5.
+* **Watch view:** delayed by the owner; written down in KHA-91 with the plan in Part 5.
 * **Search backups:** the Tavily key is saved in each bot's `.env` (never in git). When Tavily fails or
   runs out, Hermes retries that call through its free ring: Exa, Parallel, Firecrawl, Keenable, in
   rotation. Adding a free **Exa** key (`EXA_API_KEY`; free monthly credits, no card) makes the first
@@ -314,7 +314,7 @@ that allows readers (FlightAware or the airline) instead of cph.dk.
 1. **Browser when a read misses the fact:** operating notes v70. After a web_extract without the hours,
    times, prices or table the question needs, the bot opens that page in the browser before giving up.
    Retest on Charles got Tivoli right (from search results that time, so the browser step itself is untested).
-2. **Shorter Bot Chat, same chat in the app** (khalil picked trimming over an automatic fresh chat):
+2. **Shorter Bot Chat, same chat in the app** (the owner picked trimming over an automatic fresh chat):
    `abilities.cap_context` now sets `compression.proactive_prune_tokens: 32000`,
    `proactive_prune_min_result_chars: 1500` and `protect_last_n: 8` on every bot (old hub values and Hermes'
    defaults are moved, hand-set values kept). Hermes' deterministic prune shortens old tool results (the full
@@ -438,10 +438,10 @@ whole `hub/tests` suite passes in the cloud against upstream Hermes source (225 
 **To check on the Mac after merge and a hub restart:** the message info shows thinking medium for a lookup; rerun the
 5-question benchmark and "why is my flight delayed today" on Charles, compare model calls per turn with OpenBot.
 
-**Next lever (needs khalil's OK, it changes the bots' prompts):** KHA-98, moving ~5K tokens of notes out of SOUL.md.
+**Next lever (needs the owner's OK, it changes the bots' prompts):** KHA-98, moving ~5K tokens of notes out of SOUL.md.
 ## Notes on demand (KHA-98, 13 Dec 2026)
 
-Branch `perf/kha-98-notes-on-demand` (draft PR into `macbook`, khalil: "do it but don't merge it"). Not merged, not on
+Branch `perf/kha-98-notes-on-demand` (draft PR into `macbook`, the owner: "do it but don't merge it"). Not merged, not on
 any computer, hub not restarted. Notes version 70 → 71.
 
 * **What moved:** the job-specific parts of the operating notes now live in guide files the hub writes beside each

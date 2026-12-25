@@ -1,0 +1,7 @@
+name: ghost-expert
+version: 0.2.0
+description: "Gives every bot expert_research: a checked, sourced expert answer for anything that needs judging, choosing or evidence."
+author: Ghost Bot
+provides_tools:
+  - expert_research
+  - quick_lookup

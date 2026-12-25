@@ -11,6 +11,9 @@ import { hub, isMacDesktop, isTauri, isWindowsDesktop } from './hub'
 import { avatarSvg } from '../components/Avatar'
 import type { Attachment } from '../types'
 import { watchBoxAnswer } from './boxAnswer'
+import { startFromBox } from './boxRoute'
+import { BOX_HOME_KEY, type BoxPick } from './boxShared'
+import { homeBot } from './home'
 import { fileTarget, isWorking } from './quickAsk'
 import { openWhenListed, useGroove } from './store'
 import { useApprovals } from './approvalsLive'
@@ -90,10 +93,17 @@ async function receiveFiles(handed: HandedFile[]) {
 }
 
 /** A question from the Ask box with files dropped or pasted into it: upload them, then send it all at once. */
-interface BoxMessage { profile: string; text: string; files: HandedFile[]; answer?: boolean }
+interface BoxMessage { profile: string; text: string; files: HandedFile[]; answer?: boolean; route?: boolean; openChat?: boolean; bot?: string | null; pick?: BoxPick | null }
 
 async function sendBoxMessage(message: BoxMessage) {
   const s = useGroove.getState()
+  // KHA-129: the box went through the router (Sauron): one hub step does the rest (lib/boxRoute.ts).
+  if (message.route) {
+    const files = await readHanded(message.files)
+    await startFromBox({ text: message.text, answer: Boolean(message.answer), openChat: Boolean(message.openChat), bot: message.bot, pick: message.pick },
+      files, homeBot(s.bots)?.profile ?? '')
+    return
+  }
   const attachments: Attachment[] = []
   for (const file of await readHanded(message.files)) {
     try {
@@ -118,6 +128,8 @@ interface ShellBot { profile: string; name: string; working: boolean; unread: bo
 
 function snapshot(): { bots: ShellBot[]; unread: number } {
   const s = useGroove.getState()
+  // The Ask box asks the router itself while Owner types (lib/boxShared.ts) and needs to know the main bot.
+  try { localStorage.setItem(BOX_HOME_KEY, homeBot(s.bots)?.profile ?? '') } catch { /* storage off */ }
   const bots = s.bots.filter((b) => !b.hidden).map((b) => {
     return { profile: b.profile, name: b.name, working: isWorking(s.chats[b.profile]?.status), unread: Boolean(s.unread[b.profile]), picture: pictureOf(b) }
   })

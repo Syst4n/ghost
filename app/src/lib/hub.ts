@@ -44,6 +44,8 @@ export type HubMessage =
   | ({ type: 'signin' } & SignInCard)
   | { type: 'roster' }
   | { type: 'threads' }
+  /** A bot handed its job to the right one: `to` is the new thread's chat key (KHA-133). */
+  | { type: 'moved'; profile: string; thread?: string | null; to: string }
   | { type: 'bot-edits' }
   | { type: 'code-update' | 'phone-update' }
   | { type: 'reaction'; profile: string; key: string; emoji: string; actor: string; on: boolean }
@@ -64,8 +66,10 @@ export interface RpcError {
 }
 
 export class HubError extends Error {
-  constructor(public readonly rpc: RpcError) {
+  readonly rpc: RpcError
+  constructor(rpc: RpcError) {
     super(rpc.message)
+    this.rpc = rpc
   }
 }
 
@@ -194,6 +198,29 @@ export async function transcribeAudio(audio: Blob, lang = 'auto'): Promise<Trans
   return postTranscription(target.base.replace(/\/$/, ''), target.token, audio, lang)
 }
 
+/** Where the hub is, found once a minute at most (resolveHub asks the shell, which can start the hub). */
+let onceTarget: { at: number; target: Promise<{ base: string; token: string } | null> } | undefined
+
+/** One REST call with no socket, for windows that don't connect to the hub themselves (the Ask box, KHA-129). */
+export async function restOnce<T = any>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (!onceTarget || Date.now() - onceTarget.at > 60_000) onceTarget = { at: Date.now(), target: resolveHub() }
+  const target = await onceTarget.target
+  if (!target) { onceTarget = undefined; throw new Error('Ghost Bot is not connected to a hub.') }
+  const res = await fetch(`${target.base.replace(/\/$/, '')}${path}`, {
+    signal,
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'X-Groove-Token': target.token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
+  return data as T
+}
+
+/** How long a connection may take to open. On this computer it is refused at once when no hub runs, so a silent one is a
+ *  busy hub that will answer: giving up after 9 s started over every time and never got through (KHA-159). */
+export const openingWait = (origin: string) => (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(origin) ? 45_000 : 9_000)
+
 export class HubClient {
   private ws: WebSocket | null = null
   private seq = 0
@@ -207,6 +234,8 @@ export class HubClient {
   private closed = false
   private base = ''
   private token = ''
+  /** Set while start() finds out where the hub is. */
+  private finding: Promise<void> | undefined
   demo: DemoBackend | null = null
   state: ConnState = 'connecting'
 
@@ -222,15 +251,21 @@ export class HubClient {
       window.addEventListener('pageshow', wake)
       window.addEventListener('online', wake)
     }
-    const target = await resolveHub()
+    let found = () => {}
+    this.finding = new Promise((done) => { found = done })
+    const target = await resolveHub().catch(() => null)
+    if (target) {
+      this.base = target.base.replace(/\/$/, '')
+      this.token = target.token
+    }
+    this.finding = undefined
+    found()
     if (!target) {
       // A hub page or a native shell (iOS, Android) with no pairing asks for one; a plain preview shows demo data.
       if ((isHubPage() || isTauri()) && !new URLSearchParams(location.search).has('demo')) this.emitConn('unpaired')
       else this.useDemo()
       return
     }
-    this.base = target.base.replace(/\/$/, '')
-    this.token = target.token
     if (isHubPage() && this.token !== window.__GROOVE_TOKEN__) {
       try {
         if (!await checkPairing(this.token)) {
@@ -309,7 +344,7 @@ export class HubClient {
     let response = 0
     let interval = 0
     const failed = () => disconnect(0, true)
-    const opening = window.setTimeout(failed, 9000)
+    const opening = window.setTimeout(failed, openingWait(origin))
     // A busy hub (a long tool call, a notes refresh) can take a few seconds to answer a ping. One slow answer used to
     // drop a healthy socket and flash "Reconnecting to your PC" every now and then (Owner, 4 Dec 2026). Now a socket is
     // given up only after two pings in a row go unanswered for 10 s each.
@@ -394,6 +429,16 @@ export class HubClient {
     return this.demo !== null || this.ws?.readyState === WebSocket.OPEN
   }
 
+  /** Resolves once it is known where the hub is, or that there is none. */
+  get located(): Promise<void> {
+    return this.finding ?? Promise.resolve()
+  }
+
+  /** There is a computer to ask, also while the live connection is still being made (KHA-159). */
+  get canAsk(): boolean {
+    return this.isOpen || (!!this.token && this.state !== 'unauthorized' && this.state !== 'unpaired')
+  }
+
   on(listener: Listener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
@@ -438,7 +483,11 @@ export class HubClient {
   }
 
   async rest<T = any>(path: string, body?: unknown, method?: string): Promise<T> {
+    // The saved bots are on screen before the app knows where the hub is. A question asked then went to the app's own
+    // page, which answers everything with its start page (KHA-159).
+    await this.finding
     if (this.demo) return this.demo.rest(path, body) as Promise<T>
+    if (!this.base && !isHubPage() && isTauri()) throw new HubError({ message: 'Ghost Bot is not connected to a hub.' })
     const res = await fetch(`${this.base}${path}`, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
       headers: { 'X-Groove-Token': this.token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },

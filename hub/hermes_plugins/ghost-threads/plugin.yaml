@@ -1,5 +1,6 @@
 name: ghost-threads
-version: 0.2.0
-description: "Lets a bot message its teammates from a Ghost Bot thread, not only from its Bot Chat."
+version: 0.3.2
+description: "Lets a bot message its teammates from a Ghost Bot thread, not only from its Bot Chat, and hand a job over to its owner."
 author: Ghost Bot
-provides_tools: []
+provides_tools:
+  - hand_over

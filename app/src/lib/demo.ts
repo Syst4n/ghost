@@ -88,11 +88,15 @@ const inHours = (hours: number) => {
 
 const ROUTINES: Record<string, Routine[]> = {
   maestro: [
-    { id: 'r1', name: 'Morning brief', schedule: 'Every day at 07:00', enabled: true, next: inHours(14) },
-    { id: 'r2', name: 'Weekly review', schedule: 'Sundays at 18:00', enabled: false, next: null },
+    { id: 'r1', name: 'Morning brief', schedule: '0 7 * * *', enabled: true, next: inHours(14), prompt: 'Check my calendar and to-dos, then give me a short brief for today with my top 3.',
+      problem: { at: inHours(-2), text: 'The computer was asleep or off.', missed: true } },
+    { id: 'r2', name: 'Weekly review', schedule: '0 18 * * 0', enabled: false, next: null, prompt: 'Look back at my week and list what is still open.' },
   ],
-  lumen: [{ id: 'r3', name: 'Sunset warm lights', schedule: 'Every day at sunset', enabled: true, next: inHours(1.5) }],
+  lumen: [{ id: 'r3', name: 'Evening warm lights', schedule: '30 18 * * *', enabled: true, next: inHours(1.5), lastRun: inHours(-22), prompt: 'Set the desk lights to warm white at 40%.' }],
 }
+const DEMO_MODELS = [{ provider: 'openai-codex', model: 'gpt-6-luna' }, { provider: 'openai-codex', model: 'gpt-6-sol' }]
+const demoOffset = () => -new Date().getTimezoneOffset()
+const demoRoutines = (profile: string) => (ROUTINES[profile] ?? []).map((r) => ({ ...r, offset: demoOffset(), profile }))
 
 const DEMO_FILES: Record<string, { id: string; name: string; mime: string; size: number; ts: number; url: string; source: string }[]> = {
   maestro: [{ id: 'f1', name: 'Q3 plan.pdf', mime: 'application/pdf', size: 482000, ts: Date.now() / 1000 - 86400, url: '', source: 'sent' },
@@ -119,7 +123,37 @@ const REPLIES = [
   'On it. A small example:\n\n```python\ndef tempo(bpm: int) -> float:\n    """Seconds per beat."""\n    return 60 / bpm\n```\n\nThat is the whole idea. Want the full script?',
 ]
 
+/** What the bot maker writes in the demo (KHA-156). */
+const DEMO_CARD = {
+  name: 'Car Costs', role: 'Car costs', group: '',
+  owns: ['Everything the car costs: fuel, repairs, insurance, parking', 'Mileage, and when the next service is due'],
+  never: ['Pay a bill (that is the Buyer)'], hands_to: {},
+  examples: ['I paid 60 euros for fuel', 'new tyres, 400 euros', 'how much did the car cost me this month', 'when is the next oil change', 'the garage charged 220 for brakes'],
+  persona: 'You keep the car costs. You write down each cost with its date and kind, and you add them up when asked.',
+  schedule: [{ id: 'month', title: 'Monthly car costs', cron: '0 9 1 * *', what: 'Add up last month and show it here.' }],
+}
+
 export class DemoBackend {
+  /** Changes one demo routine, as the hub does. */
+  private routine(what: string, body: any) {
+    const rows = (ROUTINES[body.profile] ??= [])
+    const at = rows.findIndex((r) => r.id === body.id)
+    const row = rows[at]
+    if (what === 'toggle' && row) row.enabled = body.enabled
+    if (what === 'delete' && row) rows.splice(at, 1)
+    if (what === 'run' && row) {
+      row.running = true
+      setTimeout(() => Object.assign(row, { running: false, problem: null, lastRun: inHours(0) }), 6000)
+    }
+    if (what === 'save') {
+      const next = { ...(row ?? { id: `r${Date.now()}`, enabled: true, next: null }), name: body.name || 'Routine', schedule: body.when, prompt: body.prompt, model: body.model } as Routine
+      if (row) rows.splice(at, 1)
+      if (body.to) (ROUTINES[body.to] ??= []).push(next)
+      else rows.splice(row ? at : rows.length, 0, next)
+    }
+    return { routines: demoRoutines(body.profile) }
+  }
+
   private reactions: Record<string, Record<string, { emoji: string; actor: string }[]>> = {}
   private bots = BOTS.map((b) => ({ ...b }))
   private sections = ['Studio', 'Ops', 'Work']
@@ -220,7 +254,10 @@ export class DemoBackend {
     }
   }
 
-  constructor(private emit: (msg: HubMessage) => void) {
+  private emit: (msg: HubMessage) => void
+
+  constructor(emit: (msg: HubMessage) => void) {
+    this.emit = emit
     for (const b of this.bots) {
       const rows = HISTORY[b.profile] ?? []
       const last = [...rows].reverse().find((r) => r.text)
@@ -457,13 +494,19 @@ export class DemoBackend {
       case '/api/workflows/answer':
         return { ok: true }
       case '/api/routines':
-        return { routines: ROUTINES[q.get('profile') ?? ''] ?? [] }
-      case '/api/routines/toggle': {
-        const rows = ROUTINES[body.profile] ?? []
-        const row = rows.find((r) => r.id === body.id)
-        if (row) row.enabled = body.enabled
-        return { routines: rows }
-      }
+        return { routines: demoRoutines(q.get('profile') ?? '') }
+      case '/api/routines/all':
+        return { routines: this.bots.flatMap((b) => demoRoutines(b.profile)), failed: [], offset: demoOffset(), models: DEMO_MODELS,
+          own: Object.fromEntries(this.bots.map((b) => [b.profile, 'gpt-6-luna'])) }
+      case '/api/routines/toggle':
+      case '/api/routines/run':
+      case '/api/routines/delete':
+      case '/api/routines/save':
+        return this.routine(path.split('/').pop()!, body)
+      case '/api/routines/suggest':
+        await new Promise((r) => setTimeout(r, 900))
+        return { routine: { name: 'Fight video ideas', prompt: 'Look at this week’s fights and what people talk about, then give me 5 video ideas, each with a hook and why it could work.',
+          when: '0 17 * * 5', profile: 'riff', why: 'Riff already writes your hooks.', same: null, model: null } }
       case '/api/skills':
         return {
           skills: [
@@ -513,9 +556,18 @@ export class DemoBackend {
         this.emit({ type: 'roster' })
         return { ok: true }
       }
+      case '/api/bots/maker/start':
+        return { covered: /recipe|cook|dinner/i.test(body.text) ? { profile: this.bots[1]?.profile, name: this.bots[1]?.name, job: 'Recipes and what to cook' } : null }
+      case '/api/bots/maker/draft':
+        return { card: DEMO_CARD, notes: [], test: { reaches: 9, of: 10, takes: [], dropped: [] },
+          questions: body.answers ? [] : [{ ask: 'Which costs should it keep?', options: ['Everything for the car', 'Only fuel and repairs'], guess: 'Everything for the car' }] }
+      case '/api/bots/maker/check':
+        return { card: body.card, problems: [], notes: [], test: { reaches: 9, of: 10, dropped: [],
+          takes: /insurance|euros/.test(body.card.examples.join()) ? [] : [{ bot: this.bots[1]?.profile, name: this.bots[1]?.name, text: 'what did I spend on food' }] } }
       case '/api/bots/new': {
+        if (body.card) Object.assign(body, { name: body.card.name, role: body.card.role, section: body.card.group || null })
         const profile = String(body.name).toLowerCase().replace(/[^a-z0-9]+/g, '-')
-        this.bots.push(bot(profile, body.name, body.role || 'Specialist', body.section ?? null, body.color ?? '#905AFB', body.shape ?? 'disc', { preview: null }))
+        this.bots.push(bot(profile, body.name, body.role || 'Specialist', body.section ?? null, body.color ?? '#905AFB', body.shape ?? 'disc', { preview: null, ...(body.model?.model ? { model: body.model, models: { mode: 'single' as const, fast: body.model, deep: body.model } } : {}) }))
         this.emit({ type: 'roster' })
         return { ok: true, profile }
       }
@@ -539,6 +591,21 @@ export class DemoBackend {
         this.sections = body.sections
         this.emit({ type: 'roster' })
         return { ok: true, sections: this.sections }
+      case '/api/sections/edit': {
+        const { action, name } = body
+        const to = String((action === 'add' ? name : body.to) ?? '').trim().slice(0, 40)
+        if (action !== 'delete') {
+          if (!to) throw new Error('Enter a group name.')
+          const taken = this.sections.find((s) => s.toLowerCase() === to.toLowerCase() && (action === 'add' || s !== name))
+          if (taken) throw new Error(`There is already a group called ${taken}.`)
+        }
+        this.sections = action === 'add' ? [...this.sections, to]
+          : action === 'delete' ? this.sections.filter((s) => s !== name)
+            : this.sections.map((s) => (s === name ? to : s))
+        if (action !== 'add') for (const item of this.bots) if (item.section === name) item.section = action === 'rename' ? to : null
+        this.emit({ type: 'roster' })
+        return { ok: true, sections: this.sections }
+      }
       case '/api/roster/move': {
         const { id, before, section } = body
         if (id === before) return { ok: true }
@@ -648,7 +715,7 @@ export class DemoBackend {
     } else if (/\b(trip|plan)\b/.test(lowered)) {
       // A set of questions, sent one by one like Hermes' gateway does (KHA-88: "1/2", then "2/2").
       const questions = [
-        { question: 'Where would you be flying from?', choices: ['Vilnius\nSearch flights from VNO', 'Riga\nSearch flights from RIX'] },
+        { question: 'Where would you be flying from?', choices: ['Oslo\nSearch flights from OSL', 'Riga\nSearch flights from RIX'] },
         { question: 'When do you want to go, and for how many nights?' },
       ]
       this.event(profile, 'tool.start', { tool_name: 'clarify', tool_call_id: `call${this.turn}`, args: { questions } })

@@ -182,8 +182,25 @@ def _put_back(port: int, cookies: list[dict]) -> int:
     return put
 
 
-def keep(port: int | None, backup_dir: Path) -> dict:
-    """One round: put back what a closed or reset browser lost, then save what the browser has now."""
+def _write(backup: Path, run: str, cookies: list[dict]) -> None:
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    tmp = backup.with_suffix(".tmp")
+    tmp.write_bytes(_protect(json.dumps({"saved": time.time(), "browser": run, "cookies": cookies}).encode("utf-8"), protect=True))
+    os.replace(tmp, backup)
+
+
+def save(port: int, backup_dir: Path) -> dict:
+    """The backup becomes exactly what this browser has: also a site he signed out of stays signed out."""
+    live = _browser_call(port, "Storage.getCookies").get("cookies") or []
+    _write(backup_dir / "cookies.bin", run_id(port), live)
+    return {"at": time.time(), "sites": len(_sites(live)), "state": "backed up"}
+
+
+def keep(port: int | None, backup_dir: Path, *, saved_wins: bool = False) -> dict:
+    """One round: put back what a closed or reset browser lost, then save what the browser has now.
+
+    saved_wins: a reopened browser also gets the saved value of a cookie it already has. For the Buyer, whose browser
+    starts without its sign-ins: a page that loads first gets "signed out" cookies, which must not replace the backup's."""
     run = run_id(port)
     if not run:
         return {"at": time.time(), "state": "browser closed"}
@@ -199,7 +216,8 @@ def keep(port: int | None, backup_dir: Path) -> dict:
     report: dict = {"at": now, "sites": len(live_sites), "backed_up_sites": len(saved_sites), "state": "backed up"}
     if reopened or reset:
         have = {_key(c) for c in live}
-        missing = [c for c in saved if _key(c) not in have]
+        values = {_key(c): c.get("value") for c in live}
+        missing = [c for c in saved if _key(c) not in have or (saved_wins and reopened and values[_key(c)] != c.get("value"))]
         if missing:
             put = _put_back(port, missing)
             if not put:  # leave the backup as it is and try again next round
@@ -211,8 +229,5 @@ def keep(port: int | None, backup_dir: Path) -> dict:
             report["sites"] = len(_sites(live))
     if stored.get("browser") == run and stored.get("cookies") == live:
         return report
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    tmp = backup.with_suffix(".tmp")
-    tmp.write_bytes(_protect(json.dumps({"saved": now, "browser": run, "cookies": live}).encode("utf-8"), protect=True))
-    os.replace(tmp, backup)
+    _write(backup, run, live)
     return report

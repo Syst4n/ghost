@@ -1,0 +1,59 @@
+diff --git a/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js b/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
+index 5c7974f..b1cccbd 100644
+--- a/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
++++ b/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
+@@ -796,6 +796,20 @@ type ScrollViewState = {
+ 
+ const IS_ANIMATING_TOUCH_START_THRESHOLD_MS = 16;
+ 
++// Ghost Bot (KHA-159): true when a vertical list lies past its top or bottom edge.
++function isPastEdge(e: ScrollEvent): boolean {
++  const {contentInset, contentOffset, contentSize, layoutMeasurement} =
++    e.nativeEvent;
++  const top = -(contentInset?.top ?? 0);
++  const bottom = Math.max(
++    top,
++    contentSize.height +
++      (contentInset?.bottom ?? 0) -
++      layoutMeasurement.height,
++  );
++  return contentOffset.y < top - 1 || contentOffset.y > bottom + 1;
++}
++
+ export type ScrollViewComponentStatics = Readonly<{
+   Context: typeof ScrollViewContext,
+ }>;
+@@ -862,6 +876,7 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+   _isTouching: boolean = false;
+   _lastMomentumScrollBeginTime: number = 0;
+   _lastMomentumScrollEndTime: number = 0;
++  _isSpringingBack: boolean = false;
+ 
+   // Reset to false every time becomes responder. This is used to:
+   // - Determine if the scroll view has been scrolled and therefore should
+@@ -1358,7 +1373,12 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+    * Invoke this from an `onMomentumScrollBegin` event.
+    */
+   _handleMomentumScrollBegin: (e: ScrollEvent) => void = (e: ScrollEvent) => {
+-    this._lastMomentumScrollBeginTime = global.performance.now();
++    // Ghost Bot (KHA-159): a list that only springs back after it was pulled past its edge is not scrolling. Counting
++    // it as such gave every tap in that time to the list, so the row under the finger never got it.
++    this._isSpringingBack = isPastEdge(e);
++    if (!this._isSpringingBack) {
++      this._lastMomentumScrollBeginTime = global.performance.now();
++    }
+     this.props.onMomentumScrollBegin && this.props.onMomentumScrollBegin(e);
+   };
+ 
+@@ -1367,7 +1387,10 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+    */
+   _handleMomentumScrollEnd: (e: ScrollEvent) => void = (e: ScrollEvent) => {
+     FrameRateLogger.endScroll();
+-    this._lastMomentumScrollEndTime = global.performance.now();
++    if (!this._isSpringingBack) {
++      this._lastMomentumScrollEndTime = global.performance.now();
++    }
++    this._isSpringingBack = false;
+     this.props.onMomentumScrollEnd && this.props.onMomentumScrollEnd(e);
+   };
+ 

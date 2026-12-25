@@ -3,13 +3,25 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.3.8-beta.13'
+export const APP_VERSION = '0.4.0'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.4.0', date: '25 Dec 2026', notes: [
+      'Bots and routines show right away, also when a bot is busy or the computer has just started.',
+      'New Routines page: see what your bots do on a schedule and what failed, run one now, change it, move it to another bot or delete it.',
+      'Your message goes to the bot whose job it is. A bot that gets another bot\'s job hands it over.',
+      'Buyer: the only bot that can pay, with limits you set, and only after your OK.',
+      'Bots research more carefully and check what they say against their sources.',
+      'Make your own groups in the bot list, and make a new bot by describing it.',
+      'iPhone: smoother and faster, with softer movement, chats that open filled and no more missed taps after Back.',
+      'Bots no longer get stuck on a sign-in card you can\'t see.',
+    ],
+  },
   {
     version: '0.3.8-beta.13', date: '22 Dec 2026', notes: [
       'iPhone: the scroll bar runs all the way down the chat, messages line up with the message box, and wide tables have a small scroll bar.',

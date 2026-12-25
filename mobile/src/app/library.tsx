@@ -2,12 +2,13 @@
  *  filters as the PC (All, Pages, Media, Files). Pages open in the page viewer.
  *  A full-height page sheet (2026-11-18): as a half-height form sheet its X didn't respond on the iPhone. */
 import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams } from 'expo-router'
 import { openFile } from '../components/openFile'
 import type { LibraryItem } from '@shared/types'
 import { useGroove } from '../lib/store'
+import { SkeletonRows } from '../components/Skeleton'
 import { hub } from '../lib/hub'
 import { shortWhen } from '../lib/when'
 import { Sheet } from '../components/SheetHeader'
@@ -52,7 +53,7 @@ export default function Library() {
   return (
     <Sheet title={`${bot?.name ?? 'Bot'}'s Library`} contentStyle={s.content}
       below={<Chips items={FILTERS} value={filter} onChange={setFilter} />}>
-      {!items && !error && <ActivityIndicator style={{ marginTop: 40 }} color={colors.text3} />}
+      {!items && !error && <SkeletonRows round={false} style={{ marginTop: 8 }} />}
       {!!error && <Text style={s.empty}>{error}</Text>}
       {shown?.map((it) => (
         <PressScale key={it.id} style={s.row} onPress={() => { if (it.url) openFile({ url: hub.media(it.url), name: it.name, mime: it.mime }) }} accessibilityRole="button" accessibilityLabel={it.name}>

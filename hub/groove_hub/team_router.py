@@ -4,8 +4,9 @@ Order for each message, first match wins:
   1. Owner named a bot ("@Chef ...", "give this to Chef", "ask Chef to ...")  -> that bot.
   2. A question about the team ("who handles visas?", "what is everyone doing?") -> answered from the directory,
      no bot woken, free.
-  3. A follow-up ("yes", "try again", "cheaper") -> the bot that had the last message, same tier as before.
-  4. Topic: Laya (local decision model, laya_server.py) picks among bots whose job is written. Two close fits ->
+  3. A request to buy something, of any kind and in any language  -> the Buyer (KHA-133, buy_intent.py).
+  4. A follow-up ("yes", "try again", "cheaper") -> the bot that had the last message, same tier as before.
+  5. Topic: Laya (local decision model, laya_server.py) picks among bots whose job is written. Two close fits ->
      ask Owner with two buttons. Bots with no job yet (a draft card) are never picked by topic: the home bot takes it.
 The tier (fast or deep) comes from the rules in router.py plus HARD_TASK below; when unsure it goes deep.
 Inside a bot, the tier maps to that bot's own fast or deep model (its range), and a bot set to one model keeps it.
@@ -19,8 +20,10 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import NamedTuple
 
-from . import router
+from . import asked, buy_intent, chat_talk, example_router, router
+from .expert import depth
 
 # Laya's port: 7431, or 7432 on Windows, where the web relay (work-web/home.mjs) already listens on 7431.
 # GHOST_LAYA_PORT overrides it here and in laya_server.py alike.
@@ -29,6 +32,8 @@ LAYA_URL = f"http://127.0.0.1:{LAYA_PORT}"
 # Laya on a PC's CPU takes 0.5 to 0.8 s once warm (20 Dec 2026, 12 bots), and the first pick after idling more: at 1 s
 # half the picks timed out and went to the main bot. Topic picks only run for new tasks, so 2.5 s is fine.
 LAYA_TIMEOUT = 2.5
+ADVISOR = "advisor"  # picks what to buy when no other bot knows the goods
+BUYER = "buyer"  # the only bot that may buy (abilities.BUYER_PROFILE)
 ASK_MARGIN = 0.12  # two bots this close on topic: ask Owner instead of guessing
 MIN_TOPIC = 0.35  # at or above this one specialist clearly owns it
 # With many bots Laya's probabilities spread thin (12 bots: an even split is 0.08 each), so a clear winner can sit
@@ -72,7 +77,16 @@ TEAM_Q = re.compile(
     r"who(?:'s| is) (?:busy|working|free)|list (?:my )?bots)",
     re.IGNORECASE,
 )
+ARTICLE = re.compile(r"^(?:el|la|los|las|le|les|the|der|die|das)\s+", re.IGNORECASE)
 DRAFT_JOBS = re.compile(r"^\s*-?\s*(specialist|assistant|a helpful assistant(?: named [^.]*)?)\.?\s*$", re.IGNORECASE)
+
+
+# About shopping or an order, though not a request to buy. Anything else is never the Buyer's by topic (KHA-140: "how do I
+# renew my passport" went to him).
+SHOP_TALK = re.compile(r"\b(?:cart|basket|check ?out|orders?|ordered|deliver\w*|shipping|shipped|parcels?|packages?|refunds?|returns?|"
+                       r"buy\w*|bought|purchas\w*|shop\w*|stores?|prices?|cheap\w*|deals?|discounts?|in stock)\b", re.IGNORECASE)
+
+ORDER_TALK = re.compile(r"\b(?:cart|basket|check ?out|orders?|ordered|deliver\w*|shipping|shipped|parcels?|packages?|refunds?|returns?)\b", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------------------- directory
@@ -94,10 +108,18 @@ def _first(name: str) -> str:
 
 def _names(c: dict) -> list[str]:
     out = {c["profile"].lower(), c["name"].lower(), _first(c["name"]).lower()}
-    # "ask Luna to ..." for a bot named Chef Luna (words of 4+ letters that aren't everyday words like "help")
-    out |= {w.lower() for w in c["name"].split() if len(w) >= 4 and w.lower() not in STOP}
     out.add(c["profile"].replace("-", " ").lower())
+    bare = ARTICLE.sub("", c["name"]).strip().lower()  # "El Cucuy" also answers to @cucuy (KHA-130)
+    if bare and bare != c["name"].lower():
+        out.add(bare)
     return sorted((n for n in out if len(n) >= 2), key=len, reverse=True)
+
+
+def _loose_names(c: dict, cards: list[dict]) -> list[str]:
+    """One word of a longer name: "ask Luna to ..." for a bot named Chef Luna (words of 4+ letters that aren't everyday
+    words like "help"). Never a word that is another bot's own name: "ask Planner" is not for the Study Planner."""
+    taken = {n for other in cards for n in _names(other)}
+    return [w for w in c["name"].lower().split() if len(w) >= 4 and w not in STOP and w not in taken]
 
 
 # ---------------------------------------------------------------------------- 1. named bot
@@ -106,7 +128,7 @@ def named_bot(text: str, cards: list[dict]) -> tuple[dict, str] | None:
     """"@Chef make dinner" / "give this to Chef: ..." / "ask Chef to ..." / "Chef, ..." -> (card, the task)."""
     s = text.strip()
     for c in cards:
-        for n in _names(c):
+        for n in [*_names(c), *_loose_names(c, cards)]:
             esc = re.escape(n).replace(r"\ ", r"[\s-]")
             patterns = (
                 rf"^@{esc}\b[\s,:]*",
@@ -147,8 +169,8 @@ def answer_team(text: str, cards: list[dict], busy: dict[str, str], decide=None)
     if topic:
         jobbed = [c for c in cards if not c["draft"]]
         pick = _topic(topic, jobbed, decide) if jobbed else None
-        if pick and strong_pick(pick[2]) and not close_call(pick[2]):
-            c = pick[0]
+        if pick and strong_pick(pick) and not (pick.thin and close_call(pick)):
+            c = pick.best
             return f"{c['name']} handles that: {c['job']}"
         home = next((c for c in cards if c["home"]), cards[0] if cards else None)
         if home:
@@ -161,6 +183,8 @@ def answer_team(text: str, cards: list[dict], busy: dict[str, str], decide=None)
 
 def laya(state: str, questions: dict, url: str = LAYA_URL, timeout: float = LAYA_TIMEOUT) -> dict | None:
     """Laya's answers, or None when it is off, slow or fails (the caller then decides without it)."""
+    if url == LAYA_URL and example_router.stalled():  # the same server just timed out: a second wait gave nothing (24 Dec 2026: 6.5 s)
+        return None
     try:
         req = urllib.request.Request(f"{url}/decide", json.dumps({"state": state[:4000], "questions": questions}).encode(),
                                      {"Content-Type": "application/json"})
@@ -168,6 +192,15 @@ def laya(state: str, questions: dict, url: str = LAYA_URL, timeout: float = LAYA
             return json.load(res).get("answers")
     except Exception:  # noqa: BLE001 - the router works without Laya
         return None
+
+
+class Pick(NamedTuple):
+    """A topic pick. `thin`: the scores are Laya's, which spread thin over many bots. The scores from the job-card
+    examples don't, so those keep the plain cut-off (KHA-111)."""
+    best: dict
+    score: float
+    ranked: list[tuple[dict, float]]
+    thin: bool = False
 
 
 def _short_job(job: str) -> str:
@@ -208,12 +241,22 @@ def warm() -> bool:
     return laya("turn on the lights", q, timeout=15) is not None
 
 
-def _topic(text: str, cards: list[dict], decide=None) -> tuple[dict, float, list[tuple[dict, float]]] | None:
-    """(best card, its score, all cards ranked) from Laya plus job words, or None without either."""
+def _topic(text: str, cards: list[dict], decide=None, examples=None) -> Pick | None:
+    """The best card, its score and all cards ranked: from the job-card examples when the bots have them
+    (KHA-130), else from Laya, else None. A test that passes its own decide gets Laya only, unless it passes
+    examples too."""
     if not cards:
         return None
     if len(cards) == 1:
-        return cards[0], 1.0, [(cards[0], 1.0)]
+        return Pick(cards[0], 1.0, [(cards[0], 1.0)])
+    if examples is None and decide is None:
+        examples = example_router.probabilities
+    probs = examples(text, [c["profile"] for c in cards]) if examples else None
+    if probs:
+        by = {c["profile"]: c for c in cards}
+        ranked = sorted(((by[k], v) for k, v in probs.items()), key=lambda x: -x[1])
+        ranked += [(c, 0.0) for c in cards if c["profile"] not in probs]
+        return Pick(ranked[0][0], ranked[0][1], ranked)
     criteria = {c["profile"]: criterion(c) for c in cards}
     q = {"bot": {"type": "choice", "instructions": "Which teammate's job covers this message?", "criteria": criteria}}
     answers = (decide or laya)(text, q)
@@ -224,18 +267,19 @@ def _topic(text: str, cards: list[dict], decide=None) -> tuple[dict, float, list
         return None
     by = {c["profile"]: c for c in cards}
     ranked = sorted(((by[k], v) for k, v in scores.items()), key=lambda x: -x[1])
-    return ranked[0][0], ranked[0][1], ranked
+    return Pick(ranked[0][0], ranked[0][1], ranked, thin=True)
 
 
-def strong_pick(ranked: list[tuple[dict, float]]) -> bool:
+def strong_pick(pick: Pick) -> bool:
     """The top bot stands out: a high score, or (with many bots) far above an even split. Not yet: ahead of the next."""
-    p = ranked[0][1]
-    return p >= MIN_TOPIC or p >= max(TOPIC_FLOOR, CLEAR_TIMES_EVEN / len(ranked))
+    p = pick.score
+    return p >= MIN_TOPIC or (pick.thin and p >= max(TOPIC_FLOOR, CLEAR_TIMES_EVEN / len(pick.ranked)))
 
 
-def close_call(ranked: list[tuple[dict, float]]) -> bool:
+def close_call(pick: Pick) -> bool:
     """The second bot is nearly as good as the first: ask Owner rather than guess."""
-    return len(ranked) > 1 and ranked[1][1] >= TOPIC_FLOOR and ranked[0][1] - ranked[1][1] < ASK_MARGIN
+    ranked, floor = pick.ranked, TOPIC_FLOOR if pick.thin else MIN_TOPIC * 0.6
+    return len(ranked) > 1 and ranked[1][1] >= floor and ranked[0][1] - ranked[1][1] < ASK_MARGIN
 
 
 def _stems(text: str) -> set[str]:
@@ -279,7 +323,7 @@ def model_for(c: dict, tier: str) -> dict | None:
 
 def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: str | None = None,
           attachments: int = 0, busy: dict[str, str] | None = None, decide=None, last_age: float | None = None,
-          topic_live: bool = True) -> dict:
+          topic_live: bool = True, examples=None) -> dict:
     """One decision: {kind: bot|ask|answer, bot, task, tier, model, reason, options?, answer?}."""
     started = time.time()
     visible = [c for c in cards if c]
@@ -294,6 +338,9 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
                 "model": model_for(c, tier), "reason": reason, "tierReason": why,
                 "ms": round((time.time() - started) * 1000)}
 
+    if chat_talk.closes(text):  # said where there is no thread yet: opening one to close it helps nobody (KHA-160)
+        return {"kind": "answer", "answer": "Open the thread you want to close and say it there, or pick End Thread in its menu.",
+                "reason": "no thread to close here", "ms": round((time.time() - started) * 1000)}
     named = named_bot(text, visible)
     if named:
         c, task = named
@@ -302,32 +349,82 @@ def route(text: str, cards: list[dict], *, last: str | None = None, last_tier: s
         return {"kind": "answer", "answer": answer_team(text, visible, busy or {}, decide),
                 "reason": "answered from the team list", "ms": round((time.time() - started) * 1000)}
     by = {c["profile"]: c for c in visible}
+    paying = BUYER in by and buy_intent.wants_to_pay(text)  # a bill or a top-up: nothing to pick (KHA-145)
+    buying = BUYER in by and (paying or buy_intent.wants_to_buy(text))
+    shop = buying and (by.get(buying_bot(text)) or by[BUYER])  # an expert picks first, then the Buyer buys (KHA-134)
+    why_shop = "you asked to pay for something" if paying else "you asked to buy something" if not shop or shop["profile"] == BUYER else "picks the best one, then the Buyer buys it"
+    if buying and topic_live and not (last in by and buy_intent.points_back(text)):
+        return done(shop, text, why_shop)
     words = len(text.split())
     recent = last_age is not None and last_age < 600
     if last in by and ((FOLLOW_UP.match(text) and words <= 12) or (recent and words <= 5 and not HARD_TASK.search(text))):
         tier = last_tier if last_tier in ("fast", "deep") else None
         return done(by[last], text, "follow-up", tier, "same as the message before" if tier else "")
+    if buying and topic_live:  # "buy it" with nobody to follow up
+        return done(shop, text, why_shop)
     jobbed = [c for c in visible if not c["draft"]]
     if not jobbed or (len(jobbed) == 1 and jobbed[0]["home"]):
         return done(home, text, f"{_first(home['name'])} is the main bot" if not jobbed else "main bot's job")
     pool = jobbed if home in jobbed else [*jobbed, {**home, "job": home["job"] or "everything else"}]
-    pick = _topic(text, pool, decide)
+    looking = asked.SEEK.search(text) and not ORDER_TALK.search(text)  # "find me a cheap suitcase": the Buyer never picks
+    if not buying and (looking or depth.plain_lookup(text) or not SHOP_TALK.search(text)) and len(pool) > 1:
+        pool = [c for c in pool if c["profile"] != BUYER] or pool
+    pick = _topic(text, pool, decide, examples)
     if not pick:
         return done(home, text, "topic check unavailable, main bot")
-    best, p, ranked = pick
+    best, p, ranked = pick.best, pick.score, pick.ranked
+    best = shop if buying else best  # trial mode: logged, not sent
     if not topic_live:  # shadow mode: log what it would have done, send to the main bot
         out = done(home, text, f"{_first(home['name'])} is the main bot")
         return {**out, "shadow": {"bot": best["profile"], "score": round(p, 2)}}
-    if not strong_pick(ranked):
+    if not strong_pick(pick):
         return done(home, text, "no clear owner, main bot")
-    if close_call(ranked):
+    if close_call(pick):
         a, b = ranked[0][0], ranked[1][0]
         tier, why = tier_for(text, attachments)
         return {"kind": "ask", "task": text, "tier": tier, "tierReason": why,
                 "options": [{"bot": a["profile"], "name": a["name"]}, {"bot": b["profile"], "name": b["name"]}],
                 "reason": f"{_first(a['name'])} and {_first(b['name'])} both fit",
                 "ms": round((time.time() - started) * 1000)}
-    return done(best, text, f"{(best['job'] or best['role'])[:48].rstrip(' ,.')}")
+    return done(best, text, f"{(best['job'] or best['role']).lstrip('- ')[:48].rstrip(' ,.')}")
+
+
+HINT_SURE, HINT_NOT_MINE = 0.6, 0.04  # another bot this likely and this one this unlikely: tell the bot whose job it is
+HINT_MIN_WORDS = 4
+
+
+def buying_bot(text: str) -> str:
+    """Who starts a purchase: the bot that knows these goods, Advisor for goods that are nobody's, the Buyer when nothing is left to pick (KHA-150)."""
+    return BUYER if depth.settled(text) or (buy_intent.wants_to_pay(text) and not buy_intent.wants_to_buy(text)) else depth.area(text) or ADVISOR
+
+
+def other_owner(text: str, profile: str, cards: list[dict], examples=None, handed: bool = False) -> dict | None:
+    """The bot a message sent straight to `profile` clearly belongs to, or None when it may well be this bot's, when he
+    named a bot, or when it only goes on with the chat (KHA-133: the Strategist searched the lectures itself)."""
+    others = [c for c in cards if c["profile"] != profile and not c["draft"]]
+    mine = next((c for c in cards if c["profile"] == profile and not c["draft"]), None)
+    if not mine or not others or named_bot(text, cards) or chat_talk.about_chat(text):  # "close the thread" is no job (KHA-160)
+        return None
+    if buy_intent.wants_to_buy(text):
+        wanted = buying_bot(text)
+        if profile == wanted or (profile == BUYER and handed):  # a job a teammate gave the Buyer never goes back
+            return None
+        if profile == BUYER:  # he asked the Buyer to pick something: its bot picks, then hands it back to buy
+            return next((c for c in others if c["profile"] == wanted), None)
+        return next((c for c in others if c["profile"] == wanted), None) or next((c for c in others if c["profile"] == BUYER), None)
+    if buy_intent.wants_to_pay(text):  # a bill or a top-up is the Buyer's too, however small it looks (KHA-145)
+        return None if profile == BUYER else next((c for c in others if c["profile"] == BUYER), None)
+    if len(text.split()) < HINT_MIN_WORDS or FOLLOW_UP.match(text):
+        return None
+    if depth.plain_lookup(text):  # a price or opening hours: the bot that was asked looks it up itself (KHA-150)
+        return None
+    if not SHOP_TALK.search(text):
+        others = [c for c in others if c["profile"] != BUYER] or others
+    probs = (examples or example_router.probabilities)(text, [c["profile"] for c in [mine, *others]])
+    if not probs or probs.get(profile, 1.0) > HINT_NOT_MINE:
+        return None
+    best = max(others, key=lambda c: probs.get(c["profile"], 0.0))
+    return best if probs.get(best["profile"], 0.0) >= HINT_SURE else None
 
 
 # ---------------------------------------------------------------------------- the log behind the dashboard

@@ -422,17 +422,26 @@ pub fn quick_ask_allow_selection() {
 
 /// A question from the box for the main window to send: its words and the files dropped or pasted with it.
 #[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct BoxMessage {
     profile: String,
     text: String,
     files: Vec<crate::mac_files::HandedFile>,
     /// The box stays open and wants the answer (QuickAsk.tsx `quick-ask-answer`).
     answer: bool,
+    /// KHA-129: the router (Sauron) picks the bot; the page tells the box who took it (`quick-ask-routed`).
+    route: bool,
+    /// ⌘Return: the page opens the routed thread once it exists.
+    open_chat: bool,
+    /// The bot the box showed (Sauron's preview, or Owner's pick); None lets the hub route it.
+    bot: Option<String>,
+    /// Where that bot came from ({from: "router"|"you", reason, tier}), so the hub need not route it again.
+    pick: Option<serde_json::Value>,
 }
 
 /// Send the question (and its files) through the main window; `open_chat` also brings that bot's chat forward.
 #[tauri::command]
-pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<String>, open_chat: bool) -> Result<(), String> {
+pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<String>, open_chat: bool, route: Option<bool>, bot: Option<String>, pick: Option<serde_json::Value>) -> Result<(), String> {
     let text = text.trim().chars().take(MAX_TEXT).collect::<String>();
     let paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
     let files = crate::mac_files::usable(&paths);
@@ -441,6 +450,21 @@ pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<
     }
     if files.len() < paths.len() {
         return Err("A file you added is gone or is a folder. Remove it and try again.".into());
+    }
+    // KHA-129: through the router (Sauron). The box already showed who takes it, so it goes away at once; the page
+    // sends it to the hub in one step (/api/team/start) and opens the box again only if that fails.
+    if route.unwrap_or(false) {
+        if !crate::page_listens() {
+            return Err("Open Ghost Bot once so Sauron can pick a bot.".into());
+        }
+        let answer = load_settings(&app).answer_in_box && !open_chat;
+        if !answer {
+            hide(&app);
+        }
+        let bot = bot.filter(|b| bot_names().iter().any(|known| &known.profile == b));
+        let files = crate::mac_files::note_new(files);
+        let _ = app.emit("groove-box-message", BoxMessage { profile: String::new(), text, files, answer, route: true, open_chat, bot, pick });
+        return Ok(());
     }
     if !bot_names().iter().any(|bot| bot.profile == profile) {
         return Err("That bot isn't in Ghost Bot any more.".into());
@@ -456,7 +480,7 @@ pub fn quick_ask_send(app: AppHandle, profile: String, text: String, files: Vec<
         crate::deliver_reply(&app, crate::NotificationReply { profile: profile.clone(), text });
     } else {
         let files = crate::mac_files::note_new(files);
-        let _ = app.emit("groove-box-message", BoxMessage { profile: profile.clone(), text, files, answer });
+        let _ = app.emit("groove-box-message", BoxMessage { profile: profile.clone(), text, files, answer, route: false, open_chat: false, bot: None, pick: None });
     }
     if open_chat {
         crate::show_main(&app);
@@ -508,6 +532,13 @@ pub fn safe_file_name(name: &str) -> String {
         .collect();
     let clean = clean.trim_matches(|c| c == '.' || c == ' ').chars().take(80).collect::<String>();
     if clean.is_empty() { "pasted.png".into() } else { clean }
+}
+
+/// A routed send failed after the box went away (KHA-129): the box comes back with the words and why.
+#[tauri::command]
+pub fn quick_ask_reopen(app: AppHandle, text: String, error: String) {
+    open(&app, &text);
+    let _ = app.emit_to(WINDOW, "quick-ask-error", error);
 }
 
 #[tauri::command]

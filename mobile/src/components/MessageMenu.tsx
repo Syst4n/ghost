@@ -5,8 +5,9 @@
  * It replaces the old Copy sheet, and bubbles are no longer natively selectable, so there is one menu.
  */
 import { useEffect, useState } from 'react'
-import { Alert, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
-import Animated, { ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
+import { Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
+import { softSpring, softTiming } from '../lib/soft'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import * as Clipboard from 'expo-clipboard'
@@ -18,7 +19,7 @@ import { haptic } from '../lib/haptics'
 import { useColors, themedStyles } from '../theme'
 import { Icon } from './Icon'
 import { Glass } from './Glass'
-import { freezeChat } from '../lib/chatFreeze'
+import { freezeChat, thawChat } from '../lib/chatFreeze'
 
 /** Eleven reactions and a button for any other emoji: two rows of six, like the reference card. */
 export const REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '🔥', '👀', '🙏', '😢', '💯']
@@ -27,7 +28,7 @@ type Row = { id: string; label: string; icon: SFSymbol; danger?: boolean }
 
 export function MessageMenu({
   open, onClose, text, mine, requestId, mineReactions, info,
-  onReact, onReply, onUnread, profile, msgKey,
+  onReact, onReply, onUnread, onAgain, profile, msgKey,
 }: {
   open: boolean
   onClose: () => void
@@ -44,6 +45,8 @@ export function MessageMenu({
   onReact: (emoji: string) => void
   onReply: () => void
   onUnread: () => void
+  /** Asks the same thing again; missing while the bot works, or when no question of yours came before it. */
+  onAgain?: () => void
   profile: string
   msgKey: string
 }) {
@@ -54,7 +57,7 @@ export function MessageMenu({
   const [selecting, setSelecting] = useState(false)
   // The sheet's offset from its resting place: it rises from below the screen and follows a finger down.
   const y = useSharedValue(screenH)
-  const spring = { damping: 26, stiffness: 300, mass: 0.9, reduceMotion: ReduceMotion.System }
+  const spring = softSpring()
   useEffect(() => { if (open) y.value = withSpring(0, spring) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   // The chat under the menu holds still while it is up (lib/chatFreeze).
   useEffect(() => {
@@ -64,7 +67,8 @@ export function MessageMenu({
   }, [open])
   const finish = () => { setSelecting(false); onClose() }
   /** Slides the sheet away, then closes. Actions call this so the menu leaves the way it came. */
-  const close = () => { y.value = withTiming(screenH, { duration: 200, reduceMotion: ReduceMotion.System }, (done) => { if (done) scheduleOnRN(finish) }) }
+  const close = () => { y.value = withTiming(screenH, softTiming(300), (done) => { if (done) scheduleOnRN(finish) }) }
+  const leave = softTiming(280)
   const pan = usePanGesture({
     enabled: !selecting, // the text field scrolls instead while you pick text
     activeOffsetY: [-10000, 10],
@@ -76,7 +80,7 @@ export function MessageMenu({
     onDeactivate: (e) => {
       'worklet'
       if (y.value > 110 || e.velocityY > 900) {
-        y.value = withTiming(screenH, { duration: 180, reduceMotion: ReduceMotion.System }, (done) => { if (done) scheduleOnRN(finish) })
+        y.value = withTiming(screenH, leave, (done) => { if (done) scheduleOnRN(finish) })
       } else {
         y.value = withSpring(0, spring)
       }
@@ -112,9 +116,10 @@ export function MessageMenu({
     })
   }
   const groups: Row[][] = [
-    [{ id: 'reply', label: 'Reply', icon: 'arrowshape.turn.up.left' }, ...(mine ? [] : [{ id: 'unread', label: 'Mark as unread', icon: 'message.badge' as SFSymbol }])],
+    [{ id: 'reply', label: 'Reply', icon: 'arrowshape.turn.up.left' }, ...(onAgain ? [{ id: 'again', label: 'Try again', icon: 'arrow.clockwise' as SFSymbol }] : []), ...(mine ? [] : [{ id: 'unread', label: 'Mark as unread', icon: 'message.badge' as SFSymbol }])],
     // No Copy Request ID: a developer item (KHA-62).
-    [{ id: 'copy', label: 'Copy', icon: 'doc.on.doc' }, { id: 'select', label: 'Select Text', icon: 'character.cursor.ibeam' }],
+    [{ id: 'copy', label: 'Copy', icon: 'doc.on.doc' }, { id: 'select', label: 'Select Text', icon: 'character.cursor.ibeam' },
+      { id: 'share', label: 'Share', icon: 'square.and.arrow.up' }],
     [...(mine ? [] : [{ id: 'report', label: 'Report', icon: 'flag' as SFSymbol, danger: true }]),
       { id: 'delete', label: 'Delete', icon: 'trash' as SFSymbol, danger: true }],
   ]
@@ -122,6 +127,9 @@ export function MessageMenu({
     haptic('selection')
     if (id === 'reply') { close(); onReply() }
     else if (id === 'unread') { close(); onUnread() }
+    else if (id === 'again') { close(); thawChat(); onAgain?.() }
+    // Over the open sheet: iOS can't show its share sheet while this one is leaving.
+    else if (id === 'share') void Share.share({ message: text }).then((r) => { if (r.action === Share.sharedAction) close() }).catch((e: Error) => Alert.alert('Not shared', e.message))
     else if (id === 'copy') copy(text)
     else if (id === 'select') setSelecting(true)
     else if (id === 'report') report()

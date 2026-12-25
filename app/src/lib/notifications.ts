@@ -91,6 +91,7 @@ async function toPng(src: string, svg: boolean): Promise<Blob | null> {
 
 /** Windows and Mac notifications show the bot's picture: hand the hub a PNG of each one (only on the desktop app). */
 export async function syncNotificationIcons(bots: Bot[]) {
+  await hub.located
   if (!isTauri() || hub.demo) return
   const jobs: [string, string, boolean][] = [['app', '/icon-256.png', false]]
   // Photo avatars are cropped by the hub itself; mascots exist only as SVG here.

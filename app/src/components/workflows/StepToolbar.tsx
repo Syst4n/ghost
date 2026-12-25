@@ -1,5 +1,5 @@
 /**
- * What you can do with steps on the board (KHA-84, khalil 10 Dec 2026, OpenBot's board as the reference for how it
+ * What you can do with steps on the board (KHA-84, Owner 10 Dec 2026, OpenBot's board as the reference for how it
  * behaves): the small toolbar that floats above a selected step, and the right-click menus of a step and of the board.
  * The shortcuts shown here are bound in WorkflowBoard.
  */

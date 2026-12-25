@@ -9,7 +9,8 @@ import { useAppearancePreference } from '../lib/AppearanceProvider'
 import { Chips } from '../components/Chips'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native'
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import { softIn, softMove, softOut, pageSpring } from '../lib/soft'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import type { SFSymbol } from 'expo-symbols'
@@ -46,8 +47,7 @@ const UPDATE_LABEL: Record<string, string> = {
   downloading: 'Downloading…', ready: 'Restarting…', error: 'Check failed · Try again', available: 'New update available',
 }
 
-const layout = LinearTransition.duration(220).reduceMotion(ReduceMotion.System)
-const slide = { duration: 300, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }
+const layout = softMove
 
 type Page = 'account' | 'bots' | 'general' | 'notifications' | 'connectors' | 'privacy' | 'models' | 'pc' | 'about'
 const TITLES: Record<Page, string> = {
@@ -90,9 +90,9 @@ export default function Settings() {
   const [page, setPage] = useState<Page | null>(null)
   const [shown, setShown] = useState<Page | null>(null)
   const x = useSharedValue(0)
-  const openPage = (p: Page) => { setShown(p); setPage(p); x.value = withTiming(1, slide) }
+  const openPage = (p: Page) => { setShown(p); setPage(p); x.value = withSpring(1, pageSpring()) }
   const gone = () => setShown(null)
-  const closePage = () => { setPage(null); x.value = withTiming(0, slide, (done) => { if (done) scheduleOnRN(gone) }) }
+  const closePage = () => { setPage(null); x.value = withSpring(0, pageSpring(), (done) => { if (done) scheduleOnRN(gone) }) }
   // Swipe right anywhere on a page to go back to the list, as with iOS's own back swipe.
   const back = usePanGesture({
     activeOffsetX: 16,
@@ -103,7 +103,7 @@ export default function Settings() {
     onDeactivate: (e) => {
       'worklet'
       const close = x.value < 0.65 || e.velocityX > 500
-      x.value = withTiming(close ? 0 : 1, slide, (done) => { if (done && close) scheduleOnRN(gone) })
+      x.value = withSpring(close ? 0 : 1, pageSpring(-e.velocityX / width), (done) => { if (done && close) scheduleOnRN(gone) })
       if (close) scheduleOnRN(setPage, null)
     },
   })
@@ -144,6 +144,7 @@ export default function Settings() {
             <Row icon="gearshape" iconColor={TINT.gear} title="General" onPress={() => openPage('general')} />
             <Row icon="arrow.triangle.branch" iconColor="#ff8a3d" title="Routing" onPress={() => router.push('/routing')} />
             <Row icon="chart.bar.xaxis" iconColor={TINT.usage} title="Usage and Costs" onPress={() => router.push('/usage')} />
+            <Row icon="cart" iconColor="#F2B134" title="Buyer" subtitle="Money limits and orders" onPress={() => router.push('/buyer')} />
             <Row icon="bell" iconColor={TINT.bell} title="Notifications" onPress={() => openPage('notifications')} />
             <Row icon="puzzlepiece.extension" iconColor={TINT.plug} title="Connectors and Plugins" onPress={() => openPage('connectors')} />
             <Row icon="lock.shield" iconColor={TINT.lock} title="Privacy and Security" onPress={() => openPage('privacy')} />
@@ -321,7 +322,7 @@ function PcPage({ health, host, onPaired }: { health: Health | null; host: strin
           onPress={() => setPairing(!pairing)} right={<Text style={s.toggle}>{pairing ? 'Hide' : 'Show'}</Text>} />
       </Card>
       {pairing && (
-        <Animated.View entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} layout={layout} style={s.pairBox}>
+        <Animated.View entering={softIn} exiting={softOut} layout={layout} style={s.pairBox}>
           <Text style={s.help}>On your PC, open Ghost Bot, then Settings, then Notifications, and copy the Tailscale pairing link (it starts with https://). Turn on Tailscale on this iPhone, then paste the link here. It works on 5G and away from home.</Text>
           <TextInput style={s.input} value={link} onChangeText={setLink} placeholder="https://your-pc.your-tailnet.ts.net:8443/#pair=…" placeholderTextColor={colors.text4}
             autoCapitalize="none" autoCorrect={false} keyboardType="url" keyboardAppearance={colors.scheme} onSubmitEditing={() => void submit()} returnKeyType="go" />

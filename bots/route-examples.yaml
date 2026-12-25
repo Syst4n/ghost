@@ -1,0 +1,457 @@
+# More example messages for Sauron, on top of the ones on the job cards (KHA-140). Only the router reads these: they
+# are not part of any bot's instructions, so they cost no tokens. Keep them general, nothing personal, and never copy
+# a message from bots/route-test*.yaml here. What Owner teaches with Change bot is saved apart, in the hub's state folder.
+advisor:
+  - my wrist aches from typing
+  - my back is stiff when I get out of bed
+  - I sleep badly, what can I do
+  - is butter unhealthy
+  - is it healthy to eat eggs every day
+  - which tablet computer suits me best
+  - should I get rid of my motorbike
+  - should I try this supplement
+  - should I stop taking this medicine
+  - is this supplement safe to take every day
+  - does this medicine have side effects
+  - how much of this supplement should I take
+  - what is the right dose of this medicine
+  - is this supplement dangerous
+  - can I mix this medicine with alcohol
+  - which is better for me, this supplement or that one
+  - how many hours does a cup of coffee keep you awake
+  - does this medicine stop working if I take it for a long time
+  - how long does nicotine stay in the body
+  - what's the best thing to put on a small wound
+  - I twisted my knee on the stairs, what should I do at home
+  - how much sugar per day is okay
+  - how do I save money every month
+  - should I wear a night guard for my teeth
+  - is it worth buying special glasses for the computer
+  - can I take these two medicines together
+  - is it safe to combine this supplement with my medication
+  - do these two drugs interact
+  - can I take allergy pills with cold medicine
+  - is it okay to have alcohol while taking this medicine
+  - can I eat dairy with this antibiotic
+  - does this medicine make you drowsy
+  - what are the side effects of this drug
+  - what is this tablet used for
+  - how many milligrams can I take per day
+  - what's the right dose of iron for an adult
+  - how much zinc is too much
+  - I missed a pill, should I take two
+  - when should I take magnesium, morning or evening
+  - should I take collagen with vitamin C
+  - which medicine works best for heartburn
+  - what can I take for a stomach ache
+  - what helps against a cold
+  - what should I do about a runny nose and a cough
+  - my throat hurts and I feel ill
+  - I feel dizzy and sick, what could it be
+  - is a temperature of 38 dangerous
+  - when should I see a doctor about a cough
+  - is it bad to take sleeping pills every night
+  - are sweeteners bad for your health
+  - is vaping worse than smoking
+  - is this supplement safe in the long run
+  - should I start taking this supplement
+  - should I start this medicine or that one
+  - is it worth taking this supplement
+  - do you think this pill is worth taking
+  - how much coffee per day is healthy
+  - how many hours of sleep do adults need
+  - is it unhealthy to skip breakfast
+  - does cracking your knuckles cause arthritis
+  - how long does a painkiller take to work
+  - how long does alcohol stay in your blood
+  - what lowers high blood pressure
+  - should I get this vaccine
+  - what's the best way to get rid of a headache
+  - is it worth paying for this insurance
+  - should I put my money in a savings account
+  - is it better to rent or to buy
+  - should I fix my old laptop or replace it
+  - which pillow is best for neck pain
+  - is it dangerous to leave this plugged in overnight
+  - is tap water safe to drink
+  - do I really need this
+  - which option makes more sense for me
+  - what are the pros and cons of this
+  - my eyes are dry and tired from the computer
+  - I can't fall asleep at night, why
+  - why do I wake up in the middle of the night
+  - why am I always so sleepy after lunch
+  - my skin is itchy, what could it be
+  - should I do this now or wait a year
+  - should I get my own car or use the bus
+  - is it a good idea to get a second phone
+  - should I move to another city
+  - why are my feet always cold
+  - my ears hurt after loud music
+  - is it normal that my hands shake sometimes
+  - should I accept this job offer
+  - should I quit my job
+  - is it a good idea to buy something second hand from a stranger
+  - find me a warm coat that isn't too expensive
+  - find me nice shoes for everyday
+  - find a pair of trousers in my size
+  - find me a cheap umbrella
+  - look for curtains for the living room
+  - I'm looking for a rug that is easy to clean
+  - I'm looking for a hairdryer that isn't loud
+  - I need a new wallet
+  - I want a new tablet, which one
+  - help me choose a laptop for school
+  - which printer should I get for home
+  - which TV is good for a small room
+  - any good speakers for a small budget
+  - show me some nice scarves
+  - best shaver for sensitive skin
+  - find a memory card for my camera
+researcher:
+  - latest studies on concussions in combat sports
+  - send me a study about ice baths
+  - is there research on creatine and the brain
+  - why do we sneeze
+  - why do we sleep
+  - how does the heart pump blood
+  - how do muscles grow
+  - how does sugar affect the body
+  - how do hormones work
+  - what happens in the body when you are stressed
+  - is it true that eating carrots improves your eyesight
+  - how does this medicine work
+  - how does this supplement work in the body
+  - what is this supplement and what does it do
+  - what does this medicine do in the body
+  - what does this supplement do for your muscles
+  - explain how this medicine works
+  - how do these tablets lower blood pressure
+  - how does this supplement help you sleep
+  - how does this medicine stop an infection
+  - how does this medicine affect the brain
+  - why does this medicine make people tired
+  - what does caffeine do to your heart
+  - how does alcohol affect the liver
+  - why does coffee wake you up
+  - how do vaccines work in the body
+  - what is the mechanism behind this supplement
+  - do vitamin tablets actually do anything
+  - how do sleeping pills work
+  - is there a trial on potassium for muscle cramps
+  - are there any trials on iron for tiredness
+  - any clinical trials on this vitamin
+  - how good is the evidence that green tea is healthy
+  - how solid is the proof that fish oil works
+  - what do the studies say about this supplement
+  - are there trials on this medicine
+  - find me papers about vitamin D
+  - what does the evidence say about painkillers and sleep
+  - is there research on phones and sleep
+  - check the science behind this claim
+  - explain the method of this study
+  - how good was that study
+  - what's the newest research on caffeine
+  - has anyone tested this in a study
+  - does the research support this
+default:
+  - what's the capital of Kenya
+  - how big is the population of Italy
+  - remind me at 8 to do my stretching
+  - remind me to take my tablets tonight
+  - find flights to Rome
+  - look for a hotel in Berlin
+  - write a message to my landlord
+  - what is happening today
+  - what is the capital of Peru
+  - how many people live in Japan
+  - who is the president of France
+  - when was the Eiffel Tower built
+  - how tall is Mount Everest
+  - what does this word mean
+  - what's the difference between a city and a town
+  - how do I change the password on my laptop
+  - my phone won't charge, what can I do
+  - the printer isn't working, help me fix it
+  - my computer is slow, what should I try
+  - how do I take a screenshot on a Mac
+  - how do I get rid of ants in the kitchen
+  - how do I clean white sneakers
+  - how do I remove a coffee stain from the carpet
+  - the shower drain is blocked
+  - how do I fix a dripping tap
+  - write an email asking my bank for a new card
+  - draft a text to tell my friend I'll be late
+  - help me reply to this message politely
+  - write a letter to cancel my phone contract
+  - how do I apply for a residence permit
+  - which papers do I need to register my address
+  - how do I get a new ID card
+  - how do I get from the station to the old town
+  - what's the fastest way to the airport
+  - what time does the supermarket open on Sunday
+  - is the library open today
+  - are the museums open on public holidays
+  - what are the opening hours of the town hall
+  - does the pharmacy work late on Sundays
+  - when does the bank close
+  - what can I do in the city tonight
+  - any good places to visit this weekend
+  - ideas for a present for my dad
+  - what could I give a friend who is moving house
+  - what should I wear to a wedding
+  - is 25 euros a normal price for a haircut
+  - which movie should I watch tonight
+  - tell me a joke
+  - what day is Easter next year
+  - how many ounces in a kilo
+  - split a bill of 84 between 3 people
+  - what's in the news today
+  - who won the match yesterday
+  - what's the time in Tokyo right now
+  - how do I add a page number in Excel or Word
+  - how do I delete an app from my phone
+  - how do I turn off the sound on my computer
+  - how do I make a table in a document
+  - send a short text to my neighbour about the noise
+  - write a message to my flatmate about the rent
+  - remind me at 7 to take the bins out
+  - remind me every Monday to water the plants
+  - remind me in an hour to check the oven
+  - set an alarm for 6:30
+  - what should I get done today
+  - help me decide what to do first today
+  - what's on my list for today
+  - convert 5 miles to km
+  - what's 18 times 7
+  - start a 10 minute timer
+  - how many days are there until Christmas
+  - what date is it next Friday
+  - change the names of these files
+  - put these photos in one folder
+  - why does this code give an error
+  - fix this bug in my program
+  - write a small program that sorts my files
+  - help me with a formula and a macro in a spreadsheet
+  - my website doesn't load, look at the code
+  - what does this error message mean
+  - make a simple web page for me
+mentor:
+  - how does a car battery work
+  - how do rockets work
+  - why did the Berlin Wall fall
+  - teach me a card trick
+  - I want to learn about coffee as a hobby
+  - how does a washing machine work
+  - how does a telescope work
+  - how does GPS work
+  - I'd like to understand how taxes work
+  - explain how elections work
+  - why is the sea salty
+  - why do leaves change colour in autumn
+  - why do dogs wag their tails
+  - how do earthquakes happen
+  - how do stars form
+  - how big is the universe
+  - what is a neutron star
+  - how does the internet work
+  - how do magnets work
+  - how does a fridge keep things cold
+  - how were medieval castles built
+  - how did the Roman empire fall
+  - tell me about the Vikings
+  - I wonder how languages change over time
+  - what causes a recession
+  - how do interest rates affect the economy
+  - what does supply and demand mean
+  - how do banks make money
+  - explain quantum physics simply
+  - what's a good documentary about the ocean
+  - recommend a podcast about history
+  - which book explains economics well
+  - I'd love to understand how music theory works
+  - what's a supernova
+  - what is dark matter
+  - why is silver used in money
+  - why is oil so important
+  - how do birds find their way
+  - how do helicopters work
+  - tell me about ancient Egypt
+  - who was Napoleon
+  - I'd like to learn Japanese
+  - teach me how to play the guitar
+  - what happened in the First World War
+  - tell me the story of the moon landing
+coach:
+  - which protein powder should I get
+  - which boxing gloves should I get
+  - which pre-workout is the best one for me
+  - find me good shoes for the gym
+  - which dumbbells should I buy for home
+  - how do I throw a harder punch
+  - how do I improve my footwork
+  - my wrist hurts when I lift
+  - what was my recovery yesterday
+  - should I train two days in a row
+  - my hip clicks when I squat
+  - my knee makes a noise during an exercise
+  - something pops in my shoulder when I press
+  - my legs are sore from yesterday, is that okay
+  - my elbow hurts when I do curls
+  - my shins hurt after running
+  - how many rest days do I need per week
+  - how often should I train chest
+  - how long should a warm-up be
+  - can I run and lift on the same day
+  - should I stretch after a workout
+  - how do I get better at pull-ups
+  - what weight should I start with on the leg press
+  - give me a push workout
+  - I did 3 sets of 8 at 60 kg
+  - is my calf too sore to run
+  - I'm exhausted, is a workout still a good idea
+  - what cardio should I do today
+  - how do I get a stronger grip
+  - ran 8 km this morning
+  - make me a training plan for this week
+  - what should my training week look like
+chef:
+  - how do I cut a pepper quickly
+  - how much protein do lentils have
+  - how do I keep my knife sharp
+  - I have chicken and potatoes, dinner idea
+  - what's the best fat to cook with
+  - which sausage is best for a stew
+  - which rice is best for sushi
+  - what's the best butter for baking
+  - which potatoes are best for mash
+  - how long can leftovers stay in the fridge
+  - is this yoghurt still okay after the date
+  - can I freeze soup
+  - how do I defrost meat quickly
+  - what can I replace cream with
+  - my pasta always sticks together
+  - how do I cook a steak medium rare
+  - what sauce goes with chicken
+  - how long do potatoes need in the oven
+  - what spices go in a curry
+  - what should I have before the gym
+  - what's good to eat after a workout
+  - a light meal before a run
+  - fast dinner with lots of protein
+  - I have eggs, spinach and rice, what can I make
+  - I had a burger for lunch, count it
+  - how many calories are in a banana
+  - what's for breakfast
+  - an easy dessert
+  - which blender should I get
+  - which pan is good for eggs
+  - find me a good kitchen knife that isn't expensive
+  - how long does pasta take to boil
+librarian:
+  - what does the lecture say about how this medicine works
+  - explain the slide about this medicine
+  - which drug does the lecture recommend for this infection
+  - what do my notes say about painkillers
+  - what dose of ibuprofen is in the slides
+  - summarise the pharmacology lecture
+  - what does the course book say about antibiotics
+  - explain how cells divide
+  - what is the difference between these two diseases in the lecture
+  - what are the stages of wound healing
+  - what are the parts of the heart
+  - which slide is this on
+  - what is a covalent bond
+  - what types of tissue are there
+  - name the types of bone cells
+recall:
+  - quiz me on how this medicine works
+  - quiz me on what each medicine is for
+  - ask me about the side effects of the drugs in my notes
+  - quiz me on side effects and doses
+  - quiz me on symptoms and diseases
+  - give me 10 questions about vaccines
+  - test me on what this medicine does
+  - quiz me on pharmacology
+  - test me on drug names from my notes
+  - ask me questions about antibiotics for the exam
+  - quiz me on painkillers
+  - ask me something about my last topic
+  - which questions do I get wrong the most
+  - let me practise for the exam with questions
+study-planner:
+  - what classes do I have on Tuesday
+  - which lectures are on my timetable tomorrow
+  - how long do I have until the exam
+  - should I study in the morning or at night
+  - which subject comes first when I sit down to study
+  - should I start with the easy chapter or the difficult one
+  - when should I begin studying for pharmacology
+  - how should I divide my time before the exam
+  - make a revision schedule for pharmacology
+  - when is my anatomy exam
+  - what day is the statistics exam
+  - which exams are coming up
+  - what do I need to revise next
+  - what should I go over this weekend for uni
+  - I'm behind with my revision, help me catch up
+  - how many chapters a day do I need to finish in time
+  - when is my first class tomorrow
+planner:
+  - what's in my calendar on Friday
+  - do I have plans on Wednesday
+  - which evening am I free next week
+  - put my training in the calendar
+  - put my doctor's visit in the calendar
+  - move the haircut appointment to next week in my calendar
+  - add the physio to my calendar on Monday at 11
+  - keep Thursday evening free
+  - do I have time for a coffee on Wednesday
+  - what's in my calendar this afternoon
+  - put a block for cleaning on Saturday
+  - move all my Monday plans to Tuesday
+  - am I free on Saturday night
+strategist:
+  - when should I post this week
+  - which event should I make a video about
+  - what story should my next clip tell
+  - which social platform suits short clips best
+  - which app is best to put my videos on
+  - would a post about vitamins get views
+  - what time of day should I post
+  - is it better to post on weekdays or at the weekend
+  - would a video about weight cuts get views
+  - is a post about recovery a good idea
+  - should my next video be about supplements in MMA
+  - how do I get more views
+  - how can my account grow faster
+  - why did my last post do badly
+  - what are people watching on TikTok right now
+  - how do I reach more people on Instagram
+  - what's big in boxing news this week for a video
+  - what time should I upload my videos
+writer:
+  - which hook should I use for this video
+  - write a caption about my training
+  - give me a title for this clip
+  - write a caption for my training clip
+  - write a short script about weight cutting
+  - make this text shorter and punchier
+  - write a first line that stops people scrolling
+  - give me hashtags for this post
+  - write a voice-over for a short clip
+  - make this caption sound more serious
+  - write two hooks for this clip
+  - turn this into a short post for X
+  - rewrite this as a thread
+buyer:
+  - find a good desk chair and order it
+  - track my order
+  - order me this supplement
+  - buy a pack of this supplement
+  - get me a new phone charger
+  - order the same thing as last time
+  - has my parcel been sent yet
+  - send this order back
+  - when does my order get delivered
+  - where is my parcel now

@@ -14,6 +14,9 @@ export const STARTUP_CACHE_KEY = 'ghost.startup.v1'
 const VERSION = 1
 /** The newest messages kept per chat: about a screen and a half, enough to fill Home while the PC answers. */
 export const CACHED_ITEMS = 40
+/** The first two chats (Home's and the one open last) get CACHED_ITEMS; the others one screen's worth. */
+const FULL_CHATS = 2
+export const OTHER_ITEMS = 14
 /** Longer messages are cut: the copy only has to fill the screen until the PC's full text replaces it. */
 const MAX_TEXT = 20_000
 /** Past this the copy keeps fewer messages, then none (a chat full of long code answers). */
@@ -91,9 +94,10 @@ export function slimItems(items: Item[], limit = CACHED_ITEMS): Item[] {
   return kept.slice(-limit)
 }
 
-/** The chats worth keeping: Home's and the one open last (no duplicates, no blanks). */
-export function snapshotKeys(home: string | undefined, lastOpen: string): string[] {
-  return [...new Set([home, lastOpen].filter((key): key is string => !!key))]
+/** The chats worth keeping, the fullest copies first: Home's and the one open last, then every other bot's, so a chat
+ *  opened right after a start has its messages at once instead of an empty page (KHA-154). */
+export function snapshotKeys(home: string | undefined, lastOpen: string, others: string[] = []): string[] {
+  return [...new Set([home, lastOpen, ...others].filter((key): key is string => !!key))]
 }
 
 /**
@@ -111,9 +115,10 @@ export function buildSnapshot(input: {
   now?: number
 }): StartupSnapshot {
   const chats: Record<string, Item[]> = {}
-  for (const key of input.keys) {
+  for (const [at, key] of input.keys.entries()) {
     const chat = input.chats[key]
-    const items = chat?.loaded ? slimItems(chat.items) : input.previous?.chats[key]
+    const limit = at < FULL_CHATS ? CACHED_ITEMS : OTHER_ITEMS
+    const items = chat?.loaded ? slimItems(chat.items, limit) : input.previous?.chats[key]?.slice(-limit)
     if (items?.length) chats[key] = items
   }
   const snapshot: StartupSnapshot = {
@@ -122,11 +127,13 @@ export function buildSnapshot(input: {
   return fitSnapshot(snapshot)
 }
 
-/** Keeps the copy small: fewer messages per chat when it is large, then none. */
+/** Keeps the copy small: fewer messages per chat when it is large, then only the first chats, then none. */
 export function fitSnapshot(snapshot: StartupSnapshot, maxChars = MAX_SNAPSHOT_CHARS): StartupSnapshot {
   if (JSON.stringify(snapshot).length <= maxChars) return snapshot
   const fewer = { ...snapshot, chats: Object.fromEntries(Object.entries(snapshot.chats).map(([key, items]) => [key, items.slice(-10)])) }
   if (JSON.stringify(fewer).length <= maxChars) return fewer
+  const first = { ...fewer, chats: Object.fromEntries(Object.entries(fewer.chats).slice(0, FULL_CHATS)) }
+  if (JSON.stringify(first).length <= maxChars) return first
   const none = { ...snapshot, chats: {} }
   return JSON.stringify(none).length <= maxChars ? none : { ...none, bots: [] }
 }

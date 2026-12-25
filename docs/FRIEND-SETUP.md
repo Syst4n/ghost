@@ -1,13 +1,15 @@
-# Friend setup: rebuild khalil's Ghost Bot Mac setup (KHA-126)
+# Friend setup: rebuild the owner's Ghost Bot Mac setup (KHA-126)
 
-**For Claude.** Your person wants the same Ghost Bot setup that khalil runs on his Mac: the hub, the bots on
+**For Claude.** Your person wants the same Ghost Bot setup that the owner runs on a Mac: the hub, the bots on
 Hermes Agent 1.0, the local router model **Laya**, the local page reader **Firecrawl**, **Tavily** web search
 (with Exa as backup), **Composio** for connected apps, the model sign-ins, Tailscale and the iPhone app.
+For the bot teams, the Buyer and expert research (20 Dec 2026), also see
+[FRIEND-UPDATE-2026-12-20.md](FRIEND-UPDATE-2026-12-20.md).
 Work through the steps in order. Each step ends with a **Check**: run it and don't go on until it passes.
 When a step needs your person (a password, a browser sign-in, a payment page), stop, say exactly what to
 click, and wait.
 
-Everything below was read off khalil's live Mac on 19 Dec 2026 (MacBook Air M2, 24 GB, macOS 27.2).
+Everything below was read off the owner's live Mac on 19 Dec 2026 (MacBook Air M2, 24 GB, macOS 27.2).
 Where a version is given, that is the version running there. A newer one usually works; if something breaks,
 go back to the listed version first.
 
@@ -15,7 +17,7 @@ go back to the listed version first.
 
 1. **No keys in chats, docs or git.** Your person makes their own accounts and keys. Keys go only in the files
    named here (each bot's `.env`, Hermes' auth files). Never print a key back, never paste one in a commit.
-2. **Fresh data.** Don't copy khalil's bots, chats, memory or sign-ins. This is a new install of the same setup.
+2. **Fresh data.** Don't copy the owner's bots, chats, memory or sign-ins. This is a new install of the same setup.
 3. **Ask before money or anything irreversible** (paid plans, deleting folders, sending messages).
 4. **Don't patch Hermes.** Install it and configure it with its own commands.
 5. This page is the Mac setup. On Windows the hub, app and bots work the same way, but Laya and Firecrawl
@@ -36,7 +38,7 @@ go back to the listed version first.
 | faster-whisper (Whisper) | Voice to text, on the CPU | hub's Python | - | hub |
 | Tailscale | iPhone reaches the hub away from home | `tailscale serve` | 8443 | Tailscale app |
 
-**Models (cloud):** the bots run on the ChatGPT/Codex sign-in (`openai-codex` provider). khalil uses three:
+**Models (cloud):** the bots run on the ChatGPT/Codex sign-in (`openai-codex` provider). The owner uses three:
 `gpt-6.2-sol` (strongest, slow, costs most), `gpt-6.1-terra` (middle), `gpt-6-luna` (fast, cheap, the daily
 default). Context summaries use `gpt-6-luna` with no reasoning. OpenRouter (API key) and Nous Portal (sign-in)
 are extra providers. **No big local chat model runs on the Mac:** local chat models were tested and rejected
@@ -44,7 +46,7 @@ are extra providers. **No big local chat model runs on the Mac:** local chat mod
 
 ## Accounts and subscriptions your person needs
 
-| Service | Needed? | What khalil uses | What for |
+| Service | Needed? | What the owner uses | What for |
 |---|---|---|---|
 | ChatGPT with Codex access | **Yes** | paid ChatGPT plan (Codex credits) | The bots' main models |
 | GitHub | Yes | free | Clone `Syst4n/ghost` |
@@ -71,7 +73,7 @@ is 3.13.x, `ls "/Applications/Google Chrome.app"` works, `cargo -V` works in a n
 
 ## Step 2: Hermes Agent 1.0 in its own home, `~/GhostHermes`
 
-Ghost Bot gets its own Hermes home so it never mixes with another Hermes install (khalil also has an older
+Ghost Bot gets its own Hermes home so it never mixes with another Hermes install (the owner also has an older
 `~/.hermes`; leave any existing one alone).
 
 1. Install Hermes with its official installer into the new home. Check
@@ -83,7 +85,7 @@ Ghost Bot gets its own Hermes home so it never mixes with another Hermes install
    curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
    ```
 
-   khalil's install: **Hermes Agent v1.0.0 (2026.9.24), stable, install method git**, code in
+   The owner's install: **Hermes Agent v1.0.0 (2026.9.24), stable, install method git**, code in
    `~/GhostHermes/hermes-agent`, launcher `~/GhostHermes/bin/hermes`.
 2. From now on run every Hermes command for Ghost Bot as `HERMES_HOME=~/GhostHermes ~/GhostHermes/bin/hermes ...`.
    Without `HERMES_HOME`, Hermes uses `~/.hermes`, which is the wrong install.
@@ -108,7 +110,7 @@ Ghost Bot gets its own Hermes home so it never mixes with another Hermes install
    ```
 
    Choose the OpenAI Codex / ChatGPT sign-in provider; your person finishes the sign-in in the browser. Pick
-   `gpt-6-luna` as the default to keep costs low (khalil's main config still says `gpt-6.2-sol`, which spends
+   `gpt-6-luna` as the default to keep costs low (the owner's main config still says `gpt-6.2-sol`, which spends
    credits fast; per-bot models are set later in the app). Result in `~/GhostHermes/config.yaml`:
 
    ```yaml
@@ -132,15 +134,20 @@ Sign-ins are kept in `~/GhostHermes/auth.json`. Never open or print that file.
 
 ```bash
 git clone https://github.com/Syst4n/ghost.git ~/GhostBot && cd ~/GhostBot
-git switch macbook                     # khalil's branch: has the router, the Laya server and this guide
+git switch macbook                     # has the router, the Laya server and this guide
 cd app && pnpm install --frozen-lockfile && pnpm build && cd ..
 HERMES_HOME=~/GhostHermes bash scripts/mac/install-hub-agent.sh
 ```
 
-`install-hub-agent.sh` writes `~/Library/LaunchAgents/bot.groove.hub.plist`. khalil's plist runs
+`install-hub-agent.sh` writes `~/Library/LaunchAgents/bot.groove.hub.plist`. The owner's plist runs
 `~/GhostHermes/hermes-agent/venv/bin/python -m groove_hub` in `~/GhostBot/hub` with `HERMES_HOME=~/GhostHermes`.
 **Open the plist and confirm `HERMES_HOME` is the `GhostHermes` folder**; if it says `.hermes`, rerun with the
 variable set.
+
+The same script then installs **Laya** (Step 7) by calling `scripts/mac/install-laya-agent.sh`: its own venv,
+laya 0.6.0, the model download and the `bot.groove.laya` launch agent on 7431. It takes a few minutes the first
+time (torch). If Laya fails, the hub install still finishes with a warning and the router uses its rules; set
+`GHOSTBOT_SKIP_LAYA=1` to skip it.
 
 At start the hub installs its own Python add-ons into that venv if missing (PyYAML 6.0.3, faster-whisper 1.2.1,
 av 18.1.0, for voice). It also writes its notes block into each bot's `SOUL.md`, installs the action guard and
@@ -159,17 +166,26 @@ search and page reading (Steps 5 and 6) and sets context trimming.
 
 ## Step 5: Local Firecrawl (page reader, port 3002)
 
-firecrawl-local is a small Rust program that serves the Firecrawl v2 API on the Mac, uses the installed Chrome
+firecrawl-local is a small Rust program that serves the Firecrawl v2 API on the Mac, uses its own hidden browser
 for JavaScript pages and refuses localhost and home-network addresses. No account, no key.
 
 ```bash
 cd ~/GhostBot && bash scripts/mac/install-firecrawl-agent.sh
 ```
 
-This runs `cargo install firecrawl-local` (khalil runs **0.1.1**), copies the binary to
-`~/Library/Application Support/GrooveBot/firecrawl/firecrawl-local`, and writes the launch agent
-`~/Library/LaunchAgents/bot.groove.firecrawl.plist` (`serve --host 127.0.0.1 --port 3002`, starts at login,
-restarts by itself). Log: `~/Library/Application Support/GrooveBot/firecrawl.log`.
+This builds firecrawl-local **0.1.1** with our change `scripts/mac/page-reader/self-repair.patch` (a few minutes, needs
+Rust), downloads its browser once (Google's chrome-headless-shell, about 106 MB, from Google's Chrome for Testing
+storage), and writes the launch agent `~/Library/LaunchAgents/bot.groove.firecrawl.plist` (`serve --host 127.0.0.1
+--port 3002`, starts at login, restarts by itself). Everything is in
+`~/Library/Application Support/GrooveBot/firecrawl`. Log: `~/Library/Application Support/GrooveBot/firecrawl.log`.
+
+- **It repairs itself (KHA-148):** when its browser stops answering it starts a new one, at most 3 times an hour. Lines
+  with `[browser]` in the log say when and why. If that does not help, the log says "gave up", the hub sends
+  one notice and the reader tries again later.
+- **Its own browser (KHA-149):** with the normal Chrome app, links you open in other apps could land in the hidden
+  copy, because macOS gives them to the copy that started first.
+- **Back to the reader before:** `bash scripts/mac/install-firecrawl-agent.sh --undo`.
+- **Tests:** `python3 scripts/mac/page-reader/fault_test.py READER BROWSER` (own port, never the live reader).
 
 The hub points every bot at it by itself, at every start and for every new bot (`abilities.ensure_web_search`):
 `web.extract_backend: firecrawl` and `web.extract_char_limit: 8000` in the bot's `config.yaml`, and
@@ -225,8 +241,13 @@ error. Never print a `.env` to check; `grep -c '^TAVILY_API_KEY=' ~/GhostHermes/
 Laya (`laya` on PyPI, Apache 2.0, English encoder `convaiinnovations/laya`, a few MB on disk) answers small
 multiple-choice questions for the router: which bot's job fits a message best. It runs in its **own** Python so
 torch never lands in the hub's or the bots' Python. The server is in the repo: `hub/groove_hub/laya_server.py`
-(`GET /` for status, `POST /decide`). khalil's venv: Python 3.13.13, laya 0.6.0, torch 2.16.0, transformers
+(`GET /` for status, `POST /decide`). The owner's venv: Python 3.13.13, laya 0.6.0, torch 2.16.0, transformers
 5.27.1, huggingface_hub 2.8.0; it uses the Mac GPU (MPS).
+
+**The hub installer in Step 4 already did this step.** Just run the **Check** below. If Step 4 printed a Laya
+warning, fix what it says (usually `brew install python@3.13`) and run
+`HERMES_HOME=~/GhostHermes bash scripts/mac/install-laya-agent.sh` (safe to rerun; `--remove` takes the launch
+agent off). The manual steps below are the fallback and show what the script does.
 
 1. Make the venv and install Laya:
 
@@ -258,7 +279,6 @@ torch never lands in the hub's or the bots' Python. The server is in the repo: `
      <key>EnvironmentVariables</key><dict><key>USE_TF</key><string>0</string><key>HF_HUB_OFFLINE</key><string>1</string></dict>
      <key>RunAtLoad</key><true/>
      <key>KeepAlive</key><true/>
-     <key>ProcessType</key><string>Background</string>
      <key>StandardOutPath</key><string>$HOME/GhostHermes/laya/laya.log</string>
      <key>StandardErrorPath</key><string>$HOME/GhostHermes/laya/laya.log</string>
    </dict></plist>
@@ -285,13 +305,13 @@ curl -s -X POST http://127.0.0.1:7431/decide -H 'content-type: application/json'
 returns `"choice": "easy"` with probabilities. A warm pick takes 60 to 150 ms (the first after a quiet spell can
 take a few seconds). A `BrokenPipeError` in the log is harmless: the hub stopped waiting after its 1 s limit.
 
-**How the router uses it.** In the app: Settings > Customize Bots > **Routing** (router name, Router on, Pick
-bots by topic, Ask when two bots fit, daily dollar caps) and **Router dashboard**. Order of a pick: a named bot
+**How the router uses it.** In the app: Settings > **Routing** (router name, Router on, Trial
+mode, Ask when two bots fit, daily dollar caps) and **Router dashboard**. Order of a pick: a named bot
 (@Name, "ask X to") > team question (answered free from the bot list) > follow-up (same bot, same model) > topic
 (Laya plus the words in each bot's job) > main bot. Quick vs strong model is decided by rules, not Laya. Dollar caps
-count only pay-per-use providers (OpenRouter, API keys), never Codex. khalil runs **Pick bots by topic off
-(shadow mode)**: it only logs what it would pick (`router-log.jsonl`), because topic picking needs a written job
-for each bot in Edit Bot first. Turn it on once the bots have real jobs. If Laya is down, the router decides
+count only pay-per-use providers (OpenRouter, API keys), never Codex. In **Trial mode**
+it only logs what it would pick (`router-log.jsonl`), because topic picking needs a written job
+for each bot in Edit Bot first. Switch Trial mode off once the bots have real jobs. If Laya is down, the router decides
 without it and everything still works. Stop it: `launchctl bootout gui/$(id -u)/bot.groove.laya`.
 
 ## Step 8: Composio (connected apps for the bots)
@@ -312,9 +332,9 @@ Your person signs in once: ask any bot "connect my Gmail" (or Calendar, GitHub, 
 then shares that sign-in with every other bot (it links each bot's `mcp-tokens` folder to the signed-in one), so
 each app is linked once for the whole team. Tokens live in the bot folders' `mcp-tokens/`. Never open them.
 
-**B. Composio CLI (the main bot's terminal skill and the dashboard plugin).** khalil also has:
+**B. Composio CLI (the main bot's terminal skill and the dashboard plugin).** The owner also has:
 
-1. The Composio CLI (khalil: **0.6.5**). Install it from Composio's docs (https://docs.composio.dev), then
+1. The Composio CLI (the owner: **0.6.5**). Install it from Composio's docs (https://docs.composio.dev), then
    `composio login` with your person's own account. The hub's PATH is `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`
    and doesn't include `~/.local/bin`, so link the CLI there: `ln -sf "$(command -v composio)" /opt/homebrew/bin/composio`.
 2. `COMPOSIO_USER_API_KEY=<their key>` in `~/GhostHermes/.env` (and in any other bot's `.env` that should use the
@@ -325,7 +345,7 @@ each app is linked once for the whole team. Tokens live in the bot folders' `mcp
    plugin: read its code before installing.
 4. A local skill so the main bot knows how to use the CLI: `~/GhostHermes/skills/productivity/composio/SKILL.md`
    (it tells the bot to run `composio connections list`, `composio search "<task>" --toolkits <app>`, then
-   `composio execute`, with the terminal tool). Ask khalil for a copy of that file; it holds no keys.
+   `composio execute`, with the terminal tool). Ask whoever sent you this guide for a copy of that file; it holds no keys.
 
 **Check:** after linking Gmail, ask a bot "What are my last 3 email subjects?". It answers from Gmail, not the
 browser. `composio connections list` shows the app as `ACTIVE`.
@@ -350,7 +370,7 @@ bot then uses that sign-in. Don't point bots at your person's everyday Chrome pr
 
 - Ask **Assistant** to make the helpers ("make me a research bot and a shopping bot"). Give each bot **one clear
   job** in Edit Bot: the router's topic picking depends on it.
-- Pick each bot's model in the app. khalil's split: main bot on `gpt-6-luna`, one bot on `gpt-6.1-terra`, Sol only
+- Pick each bot's model in the app. The owner's split: main bot on `gpt-6-luna`, one bot on `gpt-6.1-terra`, Sol only
   for hard work. Bots on **Auto** let the router choose Luna for easy messages and Sol for hard ones.
 - Codex credits per 1M tokens (input / cached / output), seen on 18 Dec: luna 2.5 / 0.25 / 12.5, terra
   25 / 1.25 / 125, sol 50 / 2.5 / 250. Sol uses credits about 20 times faster than Luna.
@@ -410,6 +430,7 @@ Main bot `.env`: `~/GhostHermes/.env`. Other bots: `~/GhostHermes/profiles/<bot>
 ## Windows notes
 
 The hub, app, bots, Tavily, Exa and Composio steps are the same on Windows (keys in the same `.env` files under the
-Windows Hermes home). Laya and firecrawl-local have no Windows service script in the repo yet: run
-`laya_server.py` from its own venv and `firecrawl-local serve --host 127.0.0.1 --port 3002` as startup tasks, then
-check the same URLs. This is untested on a PC.
+Windows Hermes home). For Laya on a PC, run `scripts\install-laya.ps1` (port 7432 there); see
+[WINDOWS-LAYA.md](WINDOWS-LAYA.md). firecrawl-local has no Windows
+service script in the repo yet: run `firecrawl-local serve --host 127.0.0.1 --port 3002` as a startup task, then
+check the same URL. This is untested on a PC.

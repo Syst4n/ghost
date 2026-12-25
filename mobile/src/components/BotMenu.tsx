@@ -6,7 +6,8 @@
  */
 import { useState } from 'react'
 import { Alert, Modal, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import Animated, { Easing, FadeIn, Keyframe, LinearTransition, ReduceMotion } from 'react-native-reanimated'
+import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated'
+import { softCurve, softIn, softMove } from '../lib/soft'
 import * as Clipboard from 'expo-clipboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { SFSymbol } from 'expo-symbols'
@@ -30,14 +31,14 @@ const GAP = 10
 const MENU_W = 250
 const motion = ReduceMotion.System
 const grow = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.88 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }] },
-}).duration(190)
+  0: { opacity: 0, transform: [{ scale: 0.92 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }], easing: softCurve },
+}).duration(380)
 const open = new Keyframe({
   0: { opacity: 0, transform: [{ scaleY: 0.82 }] },
-  100: { opacity: 1, transform: [{ scaleY: 1 }] },
-}).duration(170)
-const shift = LinearTransition.duration(200).easing(Easing.out(Easing.cubic)).reduceMotion(motion)
+  100: { opacity: 1, transform: [{ scaleY: 1 }], easing: softCurve },
+}).duration(360)
+const shift = softMove
 
 const fail = (e: Error) => Alert.alert('That didn’t work', e.message)
 
@@ -136,7 +137,7 @@ export function BotMenu({ bot, onClose, at }: { bot: Bot; onClose: () => void; a
       <View style={StyleSheet.absoluteFill}>
         <Pressable style={[StyleSheet.absoluteFill, s.dim]} onPress={onClose} accessibilityLabel="Close menu" />
         <Animated.View layout={shift} style={[s.stack, { top, left, right: 16, opacity: previewH ? 1 : 0 }]} pointerEvents="box-none">
-          <Animated.View entering={FadeIn.duration(140).reduceMotion(motion)} style={s.preview}
+          <Animated.View entering={softIn} style={s.preview}
             onLayout={(e) => setPreviewH(Math.round(e.nativeEvent.layout.height))}>
             <View style={s.head}>
               <Avatar bot={bot} size={30} />

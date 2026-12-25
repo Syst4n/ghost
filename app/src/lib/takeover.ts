@@ -11,7 +11,7 @@ export type TakeoverMode = 'browser' | 'desktop'
 export interface TakeoverTab { id: string; title: string; url: string }
 
 export type TakeoverIn =
-  | { type: 'frame'; data: string; w: number; h: number }
+  | { type: 'frame'; data: string; w: number; h: number; n?: number }
   | { type: 'tabs'; tabs: TakeoverTab[]; current: string; browser?: string; mode?: TakeoverMode }
   | { type: 'clipboard'; text: string }
   | { type: 'error' | 'info' | 'idle'; text: string }
@@ -22,7 +22,12 @@ export type TakeoverOut =
   | { t: 'wheel'; x: number; y: number; dx?: number; dy: number }
   | { t: 'text'; text: string }
   | { t: 'key'; key: TakeoverKey }
-  | { t: 'back' | 'reload' | 'closeTab' | 'ack' | 'done' | 'copy' }
+  | { t: 'back' | 'reload' | 'closeTab' | 'done' | 'copy' }
+  /** The picture with this number is on screen. */
+  | { t: 'ack'; n?: number }
+  /** The room the phone has for the page, and whether the picture is zoomed in (it then comes with more detail). */
+  | { t: 'size'; w: number; h: number }
+  | { t: 'zoom'; on: boolean }
   | { t: 'tab'; id: string }
   | { t: 'go'; url: string }
 
@@ -38,11 +43,16 @@ export const TAKEOVER_SKIP = "I'll skip that for now. Carry on without it, or te
 
 /** The WebSocket address for one bot's browser, or for the whole PC. The card's site goes along so a card opened
  *  after a hub restart still opens the page it was for. */
-export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string, watch = false, phone = false) =>
+export const takeoverPath = (profile: string, mode: TakeoverMode = 'browser', card?: string, site?: string, watch = false, phone: boolean | { w: number; h: number } = false) =>
   `/api/takeover?profile=${encodeURIComponent(profile)}${mode === 'desktop' ? '&mode=desktop' : ''}${card ? '&card=' + encodeURIComponent(card) : ''}` +
   (card && site && mode === 'browser' ? '&site=' + encodeURIComponent(site) : '') + (watch && mode === 'browser' ? '&watch=1' : '') +
   // phone: a take-over from the iPhone lays the page out at phone size (KHA-114).
-  (phone && mode === 'browser' ? '&phone=1' : '')
+  (phone && mode === 'browser' ? '&phone=1' : '') +
+  // the room the phone has for the page, so it fits without bars at the sides (KHA-151)
+  (typeof phone === 'object' && mode === 'browser' ? `&w=${Math.round(phone.w)}&h=${Math.round(phone.h)}` : '')
+
+/** The small live picture in the chat: watch only, in small pictures. */
+export const takeoverSmallPath = (profile: string) => `${takeoverPath(profile, 'browser', undefined, undefined, true)}&small=1`
 
 /** What Owner typed in the viewer's address bar, as an address the hub will open (https:// added), or '' if unusable. */
 export function typedAddress(text: string): string {
@@ -100,8 +110,8 @@ export function pageHost(url: string): string {
 }
 
 /**
- * One take-over connection. The hub sends a new picture only after the last one is shown (ack), so a slow phone
- * never falls behind.
+ * One take-over connection. Each picture has a number and the app answers with it once it is on screen (ack), so the
+ * hub knows how many are still on the way and a slow phone never falls behind.
  */
 export class TakeoverLink {
   private ws: WebSocket | null = null
@@ -114,8 +124,10 @@ export class TakeoverLink {
     this.on.state('connecting')
     const ws = new WebSocket(this.url)
     this.ws = ws
-    ws.onopen = () => this.on.state('open')
+    // A connection that was replaced says nothing more: its late "closed" would hide that the new one is open.
+    ws.onopen = () => { if (this.ws === ws) this.on.state('open') }
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return
       let msg: TakeoverIn
       try {
         msg = JSON.parse(String(e.data)) as TakeoverIn
@@ -125,7 +137,8 @@ export class TakeoverLink {
       this.on.message(msg)
     }
     ws.onclose = () => {
-      if (this.ws === ws) this.ws = null
+      if (this.ws !== ws) return
+      this.ws = null
       this.on.state('closed')
     }
   }
@@ -145,7 +158,9 @@ export class TakeoverLink {
     this.closedByUs = true
     const ws = this.ws
     this.ws = null
-    if (ws) setTimeout(() => ws.close(), 150)
+    if (!ws) return
+    this.on.state('closed')
+    setTimeout(() => ws.close(), 150)
   }
 
   get closedOnPurpose(): boolean {

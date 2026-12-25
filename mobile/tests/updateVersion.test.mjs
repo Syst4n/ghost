@@ -20,10 +20,17 @@ test('an update without a version number is still offered', () => {
 })
 
 test('a later bundle with the same version is offered to an older build', () => {
-  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 100), true)
-  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 200), false)
-  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 300), false)
-  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 0), false)
-  assert.equal(canOfferUpdate('0.3.7', '0.3.8', 200, 100), false)
-  assert.equal(canOfferUpdate('0.3.9', '0.3.8', 200, 0), true)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 100, false), true)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 200, false), false)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 300, false), false)
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 0, false), false)
+  assert.equal(canOfferUpdate('0.3.7', '0.3.8', 200, 100, false), false)
+  assert.equal(canOfferUpdate('0.3.9', '0.3.8', 200, 0, false), true)
+})
+
+test('a fresh build is not offered the release it already holds, only a later version', () => {
+  assert.equal(canOfferUpdate('0.3.8', '0.3.8', 200, 100, true), false)
+  assert.equal(canOfferUpdate('0.3.8-beta.13', '0.3.8-beta.13', 200, 100, true), false)
+  assert.equal(canOfferUpdate('0.3.9', '0.3.8', 200, 100, true), true)
+  assert.equal(canOfferUpdate('0.3.8-beta.13', '0.3.8-beta.13', 200, 100, false), true)
 })

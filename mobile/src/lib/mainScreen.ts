@@ -1,5 +1,5 @@
 /**
- * The main screen (Home, Bots, Canvas) registers here, so links from the Share Sheet, Siri, widgets and notifications
+ * The main screen (Threads, Bots, Routines) registers here, so links from the Share Sheet, Siri, widgets and notifications
  * open a chat the same way a tap does: the main bot's chat is Home itself, any other bot's chat slides in over the
  * pages with the dock below it. Before, these links pushed a separate chat page, so a shared link landed there
  * instead of Home, and that page had no model chip (KHA-51, KHA-62).

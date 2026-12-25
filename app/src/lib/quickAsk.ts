@@ -81,6 +81,13 @@ export function leadingMention(text: string, bots: QuickBot[]): { profile: strin
   return pick ? { profile: pick.profile, rest: match[2] } : null
 }
 
+/** The question with "@FirstName " in front (KHA-129: naming the bot for the router), replacing one already there. */
+export function withMention(text: string, name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? ''
+  const rest = text.replace(/^@\S*\s*/, '')
+  return first ? `@${first} ${rest}` : rest
+}
+
 /** ⌘1-9 (Ctrl+1-9 on Windows): the bot at that place in the list. */
 export function botByNumber(bots: QuickBot[], key: string): string | null {
   if (!/^[1-9]$/.test(key)) return null

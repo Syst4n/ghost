@@ -1,0 +1,6 @@
+name: ghost-whoop
+version: 0.2.1
+description: "Coach's WHOOP reader: the owner's recovery, sleep, strain, workouts and body measurements. Read only."
+author: Ghost Bot
+provides_tools:
+  - whoop_read

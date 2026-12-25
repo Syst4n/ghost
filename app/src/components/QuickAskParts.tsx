@@ -8,6 +8,8 @@ import remarkGfm from 'remark-gfm'
 import { Clipboard, Copy, FileText, MessageSquare, Square, TextQuote, X } from 'lucide-react'
 import { fileName, type QuickBot } from '../lib/quickAsk'
 import type { BoxAnswer } from '../lib/boxAnswer'
+import { modelName, type Preview } from '../lib/boxShared'
+import { Sauron } from './Sauron'
 
 /** Bars in the recording level meter. */
 const METER_BARS = 18
@@ -157,6 +159,58 @@ export function AnswerPanel({ answer, bot, onOpenChat }: { answer: BoxAnswer; bo
           {answer.error && <p className="quick-ask-error">{answer.error}</p>}
         </div>
       )}
+    </section>
+  )
+}
+
+/** Beside Sauron in the bar (KHA-129): the bot the router would give the words to, with its model. Click to give it
+ *  to another. When two bots fit, both, the picked one lit (Tab switches). A team question: "answers from the team". */
+export function RouteChip({ bot, preview, picked, pickIndex, bots, onPickIndex, onOpen }: {
+  bot: QuickBot | undefined; preview: Preview | null; picked: boolean; pickIndex: number; bots: QuickBot[]
+  onPickIndex: (index: number) => void; onOpen: () => void
+}) {
+  if (!picked && preview?.kind === 'ask' && (preview.options?.length ?? 0) > 1) {
+    return (
+      <span className="quick-ask-route-picks" role="radiogroup" aria-label="Two bots fit: who takes it (Tab switches)">
+        {(preview.options ?? []).map((o, i) => (
+          <button key={o.bot} role="radio" aria-checked={i === pickIndex} className={`quick-ask-route-chip${i === pickIndex ? ' on' : ' off'}`}
+            onClick={() => onPickIndex(i)} title={`Give it to ${o.name}`}>
+            <BotPicture bot={bots.find((b) => b.profile === o.bot)} size={18} />
+            <span>{o.name.split(/\s+/)[0]}</span>
+          </button>
+        ))}
+      </span>
+    )
+  }
+  if (!picked && preview?.kind === 'answer') {
+    return <span className="quick-ask-route-chip team" title="A question about your team: answered here, no bot woken, free">team list</span>
+  }
+  if (!bot) return null
+  const model = picked ? '' : modelName(preview?.model?.model)
+  const why = picked ? 'you picked' : preview?.reason ?? ''
+  return (
+    <button key={bot.profile} className="quick-ask-route-chip" onClick={onOpen} aria-haspopup="listbox"
+      title={`${bot.name}${why ? ` · ${why}` : ''}. Click (or Tab) to give it to another bot.`}>
+      <BotPicture bot={bot} size={18} />
+      <span>{bot.name.split(/\s+/)[0]}</span>
+      {model && <span className="quick-ask-route-model">{model}</span>}
+    </button>
+  )
+}
+
+/** The router's own answer to a team question ("who handles visas?"): no bot woken, free. */
+export function TeamAnswer({ routerName, answer, onClose }: { routerName: string; answer: string; onClose: () => void }) {
+  return (
+    <section className="quick-ask-answer quick-ask-router-answer" aria-live="polite" aria-label={`${routerName}'s answer`}>
+      <header>
+        <span className="quick-ask-route-face"><Sauron size={16} label={routerName} /></span>
+        <span className="quick-ask-answer-name">{routerName}</span>
+        <span className="quick-ask-answer-state">from the team list · no bot woken · free</span>
+        <span className="quick-ask-answer-actions">
+          <button className="quick-ask-text-btn" onClick={onClose} aria-label="Close the answer"><X size={13} /></button>
+        </span>
+      </header>
+      <div className="quick-ask-answer-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown></div>
     </section>
   )
 }

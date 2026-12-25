@@ -1,20 +1,22 @@
 /**
- * The main screen: Threads, Bots and Canvas side by side over the dock (see Main at the bottom). The app opens on
- * Threads (KHA-79, khalil 9 Dec 2026); the main bot's chat is reached through Bots like any other bot's.
+ * The main screen: Threads, Bots and Routines side by side over the dock (see Main at the bottom). The app opens on
+ * Threads (KHA-79, Owner 9 Dec 2026); the main bot's chat is reached through Bots like any other bot's.
  * Bots is your bots, laid out like Grok Bot's home: round glass buttons on top (you, new bot), the pinned bot
  * and groups that fold. A bot's chat and Search open over the pages, with the dock still below them.
  */
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import Animated, { cancelAnimation, interpolate, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import { softIn, softMove, softOut, pageSpring } from '../lib/soft'
+import { GestureDetector, usePanGesture, type PanGestureActiveEvent } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Stack, router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 import { homeBot } from '@shared/lib/home'
 import { ChatView } from './chat/[profile]'
-import { ThreadsPage, useThreadTasks } from '../components/ThreadsPage'
+import { ThreadsPage } from '../components/ThreadsPage'
+import { startThreadTasks, useFromTasks } from '../lib/threadTasks'
 import { ThreadsDrawer, drawerSpring, drawerTarget, drawerWidth } from '../components/ThreadsDrawer'
 import { needsYouCount } from '@shared/lib/tasks'
 import { PageSwipe, usePageSwipe } from '../lib/pageSwipe'
@@ -24,10 +26,19 @@ import type { Bot } from '@shared/types'
 import { setMainOpener } from '../lib/mainScreen'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
+import { whenIdle } from '../lib/idle'
+import { screenShown } from '../lib/perfLog'
+import { heldAt } from '../lib/heldAt'
+import { useSteady } from '../lib/steady'
+import { layerMove, type Layer } from '../lib/layerMove'
+import { SwipeRow } from '../components/SwipeRow'
+import { FlightX, flightRect, useFlight, type FaceRef, type Rect } from '../lib/flight'
+import { Flyer } from '../components/Flyer'
 import { AnimatedAvatar, useShownMode } from '../components/WorkGlyph'
+import { PageShown } from '../lib/awake'
 import { MODE_WORD, workMode } from '@shared/lib/workMode'
 import { BotMenu, hideBot, pinBot } from '../components/BotMenu'
-import { GroupMenu } from '../components/GroupMenu'
+import { GroupMenu, addGroup } from '../components/GroupMenu'
 import { GlassButton } from '../components/GlassButton'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
@@ -38,158 +49,30 @@ import { BAR_H, DOCK_GAP, DockBackdrop, TabBar, dockPad, dockTop } from '../comp
 import { UsageMeter } from '../components/UsageMeter'
 import { SearchPage } from '../components/SearchPage'
 import { PullHint, usePullToSearch } from '../components/PullSearch'
-import { CanvasPage } from '../components/CanvasPage'
-import { startFlows, useUnseenTasks } from '../lib/flows'
+import { RoutinesPage } from '../components/RoutinesPage'
+import { useRoutineReads, useRoutines } from '../lib/routinesLive'
+import { failedCount } from '@shared/lib/routinesPage'
 import { useHubDown } from '../lib/hubDown'
 import { size, useColors, themedStyles } from '../theme'
 
-/** The pages settle like an iOS page swipe: quick start, soft landing, no bounce. */
-const pageGlide = { duration: 320, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }
+/** Starts a glide once the new page is on the screen. Drawing a page takes longer than a frame and used to eat the
+ *  whole glide, so the page just appeared (KHA-159). */
+const afterDrawing = (glide: () => void) => requestAnimationFrame(() => requestAnimationFrame(glide))
+/** The longest (ms) a tapped chat may take to draw before it slides in anyway. */
+const CHAT_WAIT = 200
+/** How far the main screen gives way when the thread list comes in. */
+const ASIDE = 28
 
 
 const byOrder = (list: Bot[]) => [...list].sort((a, b) => (a.order || Infinity) - (b.order || Infinity))
 
-/** Where a held row starts on screen, so its menu can lift out of it. */
-function heldAt(e: GestureResponderEvent, done: (y: number) => void) {
-  const fallback = e.nativeEvent.pageY - 40
-  const target = e.currentTarget as unknown as { measureInWindow?: (cb: (x: number, y: number) => void) => void } | null
-  if (target?.measureInWindow) target.measureInWindow((_x, y) => done(Number.isFinite(y) ? y : fallback))
-  else done(fallback)
-}
-
 /** Set by the main screen: opens a chat over the pages, with the dock below it. */
-let openOver: ((profile: string) => void) | null = null
-function open(profile: string) {
+let openOver: ((profile: string, from?: Rect) => void) | null = null
+function open(profile: string, from?: Rect) {
   haptic('selection')
   useGroove.getState().openChat(profile)
-  if (openOver) openOver(profile)
+  if (openOver) openOver(profile, from)
   else router.push({ pathname: '/chat/[profile]', params: { profile } })
-}
-
-/**
- * Swipe a chat to the right to mark it read (or unread again), as on Grok Bot: a blue circle with a check
- * grows into a pill behind the row, and letting go past the line flips it. A vertical move keeps scrolling.
- * Swipe it to the left to uncover two round buttons, Pin (grey) and Hide (red); the row stays open until you
- * tap one, tap the row, or open another row.
- */
-const MARK_AT = 84
-const ACTION = 50
-const OPEN_AT = -(ACTION * 2 + 10 + 20)
-/**
- * Only one row stays swiped open: opening another closes the last one. Rows are kept by a stable handle, not by
- * their close function: that function is new on every render, so the old check sometimes took the row itself for
- * "another row" and closed it again right after it opened (most often after a swipe right had re-drawn it).
- */
-let openRow: { current: { close: () => void } } | null = null
-function SwipeToMark({ unread, pinned, onMark, onPin, onHide, onDrag, children }: {
-  unread: boolean; pinned: boolean; onMark: () => void; onPin: () => void; onHide: () => void; onDrag: () => void; children: React.ReactNode
-}) {
-  useDayTick()
-  const s = useStyles()
-  const x = useSharedValue(0)
-  const start = useSharedValue(0)
-  const armed = useSharedValue(false)
-  const dragging = useSharedValue(false)
-  const [opened, setOpened] = useState(false)
-  const tick = () => haptic('light')
-  const velocity = useSharedValue(0)
-  // Settles without overshoot: no spring wobble when a row opens, closes or flips read/unread.
-  const calm = { duration: 220, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }
-  const me = useRef({ close: () => {} })
-  const close = () => { x.value = withTiming(0, calm); setOpened(false) }
-  me.current.close = close
-  const didOpen = () => {
-    if (openRow && openRow !== me) openRow.current.close()
-    openRow = me
-    setOpened(true)
-  }
-  const didClose = () => { if (openRow === me) openRow = null; setOpened(false) }
-  const pager = usePageSwipe()
-  const pan = usePanGesture({
-    activeOffsetX: [-18, 18],
-    failOffsetY: [-10, 10],
-    // The row's own swipe wins over moving to the next page.
-    block: pager ?? undefined,
-    onActivate: () => {
-      'worklet'
-      start.value = x.value
-    },
-    onUpdate: (e) => {
-      'worklet'
-      const t = start.value + e.translationX
-      velocity.value = e.velocityX
-      if (!dragging.value) {
-        dragging.value = true
-        scheduleOnRN(onDrag)
-      }
-      if (t < 0) {
-        // to the left: the buttons come out, with a little give past them
-        x.value = t > OPEN_AT ? t : OPEN_AT + (t - OPEN_AT) * 0.15
-        armed.value = false
-        return
-      }
-      x.value = t < MARK_AT * 2 ? t : MARK_AT * 2 + (t - MARK_AT * 2) * 0.15
-      const over = t >= MARK_AT && start.value === 0
-      if (over !== armed.value) {
-        armed.value = over
-        if (over) scheduleOnRN(tick)
-      }
-    },
-    onFinalize: () => {
-      'worklet'
-      if (armed.value) scheduleOnRN(onMark)
-      if (dragging.value) scheduleOnRN(onDrag)
-      // Stays open past a third of the way, or after a quick flick left; a flick right closes it.
-      const open = x.value < 0 && (x.value < OPEN_AT / 3 || velocity.value < -350) && velocity.value < 350
-      armed.value = false
-      dragging.value = false
-      velocity.value = 0
-      x.value = withTiming(open ? OPEN_AT : 0, calm)
-      scheduleOnRN(open ? didOpen : didClose)
-    },
-  })
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }))
-  // The pill sits in the gap the row leaves: a circle first, then it stretches with the finger.
-  const pill = useAnimatedStyle(() => ({
-    width: Math.max(0, x.value - 24),
-    opacity: interpolate(x.value, [10, 40], [0, 1], 'clamp'),
-    transform: [{ scale: interpolate(x.value, [10, MARK_AT], [0.6, 1], 'clamp') }],
-  }))
-  // Swiping left uncovers the buttons the same way swiping right uncovers the pill (Owner, 8 Dec 2026): they sit in
-  // the gap the row leaves, that gap widens with the finger, and each button grows from 0.6 as its own room opens.
-  const actions = useAnimatedStyle(() => ({
-    width: Math.max(0, -x.value - 20),
-    opacity: interpolate(x.value, [-10, -40], [0, 1], 'clamp'),
-  }))
-  const hideGrow = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(-x.value, [10, 20 + ACTION], [0.6, 1], 'clamp') }] }))
-  const pinGrow = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(-x.value, [30 + ACTION, -OPEN_AT], [0.6, 1], 'clamp') }] }))
-  const act = (fn: () => void) => { haptic('selection'); close(); didClose(); fn() }
-  return (
-    <GestureDetector gesture={pan}>
-      <View>
-        <Animated.View style={[s.markPill, pill]} pointerEvents="none">
-          <Icon name={unread ? 'checkmark.circle.fill' : 'envelope.badge.fill'} size={22} color="#fff" />
-        </Animated.View>
-        <Animated.View style={[s.actions, actions]} pointerEvents={opened ? 'box-none' : 'none'}>
-          <Animated.View style={pinGrow}>
-            <PressScale onPress={() => act(onPin)} scaleTo={0.9} style={[s.action, s.actionPin]} accessibilityRole="button" accessibilityLabel={pinned ? 'Unpin' : 'Pin'}>
-              <Icon name={pinned ? 'pin.slash' : 'pin'} size={20} color="#fff" />
-            </PressScale>
-          </Animated.View>
-          <Animated.View style={hideGrow}>
-            <PressScale onPress={() => act(onHide)} scaleTo={0.9} style={[s.action, s.actionHide]} accessibilityRole="button" accessibilityLabel="Hide">
-              <Icon name="eye.slash" size={20} color="#fff" />
-            </PressScale>
-          </Animated.View>
-        </Animated.View>
-        <Animated.View style={slide}>
-          {children}
-          {/* While the buttons show, a tap on the row only closes it. */}
-          {opened && <Pressable style={StyleSheet.absoluteFill} onPress={() => { close(); didClose() }} accessibilityLabel="Close actions" />}
-        </Animated.View>
-      </View>
-    </GestureDetector>
-  )
 }
 
 // A row draws again only when its own bot, chat or unread mark changes, not whenever the list around it does.
@@ -205,6 +88,7 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
   // A swipe must never also open the chat (the web preview fires a press on mouse-up).
   const swiped = useRef(0)
   const [held, setHeld] = useState<number | null>(null)
+  const face: FaceRef = useRef(null)
   // Reads the state now, not when the row was drawn: the swipe keeps its first callback, so a second swipe
   // right used to mark it unread again instead of read.
   const mark = () => {
@@ -214,12 +98,13 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
     else st.markUnread(bot.profile)
   }
   return (
-    <SwipeToMark unread={!!unread} pinned={!!bot.featured} onMark={mark} onPin={() => pinBot(bot)} onHide={() => hideBot(bot)}
-      onDrag={() => { swiped.current = Date.now() }}>
-    <PressScale onPress={() => Date.now() - swiped.current > 400 && open(bot.profile)} style={s.row}
+    <SwipeRow pill={{ icon: unread ? 'checkmark.circle.fill' : 'envelope.badge.fill', onPress: mark }} onDrag={() => { swiped.current = Date.now() }}
+      actions={[{ label: bot.featured ? 'Unpin' : 'Pin', icon: bot.featured ? 'pin.slash' : 'pin', color: '#48484a', onPress: () => pinBot(bot) },
+        { label: 'Hide', icon: 'eye.slash', color: '#f0605d', onPress: () => hideBot(bot) }]}>
+    <PressScale onPress={() => { if (Date.now() - swiped.current > 400) flightRect(face, (r) => open(bot.profile, r)) }} style={s.row}
       onLongPress={(e) => { if (Date.now() - swiped.current > 400) { haptic('hold'); heldAt(e, setHeld) } }} delayLongPress={380} accessibilityRole="button" accessibilityLabel={bot.name}
       accessibilityActions={[{ name: 'mark', label: unread ? 'Mark as read' : 'Mark as unread' }]} onAccessibilityAction={mark}>
-      <AnimatedAvatar bot={bot} size={52} mode={mode} />
+      <Grounded profile={bot.profile} viewRef={face}><AnimatedAvatar bot={bot} size={52} mode={mode} /></Grounded>
       <View style={s.rowBody}>
         <View style={s.rowTop}>
           <Text style={s.rowName} numberOfLines={1}>{bot.name}</Text>
@@ -232,7 +117,7 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
       </View>
     </PressScale>
     {held !== null && <BotMenu bot={bot} at={held} onClose={() => setHeld(null)} />}
-    </SwipeToMark>
+    </SwipeRow>
   )
 })
 
@@ -242,7 +127,7 @@ function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real:
   const [shown, setShown] = useState(true)
   const [held, setHeld] = useState<number | null>(null)
   return (
-    <Animated.View layout={LinearTransition.duration(210).reduceMotion(ReduceMotion.System)}>
+    <Animated.View layout={softMove}>
       {/* Hold a group's name to move it up or down, rename it or delete it (Unassigned is not a real group). */}
       <Pressable onPress={() => { haptic('selection'); setShown(!shown) }} style={s.sectionHead} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: shown }}
         onLongPress={real ? (e) => { haptic('hold'); heldAt(e, setHeld) } : undefined} delayLongPress={380}
@@ -253,7 +138,7 @@ function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real:
         <Icon name={shown ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />
       </Pressable>
       {shown && bots.map((b) => (
-        <Animated.View key={b.profile} entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}>
+        <Animated.View key={b.profile} entering={softIn} exiting={softOut}>
           <Row bot={b} />
         </Animated.View>
       ))}
@@ -264,13 +149,15 @@ function Section({ name, bots, real, order }: { name: string; bots: Bot[]; real:
 
 
 /** Home: the bot list, unchanged, with the round Settings and New bot buttons floating over it. */
-function BotsPage({ search }: { search: () => void }) {
+const BotsPage = memo(function BotsPage({ search }: { search: () => void }) {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const bots = useGroove((s) => s.bots)
   const sections = useGroove((s) => s.sections)
   const conn = useGroove((s) => s.conn)
+  const rosterError = useGroove((s) => s.rosterError)
+  const rosterLoaded = useGroove((s) => s.rosterLoaded)
   const hubDown = useHubDown()
   const userName = useGroove((s) => s.userName)
   const [tallest, setTallest] = useState(0)
@@ -278,13 +165,15 @@ function BotsPage({ search }: { search: () => void }) {
 
   const [heldFeatured, setHeldFeatured] = useState<{ profile: string; at: number } | null>(null)
   const { pull, scroll } = usePullToSearch(search)
+  // Scrolling right after Back: the picture goes to its row at once, it hung still while the list moved under it.
+  const land = useFlight((st) => st.land)
   const { pinned, groups } = useMemo(() => {
     const visible = bots.filter((b) => !b.hidden)
     // Several bots can be pinned; they sit side by side at the top, in their saved order.
     const pinned = byOrder(visible.filter((b) => b.featured))
     const rest = visible.filter((b) => !b.featured)
     const known = new Set(sections)
-    const groups = sections.map((name) => ({ name, bots: byOrder(rest.filter((b) => b.section === name)) })).filter((g) => g.bots.length)
+    const groups = sections.map((name) => ({ name, bots: byOrder(rest.filter((b) => b.section === name)) }))
     const loose = rest.filter((b) => !b.section || !known.has(b.section))
     if (loose.length) groups.push({ name: sections.length ? 'Unassigned' : 'Bots', bots: byOrder(loose) })
     return { pinned, groups }
@@ -297,7 +186,7 @@ function BotsPage({ search }: { search: () => void }) {
             above stay where they are instead of the page dropping down (most visible with the bottom group). */}
         <ScrollView contentContainerStyle={{ paddingTop: insets.top + 70, paddingBottom: Math.max(insets.bottom, 12) + BAR_H + 40, minHeight: tallest || undefined }}
           onContentSizeChange={(_w, h) => { if (h > tallest) setTallest(h) }} showsVerticalScrollIndicator={false}
-          {...scroll}>
+          onScrollBeginDrag={land} {...scroll}>
           {conn === 'demo' && (
             <PressScale onPress={() => router.push('/settings')} style={s.banner}>
               <Icon name="desktopcomputer" size={15} color={colors.text2} />
@@ -315,15 +204,9 @@ function BotsPage({ search }: { search: () => void }) {
               {pinned.map((b) => {
                 const big = pinned.length === 1 ? 100 : pinned.length <= 3 ? 76 : 60
                 return (
-                  <PressScale key={b.profile} onPress={() => open(b.profile)} delayLongPress={380} style={s.featured} scaleTo={0.95}
+                  <PinnedBot key={b.profile} bot={b} size={big} delayLongPress={380} style={s.featured} scaleTo={0.95}
                     onLongPress={(e) => { haptic('hold'); heldAt(e, (at) => setHeldFeatured({ profile: b.profile, at })) }}
-                    accessibilityRole="button" accessibilityLabel={b.name}>
-                    <View>
-                      <PinnedAvatar bot={b} size={big} />
-                      <View style={[s.star, big < 100 && s.starSmall]}><Icon name="star.fill" size={big < 100 ? 10 : 12} color="#fff" /></View>
-                    </View>
-                    <Text style={[s.featuredName, { maxWidth: big + 24 }]} numberOfLines={1}>{b.name}</Text>
-                  </PressScale>
+                    accessibilityRole="button" accessibilityLabel={b.name} />
                 )
               })}
             </View>
@@ -333,7 +216,13 @@ function BotsPage({ search }: { search: () => void }) {
             return b ? <BotMenu bot={b} at={heldFeatured.at} onClose={() => setHeldFeatured(null)} /> : null
           })()}
           {groups.map((g) => <Section key={g.name} name={g.name} bots={g.bots} real={sections.includes(g.name)} order={groups.map((x) => x.name).filter((x) => sections.includes(x))} />)}
-          {!bots.length && conn !== 'connecting' && <Text style={s.empty}>No bots yet. Tap + to make one.</Text>}
+          {bots.length > 0 && (
+            <Pressable onPress={() => { haptic('selection'); addGroup() }} style={({ pressed }) => [s.addGroup, pressed && { opacity: 0.6 }]} hitSlop={6} accessibilityRole="button">
+              <Icon name="folder.badge.plus" size={16} color={colors.text3} />
+              <Text style={s.addGroupText}>Add group</Text>
+            </Pressable>
+          )}
+          {!bots.length && <Text style={s.empty}>{rosterLoaded ? 'No bots yet. Tap + to make one.' : conn === 'closed' || rosterError ? 'Your computer isn’t answering. Trying again…' : 'Loading your bots…'}</Text>}
         </ScrollView>
         {/* The round buttons float over the list, as on Grok Bot; rows fade out under them. */}
         <LinearGradient colors={[colors.bg, colors.bg + '00']} style={[s.fadeTop, { height: insets.top + 64 }]} pointerEvents="none" />
@@ -346,12 +235,13 @@ function BotsPage({ search }: { search: () => void }) {
       </View>
     </View>
   )
-}
+})
 
-// Threads, Bots and Canvas, in the dock's order. Search opens by pulling the Bots list down; the swipe to the right
+// Threads, Bots and Routines, in the dock's order. Search opens by pulling the Bots list down; the swipe to the right
 // that pulled it out of the first page is gone (KHA-79).
 type Page = 0 | 1 | 2
 const LAST: Page = 2
+const PAGE_NAMES = ['threads', 'bots', 'routines'] as const
 
 /** Room under a page's message box for the dock: the box sits DOCK_GAP above the dock (it keeps its own home-bar
  *  padding, which the dock already covers). */
@@ -360,21 +250,20 @@ export function useDockLift() {
   return dockTop(insets.bottom) + DOCK_GAP - Math.max(insets.bottom, 10)
 }
 
-/** What is open over the pages: a bot's chat (from Bots or Search) or Search itself. */
-type Layer = { kind: 'chat'; profile: string; find?: string } | { kind: 'search' }
-
 export default function Main() {
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
   const [page, setPage] = useState<Page>(0)
-  // Bots and Canvas are drawn the first time you visit them, then kept, so Home opens as fast as before.
+  // Routines is drawn the first time you visit it, Bots once the phone is idle after the start; both are then kept, so
+  // Home opens as fast as before and the first tap on Bots doesn't wait for its page (KHA-159).
   const [seen, setSeen] = useState<Record<Page, boolean>>({ 0: true, 1: false, 2: false })
-  // The Canvas follows the bots' work from the start, so its tab can show new tasks before you open it.
-  useEffect(() => startFlows(), [])
-  const newTasks = useUnseenTasks()
-  const needsYou = needsYouCount(useThreadTasks())
+  useEffect(() => { startThreadTasks() }, [])
+  const ready = useGroove((st) => st.startupReady)
+  useEffect(() => (ready ? whenIdle(() => setSeen((v) => (v[1] ? v : { ...v, 1: true }))) : undefined), [ready])
+  const failed = useRoutines((st) => failedCount(st.data))
+  const needsYou = useFromTasks(needsYouCount)
   const recording = useGroove((st) => st.recording)
   const pos = useSharedValue(0)
   const start = useSharedValue(0)
@@ -388,78 +277,127 @@ export default function Main() {
   // (or Back, or any dock button) slides it away again (Owner, 8 Dec 2026).
   const [layer, setLayer] = useState<Layer | null>(null)
   const [focusSearch, setFocusSearch] = useState(0)
+  useRoutineReads(page === 2 && !layer)
   const layerX = useSharedValue(width)
   // 1: the layer came in from the right (a chat, Search from its button); -1: from the left (Search pulled out of
   // Home with a swipe to the right). It leaves the way it came.
   const [side, setSide] = useState<1 | -1>(1)
   const sideV = useSharedValue(1)
-  const dropLayer = () => setLayer(null)
-  const dismiss = () => Keyboard.dismiss()
+  const endFlight = useFlight((st) => st.land)
+  // Set from the moment a chat starts to leave until the next one is opened: a new tap counts as a new chat then.
+  const closing = useRef(false)
+  // The same for the UI thread: a leaving chat takes no more touches, they go to the page under it.
+  const leaving = useSharedValue(false)
+  // A chat opened in the meantime stays.
+  const dropLayer = () => { if (closing.current) { setLayer(null); endFlight() } }
+  const leave = () => { closing.current = true; glideIn.current = null; Keyboard.dismiss(); screenShown(PAGE_NAMES[page]) }
   const focusField = () => setFocusSearch((n) => n + 1)
-  const showLayer = (next: Layer, from: 1 | -1 = 1) => {
+  const glideIn = useRef<(() => void) | null>(null)
+  const layerKind = useRef<Layer['kind']>('chat')
+  const glideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const startGlide = () => {
+    clearTimeout(glideTimer.current)
+    const glide = glideIn.current
+    glideIn.current = null
+    // Closed again before it started: nothing to slide in.
+    if (glide) afterDrawing(() => { if (!closing.current) { glide(); screenShown(layerKind.current) } })
+  }
+  const showLayer = (next: Layer, from: 1 | -1 = 1, rect?: Rect) => {
     const search = next.kind === 'search'
-    if (!layer) {
+    const bot = rect && next.kind === 'chat' ? useGroove.getState().bots.find((b) => b.profile === next.profile) : undefined
+    // The bot's picture leaves its place in the list and glides to the top of its chat (KHA-161).
+    const move = layerMove(layer, next, closing.current)
+    if (move === 'enter' && bot && rect && next.kind === 'chat') useFlight.getState().start({ key: next.profile, bot, from: rect })
+    else if (move !== 'return') endFlight()
+    closing.current = false
+    leaving.value = false
+    layerKind.current = next.kind
+    if (move === 'return') { layerX.value = withSpring(0, pageSpring()); screenShown(next.kind) }
+    else if (move === 'enter') {
+      clearTimeout(glideTimer.current)
       setSide(from)
       sideV.value = from
       cancelAnimation(layerX)
       layerX.value = from * width
       // The search field takes the cursor once Search is in place, so the keyboard doesn't rise during the slide.
-      layerX.value = withTiming(0, pageGlide, (done) => { if (done && search) scheduleOnRN(focusField) })
+      glideIn.current = () => { layerX.value = withSpring(0, pageSpring(), (done) => { if (done && search) scheduleOnRN(focusField) }) }
+      // A chat slides in once it is drawn: drawing it during the slide held the page still and then made it leap
+      // (Owner's recording, 24 Dec 2026). It never waits longer than CHAT_WAIT.
+      if (search) startGlide()
+      else glideTimer.current = setTimeout(startGlide, CHAT_WAIT)
     } else if (search) focusField()
     setLayer(next)
   }
   const closeLayer = () => {
-    Keyboard.dismiss()
-    layerX.value = withTiming(sideV.value * width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
+    leave()
+    leaving.value = true
+    layerX.value = withSpring(sideV.value * width, pageSpring(), (done) => { if (done) scheduleOnRN(dropLayer) })
   }
   // The Bots list (and every other open() on this screen) opens its chat over the pages.
   useEffect(() => {
-    openOver = (profile) => showLayer({ kind: 'chat', profile })
+    openOver = (profile, from) => showLayer({ kind: 'chat', profile }, 1, from)
     return () => { openOver = null }
   })
   // Links (Share Sheet, Siri, widgets, notifications): every chat, the main bot's too, opens over the pages.
   useEffect(() => setMainOpener((profile) => showLayer({ kind: 'chat', profile })))
-  const layerPan = usePanGesture({
+  // The same functions on every draw, so the pages and the thread list only draw again for their own changes.
+  const show = useRef(showLayer)
+  show.current = showLayer
+  const openKey = useCallback((key: string) => { useGroove.getState().openChat(key); show.current({ kind: 'chat', profile: key }) }, [])
+  const openSearch = useCallback(() => show.current({ kind: 'search' }), [])
+  // Both page swipes are made once and stay the same when this screen draws again, see lib/steady.ts.
+  const calls = useSteady({ leave, dropLayer, settleDrawer: (open: boolean) => settleDrawer(open), land: (tab: Page) => land(tab) })
+  const layerPan = usePanGesture(useMemo(() => ({
     enabled: !recording,
     // Only a drag back the way it came closes it; anything else is the chat's own.
     activeOffsetX: side > 0 ? [-10000, 14] : [-14, 10000],
     failOffsetY: [-12, 12],
     onActivate: () => { 'worklet'; cancelAnimation(layerX) },
-    onUpdate: (e) => { 'worklet'; layerX.value = sideV.value > 0 ? Math.max(0, e.translationX) : Math.min(0, e.translationX) },
-    onDeactivate: (e) => {
+    onUpdate: (e: PanGestureActiveEvent) => { 'worklet'; layerX.value = sideV.value > 0 ? Math.max(0, e.translationX) : Math.min(0, e.translationX) },
+    onDeactivate: (e: PanGestureActiveEvent) => {
       'worklet'
       const away = sideV.value * layerX.value
       if (away > width / 3 || sideV.value * e.velocityX > 600) {
-        scheduleOnRN(dismiss)
-        layerX.value = withTiming(sideV.value * width, pageGlide, (done) => { if (done) scheduleOnRN(dropLayer) })
-      } else layerX.value = withTiming(0, pageGlide)
+        leaving.value = true
+        scheduleOnRN(calls.leave)
+        layerX.value = withSpring(sideV.value * width, pageSpring(e.velocityX), (done) => { if (done) scheduleOnRN(calls.dropLayer) })
+      } else layerX.value = withSpring(0, pageSpring(e.velocityX))
     },
-  })
-  const layerStyle = useAnimatedStyle(() => ({ transform: [{ translateX: layerX.value }] }))
+  }), [recording, side, width]))
+  const layerStyle = useAnimatedStyle(() => ({ transform: [{ translateX: layerX.value }], pointerEvents: leaving.value ? 'none' : 'auto' }))
+  // Out of sight is gone: the spring's last bit nobody sees took as long again.
+  useAnimatedReaction(() => leaving.value && Math.abs(layerX.value) > width - 2, (gone, before) => { if (gone && !before) scheduleOnRN(dropLayer) })
 
   const go = (tab: Page) => {
+    // To another page: the bot's picture has no row to glide back to there, it hung over that page instead.
+    if (layer && tab !== page) endFlight()
     if (layer) closeLayer()
     else if (page !== tab) Keyboard.dismiss()
     // Draw the page before it slides in.
-    setSeen((v) => (v[tab] ? v : { ...v, [tab]: true }))
-    pos.value = withTiming(tab, pageGlide)
+    const glide = () => { pos.value = withSpring(tab, pageSpring()) }
+    if (seen[tab]) glide()
+    else {
+      setSeen((v) => ({ ...v, [tab]: true }))
+      afterDrawing(glide)
+    }
     setPage(tab)
   }
-  // The thread list slides in from the left over Threads (khalil, 19 Dec 2026), as the Mac's side column.
+  // The thread list slides in from the left over Threads (Owner, 19 Dec 2026), as the Mac's side column.
   const drawer = useSharedValue(0)
   const pulling = useSharedValue(false)
   const closeFrom = useSharedValue(1)
   // Only flipped once a swipe has settled, so nothing re-renders while your finger moves.
   const [drawerOpen, setDrawerOpen] = useState(false)
   const panelW = drawerWidth(width)
+  useEffect(() => { if (!layer) screenShown(drawerOpen ? 'list' : PAGE_NAMES[page]) }, [layer, drawerOpen, page])
   const settleDrawer = (open: boolean) => {
     setDrawerOpen(open)
     if (open) { Keyboard.dismiss(); haptic('selection') }
   }
-  const closeDrawer = () => {
+  const closeDrawer = useCallback(() => {
     drawer.value = withSpring(0, drawerSpring())
     setDrawerOpen(false)
-  }
+  }, [drawer])
   // Tap beside the list, or drag the main screen back, to close it.
   const closePan = usePanGesture({
     activeOffsetX: [-10, 10],
@@ -473,11 +411,11 @@ export default function Main() {
       scheduleOnRN(settleDrawer, to === 1)
     },
   })
-  const pager = usePanGesture({
+  const pager = usePanGesture(useMemo(() => ({
     enabled: !recording,
     activeOffsetX: [-14, 14],
     failOffsetY: [-12, 12],
-    onActivate: (e) => {
+    onActivate: (e: PanGestureActiveEvent) => {
       'worklet'
       start.value = pos.value
       cancelAnimation(pos)
@@ -485,41 +423,38 @@ export default function Main() {
       pulling.value = pos.value < 0.02 && e.translationX > 0
       if (pulling.value) cancelAnimation(drawer)
     },
-    onUpdate: (e) => {
+    onUpdate: (e: PanGestureActiveEvent) => {
       'worklet'
       if (pulling.value) { drawer.value = Math.max(0, Math.min(1, e.translationX / panelW)); return }
       const v = start.value - e.translationX / width
       // A little give past the first and last page.
       pos.value = v < 0 ? v * 0.25 : v > LAST ? LAST + (v - LAST) * 0.25 : v
     },
-    onDeactivate: (e) => {
+    onDeactivate: (e: PanGestureActiveEvent) => {
       'worklet'
       if (pulling.value) {
         pulling.value = false
         const to = drawerTarget(drawer.value, e.velocityX, panelW)
         drawer.value = withSpring(to, drawerSpring(e.velocityX / panelW))
-        scheduleOnRN(settleDrawer, to === 1)
+        scheduleOnRN(calls.settleDrawer, to === 1)
         return
       }
       const fling = -e.velocityX / width
       let target = Math.round(pos.value + fling * 0.18)
       target = Math.max(0, Math.min(LAST, Math.max(Math.floor(start.value) - 1, Math.min(Math.ceil(start.value) + 1, target))))
-      pos.value = withTiming(target, pageGlide)
-      scheduleOnRN(land, target as Page)
+      pos.value = withSpring(target, pageSpring(fling))
+      scheduleOnRN(calls.land, target as Page)
     },
-  })
+  }), [recording, width, panelW]))
   const scrub = (value: number, done: boolean) => {
     if (!done) { cancelAnimation(pos); pos.value = value; return }
     go(Math.round(value) as Page)
   }
   const row = useAnimatedStyle(() => ({ transform: [{ translateX: -pos.value * width }] }))
-  // The main screen moves aside for the list, with the phone's own rounded corners, and dims a little.
-  const aside = useAnimatedStyle(() => ({
-    transform: [{ translateX: drawer.value * panelW }],
-    borderRadius: interpolate(drawer.value, [0, 0.05], [0, 44], 'clamp'),
-    borderColor: `rgba(255,255,255,${interpolate(drawer.value, [0, 0.2], [0, 0.16], 'clamp')})`,
-  }))
-  const dim = useAnimatedStyle(() => ({ opacity: drawer.value * 0.35 }))
+  // The main screen stays where it is and sinks into the background while the list comes in over it, so there is no
+  // hard edge moving across the phone (Owner, 24 Dec 2026, KHA-159; before, the screen slid aside like a card).
+  const aside = useAnimatedStyle(() => ({ transform: [{ translateX: drawer.value * ASIDE }] }))
+  const dim = useAnimatedStyle(() => ({ opacity: drawer.value * 0.94 }))
   const lift = useDockLift()
   // Pages without a message box draw the dock's background themselves, so it slides with them.
   const pageView = (i: Page, child: React.ReactNode, backdrop = true) => (
@@ -532,16 +467,14 @@ export default function Main() {
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ headerShown: false }} />
-      <ThreadsDrawer progress={drawer} onSettled={settleDrawer} onClose={closeDrawer}
-        onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />
       <Animated.View style={[StyleSheet.absoluteFill, s.main, aside]}
         accessibilityElementsHidden={drawerOpen} importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
       <PageSwipe.Provider value={pager}>
         <GestureDetector gesture={pager}>
           <Animated.View style={[s.pages, { width: width * 3 }, row]}>
-            {pageView(0, <ThreadsPage lift={lift} onSearch={() => showLayer({ kind: 'search' })} onOpen={(key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) }} />, false)}
-            {pageView(1, seen[1] && <BotsPage search={() => showLayer({ kind: 'search' })} />)}
-            {pageView(2, seen[2] && <CanvasPage active={page === 2 && !layer} />)}
+            {pageView(0, <PageShown.Provider value={page === 0 && !layer}><ThreadsPage lift={lift} onSearch={openSearch} onOpen={openKey} /></PageShown.Provider>, false)}
+            {pageView(1, seen[1] && <BotsPage search={openSearch} />)}
+            {pageView(2, seen[2] && <RoutinesPage />)}
           </Animated.View>
         </GestureDetector>
       </PageSwipe.Provider>
@@ -550,15 +483,16 @@ export default function Main() {
           <GestureDetector gesture={layerPan}>
             <Animated.View style={[StyleSheet.absoluteFill, s.layer, layerStyle]}>
               {layer.kind === 'chat'
-                ? <ChatView key={layer.profile} profile={layer.profile} find={layer.find} dock={{ lift, onBack: closeLayer, onSwitch: (key) => { useGroove.getState().openChat(key); showLayer({ kind: 'chat', profile: key }) } }} />
+                ? <FlightX.Provider value={layerX}><ChatView key={layer.profile} profile={layer.profile} find={layer.find} dock={{ lift, onBack: closeLayer, onReady: startGlide, onSwitch: openKey }} /></FlightX.Provider>
                 : <SearchPage active focusKey={focusSearch} onOpen={(profile, find) => { haptic('selection'); useGroove.getState().openChat(profile); showLayer({ kind: 'chat', profile, find }) }} onClose={closeLayer} />}
             </Animated.View>
           </GestureDetector>
         </PageSwipe.Provider>
       )}
+      <Flyer x={layerX} />
       {/* The dock's icons float over each page's own black glass background (DockBackdrop). */}
       <View style={[s.barWrap, { paddingBottom: dockPad(insets.bottom) }]} pointerEvents="box-none">
-        <TabBar pos={pos} page={page} onPick={(tab) => go(tab)} onScrub={scrub} canvasBadge={page === 2 ? 0 : newTasks} threadsBadge={needsYou} />
+        <TabBar pos={pos} page={page} onPick={(tab) => go(tab)} onScrub={scrub} routinesBadge={failed} threadsBadge={needsYou} />
       </View>
       <Animated.View style={[StyleSheet.absoluteFill, s.dim, dim]} pointerEvents="none" />
       {drawerOpen && (
@@ -567,13 +501,14 @@ export default function Main() {
         </GestureDetector>
       )}
       </Animated.View>
+      <ThreadsDrawer open={drawerOpen} progress={drawer} onSettled={settleDrawer} onClose={closeDrawer} onOpen={openKey} />
     </View>
   )
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
-  main: { backgroundColor: colors.bg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
-  dim: { backgroundColor: '#000' },
+  main: { backgroundColor: colors.bg, overflow: 'hidden' },
+  dim: { backgroundColor: colors.bg },
   homeWelcome: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 8 },
   avatarCircle: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   greeting: { color: colors.text, fontSize: 23, textAlign: 'center', fontWeight: '600' },
@@ -596,12 +531,9 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 8 },
   sectionName: { color: colors.text3, fontSize: 14, flex: 1 },
   sectionCount: { color: colors.text4, fontSize: 14, fontVariant: ['tabular-nums'] },
+  addGroup: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 10, minHeight: 44, paddingHorizontal: 20, marginTop: 14 },
+  addGroupText: { color: colors.text3, fontSize: 15 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 11, minHeight: 78, backgroundColor: colors.bg },
-  actions: { position: 'absolute', right: 12, top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10, overflow: 'hidden' },
-  action: { width: ACTION, height: ACTION, borderRadius: ACTION / 2, alignItems: 'center', justifyContent: 'center' },
-  actionPin: { backgroundColor: '#48484a' },
-  actionHide: { backgroundColor: '#f0605d' },
-  markPill: { position: 'absolute', left: 12, top: 12, bottom: 12, minWidth: 0, borderRadius: 40, backgroundColor: colors.actionBlue, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   rowBody: { flex: 1, gap: 4 },
   rowTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   rowName: { color: colors.text, fontSize: 16, fontWeight: '500', flex: 1 },
@@ -619,8 +551,24 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
 }))
 
-/** A pinned bot's big avatar, acting out what it is doing (KHA-120). */
-function PinnedAvatar({ bot, size }: { bot: Bot; size: number }) {
+/** A pinned bot: its big avatar, acting out what it is doing (KHA-120), and its name. */
+function PinnedBot({ bot, size: big, ...rest }: { bot: Bot; size: number } & Omit<ComponentProps<typeof PressScale>, 'children' | 'onPress'>) {
+  const s = useStyles()
   const mode = useShownMode(useGroove((st) => workMode(st.chats[bot.profile])))
-  return <AnimatedAvatar bot={bot} size={size} mode={mode} dots={false} />
+  const face: FaceRef = useRef(null)
+  return (
+    <PressScale {...rest} onPress={() => flightRect(face, (r) => open(bot.profile, r))}>
+      <View>
+        <Grounded profile={bot.profile} viewRef={face}><AnimatedAvatar bot={bot} size={big} mode={mode} dots={false} /></Grounded>
+        <View style={[s.star, big < 100 && s.starSmall]}><Icon name="star.fill" size={big < 100 ? 10 : 12} color="#fff" /></View>
+      </View>
+      <Text style={[s.featuredName, { maxWidth: big + 24 }]} numberOfLines={1}>{bot.name}</Text>
+    </PressScale>
+  )
+}
+
+/** A bot's picture in the list. It is gone while it is on its way to the chat and back (Flyer draws it then). */
+function Grounded({ profile, viewRef, children }: { profile: string; viewRef: FaceRef; children: ReactNode }) {
+  const away = useFlight((st) => st.flight?.key === profile)
+  return <View ref={viewRef} collapsable={false} style={away ? { opacity: 0 } : undefined}>{children}</View>
 }

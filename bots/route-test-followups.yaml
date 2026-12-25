@@ -1,0 +1,129 @@
+# Messages for three mix-ups found on 24 Dec 2026 (KHA-129, KHA-140): code help, product picks and purchases that are
+# already decided. Written once, before the fix; the router never learns from them, so don't copy them to
+# route-examples.yaml and don't edit them to raise the score.
+coding:
+  # nobody's job yet, so the main bot takes it; "script" alone does not make it Writer's
+  default:
+    - my javascript function returns undefined, what's wrong
+    - write a bash script that renames all my photos by date
+    - why does this SQL query return duplicate rows
+    - "help me fix this error: ModuleNotFoundError: No module named requests"
+    - write me a regex that matches email addresses
+    - my website's css is broken on mobile
+    - convert this json file to csv with a small program
+    - the script I wrote in python crashes on startup
+    - how do I undo my last git commit
+    - make a small html page with a countdown
+    - debug this function for me
+    - write an excel macro that colours empty cells
+    - refactor this class so it is easier to read
+    - my code compiles but prints the wrong number
+    - write a script that backs up my folder every night
+    - what does this stack trace mean
+  writer:
+    - fix the ending of my video script
+    - the script for my reel is too long, cut it to 20 seconds
+  mentor:
+    - I want to learn programming, where do I start
+    - teach me the basics of python
+products:
+  # Coach picks sport gear, Chef food and kitchen things, Advisor everything else
+  advisor:
+    - find me a black winter jacket under 1000 kr
+    - looking for a good pair of wireless earbuds around 80 euros
+    - find a nice desk lamp for my room
+    - I need a new backpack for uni, something under 60 euros
+    - which monitor should I get for my desk
+    - find me a cheap suitcase for cabin luggage
+    - show me some good sunglasses for a small face
+    - I'm looking for a quiet keyboard
+    - help me pick a new phone, max 4000 kr
+    - find jeans that fit tall people
+    - any good office chairs below 200 dollars
+    - find me a perfume that smells like vanilla
+    - best electric toothbrush for sensitive gums
+    - I want a nice watch for around 150 euros
+    - find a power bank that can charge a laptop
+  coach:
+    - find me running shoes under 1000 kr
+    - find good boxing gloves for sparring under 100 euros
+    - which resistance bands should I get
+  chef:
+    - find me a good frying pan under 400 kr
+    - which air fryer is best for two people
+decided:
+  # nothing left to choose: straight to the Buyer. Something to choose: the bot that knows the goods picks first
+  buyer:
+    - top up my openrouter with 10 dollars
+    - buy 20 euros of steam credit
+    - get me a one month spotify premium subscription
+    - buy a 50 euro amazon gift card
+    - renew my icloud 200 GB plan
+    - order another pack of the same razor blades
+    - buy 2 tickets for Dune 3 at the cinema on Friday
+    - add 15 dollars of credit to my OpenAI account
+    - purchase a PlayStation Plus Essential 12 month subscription
+    - buy me a 100 kr top up for my phone card
+    - order the Logitech MX Master 3S
+    - refill my metro card with 300 kr
+    - buy the book Atomic Habits
+    - order the same coffee as last time
+    - buy a year of Duolingo Super
+  advisor:
+    - buy me a good laptop for uni
+    - buy me a gift card for my sister, which one is best
+    - order a nice phone case
+  coach:
+    - buy me some decent boxing gloves
+  chef:
+    - order snacks for movie night
+# The three messages it was found with.
+found:
+  default:
+    - fix the bug in my python script
+  advisor:
+    - find me white sneakers under 500 kr
+  buyer:
+    - buy me a 5 dollar openrouter top up
+# A second round, written after the rules: the same three kinds in other words, and messages that only look like them.
+again:
+  default:
+    - there's a typo somewhere in my html, find it
+    - my node.js server keeps stopping after an hour
+    - write a python program that counts words in a text file
+    - "I get TypeError: undefined is not a function, why"
+    - how do I join two tables in SQL
+    - find me a hotel in Riga under 80 euros
+    - settle an argument, is a tomato a fruit
+  advisor:
+    - find me a leather belt under 40 euros
+    - recommend a vacuum cleaner, max 2000 kr
+    - which e-reader should I get
+    - find me a warm blanket for the sofa
+    - buy me a balance bike for my nephew under 60 euros
+    - order a credit card holder for 20 euros
+    - buy me a good book about stoicism
+  coach:
+    - write me a program for strength, three days a week
+    - find me a gym bag under 50 euros
+    - renew my training plan for next month
+    - how does my body react to heavy squats
+  chef:
+    - find me a coffee grinder under 700 kr
+    - find snacks under 50 kr
+  writer:
+    - write a script about python snakes for my video
+    - my script sounds boring, fix it
+  study-planner:
+    - my class got moved, when is it now
+  librarian:
+    - review the class notes on enzymes
+  buyer:
+    - top up my riga bus card with 5 euros
+    - pay my phone bill
+    - order a 25 dollar playstation gift card
+    - get me three months of Netflix
+    - buy the game Elden Ring
+    - buy two tickets for the Coldplay concert
+    - renew my nordvpn subscription
+    - buy the Kindle Paperwhite 12

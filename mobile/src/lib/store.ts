@@ -18,8 +18,12 @@ import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
 import { useApprovals } from './approvals'
 import { isThreadKey, isUnnamed, profileOf, threadOf, useThreads } from './threads'
+import { movedKeys, tellMoved } from '@shared/lib/moved'
 import { eventChatKey, singleLoads } from '@shared/lib/chatSync'
+import { mergeWords } from './streamText'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { keepSame } from './taskCache'
+import { steadyLoad } from '@shared/lib/lastKnown'
 import { buildSnapshot, createStartupCache, hydrateChats, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
 
 type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef; tier?: 'fast' | 'deep' }
@@ -35,6 +39,8 @@ interface State {
   library: Record<string, LibraryItem[]>
   loadLibrary: (profile: string, refresh?: boolean) => Promise<LibraryItem[]>
   rosterError?: string
+  /** The computer has sent its list at least once; before that an empty list means nothing. */
+  rosterLoaded: boolean
   startupReady: boolean
   userName: string
   /** The chat on screen, or '' on the roster. */
@@ -73,7 +79,7 @@ interface State {
   send: (profile: string, text: string, attachments?: Attachment[], opts?: { tier?: 'fast' | 'deep' }) => void
   stop: (profile: string) => Promise<void>
   answer: (profile: string, itemId: string, choice: string) => Promise<void>
-  createBot: (input: { name: string; color: string; shape: string; role?: string; description?: string; section?: string | null; model?: { provider: string; model: string } }) => Promise<string>
+  createBot: (input: { name: string; color: string; shape: string; role?: string; description?: string; section?: string | null; model?: { provider: string; model: string } | { mode: 'auto' } }) => Promise<string>
   pair: (link: string) => Promise<void>
   forget: () => Promise<void>
   setUserName: (name: string) => Promise<void>
@@ -105,10 +111,14 @@ let cachedIds: Record<string, Set<string>> = {}
 let lastOpen = ''
 /** The bot list on screen came from the snapshot and the PC has not sent its own yet. */
 let rosterFromCache = false
+/** The chats still have to load for this connection: done once the bots are known, also when their list came late. */
+let warmDue = false
+let warming: Promise<unknown> = Promise.resolve()
 
 export const useGroove = create<State>()((set, get) => ({
   conn: 'connecting',
   startupReady: false,
+  rosterLoaded: false,
   library: {},
   loadLibrary: (profile, refresh) => loadLibrary(profile, refresh),
   bots: [],
@@ -211,28 +221,12 @@ export const useGroove = create<State>()((set, get) => ({
         // already known (from the snapshot, or the list before a reconnect), instead of after it (KHA-55). A bot that
         // is no longer Home's only costs one extra load; the loads below join one already running (loadChat).
         for (const p of new Set([get().open, homeBot(get().bots)?.profile])) if (p) void loadChat(p)
-        void get().loadRoster().then(async () => {
-          const bots = get().bots
-          // What the first screen shows is ready before the loading logo goes (Owner, 8 Dec 2026: the main bot's
-          // picture and its chat were still loading after the logo): Home's chat (or the chat a link opened) and
-          // every bot's picture. The other chats and the Libraries follow in the background.
-          const first = [...new Set([get().open, homeBot(bots)?.profile].filter((p): p is string => !!p))]
-          const ordered = [...first, ...bots.map((bot) => bot.profile).filter((p) => !first.includes(p))]
-          await Promise.all([...first.map((p) => loadChat(p)), prefetchAvatars(bots)])
-          // The other chats and the Libraries wait until the first screen is drawn and the phone is idle: loading
-          // them all at once with it made the first taps lag (KHA-86, Owner, 10 Dec 2026).
-          whenIdle(() => {
-            // A thread that was at work when the connection dropped (the phone slept) may be done by now. Without its
-            // reload it said "working" until you opened it, and so did the Dynamic Island (Owner, 22 Dec 2026).
-            const busy = Object.entries(get().chats).filter(([key, c]) => isThreadKey(key) && !c.loaded && c.status !== 'idle').map(([key]) => key)
-            const rest = [...busy, ...ordered].filter((p) => !first.includes(p))
-            void warmProfiles(rest, loadChat, 2).then(() => warmProfiles(ordered, loadLibrary, 2))
-          })
-        }).finally(() => set({ startupReady: true }))
+        warmDue = true
+        void get().loadRoster().then(warmChats).finally(() => set({ startupReady: true }))
         void get().loadModels().catch(() => {})
       }
     })
-    hub.on(handleMessage)
+    hub.on(receiveMessage)
     // The snapshot is read while the saved pairing is (both from the phone's own storage, a few ms); a paired phone
     // then shows it at once and the logo goes, while the PC is still being reached (KHA-55).
     void Promise.all([startupCache.read(), hub.start()]).then(([snapshot]) => {
@@ -244,18 +238,26 @@ export const useGroove = create<State>()((set, get) => ({
     }, 20000)
   },
 
-  loadRoster: async () => {
+  loadRoster: steadyLoad(async (isCurrent) => {
     try {
       const data = await hub.rest<{ sections: string[]; bots: Bot[]; user?: { name?: string } }>('/api/roster')
+      if (!isCurrent()) return true
+      // There is always a main bot, so an empty answer means the PC isn't ready yet.
+      if (!data.bots.length && get().bots.length) return false
       // The PC's own name wins over the snapshot's (a name changed on the PC while the phone was closed).
       const userName = rosterFromCache ? data.user?.name || get().userName : get().userName || data.user?.name || ''
       rosterFromCache = false
-      set({ bots: data.bots, sections: data.sections, rosterError: undefined, userName })
+      // Bots that say the same stay the same objects: this runs every 20 s, and each new list redrew everything (KHA-159).
+      const sections = JSON.stringify(data.sections) === JSON.stringify(get().sections) ? get().sections : data.sections
+      set({ bots: keepSame(get().bots, data.bots, (b) => b.profile), sections, rosterError: undefined, rosterLoaded: true, userName })
       saveSnapshot()
+      void warmChats()
+      return true
     } catch (e) {
-      set({ rosterError: (e as Error).message })
+      if (isCurrent()) set({ rosterError: (e as Error).message })
+      return false
     }
-  },
+  }, () => hub.isOpen && AppState.currentState !== 'background'),
 
   openChat: (profile) => {
     // `profile` is a chat key: a thread's ("dana~id") opens that thread; unread marks and the Library are the bot's.
@@ -338,7 +340,7 @@ export const useGroove = create<State>()((set, get) => ({
     chatReads.reset()
     // Another PC: nothing from the last one's snapshot stays.
     await forgetSnapshot()
-    set({ chats: {}, bots: [], unread: {} })
+    set({ chats: {}, bots: [], unread: {}, rosterLoaded: false })
   },
 
   forget: async () => {
@@ -619,6 +621,28 @@ function readVisible(profile: string) {
   void chatReads.mark(profile)
 }
 
+/** An answer's words can come many times a second; the chat takes them in together, about 16 times a second, and any
+ *  other message first lets the waiting words in, so nothing changes order (KHA-154). */
+const WORDS_MS = 60
+let words: HubMessage[] = []
+let wordsTimer: ReturnType<typeof setTimeout> | undefined
+function flushWords() {
+  clearTimeout(wordsTimer)
+  wordsTimer = undefined
+  const waiting = words
+  words = []
+  for (const msg of mergeWords(waiting)) handleMessage(msg)
+}
+function receiveMessage(msg: HubMessage) {
+  if (msg.type === 'event' && msg.event?.type === 'message.delta') {
+    words.push(msg)
+    wordsTimer ??= setTimeout(flushWords, WORDS_MS)
+    return
+  }
+  if (words.length) flushWords()
+  handleMessage(msg)
+}
+
 function handleMessage(msg: HubMessage) {
   if (msg.type === 'chat-read') {
     chatReads.receipt(msg.profile, msg.through)
@@ -648,6 +672,11 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'threads') {
     void useThreads.getState().load()
+    return
+  }
+  if (msg.type === 'moved') {
+    const moved = movedKeys(msg)
+    if (moved) void useThreads.getState().load().then(() => tellMoved(moved))
     return
   }
   if (msg.type === 'roster' || msg.type === 'bot-edits') {
@@ -746,6 +775,31 @@ function applyThreadEvent(key: string, ev: Extract<HubMessage, { type: 'event' }
   }
 }
 
+/** Loads the first screen's chat and pictures, then every other chat, once per connection. */
+function warmChats(): Promise<unknown> {
+  if (!warmDue || !useGroove.getState().bots.length) return warming
+  warmDue = false
+  const work = async () => {
+    const bots = useGroove.getState().bots
+    // What the first screen shows is ready before the loading logo goes (Owner, 8 Dec 2026: the main bot's
+    // picture and its chat were still loading after the logo): Home's chat (or the chat a link opened) and
+    // every bot's picture. The other chats and the Libraries follow in the background.
+    const first = [...new Set([useGroove.getState().open, homeBot(bots)?.profile].filter((p): p is string => !!p))]
+    const ordered = [...first, ...bots.map((bot) => bot.profile).filter((p) => !first.includes(p))]
+    await Promise.all([...first.map((p) => loadChat(p)), prefetchAvatars(bots)])
+    // The other chats and the Libraries wait until the first screen is drawn and the phone is idle: loading
+    // them all at once with it made the first taps lag (KHA-86, Owner, 10 Dec 2026).
+    whenIdle(() => {
+      // A thread that was at work when the connection dropped (the phone slept) may be done by now. Without its
+      // reload it said "working" until you opened it, and so did the Dynamic Island (Owner, 22 Dec 2026).
+      const busy = Object.entries(useGroove.getState().chats).filter(([key, c]) => isThreadKey(key) && !c.loaded && c.status !== 'idle').map(([key]) => key)
+      const rest = [...busy, ...ordered].filter((p) => !first.includes(p))
+      void warmProfiles(rest, loadChat, 2).then(() => warmProfiles(ordered, loadLibrary, 2))
+    })
+  }
+  return (warming = work())
+}
+
 /**
  * Puts the snapshot on screen (KHA-55): the bot list when the PC has not sent its own yet, and Home's chat and the
  * chat open last as not loaded, so the normal load replaces them. Nothing here marks a chat read or unread or alerts:
@@ -775,7 +829,7 @@ function saveSnapshot() {
     // Before any bot list is known there is nothing worth keeping (and an empty copy would only replace a good one).
     if (!s.bots.length) return null
     return buildSnapshot({ bots: s.bots, sections: s.sections, userName: s.userName, chats: s.chats,
-      keys: snapshotKeys(homeBot(s.bots)?.profile, lastOpen), lastOpen, previous })
+      keys: snapshotKeys(homeBot(s.bots)?.profile, lastOpen, s.bots.filter((b) => !b.hidden).map((b) => b.profile)), lastOpen, previous })
   })
 }
 

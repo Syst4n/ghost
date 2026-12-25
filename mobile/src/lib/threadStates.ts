@@ -1,5 +1,5 @@
 /**
- * Each thread's last known state, kept on the phone (khalil, 18 Dec 2026). At start-up a thread's chat loads a moment
+ * Each thread's last known state, kept on the phone (Owner, 18 Dec 2026). At start-up a thread's chat loads a moment
  * later (two at a time), and until then it was listed as Waiting; then the answered ones moved into the folded Done
  * group one by one, so the list looked like it was emptying itself. With the last state kept, every thread starts in
  * the group it was in, and only a real change moves it.

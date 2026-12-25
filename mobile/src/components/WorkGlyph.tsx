@@ -6,7 +6,7 @@
  * a wake-up hello when its chat opens. The bot's own acting keeps playing with Reduce Motion on (owner's call,
  * 18 Dec 2026: with it frozen the bots looked dead on the iPhone); fades and springs around it still follow it.
  */
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import Animated, { Easing, Extrapolation, FadeIn, ZoomIn, interpolate, ReduceMotion, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import Svg, { G, Path, Rect } from 'react-native-svg'
@@ -15,12 +15,15 @@ import { PATHS, TILT, eyeColor, isPale } from '@shared/lib/avatarShapes'
 import { AFTERGLOW_MS, MODE_WORD, afterglow, type WorkMode } from '@shared/lib/workMode'
 import type { Bot } from '@shared/types'
 import { hub } from '../lib/hub'
-import { useColors, themedStyles } from '../theme'
+import { ringFor, ringPath } from '../lib/ring'
+import { font, useColors, themedStyles } from '../theme'
 
 const RM = ReduceMotion.System
 /** The acting loops play even with Reduce Motion on: they are small, slow moves in one small spot. */
 const ACT = ReduceMotion.Never
 const TAU = Math.PI * 2
+/** One round of the thinking dots. */
+const DOTS_MS = 1200
 /** One round of each state's motion, in ms (the Mac's keyframe lengths). */
 const ROUND: Record<WorkMode, number> = { thinking: 3600, browsing: 2200, asking: 1800, question: 2400, waiting: 3000, typing: 1800, working: 3400, stuck: 3200, done: 1300, hello: 2600 }
 
@@ -131,7 +134,7 @@ export const AnimatedAvatar = memo(function AnimatedAvatar({ bot, size, mode, do
           </>
         )}
       </Animated.View>
-      {mode && <Effects key={mode} mode={mode} size={size} t={t} dots={dots} tight={tight} />}
+      {mode && <Effects key={mode} bot={bot} mode={mode} size={size} t={t} dots={dots} tight={tight} />}
     </View>
   )
 })
@@ -148,12 +151,39 @@ function Bit({ t, size, style, at, opacity, x, y, scale }: {
   return <Animated.View style={[style, anim]} />
 }
 
+/** Room around the avatar's 0..100 box for the ring. */
+const RING_ROOM = 24
+
+/** Browsing: a light running along a ring that follows the bot's own shape (KHA-155; lib/ring). */
+function Orbit({ bot, size, t, tight, line }: { bot: AvatarBot; size: number; t: SharedValue<number>; tight: boolean; line: boolean }) {
+  const colors = useColors()
+  const s = size / 96
+  const u = size / 100
+  const d = 10 * s + 2
+  const ring = useMemo(() => {
+    const at = ringFor(bot.avatar ? null : PATHS[bot.shape] ?? PATHS.pebble!, TILT[bot.shape] ?? 0, tight ? 6 : 13)
+    const loop = [...at, at[0]!]
+    return { path: ringPath(at), steps: loop.map((_, i) => i / at.length), xs: loop.map((p) => p[0] * u), ys: loop.map((p) => p[1] * u) }
+  }, [bot.avatar, bot.shape, tight, u])
+  const light = useAnimatedStyle(() => ({ transform: [{ translateX: kf(t.value, ring.steps, ring.xs) - d / 2 }, { translateY: kf(t.value, ring.steps, ring.ys) - d / 2 }] }))
+  const box = 100 + 2 * RING_ROOM
+  return (
+    <>
+      {line && (
+        <Svg width={box * u} height={box * u} viewBox={`${-RING_ROOM} ${-RING_ROOM} ${box} ${box}`} style={{ position: 'absolute', left: -RING_ROOM * u, top: -RING_ROOM * u }}>
+          <Path d={ring.path} fill="none" stroke={colors.lineStrong} strokeWidth={(1.5 * s + 0.5) / u} strokeLinejoin="round" />
+        </Svg>
+      )}
+      <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: d, height: d, borderRadius: d / 2, backgroundColor: colors.text, shadowColor: colors.text, shadowOpacity: 0.9, shadowRadius: 6 * s, shadowOffset: { width: 0, height: 0 } }, light]} />
+    </>
+  )
+}
+
 /** What appears around the bot in each state. Sizes are for a 96 pt avatar and scale with it. */
-function Effects({ mode, size, t, dots, tight }: { mode: WorkMode; size: number; t: SharedValue<number>; dots: boolean; tight: boolean }) {
+function Effects({ bot, mode, size, t, dots, tight }: { bot: AvatarBot; mode: WorkMode; size: number; t: SharedValue<number>; dots: boolean; tight: boolean }) {
   const colors = useColors()
   const s = size / 96
   const dot = (d: number) => ({ position: 'absolute' as const, width: d * s + 1, height: d * s + 1, borderRadius: d, backgroundColor: colors.text2 })
-  const orbit = useAnimatedStyle(() => ({ transform: [{ rotate: `${360 * t.value}deg` }] }))
   const mate = useAnimatedStyle(() => ({ transform: [{ translateY: kf((t.value + 0.5) % 1, [0, 0.2, 0.4, 1], [0, -7, 0, 0]) * s }] }))
   const bob = useAnimatedStyle(() => ({ transform: [{ translateY: (-1.5 - 1.5 * s) * (1 - Math.cos(TAU * t.value)) }, { rotate: `${-3 * (1 - Math.cos(TAU * t.value))}deg` }] }))
   let fx: ReactNode = null
@@ -163,12 +193,7 @@ function Effects({ mode, size, t, dots, tight }: { mode: WorkMode; size: number;
       <Bit t={t} size={size} style={[dot(12), { right: -16 * s, top: tight ? 14 * s : -18 * s }]} at={[0, 0.125, 0.375, 0.725, 1]} opacity={[0, 0, 0.85, 0, 0]} y={[6, 6, 0, -8, -8]} scale={[0.5, 0.5, 1, 1.1, 1.1]} />
     </>
   } else if (mode === 'browsing' || mode === 'working') {
-    const inset = (tight ? 0 : -14) * s
-    fx = (
-      <Animated.View style={[{ position: 'absolute', left: inset, top: inset, right: inset, bottom: inset, borderRadius: size, borderWidth: mode === 'browsing' ? 1.5 * s + 0.5 : 0, borderColor: colors.lineStrong }, orbit]}>
-        <View style={{ position: 'absolute', top: -5 * s - 1, left: '50%', marginLeft: -5 * s - 1, width: 10 * s + 2, height: 10 * s + 2, borderRadius: 10, backgroundColor: colors.text, shadowColor: colors.text, shadowOpacity: 0.9, shadowRadius: 6 * s, shadowOffset: { width: 0, height: 0 } }} />
-      </Animated.View>
-    )
+    fx = <Orbit bot={bot} size={size} t={t} tight={tight} line={mode === 'browsing'} />
   } else if (mode === 'asking') {
     fx = <>
       <Bit t={t} size={size} style={{ position: 'absolute', right: -6 * s, top: '44%', width: 6 * s + 1, height: 6 * s + 1, borderRadius: 6, backgroundColor: '#c9b8ff' }} at={[0, 0.15, 0.45, 0.55, 1]} opacity={[0, 1, 1, 0, 0]} x={[0, 2, 10, 10, 10]} />
@@ -271,20 +296,53 @@ export function GrowOnWork({ up, fromBottom = false, children }: { up: boolean; 
   return <Animated.View style={[fromBottom ? { transformOrigin: 'bottom' } : null, style]}>{children}</Animated.View>
 }
 
-/** The status row under a working bot's messages: the bot, small, acting it out, and one short word. */
-export function WorkIndicator({ bot, mode, note }: { bot?: AvatarBot; mode: WorkMode; note?: string }) {
+/** A line that is happening now: it dims and brightens slowly (still when Reduce Motion is on). */
+export function Breathing({ style, children }: { style: object; children: string }) {
+  const v = useSharedValue(1)
+  useEffect(() => { v.value = withRepeat(withTiming(0.5, { duration: 950, easing: Easing.inOut(Easing.quad) }), -1, true, undefined, RM) }, [v])
+  const breathe = useAnimatedStyle(() => ({ opacity: v.value }))
+  return <Animated.Text style={[style, breathe]} numberOfLines={1}>{children}</Animated.Text>
+}
+
+/** Three dots rising one after the other in a small answer bubble, where the answer will come (KHA-157). */
+function ThinkingBubble({ label }: { label: string }) {
+  const s = useStyles()
+  const t = useSharedValue(0)
+  useEffect(() => { t.value = withRepeat(withTiming(1, { duration: DOTS_MS, easing: Easing.linear }), -1, false, undefined, RM) }, [t])
+  return (
+    <Animated.View entering={FadeIn.duration(220).reduceMotion(RM)} style={s.thinking} accessibilityRole="text" accessibilityLabel={label}>
+      {[0, 1, 2].map((i) => <ThinkingDot key={i} t={t} phase={i * 0.16} />)}
+    </Animated.View>
+  )
+}
+
+function ThinkingDot({ t, phase }: { t: SharedValue<number>; phase: number }) {
+  const s = useStyles()
+  const move = useAnimatedStyle(() => {
+    const p = (t.value + 1 - phase) % 1
+    return { opacity: kf(p, [0, 0.25, 0.5, 1], [0.4, 1, 0.4, 0.4]), transform: [{ translateY: kf(p, [0, 0.25, 0.5, 1], [0, -4, 0, 0]) }] }
+  })
+  return <Animated.View style={[s.thinkingDot, move]} />
+}
+
+/** The status row under a working bot's messages: dots while it thinks or starts to write, else one short word. */
+export function WorkIndicator({ mode, note }: { mode: WorkMode; note?: string }) {
   const s = useStyles()
   const word = note || MODE_WORD[mode]
+  if (!note && (mode === 'thinking' || mode === 'typing')) return <ThinkingBubble label={word} />
   return (
-    <Animated.View entering={FadeIn.duration(180).reduceMotion(RM)} style={s.row} accessibilityRole="text" accessibilityLabel={word}>
-      {bot && <View style={s.mini}><AnimatedAvatar bot={bot} size={26} mode={mode} /></View>}
-      <Animated.Text key={mode} entering={FadeIn.duration(220).reduceMotion(RM)} style={s.word} numberOfLines={1}>{word}</Animated.Text>
+    <Animated.View key={word} entering={FadeIn.duration(220).reduceMotion(RM)} style={s.row} accessibilityRole="text" accessibilityLabel={word}>
+      <Breathing style={s.word}>{word}</Breathing>
     </Animated.View>
   )
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'flex-start', minHeight: 40, paddingVertical: 4, paddingRight: 8 },
-  mini: { marginLeft: 4, marginRight: 6, marginBottom: 4 },
-  word: { color: colors.text3, fontSize: 13, fontWeight: '500', flexShrink: 1 },
+  row: { alignSelf: 'flex-start', paddingVertical: 2, paddingRight: 8 },
+  thinking: {
+    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, height: 46, paddingHorizontal: 17, borderRadius: 20,
+    backgroundColor: colors.bubbleTop, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.bubbleBorder,
+  },
+  thinkingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.text2 },
+  word: { color: colors.text3, fontFamily: font.text, fontSize: 16, lineHeight: 24 },
 }))

@@ -11,6 +11,7 @@ import Animated, {
   cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated'
 import { SAURON_BODY } from '@shared/lib/sauronSvg'
+import { useAwake } from '../lib/awake'
 
 /** The drawing's box (viewBox "0 -62 100 175"): width 100, height 175, top at -62. */
 const VIEW_W = 100
@@ -23,6 +24,8 @@ const SPARKS = [
   { x: 0.58, delay: 2100, size: 3.2 }, { x: 0.2, delay: 2800, size: 2 }, { x: 0.82, delay: 1100, size: 2.6 },
 ]
 const RM = ReduceMotion.System
+/** How quickly the face comes to rest when its page is covered. */
+const REST = { duration: 200, reduceMotion: RM }
 
 /** The Mac's markup for react-native-svg: no CSS filters or classes (not drawn natively), no embers (animated here),
  *  and ids made unique per size so two faces never share a gradient. */
@@ -44,12 +47,13 @@ function markupFor(suffix: string): string {
 }
 
 /** One rising spark behind the big face. */
-function Spark({ left, top, size, delay }: { left: number; top: number; size: number; delay: number }) {
+function Spark({ left, top, size, delay, awake }: { left: number; top: number; size: number; delay: number; awake: boolean }) {
   const t = useSharedValue(0)
   useEffect(() => {
+    if (!awake) { t.value = 0; return }
     t.value = withDelay(delay, withRepeat(withTiming(1, { duration: 3200, easing: Easing.out(Easing.quad), reduceMotion: RM }), -1, false))
     return () => cancelAnimation(t)
-  }, [t, delay])
+  }, [t, delay, awake])
   const style = useAnimatedStyle(() => ({
     opacity: t.value < 0.15 ? t.value / 0.15 : 1 - (t.value - 0.15) / 0.85,
     transform: [{ translateY: -t.value * 120 }, { translateX: Math.sin(t.value * 6) * 6 }],
@@ -78,8 +82,17 @@ export const Sauron = memo(function Sauron({ size = 40, big = false, glow = fals
   const look = useSharedValue(0)
   const heat = useSharedValue(0)
 
+  // At rest while nobody can see it: a chat, another page or Take over is on top.
+  const awake = useAwake()
+  useEffect(() => { pop.value = withSpring(1, { damping: 11, stiffness: 160, reduceMotion: RM }) }, [pop])
   useEffect(() => {
-    pop.value = withSpring(1, { damping: 11, stiffness: 160, reduceMotion: RM })
+    if (!awake) {
+      breath.value = withTiming(0, REST)
+      heat.value = withTiming(0, REST)
+      flicker.value = withTiming(1, REST)
+      lid.value = withTiming(1, REST)
+      return
+    }
     breath.value = withRepeat(withTiming(1, { duration: big ? 2600 : 2200, easing: Easing.inOut(Easing.sin), reduceMotion: RM }), -1, true)
     flicker.value = withRepeat(withSequence(
       withTiming(0.72, { duration: 140, reduceMotion: RM }), withTiming(1, { duration: 220, reduceMotion: RM }),
@@ -92,14 +105,15 @@ export const Sauron = memo(function Sauron({ size = 40, big = false, glow = fals
       withDelay(140, withTiming(0.08, { duration: 60, reduceMotion: RM })), withTiming(1, { duration: 100, reduceMotion: RM }),
     ), -1, false)
     heat.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin), reduceMotion: RM }), -1, true)
-    return () => { [pop, breath, flicker, lid, heat].forEach(cancelAnimation) }
-  }, [big, pop, breath, flicker, lid, heat])
+    return () => { [breath, flicker, lid, heat].forEach(cancelAnimation) }
+  }, [awake, big, breath, flicker, lid, heat])
 
   useEffect(() => {
     if (glance) {
       look.value = withSpring(1, { damping: 12, stiffness: 120, reduceMotion: RM })
       return
     }
+    if (!awake) { look.value = withTiming(0, REST); return }
     // The router watches the whole screen: now and then it looks left, right, and back.
     look.value = withRepeat(withSequence(
       withDelay(2200, withTiming(-0.8, { duration: 520, easing: Easing.inOut(Easing.cubic), reduceMotion: RM })),
@@ -107,7 +121,7 @@ export const Sauron = memo(function Sauron({ size = 40, big = false, glow = fals
       withDelay(700, withTiming(0, { duration: 520, easing: Easing.inOut(Easing.cubic), reduceMotion: RM })),
     ), -1, false)
     return () => cancelAnimation(look)
-  }, [glance, look])
+  }, [awake, glance, look])
 
   const head = useAnimatedStyle(() => ({
     transform: [
@@ -159,7 +173,7 @@ export const Sauron = memo(function Sauron({ size = 40, big = false, glow = fals
           <Rect x={0} y={0} width={sky} height={sky} fill="url(#sauronAura)" />
         </Svg>
       </Animated.View>
-      {big && SPARKS.map((p, i) => <Spark key={i} left={p.x * width} top={height * 0.92} size={p.size} delay={p.delay} />)}
+      {big && SPARKS.map((p, i) => <Spark key={i} left={p.x * width} top={height * 0.92} size={p.size} delay={p.delay} awake={awake} />)}
       {face}
     </View>
   )

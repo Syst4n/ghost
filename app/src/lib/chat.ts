@@ -630,6 +630,7 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
   // Name the program or file, so a run of steps says what each one did ("Running python3", "Writing riga.page.tsx").
   const file = String(args?.path ?? args?.file_path ?? args?.filename ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? ''
   const program = typeof args?.command === 'string' ? args.command.trim().split(/\s+/)[0]?.split('/').at(-1) ?? '' : ''
+  if (/^execute_code$|python|javascript/.test(n)) return 'Running a small script'
   if (/terminal|shell|exec|command|process/.test(n)) return program && /^[\w.+-]{1,24}$/.test(program) ? `Running ${program}` : 'Running a command'
   if (/image|vision|photo/.test(n)) return /generate|create/.test(n) ? 'Making an image' : 'Looking at the image'
   if (/read|view|open|list|glob|grep|find/.test(n)) return file ? `Reading ${file.slice(0, 60)}` : /grep|find|glob|search/.test(n) ? 'Searching files' : 'Reading files'
@@ -641,9 +642,29 @@ export function activityFor(name: string, args: any, botName?: (profile: string)
   return `Using ${name.replace(/^mcp_+/, '').replace(/_/g, ' ')}`
 }
 
+/** What one step says in the steps list: Hermes' words for it when they are words, never raw code or a command. */
+export function stepText(tool: { name: string; args?: any; label?: string }): string {
+  return codeNote(tool.args) || (tool.label && looksLikeCode(tool) ? activityFor(tool.name, tool.args) : tool.label) || activityFor(tool.name, tool.args)
+}
+
+const squash = (v: string) => v.replace(/\s+/g, ' ').trim()
+
+/** A step that runs code or a command: Hermes sends the start of it as the step's words (KHA-151). */
+function looksLikeCode({ args, label }: { args?: any; label?: string }): boolean {
+  const start = squash(label ?? '').replace(/(\.\.\.|…)$/, '')
+  return !!start && [args?.code, args?.script, args?.command].some((code) => typeof code === 'string' && squash(code).startsWith(start))
+}
+
+/** Bots start their code with a note of what it is for ("# Check the live Willys yoghurt shelf"): the best words there are. */
+function codeNote(args: any): string {
+  const code = typeof args?.code === 'string' ? args.code : ''
+  const note = code.match(/^\s*(?:#|\/\/)\s*([^\n]{4,})/)?.[1]?.trim() ?? ''
+  return /^[!%]|coding[:=]/.test(note) ? '' : note.slice(0, 100)
+}
+
 /** The live line of one step: Hermes' words for it when they are words, else the step in plain words. A web search
  *  keeps what it looks for, which Hermes may send only as its words. */
-function stepLine(name: string, args: any, label?: string): string {
+export function stepLine(name: string, args: any, label?: string): string {
   const raw = Object.values(args ?? {}).some((v) => typeof v === 'string' && v.trim() === label?.trim())
   if (label && !raw && readsAsWords(label)) return asLiveLine(label)
   const query = label && /search/i.test(name) && /web|google|brave|tavily|exa/i.test(name) && !args?.query && !/[\\|]/.test(label) ? { query: label } : {}

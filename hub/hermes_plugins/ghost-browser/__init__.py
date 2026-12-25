@@ -15,6 +15,7 @@ It leaves the browser open when:
   * the turn handed the page to the owner (`botctl takeover | login | code | pay | fill-card`): the card needs it;
   * the owner is driving a bot's browser or the PC right now (a take-over lease in ~/.groovebot/takeover);
   * the turn never used a browser tool;
+  * the browser has no window (the hub's keep-open setup on a Mac, --headless=new);
   * on Windows, where the window stays off-screen (unchanged there).
 The idle reaper still closes those later, as before."""
 from __future__ import annotations
@@ -102,6 +103,17 @@ def _headed() -> bool:
         return True
 
 
+def _windowless() -> bool:
+    """The hub's keep-open setup on a Mac: "headed" for Hermes, but started with --headless=new. There is no window to
+    clean up, and closing it would lose the page the bot (or a take-over) is on. The idle reaper closes it later."""
+    try:
+        from browser.session_cloud import browser_cfg  # this bot's own config, like is_headed_mode
+        args = browser_cfg("chromium_args", [], list) or []
+        return "--headless=new" in [str(a) for a in args]
+    except Exception:  # noqa: BLE001 - unknown Hermes: close as before
+        return False
+
+
 def _post_tool_call(tool_name=None, args=None, task_id=None, **_kw) -> None:
     try:
         note_tool(tool_name, args, str(task_id or ""))
@@ -113,7 +125,7 @@ def _turn_end(task_id=None, **_kw) -> None:
     """Hermes fires on_session_end at the end of every turn, after its own per-turn cleanup."""
     task = str(task_id or "")
     try:
-        if not should_close(task) or not _headed():  # headless: Hermes already closed it
+        if not should_close(task) or not _headed() or _windowless():  # headless: Hermes already closed it
             return
         _cleanup_browser()(task)
         log.info("ghost-browser: closed the browser of %s at turn end", task)

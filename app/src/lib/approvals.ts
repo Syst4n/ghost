@@ -5,7 +5,7 @@
  * app tests run this file directly in Node.
  */
 export type ApprovalKind = 'send' | 'buy' | 'delete' | 'other'
-export type ApprovalChoice = 'once' | 'deny'
+export type ApprovalChoice = 'once' | 'deny' | 'change'
 
 export interface PendingApproval {
   id: string
@@ -26,6 +26,58 @@ export interface PendingApproval {
   ts: number
   /** The bot's chat draws this ask as its own card, so the chat leaves this copy out. */
   inChat: boolean
+  /** The Buyer's pay card (hub/groove_hub/buyer_pay.py): what the hub itself read on the checkout page. */
+  checkout: Checkout | null
+}
+
+/** Everything on the pay card comes from the hub reading the page, never from the bot (KHA-133 step 4). */
+export interface Checkout {
+  site: string
+  url: string
+  total: string
+  items: string[]
+  button: string
+  card: string
+  /** A JPEG data URL of the checkout page. */
+  shot: string
+  address: string
+  email: string
+  phone: string
+  /** The saved details used for the address and for the contact. */
+  identity: string
+  contact: string
+  /** Every saved name, for Change. */
+  choices: string[]
+  /** Field → match | different | empty, from reading the form back. */
+  fieldCheck: Record<string, string>
+  limits: string
+}
+
+const strs = (v: unknown, max = 20) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, max) : [])
+
+export function checkoutFrom(raw: unknown): Checkout | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (!str(r.site) || !str(r.total)) return null
+  const shot = str(r.shot)
+  const checks: Record<string, string> = {}
+  if (r.fieldCheck && typeof r.fieldCheck === 'object') {
+    for (const [k, v] of Object.entries(r.fieldCheck as Record<string, unknown>)) if (typeof v === 'string') checks[k] = v
+  }
+  return {
+    site: str(r.site), url: str(r.url), total: str(r.total), items: strs(r.items, 8), button: str(r.button),
+    card: str(r.card), shot: shot.startsWith('data:image/jpeg;base64,') ? shot : '',
+    address: str(r.address), email: str(r.email), phone: str(r.phone), identity: str(r.identity),
+    contact: str(r.contact), choices: strs(r.choices), fieldCheck: checks, limits: str(r.limits),
+  }
+}
+
+/** The form check in a line: "Address, email and phone on the page match your pick" or what differs. */
+export function checkoutFieldLine(c: Pick<Checkout, 'fieldCheck'>): string {
+  const rows = Object.entries(c.fieldCheck)
+  if (!rows.length) return 'The address form isn\'t on this page: check the picture.'
+  const off = rows.filter(([, v]) => v !== 'match').map(([k]) => k.replace(/_/g, ' '))
+  return off.length ? `Not matching your pick: ${off.join(', ')}` : 'The address, email and phone on the page match your pick.'
 }
 
 const KINDS: ApprovalKind[] = ['send', 'buy', 'delete', 'other']
@@ -46,6 +98,7 @@ export function approvalFrom(raw: unknown): PendingApproval | null {
     detail: str(r.detail), rule: str(r.rule), tool: str(r.tool),
     ts: typeof r.ts === 'number' && Number.isFinite(r.ts) ? r.ts : Date.now() / 1000,
     inChat: r.inChat === true,
+    checkout: checkoutFrom(r.checkout),
   }
 }
 

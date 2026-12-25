@@ -42,6 +42,8 @@ def bot_copies(hermes_home: Path) -> dict[str, Path]:
     """profile -> its Chrome copy dir (…/browser-profile/chrome) that has a cookie store."""
     out = {}
     for d in glob.glob(str(hermes_home / "profiles" / "*" / "browser-profile" / "chrome")):
+        if Path(d).parents[1].name == "buyer":
+            continue  # the Buyer's shop sign-ins never reach other bots (KHA-133)
         if (Path(d) / "Default" / "Network" / "Cookies").is_file():
             out[Path(d).parents[1].name] = Path(d)
     default = hermes_home / "browser-profile" / "chrome"

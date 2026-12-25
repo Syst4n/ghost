@@ -12,6 +12,7 @@ import { openLink, SiteIcon } from './Links'
 import { Avatar } from './Avatar'
 import type { Bot } from '@shared/types'
 import { useGroove } from '../lib/store'
+import { FADE_STEPS } from '../lib/streamText'
 import { darken, font, size, useColors, themedStyles } from '../theme'
 
 type Block =
@@ -233,6 +234,24 @@ function inline(s: ReturnType<typeof useStyles>, text: string, keyBase: string, 
   return out
 }
 
+/** The newest words of an answer being written, each piece a step fainter (lib/streamText). Only plain words at the end
+ *  fade; a link or a bold word shows whole. `tail`: how many letters each piece has, oldest first. */
+function fadeTail(nodes: ReactNode[], tail: number[], color: string): ReactNode[] {
+  const last = nodes[nodes.length - 1]
+  if (typeof last !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) return nodes
+  const out: ReactNode[] = []
+  let end = last.length
+  for (let i = tail.length - 1; i >= 0 && end > 0; i--) {
+    const from = Math.max(0, end - tail[i]!)
+    if (from < end) {
+      const alpha = Math.round(FADE_STEPS[FADE_STEPS.length - tail.length + i]! * 255).toString(16).padStart(2, '0')
+      out.unshift(<Text key={`fade${i}`} style={{ color: color + alpha }}>{last.slice(from, end)}</Text>)
+    }
+    end = from
+  }
+  return [...nodes.slice(0, -1), last.slice(0, end), ...out]
+}
+
 /** An explicit "@bot" (its name or profile id, exact) becomes `[@bot](bot:profile)`, drawn as a tag (icon + name in the bot's colour).
  *  Plain words never do: "Ghost Bot" is the app, "@Ghost" is the bot. */
 function tagBots(text: string, bots: Bot[]): string {
@@ -240,47 +259,21 @@ function tagBots(text: string, bots: Bot[]): string {
 }
 
 /** Your own message: plain text, with each "@bot" drawn as the bot's tag. */
-export function MineText({ text, style }: { text: string; style?: StyleProp<TextStyle> }) {
+/** Your own message. `color` is the text color that reads on the bubble: a black bubble needs white (KHA-159). */
+export function MineText({ text, style, color }: { text: string; style?: StyleProp<TextStyle>; color?: string }) {
   const colors = useColors()
   const bots = useGroove((st) => st.bots)
   const parts = useMemo(() => splitBotTags(text, bots), [text, bots])
   return (
-    <Text style={style}>
-      {parts.map((p, i) => typeof p === 'string' ? p : <BotTag key={i} profile={p.profile} label={p.label} tint={colors.text} />)}
+    <Text style={[style, color ? { color } : null]}>
+      {parts.map((p, i) => typeof p === 'string' ? p : <BotTag key={i} profile={p.profile} label={p.label} tint={color ?? colors.text} />)}
     </Text>
   )
 }
 
-/**
- * One plain line (or a few) with bot tags, for places that aren't a chat bubble (the Canvas): @ghost
- * shows as Ghost's icon and name in its colour, like in chats. Other markdown marks are dropped.
- */
-export function TaggedText({ text, style, numberOfLines, size = 15, selectable, before }: {
-  text: string; style?: StyleProp<TextStyle>; numberOfLines?: number; size?: number; selectable?: boolean; before?: ReactNode
+export const Markdown = memo(function Markdown({ text, color: foreground, linkColor: link, selectable = true, tail }: {
+  text: string; color?: string; linkColor?: string; selectable?: boolean; tail?: number[]
 }) {
-  const bots = useGroove((st) => st.bots)
-  const parts = useMemo(() => {
-    const plain = text.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\((?!bot:)[^)\s]+\)/g, '$1')
-    const linked = tagBots(plain, bots)
-    const out: (string | { profile: string; label: string })[] = []
-    let last = 0
-    for (const m of linked.matchAll(/\[([^\]]+)\]\(bot:([^)\s]+)\)/g)) {
-      if (m.index! > last) out.push(linked.slice(last, m.index))
-      out.push({ label: m[1]!, profile: m[2]! })
-      last = m.index! + m[0].length
-    }
-    if (last < linked.length) out.push(linked.slice(last))
-    return out
-  }, [text, bots])
-  return (
-    <Text style={style} numberOfLines={numberOfLines} selectable={selectable}>
-      {before}
-      {parts.map((p, i) => typeof p === 'string' ? p : <BotTag key={i} profile={p.profile} label={p.label} size={size} />)}
-    </Text>
-  )
-}
-
-export const Markdown = memo(function Markdown({ text, color: foreground, linkColor: link, selectable = true }: { text: string; color?: string; linkColor?: string; selectable?: boolean }) {
   const colors = useColors()
   const s = useStyles()
   const color = foreground ?? colors.text
@@ -293,11 +286,12 @@ export const Markdown = memo(function Markdown({ text, color: foreground, linkCo
     <View style={s.root}>
       {blocks.map((b, i) => {
         const k = `b${i}`
+        const words = (nodes: ReactNode[], atEnd = true) => (tail?.length && atEnd && i === blocks.length - 1 ? fadeTail(nodes, tail, color) : nodes)
         switch (b.t) {
           case 'p':
-            return <Text key={k} style={[s.p, { color }]} selectable={selectable}>{inline(s, b.text, k, linkColor)}</Text>
+            return <Text key={k} style={[s.p, { color }]} selectable={selectable}>{words(inline(s, b.text, k, linkColor))}</Text>
           case 'h':
-            return <Text key={k} style={[s.p, s.h, b.level <= 2 && s.h1, { color }]}>{inline(s, b.text, k, linkColor)}</Text>
+            return <Text key={k} style={[s.p, s.h, b.level <= 2 && s.h1, { color }]}>{words(inline(s, b.text, k, linkColor))}</Text>
           case 'code':
             return (
               <ScrollView key={k} horizontal style={s.code} contentContainerStyle={s.codeInner} showsHorizontalScrollIndicator={false}>
@@ -310,7 +304,7 @@ export const Markdown = memo(function Markdown({ text, color: foreground, linkCo
                 {b.items.map((item, j) => (
                   <View key={j} style={s.li}>
                     <Text style={[s.p, s.bullet, { color: colors.text2 }]}>{b.ordered ? `${b.start + j}.` : '•'}</Text>
-                    <Text style={[s.p, s.liText, { color }]} selectable={selectable}>{inline(s, item, `${k}-${j}`, linkColor)}</Text>
+                    <Text style={[s.p, s.liText, { color }]} selectable={selectable}>{words(inline(s, item, `${k}-${j}`, linkColor), j === b.items.length - 1)}</Text>
                   </View>
                 ))}
               </View>
@@ -340,10 +334,10 @@ function Table({ head, rows, render }: { head: string[]; rows: string[][]; rende
   const s = useStyles()
   const all = useMemo(() => [head, ...rows], [head, rows])
   const widths = useMemo(() => columnWidths(all), [all])
-  // Never wider than a reply bubble (the list's sides, the bubble's 86% and its 14 pt padding), so a wide
+  // Never wider than a reply bubble (the list's sides, the bubble's 86% and its 16 pt padding), so a wide
   // table scrolls inside the bubble instead of stretching it past the screen.
   const { width: screen } = useWindowDimensions()
-  const most = Math.round((screen - size.edge * 2) * 0.86) - 30
+  const most = Math.round((screen - (size.edge + 4) * 2) * 0.86) - 34
   return (
     <SideScroll bar style={[s.table, { maxWidth: most }]}>
       <View>
@@ -358,8 +352,9 @@ function Table({ head, rows, render }: { head: string[]; rows: string[][]; rende
 }
 
 const useStyles = themedStyles(colors => StyleSheet.create({
-  root: { gap: 8 },
-  p: { fontFamily: font.text, fontSize: 17, lineHeight: 24, color: colors.text },
+  // Room to breathe, measured from ChatGPT's iPhone app (KHA-155): lines 27 apart, 14 between parts.
+  root: { gap: 14 },
+  p: { fontFamily: font.text, fontSize: 17, lineHeight: 27, color: colors.text },
   h: { fontFamily: font.semibold, fontWeight: '600' },
   h1: { fontSize: 19, lineHeight: 26 },
   bold: { fontFamily: font.semibold, fontWeight: '600' },
@@ -375,8 +370,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   codeInner: { padding: 12 },
   codeText: { fontFamily: font.mono, fontSize: 13, lineHeight: 19, color: colors.code },
   list: { gap: 4 },
-  li: { flexDirection: 'row', gap: 8 },
-  bullet: { minWidth: 14, textAlign: 'right', flexShrink: 0 },
+  li: { flexDirection: 'row', gap: 11 },
+  bullet: { minWidth: 16, textAlign: 'right', flexShrink: 0 },
   // flexShrink, not flex: 1. With flex: 1 the bubble measures the line at one width and draws it at another,
   // so the last lines of a list reply fell below the bubble.
   liText: { flexShrink: 1 },

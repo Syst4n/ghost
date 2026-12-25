@@ -1,4 +1,4 @@
-/** The ChatGPT plan meter at the top of the Bots page, drawn like the Mac's sidebar circle (khalil, 18 Dec 2026): a
+/** The ChatGPT plan meter at the top of the Bots page, drawn like the Mac's sidebar circle (Owner, 18 Dec 2026): a
  *  ring split in two, the top half filling with the 5-hour window and the bottom half with the weekly one, each from
  *  the left, and our ghost in the middle. Opens Usage and costs. Hidden while the plan's use isn't known.
  *  Same logic as the Mac's meter (@shared/lib/usage usageMeter, meterHalves). */
@@ -60,7 +60,7 @@ export function UsageMeter() {
         <Svg width={26} height={26} viewBox="0 0 24 24">
           {half(TOP_ARC, halves.top)}
           {half(BOTTOM_ARC, halves.bottom)}
-          {/* The ghost centred in the ring (khalil, 18 Dec 2026: it sat off-centre). A nested Svg's x / y can be dropped
+          {/* The ghost centred in the ring (Owner, 18 Dec 2026: it sat off-centre). A nested Svg's x / y can be dropped
               on iOS, which left it in the corner; a plain transform places it the same as on the Mac. */}
           <G transform={`translate(${GHOST_AT} ${GHOST_AT}) scale(${GHOST_SIDE / 512})`}>
             <Path d={GHOST_PATH} fill={colors.text} fillRule="evenodd" />

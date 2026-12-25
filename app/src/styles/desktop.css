@@ -87,7 +87,7 @@
   .sidebar .section-body { min-width: 0; min-height: 0; overflow: clip; }
   .sidebar :is(.section, .roster-row) { position: relative; }
   .roster-row[data-dragging='true'] { opacity: .45; }
-  .sidebar .section[data-target='group'] > .section-head { background: light-dark(var(--surface), #2b3036); }
+  .sidebar .section[data-target='group'] > .section-bar > .section-head { background: light-dark(var(--surface), #2b3036); }
   .sidebar [data-target='before']::before,
   .sidebar [data-target='after']::after {
     content: '';

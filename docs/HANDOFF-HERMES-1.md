@@ -8,10 +8,10 @@ Last updated: 10 Dec 2026 (KHA-55, Linear clean-up).
 ## What this is
 
 - A test copy of Ghost Bot running on Hermes v1.0.0, kept apart from the live setup.
-- The redesign khalil asked for on 9 Dec 2026, modelled on how OpenBot (openbot.run) works. OpenBot 0.87.0 is
+- The redesign the owner asked for on 9 Dec 2026, modelled on how OpenBot (openbot.run) works. OpenBot 0.87.0 is
   installed on the Mac for reference only. **Its license forbids commercial use: never copy its code, strings or
   assets.** Look at how it behaves, then build our own version.
-- Linear project "Ghostbot": https://linear.app/khaliltrifi/project/ghostbot-2e47a90fc5eb. Every commit names its
+- Linear project "Ghostbot". Every commit names its
   KHA- issue.
 
 ## Where things live
@@ -21,20 +21,20 @@ Last updated: 10 Dec 2026 (KHA-55, Linear clean-up).
 | Code (git worktree, branch `hermes-1.0`) | `~/GhostBot-hermes1` |
 | Hermes 1.0 home for the test bots | `~/GhostHermes-test` (own venv in `hermes-agent/venv`) |
 | Test hub state (token, approvals, workflows) | `~/Library/Application Support/GrooveBot-test` |
-| Test hub port | 7431 (localhost, and the Mac's Tailscale IP 100.100.154.37 when started with `GROOVE_LAN_HOST`) |
+| Test hub port | 7431 (localhost, and the Mac's Tailscale IP when started with `GROOVE_LAN_HOST`) |
 | **Live setup, do not touch** | `~/GhostHermes`, the hub on port 7430, state in `~/Library/Application Support/GrooveBot`, branch `macbook` |
 
-Branch rules: `hermes-1.0` is local only. Nothing is pushed or merged without khalil saying so, and nothing goes
+Branch rules: `hermes-1.0` is local only. Nothing is pushed or merged without the owner saying so, and nothing goes
 into `main` without the friend Syst4n's approval. No Claude attribution or co-author lines on commits.
 
 ## How to run the test copy
 
 ```bash
 cd ~/GhostBot-hermes1/app && npm run build        # the hub serves app/dist
-cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.sh
+cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=<tailscale-ip> scripts/start-test-hub.sh
 ```
 
-- Open http://127.0.0.1:7431/ on the Mac, or `http://100.100.154.37:7431/#pair=<token>` on the iPhone over
+- Open http://127.0.0.1:7431/ on the Mac, or `http://<tailscale-ip>:7431/#pair=<token>` on the iPhone over
   Tailscale. The token is `token` in the test hub's `hub-state.json`.
 - After a frontend change, `npm run build` is enough: reload the page, no hub restart.
 - First start of Hermes 1.0 runs a "source completion" (about a minute). Until then the gateway says
@@ -48,9 +48,9 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
 | Issue | Change | Main files |
 |---|---|---|
 | KHA-75 | **Teammates from threads.** Hermes gives `message_agent` only in a bot's "Bot Chat" session, so a bot in a thread (session "Task: …") said it couldn't reach teammates. The hub now installs the `ghost-threads` Hermes plugin into every bot (`hub/hermes_plugins/ghost-threads`, `hub/groove_hub/thread_plugin.py`, at hub start; the gateway must restart to load a changed plugin). It wraps `tools.message_agent_tool._session_title` so a "Task: " session passes that one gate; delivery, attribution and chain rules are Hermes' own, and the teammate's answer wakes the thread it was asked from. A thread has no Hermes roster in its prompt, so `abilities.team_note` adds the exact `message_agent` target of each teammate the request names. **App:** one call to several bots (`a,b`) shows each bot's picture and name in the "Messaged" line (`targetsOf`, `finishFanOut` in `lib/chat.ts`); the "I've asked them" reply becomes a step once the answer follows (`lib/handOffs.ts`); a hand-off error the bot recovered from no longer fails the thread (`lib/tasks.ts`). **Thread bar:** back arrow, then "bot / title" left-aligned, then ⋯ (✕ removed: back and Esc close). The old back label overlapped the title because a global `.back` rule made it absolute. **Short titles:** after a thread's first message (from + on the Tasks page, or the first message of a "New task" thread, sent with `auto: true`), the hub asks Hermes' small title model (`complete(..., task="title_generation")`, `threads.SHORT_TITLE_SYSTEM`, `short_title`) for a 2-6 word name and renames the thread, unless Owner renamed it first. Older threads keep their names. Tested: "can you suggest three good podcasts…" became "Three startup podcasts for tomorrow's commute". | `hub/hermes_plugins/ghost-threads/`, `hub/groove_hub/thread_plugin.py`, `abilities.py`, `lib/chat.ts`, `lib/handOffs.ts`, `lib/tasks.ts`, `components/ThreadParts.tsx`, `styles/tasks.css`, tests `app/tests/kha75.test.mjs`, `hub/tests/test_kha75.py` |
-| KHA-76 | **Only the asked bot answers in a thread.** khalil asked Dana in a thread to ask Connor and Charles and got a mess: teammate tasks ("Khalil wants to know…") in the Tasks list, the teammates' raw answers as bubbles in the task panel, one Dana answer per teammate, and Failed after a misspelt hand-off. Now: a teammate's request is never a task (`lib/tasks.ts`: Owner's task in a bot's chat ends at the next teammate request, and the bot working for a teammate doesn't make Owner's task "working"; a permission it waits on still shows). The task panel folds relays like the chat (`foldRelays` in `TaskThread.tsx`), so teammates show only as "Messaged …" / "Message from …" lines, and the "Messaged" line there opens the bot-to-bot conversation in the bot's chat (`MetaLine from`). One call to several bots reports every reply in one `replies` list, now read (`addRelayCompletion`); those bots get no extra "Message from" line. While teammates are still out the task shows Working ("Waiting for teammates", at most 10 min), not Answered. Bots reply [SILENT] until the last teammate answers, then once for all (notes v66 + `team_note`). A hand-off to a name that isn't a teammate (Hermes `reason: unknown`) adds no error line. Tested in the Ghost Bot Test app: fan-out and two separate hand-offs each ended in one Dana answer, no teammate tasks, no Failed (`docs/openbot-ref/41-ours-thread-teammates-one-answer.jpg`). | `lib/tasks.ts`, `lib/chat.ts`, `components/TaskThread.tsx`, `components/Cards.tsx`, hub `app.py` (notes v66), `abilities.py`, tests `app/tests/kha76.test.mjs` |
-| KHA-74 | khalil's 9 Dec review. **Answers:** the managed SOUL notes (v64, `hub/groove_hub/app.py`) tell bots that plans, itineraries, how-tos and research must be the full answer in the reply (bold one-line summary, bullets that start with a bold time or name and give real places, prices and hours, [n] references and a **Sources** list); a page is an extra copy. Model citation tokens (`\ue200cite\ue202turn…\ue201`, shown as boxes and "citeturn…") are dropped in the app (`lib/citations.ts`, used by bubbles and previews). **Pages in Tasks:** the Tasks panel now shows page and file cards (`LatestPages` is null outside a chat). **Threads as sub-chats:** the tab row that floated over the chat is gone; the bot's chat shows a card where each thread began (state, title, latest answer, message count); clicking opens the thread in the chat under a solid bar (back to the bot, title, double-click to rename, ⋯, ✕; Esc closes); ⋯ and right-click offer Rename, Archive, Delete (`/api/threads/delete`, also deletes the Hermes session when Hermes allows). New thread: right-click a bot, or the chat's ⋯ menu. **Old messages:** Mac and PC load the whole chat; "Load old messages" stays on the phone only. **Right-click:** one menu for the app (`lib/contextMenu.ts`, `components/ContextMenu.tsx`): messages (Reply, Copy message, Forward, React ▸, Mark as unread, Delete), bots (New thread, View profile, Mark read/unread, Pin, Move to ▸, Abilities, Copy ID, Hide, Clear chat, Delete bot), threads and task rows (Open, Open in chat, Archive). Text boxes, links and selected text keep the system menu; anywhere else nothing opens (no more "Reload"). Also: the hub sets SO_REUSEADDR so a restart with phones connected doesn't fail with "Address already in use". **Follow-up (9 Dec, review 2):** a thread's step lines no longer leak into the bot's own chat (the hub tags each step line with the stored session id, `HermesLink.stored_id`, and `/api/interim` leaves out the bot's threads unless asked for one with `session=`). The Mac's right-click word selection no longer switches to the system menu (selection is read at mousedown). **Steps like OpenBot:** the bot's in-between lines are no longer bubbles; they sit in italics inside the one steps row with every tool step (`groupSteps` turns them into `__note` lines), each line has an icon (`stepIcon` in `components/Cards.tsx`) and says what it did ("Writing riga.page.tsx", "Running python3", "Using the maps skill"); the row is open while the bot works. **Answers:** notes v65 plus a per-message `ANSWER_NOTE` (`abilities.py`): bold first line, sources as a link written as the site's name after the fact (shown as a small pill, `a.link.source`), no file paths, no failed self-checks. The model's own cite/turn codes have no links behind them (no tool made those ids), so they are dropped, not converted. Previews drop file lines (`plain()`). | `lib/citations.ts`, `lib/threadRows.ts`, `components/ThreadParts.tsx`, `components/ContextMenu.tsx`, `lib/contextMenu.ts`, `styles/contextMenu.css`, `hub/groove_hub/threads.py`, tests `app/tests/kha74.test.mjs`, `hub/tests/test_threads.py` |
-| KHA-72 | The owner's letter avatar (initials of the name in Settings > You, "K" for Khalil) sits at the bottom of the side column and opens Settings. The gear, the sidebar's "You" row and the Settings item in the apps menu are gone. The phone keeps its own profile badge at the top of Home. | `components/PageRail.tsx`, `components/Sidebar.tsx`, `lib/initials.ts` |
+| KHA-76 | **Only the asked bot answers in a thread.** The owner asked Dana in a thread to ask Connor and Charles and got a mess: teammate tasks ("Maria wants to know…") in the Tasks list, the teammates' raw answers as bubbles in the task panel, one Dana answer per teammate, and Failed after a misspelt hand-off. Now: a teammate's request is never a task (`lib/tasks.ts`: Owner's task in a bot's chat ends at the next teammate request, and the bot working for a teammate doesn't make Owner's task "working"; a permission it waits on still shows). The task panel folds relays like the chat (`foldRelays` in `TaskThread.tsx`), so teammates show only as "Messaged …" / "Message from …" lines, and the "Messaged" line there opens the bot-to-bot conversation in the bot's chat (`MetaLine from`). One call to several bots reports every reply in one `replies` list, now read (`addRelayCompletion`); those bots get no extra "Message from" line. While teammates are still out the task shows Working ("Waiting for teammates", at most 10 min), not Answered. Bots reply [SILENT] until the last teammate answers, then once for all (notes v66 + `team_note`). A hand-off to a name that isn't a teammate (Hermes `reason: unknown`) adds no error line. Tested in the Ghost Bot Test app: fan-out and two separate hand-offs each ended in one Dana answer, no teammate tasks, no Failed (`docs/openbot-ref/41-ours-thread-teammates-one-answer.jpg`). | `lib/tasks.ts`, `lib/chat.ts`, `components/TaskThread.tsx`, `components/Cards.tsx`, hub `app.py` (notes v66), `abilities.py`, tests `app/tests/kha76.test.mjs` |
+| KHA-74 | The owner's 9 Dec review. **Answers:** the managed SOUL notes (v64, `hub/groove_hub/app.py`) tell bots that plans, itineraries, how-tos and research must be the full answer in the reply (bold one-line summary, bullets that start with a bold time or name and give real places, prices and hours, [n] references and a **Sources** list); a page is an extra copy. Model citation tokens (`\ue200cite\ue202turn…\ue201`, shown as boxes and "citeturn…") are dropped in the app (`lib/citations.ts`, used by bubbles and previews). **Pages in Tasks:** the Tasks panel now shows page and file cards (`LatestPages` is null outside a chat). **Threads as sub-chats:** the tab row that floated over the chat is gone; the bot's chat shows a card where each thread began (state, title, latest answer, message count); clicking opens the thread in the chat under a solid bar (back to the bot, title, double-click to rename, ⋯, ✕; Esc closes); ⋯ and right-click offer Rename, Archive, Delete (`/api/threads/delete`, also deletes the Hermes session when Hermes allows). New thread: right-click a bot, or the chat's ⋯ menu. **Old messages:** Mac and PC load the whole chat; "Load old messages" stays on the phone only. **Right-click:** one menu for the app (`lib/contextMenu.ts`, `components/ContextMenu.tsx`): messages (Reply, Copy message, Forward, React ▸, Mark as unread, Delete), bots (New thread, View profile, Mark read/unread, Pin, Move to ▸, Abilities, Copy ID, Hide, Clear chat, Delete bot), threads and task rows (Open, Open in chat, Archive). Text boxes, links and selected text keep the system menu; anywhere else nothing opens (no more "Reload"). Also: the hub sets SO_REUSEADDR so a restart with phones connected doesn't fail with "Address already in use". **Follow-up (9 Dec, review 2):** a thread's step lines no longer leak into the bot's own chat (the hub tags each step line with the stored session id, `HermesLink.stored_id`, and `/api/interim` leaves out the bot's threads unless asked for one with `session=`). The Mac's right-click word selection no longer switches to the system menu (selection is read at mousedown). **Steps like OpenBot:** the bot's in-between lines are no longer bubbles; they sit in italics inside the one steps row with every tool step (`groupSteps` turns them into `__note` lines), each line has an icon (`stepIcon` in `components/Cards.tsx`) and says what it did ("Writing riga.page.tsx", "Running python3", "Using the maps skill"); the row is open while the bot works. **Answers:** notes v65 plus a per-message `ANSWER_NOTE` (`abilities.py`): bold first line, sources as a link written as the site's name after the fact (shown as a small pill, `a.link.source`), no file paths, no failed self-checks. The model's own cite/turn codes have no links behind them (no tool made those ids), so they are dropped, not converted. Previews drop file lines (`plain()`). | `lib/citations.ts`, `lib/threadRows.ts`, `components/ThreadParts.tsx`, `components/ContextMenu.tsx`, `lib/contextMenu.ts`, `styles/contextMenu.css`, `hub/groove_hub/threads.py`, tests `app/tests/kha74.test.mjs`, `hub/tests/test_threads.py` |
+| KHA-72 | The owner's letter avatar (initials of the name in Settings > You, "M" for Maria) sits at the bottom of the side column and opens Settings. The gear, the sidebar's "You" row and the Settings item in the apps menu are gone. The phone keeps its own profile badge at the top of Home. | `components/PageRail.tsx`, `components/Sidebar.tsx`, `lib/initials.ts` |
 | KHA-71 | Tasks page (second icon in the side column, with a count of what waits for you). Each bot's latest work is a task in Needs you / Working / Done. The panel beside it shows what was asked, live steps, the answer, the approvals and questions with their buttons (Allow once, Deny, Allow in this chat, Always allow, or the question's answers), Stop, a reply box and Open in chat. + starts a new task with a chosen bot. Floating approval cards stay hidden on this page, since the panel shows them. | `lib/tasks.ts` (pure logic, tested in `app/tests/tasks.test.mjs`), `components/TasksPage.tsx`, `styles/tasks.css`, `components/ApprovalTray.tsx` |
 | KHA-66 to KHA-70 | Workflows page: builder, triggers, schedules, agents, conditions, approvals, attachments, image and video steps, results in the bot's chat, version and output history; Dana can create and run workflows from chat. | `components/workflows/`, `hub/groove_hub/workflow_*.py` |
 | KHA-65 | Side column with Bots, Workflows, Canvas, Skills and Plugins. | `components/PageRail.tsx` |
@@ -62,10 +62,10 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
 - **Tasks are read from the bots' chats.** Each bot has one chat (Hermes session "Bot Chat"), so a task is that
   chat's latest request and everything after it. Nothing new is stored and the hub did not change. OpenBot runs
   several threads per agent at once; doing that here needs a session per task in the hub and a store keyed by
-  session instead of by bot. That is the main follow-up if khalil wants parallel tasks per bot.
+  session instead of by bot. That is the main follow-up if the owner wants parallel tasks per bot.
 - Approvals: a hub "Needs your OK" card whose request the chat already draws (`inChat`) shows once, as the chat's
   card, exactly as in the chat view.
-- The letter avatar uses the owner name the hub keeps (`/api/user`). The test hub's name was set to "Khalil" on
+- The letter avatar uses the owner name the hub keeps (`/api/user`). The test hub's name was set to "Maria" on
   9 Dec 2026 to match the live one.
 
 ## Checked
@@ -76,7 +76,7 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
 
 ## Open items
 
-- **Tasks page rebuilt like OpenBot's Threads page (KHA-71, 9 Dec 2026), waiting on khalil's review.** Start box
+- **Tasks page rebuilt like OpenBot's Threads page (KHA-71, 9 Dec 2026), waiting on the owner's review.** Start box
   with a bot picker ("Describe the task"), a "Dana took …  Undo  Open" strip (the task is held 4 s before it is sent,
   so Undo works), thin rows grouped Needs you / Working / Waiting / Archived, and a panel on the right with the
   thread (your bubbles in the bot's colour, "N steps · N failed · time"), Archive, Open in chat, a "Dana needs you"
@@ -99,10 +99,10 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   a thread tab, + made a thread named from its first message, the bot's own chat stayed clean.
   Known gaps: thread replies set the bot list preview; notifications still come only from Bot Chat; replying to a
   message inside a thread tab quotes into the bot's chat. Phone design of the tabs and Tasks page: to discuss with
-  khalil.
+  the owner.
 - **The island (KHA-71, 9 Dec 2026, Mac).** A black pill at the top of the screen around the notch, like OpenBot's
   (looked at, not copied; its pictures are `docs/openbot-ref/30-31-island-*.jpg`). It shows when a bot waits for
-  khalil: a question, a permission for a command, or a hub-held action (an email to send). Closed it shows the bot
+  the owner: a question, a permission for a command, or a hub-held action (an email to send). Closed it shows the bot
   and a chip (Question, Approval, or "N waiting"); hover or click opens the ask, answered with a pick, a typed answer,
   or Allow/Deny ("Send it" for an email). "Later" hides it until a new ask comes; "Open in Ghost Bot" opens the chat
   or thread. The main window works out the list (`lib/island.ts`, sent from `lib/macShell.ts`), the shell owns the
@@ -124,7 +124,7 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   so they show as the lettered card. Tested: Dana asked "Where would you fly from?" and the Lisbon questions with
   choices. Questions a bot still writes in plain text are found in its last answer (`lib/tasks.ts questionsIn`: a
   list like "where …, how many …, and what's …?" splits into one question each, "X or Y?" gives two choices) and the
-  task waits for khalil with a card of answer boxes (`QuestionsCard.tsx`); the island shows them too.
+  task waits for the owner with a card of answer boxes (`QuestionsCard.tsx`); the island shows them too.
 - **Mic in the task box (KHA-71).** The "Describe the task" box has a mic: it records, the hub transcribes, and the
   text lands in the box to send with the arrow (Esc throws a recording away).
 - Approvals, voice and the iPhone on Hermes 1.0 have not had a full test yet.
@@ -138,7 +138,7 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   loads the updater plugin. The 0.3.7 `plugins.updater` block is back on `macbook`; with it the app opens and shows
   the bots. Syst4n should check the released 0.3.8 builds, which likely crash the same way. The Hermes 1.0 test
   copy (port 7431) was not touched.
-- **Workflow board polish (KHA-84, 10 to 11 Dec 2026, branch `macbook`, pushed, in PR Syst4n/ghost#9).** khalil's asks
+- **Workflow board polish (KHA-84, 10 to 11 Dec 2026, branch `macbook`, pushed, in PR Syst4n/ghost#9).** The owner's asks
   from OpenBot's board (looked at, not copied). **Right-click** a step: Run step, Run from this step, Copy (⌘C),
   Duplicate (⌘D), Bring to front, Send to back, Lock/Unlock (⇧⌘L), Delete (⌫); the board: Add step, Add a note,
   Paste (⌘V), Select all (⌘A), Fit, Tidy; a line: Delete line. Menu items can show shortcut chips (`MenuItem.keys`).
@@ -168,24 +168,24 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   (`replaceCached`, no doubled bubbles; read/unread and alerts only follow the PC). Home's chat now loads together
   with the bot list, and the first socket after launch gives up after 4 s instead of 9 s (later ones keep 9 s). The
   snapshot is dropped on Forget, a new pairing and demo mode. Tests: `mobile/tests/startupCache.test.mjs`. Not yet
-  tried on a real iPhone: that and a fresh-install timing are the next check (needs khalil's phone).
+  tried on a real iPhone: that and a fresh-install timing are the next check (needs the owner's phone).
 - **Linear clean-up (10 Dec 2026).** The redesign issues that shipped in Syst4n's 0.3.8 beta (KHA-65 to KHA-78,
   KHA-80) and KHA-17 (the Hermes 1.0 decision) are Done. Still open and waiting on people: KHA-79 (voice and
-  thread approvals on a real iPhone, khalil), KHA-14 (approval card on a real Windows PC), KHA-83 (Syst4n's released
+  thread approvals on a real iPhone, the owner), KHA-14 (approval card on a real Windows PC), KHA-83 (Syst4n's released
   0.3.8 builds lack the updater settings), and Syst4n's own issues (KHA-21, 31, 38 to 47).
 - **Bots know the Canvas (KHA-40, 10 Dec 2026, branch `macbook`).** Notes v68 add a "Canvas" section
   (`CANVAS_NOTES` in `hub/groove_hub/app.py`): what the page shows, and the optional ```canvas block (`doing:`,
   `result:`, and a small `chart:` bar/line/pie/progress) that `app/src/lib/canvasStory.ts` reads and the chat hides.
   Live hub restarted; all three live bots have v68. Test: `hub/tests/test_canvas_notes_kha40.py`.
 - **Native iPhone build installed (KHA-43, 10 Dec 2026, branch `macbook`).** A signed Release build (0.3.8,
-  runtime 0.1.4, team JH8L46ZC2Q, bundle `ai.ghostbot.u273e21fc`) with the App Group, the widget (`GhostWidget`)
-  and the Share Sheet (`GhostShare`) is on khalil's iPhone 17 Pro "Poatan", built with
+  runtime 0.1.4, the owner's own Apple team) with the App Group, the widget (`GhostWidget`)
+  and the Share Sheet (`GhostShare`) is on the owner's iPhone 17 Pro, built with
   `mobile/scripts/install-iphone.sh` steps (prebuild --clean, `expo run:ios --device --configuration Release`).
   CocoaPods 1.17 under Ruby 4 crashes without a UTF-8 locale, so the script now sets `LANG`/`LC_ALL`.
-  Still to test on the phone (khalil, later): paste of files, black splash, widget, Share Sheet, Siri (KHA-43);
+  Still to test on the phone (the owner, later): paste of files, black splash, widget, Share Sheet, Siri (KHA-43);
   voice and thread approvals (KHA-79); fresh-launch speed with the snapshot (KHA-55).
-- **khalil's iPhone test, round 2 (10 Dec 2026, branch `macbook`).** Paste of files, widget, Share Sheet and Siri
-  work (KHA-43 Done); voice works. Fixed from his notes, on iPhone, Mac and PC (shared code):
+- **The owner's iPhone test, round 2 (10 Dec 2026, branch `macbook`).** Paste of files, widget, Share Sheet and Siri
+  work (KHA-43 Done); voice works. Fixed from these notes, on iPhone, Mac and PC (shared code):
   KHA-85: small talk ("I'm good, how are you?") no longer counts as a question, so the thread doesn't sit in Needs
   you (`isSmallTalk` in `app/src/lib/tasks.ts`); the phone's bot chat now shows its threads as cards where they began
   (`mobile/src/components/ThreadCard.tsx`, `placeThreads`), as the Mac/PC already did.
@@ -207,7 +207,7 @@ cd ~/GhostBot-hermes1 && GROOVE_LAN_HOST=100.100.154.37 scripts/start-test-hub.s
   iPhone IPA and web ZIP, all builds green, marked pre-release. Includes the updater-settings fix (KHA-83) and KHA-85 to
   KHA-89. Versions in the package files stay 0.3.8; only the tag and `.github/release-notes.md` carry the beta number.
   main and PR 9 were not touched and nothing was merged.
-- **Chats and threads in sync (KHA-90, 11 Dec 2026).** khalil: a bot's chat and its threads sometimes did not update at
+- **Chats and threads in sync (KHA-90, 11 Dec 2026).** The owner: a bot's chat and its threads sometimes did not update at
   all, sometimes late. Causes: (1) a reload asked while the same chat was loading joined that load, which could have read
   Hermes before the answer was saved, so the answer stayed missing until the next event; (2) an event reached a thread
   only if this device had already loaded it with the same live session id, so a thread still loading, or one whose live

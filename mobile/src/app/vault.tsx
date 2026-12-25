@@ -3,9 +3,10 @@
  *  password, card number or security code back. */
 import { useEffect, useMemo, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
-import { ActivityIndicator, Alert, LayoutAnimation, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, LayoutAnimation, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Image } from 'expo-image'
 import { hub } from '../lib/hub'
+import { SkeletonRows } from '../components/Skeleton'
 import { haptic } from '../lib/haptics'
 import { useGroove } from '../lib/store'
 import { Sheet, SheetAction } from '../components/SheetHeader'
@@ -135,7 +136,7 @@ export default function Vault() {
           <Text style={s.newText}>New item</Text>
         </PressScale>
       </View>
-      {!view && !error ? <ActivityIndicator color={colors.text3} style={{ marginTop: 20 }} /> : null}
+      {!view && !error ? <SkeletonRows round={false} style={{ marginTop: 12 }} /> : null}
       {view?.autoPay ? (
         <View style={s.autopay}>
           <Text style={s.autopayText}>Bots pay without asking up to</Text>

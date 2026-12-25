@@ -120,6 +120,30 @@ def test_dollar_caps_only_stop_pay_per_use():
     assert caps.clean_caps({"a": 2, "b": -1, "c": "x", "d": 5000}) == {"a": 2.0}
 
 
+def test_handle_without_article_names_the_bot():
+    """KHA-130: "El Cucuy" answers to @cucuy, not only to @el cucuy."""
+    cards = [tr.card("default", "El Cucuy", "Team lead", "Owner's day and week", None, True),
+             tr.card("coach", "Coach", "Team lead", "training sessions and recovery", None, False)]
+    hit = tr.named_bot("@cucuy what do I have today", cards)
+    assert hit is not None and hit[0]["profile"] == "default" and hit[1] == "what do I have today"
+
+
+def test_a_word_of_a_name_never_takes_another_bots_name():
+    """KHA-111: "Planner" is a bot of its own, also when Study Planner comes first; "Luna" still finds Chef Luna."""
+    cards = [tr.card("study-planner", "Study Planner", "", "plans study days before exams", None, False),
+             tr.card("planner", "Planner", "", "plans the week and the calendar", None, False), *team()]
+    assert tr.named_bot("ask Planner to move my meeting", cards)[0]["profile"] == "planner"
+    assert tr.named_bot("@study planner what is next", cards)[0]["profile"] == "study-planner"
+    assert tr.named_bot("ask Luna to plan meals", cards)[0]["profile"] == "chef"
+
+
+def test_thin_scores_count_only_for_laya_not_for_the_card_examples():
+    """KHA-111: the examples' scores don't spread thin, so 0.30 there still goes to the main bot."""
+    d = tr.route("I feel really anxious today", big_team(), topic_live=True,
+                 examples=lambda _t, _p: {"calm": 0.30, "tutor": 0.1, "main": 0.05})
+    assert d["bot"] == "main" and d["reason"] == "no clear owner, main bot"
+
+
 # A bigger team, shaped like a real 12-bot install (20 Dec 2026): Laya's probabilities spread thin, and some jobs
 # carry everyday words.
 BIG = {

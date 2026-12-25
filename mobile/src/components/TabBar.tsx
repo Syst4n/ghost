@@ -1,5 +1,5 @@
 /**
- * The bottom bar of the main screen: Threads on the left, Bots (the ghost) in the middle, Canvas on the right (KHA-79:
+ * The bottom bar of the main screen: Threads on the left, Bots (the ghost) in the middle, Routines on the right (KHA-164; it was the Canvas. KHA-79:
  * Threads replaced Home; the main bot's chat is reached through Bots).
  * Drawn like ChatGPT's bar (Owner's reference, 8 Dec 2026): three icons spread out on the black page, no capsule
  * around them, and a Liquid Glass pill behind the current one. The pill follows the pages while you swipe between
@@ -53,17 +53,17 @@ export function DockBackdrop({ height }: { height: number }) {
 }
 
 export type Tab = 0 | 1 | 2
-const LABELS = ['Threads', 'Bots', 'Canvas'] as const
+const LABELS = ['Threads', 'Bots', 'Routines'] as const
 
-export function TabBar({ pos, page, onPick, onScrub, canvasBadge = 0, threadsBadge = 0 }: {
+export function TabBar({ pos, page, onPick, onScrub, routinesBadge = 0, threadsBadge = 0 }: {
   /** The pager's position, 0 to 2, live while swiping. */
   pos: SharedValue<number>
   page: Tab
   onPick: (tab: Tab) => void
   /** Dragging along the bar moves the pages with the finger (value 0 to 2); `done` settles on a page. */
   onScrub: (value: number, done: boolean) => void
-  /** Tasks added to the Canvas since you last opened it: a red bubble at the top right of its icon. */
-  canvasBadge?: number
+  /** Routines that failed: a red bubble at the top right of the icon. */
+  routinesBadge?: number
   /** Threads that wait for you (an approval or a question): a red bubble on the Threads icon. */
   threadsBadge?: number
 }) {
@@ -96,7 +96,7 @@ export function TabBar({ pos, page, onPick, onScrub, canvasBadge = 0, threadsBad
           <Animated.View style={[s.pillWrap, pill]} pointerEvents="none"><Glass style={s.pill} /></Animated.View>
           {([0, 1, 2] as Tab[]).map((i) => (
             <Pressable key={i} onPress={() => { if (Date.now() - dragged.current < 400) return; haptic('selection'); onPick(i) }} style={s.tab} hitSlop={4}
-              accessibilityRole="tab" accessibilityLabel={i === 2 && canvasBadge ? `${LABELS[i]}, ${canvasBadge} new` : i === 0 && threadsBadge ? `${LABELS[i]}, ${threadsBadge} waiting for you` : LABELS[i]} accessibilityState={{ selected: page === i }}>
+              accessibilityRole="tab" accessibilityLabel={i === 2 && routinesBadge ? `${LABELS[i]}, ${routinesBadge} failed` : i === 0 && threadsBadge ? `${LABELS[i]}, ${threadsBadge} waiting for you` : LABELS[i]} accessibilityState={{ selected: page === i }}>
               {i === 0 && <Icon name={page === 0 ? 'bubble.left.and.bubble.right.fill' : 'bubble.left.and.bubble.right'} size={21} color={tint(0)} />}
               {i === 0 && threadsBadge > 0 && (
                 <View style={s.badge} pointerEvents="none">
@@ -104,10 +104,10 @@ export function TabBar({ pos, page, onPick, onScrub, canvasBadge = 0, threadsBad
                 </View>
               )}
               {i === 1 && <View style={{ opacity: page === 1 ? 1 : 0.7 }}><GhostLogo size={26} /></View>}
-              {i === 2 && <Icon name="point.3.connected.trianglepath.dotted" size={20} color={tint(2)} />}
-              {i === 2 && canvasBadge > 0 && (
-                <View style={s.badge} pointerEvents="none" accessibilityLabel={`${canvasBadge} new task${canvasBadge === 1 ? '' : 's'}`}>
-                  <Text style={s.badgeText}>{canvasBadge > 9 ? '9+' : canvasBadge}</Text>
+              {i === 2 && <Icon name={page === 2 ? 'clock.fill' : 'clock'} size={21} color={tint(2)} />}
+              {i === 2 && routinesBadge > 0 && (
+                <View style={s.badge} pointerEvents="none">
+                  <Text style={s.badgeText}>{routinesBadge > 9 ? '9+' : routinesBadge}</Text>
                 </View>
               )}
             </Pressable>

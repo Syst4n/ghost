@@ -1,0 +1,124 @@
+# Advisor or Researcher (or somebody else)? For the Sauron topic test (KHA-142). Written once, before any tuning.
+# "final" was written after "check" had been looked at, before the last tuning: that one is the honest score.
+# "advisor-tune" (the tune: part) may be looked at while fixing the router. "advisor-check" (check:) is only for the final score.
+tune:
+  advisor:
+    - should I get a flu shot this year
+    - is it worth switching to an electric toothbrush
+    - what's the best way to fall asleep faster
+    - should I rent or buy a flat
+    - which is better for my back, a firm or a soft mattress
+    - is travel insurance worth it for a short trip
+    - can I take paracetamol after drinking
+    - what's the best way to save for a big purchase
+    - should I get blue light glasses
+    - is it safe to use a phone while it charges
+  researcher:
+    - what do studies say about blue light and sleep
+    - find me a study on vitamin C and colds
+    - is there any research on standing desks
+    - how good is the evidence that omega 3 helps the heart
+    - summarise the newest papers on melatonin
+  coach:
+    - should I train with a cold
+    - what's the best exercise for my back
+    - should I do cardio before or after lifting
+  chef:
+    - what's the best way to cook brown rice
+    - should I marinate chicken overnight
+  default:
+    - what should I do this evening
+    - should I call or email the landlord
+  mentor:
+    - what's the best way to learn piano
+    - which book should I read about psychology
+  strategist:
+    - should I post in the morning or in the evening
+  study-planner:
+    - should I study the hard subject first
+  recall:
+    - quiz me on side effects of painkillers
+check:
+  advisor:
+    - should I take a multivitamin
+    - what's the best thing to do for a sprained ankle at home
+    - is it worth getting an air purifier
+    - should I pay off my loan early or save
+    - what's the healthiest way to sit all day
+    - is it bad to wear headphones all day
+    - which sunscreen factor do I really need
+    - should I switch my phone plan or stay
+    - can I take cold medicine with my blood pressure pills
+    - is a standing desk worth it
+    - what's the safest way to clean my ears
+    - should I lease or buy a car
+  researcher:
+    - what does the research say about air purifiers
+    - find recent studies on screen time and eyesight
+    - are there any trials on magnesium for cramps
+    - is this true, coffee stunts your growth, check the science
+    - how strong is the evidence for multivitamins
+    - explain the results of this paper
+  coach:
+    - should I lift heavy or do more reps
+    - what's the best split for three days a week
+    - my ankle feels stiff when I squat, what should I do
+  chef:
+    - what's the best oil for frying
+    - which cheese is best on pizza
+  default:
+    - which day is best to go to the town hall
+    - should I bring an umbrella today
+  mentor:
+    - what's the best way to start with chess
+    - I want to understand how mortgages work
+  strategist:
+    - which platform is best for short videos
+  study-planner:
+    - how early should I start revising for the finals
+  librarian:
+    - which painkiller do my lecture notes recommend
+  writer:
+    - write a caption about sleeping better
+final:
+  advisor:
+    - does ibuprofen lose its effect if I use it often
+    - how long does a sleeping pill stay in your system
+    - what's best for a burnt finger
+    - I have hay fever, what should I take
+    - can I combine zinc with my thyroid medicine
+    - is it worth changing banks
+    - should I accept the longer phone contract
+    - do I need a humidifier in winter
+    - is it bad to sleep with the window open
+    - should I get my wisdom teeth out
+    - what are the pros and cons of a credit card
+    - are contact lenses safe to wear all day
+    - how much water do I need in a day
+  researcher:
+    - are there clinical trials on zinc for colds
+    - what do studies find about napping
+    - find a systematic review on probiotics
+    - how reliable is the research on collagen
+    - walk me through this paper's results
+  coach:
+    - what's the best way to grow my back
+    - my hamstring feels tight before sprints
+    - should I use a belt for squats
+  chef:
+    - what's the best cheese for a toastie
+    - which flour is best for pancakes
+    - should I salt the water for pasta
+  strategist:
+    - which platform should I put this clip on
+    - would a video on sleep tips do well
+  mentor:
+    - what's the best way to begin with photography
+    - how do vaccines work
+  default:
+    - which bus is best to get to the station
+    - what should I wear to the interview
+  recall:
+    - test me on the side effects of antibiotics
+  planner:
+    - put my blood test in the calendar on Friday

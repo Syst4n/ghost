@@ -132,7 +132,7 @@ export function BotEditApproval() {
   const say = useGroove((s) => s.say)
   const load = useCallback(async () => {
     const data = await hub.rest<{ items: EditRequest[] }>('/api/bot-edits')
-    setItems(data.items)
+    setItems(data.items ?? [])
   }, [])
 
   useEffect(() => {

@@ -6,7 +6,7 @@ import { ConnectorsPage } from './ConnectorsPage'
 import { loadAbout, saveAbout, type OwnerAbout } from '../lib/ownerAbout'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Activity, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Route, Search, Settings, Shield, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Activity, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Route, Search, Settings, Shield, ShoppingCart, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
 import { Dialog } from './NewBotDialog'
 import type { Skill } from '../types'
 import { hub, isHostedHubPage, isTauri, isWindowsDesktop, computerWord } from '../lib/hub'
@@ -18,6 +18,7 @@ import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { UsageSettings } from './UsageSettings'
+import { BuyerSettings } from './BuyerSettings'
 import { Subscriptions, useSubscriptions } from './Subscriptions'
 import { keysToShow } from '../lib/plans'
 import { RouterDashboard, RouterSettings } from './RouterSettings'
@@ -504,6 +505,7 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'router-dashboard', label: 'Router dashboard', icon: <Activity size={16} />, sections: ['router-dashboard'] },
   { id: 'general', label: 'General', icon: <Settings size={16} />, sections: ['appearance'], block: 2 },
   { id: 'usage', label: 'Usage and Costs', icon: <BarChart3 size={16} />, sections: ['usage'] },
+  { id: 'buyer', label: 'Buyer', icon: <ShoppingCart size={16} />, sections: ['buyer'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
   { id: 'connectors', label: 'Connectors and Plugins', icon: <Puzzle size={16} /> },
   { id: 'privacy', label: 'Privacy and Security', icon: <Shield size={16} />, sections: ['vault', 'approvals', 'browser'] },
@@ -564,15 +566,11 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
   const health = useGroove((s) => s.health)
   const models = useGroove((s) => s.models)
   const userName = useGroove((s) => s.userName)
-  const sections = useGroove((s) => s.sections)
   const conn = useGroove((s) => s.conn)
   const set = useGroove((s) => s.set)
-  const setSections = useGroove((s) => s.setSections)
   const say = useGroove((s) => s.say)
-  const [groups, setGroups] = useState(sections.join(', '))
   const allBots = useGroove((state) => state.bots)
   const hiddenBots = allBots.filter((bot) => bot.hidden)
-  useEffect(() => setGroups(sections.join(', ')), [sections])
   useEffect(() => {
     void useGroove.getState().loadHealth()
     void useGroove.getState().loadModels()
@@ -634,10 +632,6 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
             </select>
           </label>
           <HomeBotSetting />
-          <label className="form-row">
-            <span className="label">Bot groups (comma separated)</span>
-            <input className="field" value={groups} onChange={(e) => setGroups(e.target.value)} onBlur={() => void setSections(groups.split(',').map((s) => s.trim()).filter(Boolean)).then(() => say('Groups saved'))} />
-          </label>
         </div>
       </section>
 
@@ -764,6 +758,11 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       <section {...sec('usage')}>
         <h2>Usage and costs</h2>
         {shown.has('usage') && <UsageSettings />}
+      </section>
+
+      <section {...sec('buyer')}>
+        <h2>Buyer: limits and orders</h2>
+        {shown.has('buyer') && <BuyerSettings />}
       </section>
 
       <section {...sec('updates')}>

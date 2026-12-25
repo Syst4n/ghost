@@ -18,7 +18,7 @@ const { itemsFromHistory, foldRelays } = await import('../src/lib/chat.ts')
 const { taskOf } = await import('../src/lib/tasks.ts')
 
 const chat = (items, status = 'idle', profile = 'connor-mcgregor') => ({ profile, items, status })
-const ask = { kind: 'incoming', id: 'in', from: 'default', relay: 'request', text: 'Khalil wants to know your favourite fighter' }
+const ask = { kind: 'incoming', id: 'in', from: 'default', relay: 'request', text: 'Maria wants to know your favourite fighter' }
 
 test('a teammate request is not a task of its own in the asked bot\'s chat', () => {
   assert.equal(taskOf(chat([{ kind: 'meta', id: 'm', variant: 'message-from', bots: ['default'] }, ask])), null)

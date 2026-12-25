@@ -10,6 +10,22 @@ from groove_hub import guard  # noqa: E402
 
 HOME = "C:\\Users\\me\\AppData\\Local\\hermes"
 CASES = [
+    # The calendar (KHA-130): reading is free, every change asks, through the connector tool or the composio command.
+    ("mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GOOGLECALENDAR_CREATE_EVENT"}]}, "send"),
+    ("mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GOOGLECALENDAR_EVENTS_LIST"}]}, None),
+    ("mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GOOGLECALENDAR_CALENDAR_LIST_LIST"}]}, None),
+    ("mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GOOGLECALENDAR_EVENTS_MOVE"}]}, "send"),
+    ("mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GOOGLECALENDAR_DELETE_EVENT"}]}, "delete"),
+    ("terminal", {"command": "composio execute GOOGLECALENDAR_PATCH_EVENT -d '{}'"}, "send"),
+    ("terminal", {"command": "composio execute GOOGLECALENDAR_QUICK_ADD -d '{}'"}, "send"),
+    ("terminal", {"command": "composio execute GOOGLECALENDAR_EVENTS_LIST -d '{\"calendarId\":\"primary\"}'"}, None),
+    ("terminal", {"command": "composio execute GMAIL_SEND_EMAIL -d '{}'"}, "send"),
+    ("terminal", {"command": "composio execute GMAIL_SEND_EMAIL --get-schema"}, None),
+    ("terminal", {"command": "composio proxy https://www.googleapis.com/calendar/v3/x --toolkit googlecalendar -X POST"}, "send"),
+    ("terminal", {"command": "composio search 'create a calendar event'"}, None),
+    # WHOOP's keys and sign-in are the hub's.
+    ("terminal", {"command": "cat '/Users/me/Library/Application Support/GrooveBot/whoop.env'"}, "guard"),
+    ("read_file", {"path": "/Users/me/Library/Application Support/GrooveBot/whoop-tokens.json"}, "guard"),
     # (tool, args, expected kind or None)
     ("browser_exec", {"code": 'goto("https://example.com"); print(page_text())'}, None),
     # The vault: reading or copying its files, or the vault CLI, asks; Hermes' own vault tool does not.

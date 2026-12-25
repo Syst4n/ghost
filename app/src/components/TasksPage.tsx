@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, ChevronRight, Clock, ChevronLeft, Plus, Search, CircleCheck, CircleSlash, MessageSquare, PanelRight, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { loadChat, useGroove } from '../lib/store'
 import { addWords, DictateMic, useDictation } from './DictateMic'
+import { onMoved } from '../lib/moved'
 import { threadIdOf, threadKey, useThreads } from '../lib/threads'
 import { homeBot } from '../lib/home'
 import { routerHome, type RouterHomeInput, type RouterSuggestion } from '../lib/routerHome'
@@ -24,6 +25,7 @@ import { atQuery, routeMessage, sendFeedback, startRouted, useRouter, type Route
 import { Sauron } from './Sauron'
 import { AnimatedAvatar, useShownMode } from './WorkGlyph'
 import { workMode } from '../lib/workMode'
+import { warmThreads } from '../lib/warmThreads'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import type { Bot, Routine } from '../types'
 import '../styles/tasks.css'
@@ -40,10 +42,9 @@ export function useTasks(): BotTask[] {
   const dismissed = useTaskDismiss((s) => s.keys)
   // Thread chats load in the background, so their state and questions show here and on the badge.
   useEffect(() => {
-    for (const b of bots) for (const t of threads[b.profile] ?? []) {
-      const key = threadKey(b.profile, t.id)
-      if (!t.archived && !useGroove.getState().chats[key]) void loadChat(key)
-    }
+    const { chats: known } = useGroove.getState()
+    warmThreads(bots.flatMap((b) => (threads[b.profile] ?? []).filter((t) => !t.archived).map((t) => ({ key: threadKey(b.profile, t.id), created: t.created })))
+      .filter(({ key }) => !known[key]).sort((a, b) => b.created - a.created).map(({ key }) => key))
   }, [bots, threads])
   return useMemo(() => bots.filter((b) => !b.hidden).flatMap((b) => {
     const waiting = approvals.filter((a) => a.profile === b.profile).length
@@ -477,6 +478,12 @@ export function TasksPage() {
   const withThreads = bots.filter((b) => tasks.some((t) => t.profile === b.profile))
   // The router's chip at the top of an open thread (as Dana's is in her chat): back to the router for a new task.
   const askRouter = () => { setOpenKey(undefined); requestAnimationFrame(() => startBox.current?.querySelector('textarea')?.focus()) }
+  // The open thread's bot handed the job to another one: go on there (KHA-133).
+  useEffect(() => onMoved(({ from, to }) => {
+    if (from !== openKey) return
+    setOpenKey(to)
+    void loadChat(to)
+  }), [openKey])
   const current = openKey ? tasks.find((t) => t.chatKey === openKey) : undefined
   const toggleArchive = (task: BotTask) => {
     if (task.chatKey === task.profile) return toggleLocal(task.key)

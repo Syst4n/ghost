@@ -1,7 +1,8 @@
 /** Web preview of ModelMenu: the same button, opening a small glass menu above it. */
 import { useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native'
-import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated'
+import Animated from 'react-native-reanimated'
+import { softOut, softPop } from '../lib/soft'
 import { haptic } from '../lib/haptics'
 import { font, size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
@@ -34,7 +35,7 @@ export function ModelMenu({ tall, name, switching, recent, groups, onPick, onMor
       </Pressable>
       <Modal transparent visible={open} onRequestClose={() => setOpen(false)} animationType="none">
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityLabel="Close menu" />
-        <Animated.View entering={ZoomIn.duration(160)} exiting={FadeOut.duration(120)}
+        <Animated.View entering={softPop} exiting={softOut}
           style={[s.menu, { bottom: screen.height - at.y + 8, right: Math.max(12, screen.width - at.x - 60) }]}>
           <Glass style={s.glass}>
             <ScrollView style={{ maxHeight: screen.height * 0.5 }}>

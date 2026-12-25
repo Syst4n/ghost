@@ -1,0 +1,36 @@
+# Messages sent to the wrong bot on purpose (KHA-133): {bot it was sent to: [[message, whose job it is], ...]}.
+# scripts/bots/handoff_test.py checks that the bot is told whose job it is; the owner's own messages are checked too
+# (bots/route-test.yaml), where a hint would be wrong.
+chef:
+  - [buy me these noodles https://www.example.com/konjac, buyer]
+  - [what does the latest research say about vitamin D, researcher]
+coach:
+  - [what should I study first for my statistics exam, study-planner]
+  - [order me a new desk lamp, advisor]
+  - [buy me konjac noodles to estonia, chef]
+librarian:
+  - [what can I cook with eggs and rice tonight, chef]
+  - [quiz me on market risk factors, recall]
+study-planner:
+  - [write a script about the main event, writer]
+  - [give me a warm-up before squats, coach]
+recall:
+  - [when should I start revising for the economics exam, study-planner]
+mentor:
+  - [give me a caption for my knockout clip, writer]
+advisor:
+  - [find me recent papers on sleep and memory, researcher]
+researcher:
+  - [can I take ibuprofen together with my allergy tablets, advisor]
+  - [save my overnight oats recipe, chef]
+strategist:
+  - [where in my lectures is contract law covered, librarian]
+writer:
+  - [what does the latest research say about saunas and recovery, researcher]
+planner:
+  - [what can I cook with konjac noodles, chef]
+default:
+  - [my shoulder hurts after bench so what do I skip in the gym, coach]
+  - [köp konjaknudlar till mig, chef]
+buyer:
+  - [explain elasticity from my lecture notes, librarian]

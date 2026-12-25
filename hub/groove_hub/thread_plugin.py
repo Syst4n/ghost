@@ -15,6 +15,9 @@ FILES = ("plugin.yaml", "__init__.py")
 # Closes the browser a bot opened for a turn when the turn ends (hermes_plugins/ghost-browser).
 BROWSER_PLUGIN = "ghost-browser"
 BROWSER_SOURCE = SOURCE.parent / BROWSER_PLUGIN
+# The expert_research tool (hermes_plugins/ghost-expert, KHA-134).
+EXPERT_PLUGIN = "ghost-expert"
+EXPERT_SOURCE = SOURCE.parent / EXPERT_PLUGIN
 
 
 def homes(root: Path = HERMES_HOME) -> list[tuple[str, Path]]:

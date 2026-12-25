@@ -2,6 +2,7 @@
  *  Twin of UsageSettings on the PC; both read `/api/usage` and shape it with @shared/lib/usage. */
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { SkeletonRows } from '../components/Skeleton'
 import { haptic } from '../lib/haptics'
 import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
@@ -100,7 +101,7 @@ export default function UsageScreen() {
           onChange={(id) => setDays(Number(id))} />
         {waiting && usage ? <ActivityIndicator size="small" color={colors.text3} style={s.reading} /> : null}
       </View>
-      {error && !usage ? <Text style={s.note}>{error}</Text> : !usage ? <ActivityIndicator color={colors.text3} style={{ marginTop: 24 }} /> : <>
+      {error && !usage ? <Text style={s.note}>{error}</Text> : !usage ? <SkeletonRows face={0} style={{ marginTop: 12 }} /> : <>
         <View>
           <Text style={s.headline}>{usageHeadline(usage)}</Text>
           {credit ? <Text style={s.note}>{credit}</Text> : null}

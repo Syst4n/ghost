@@ -11,7 +11,11 @@
  * - Text selected in the app in front when the shortcut is pressed goes with the question, quoted (Mac,
  *   selection_mac.rs; needs Accessibility, which the box offers to ask for).
  * - The mic records a question instead; holding the shortcut does too, and letting go sends it.
- * - "@name" at the start, or ⌘1-9 (Ctrl+1-9), picks the bot.
+ * - The router (Sauron, KHA-129) picks the bot and model, as on the home screen: no bot picker. While you type, the
+ *   box asks it who would take the words (lib/boxShared.ts, local and free) and shows that bot beside Sauron; when
+ *   two bots fit, both, with Tab to switch. Click the bot (or Tab, or ⌘1-9) to give it to another one; "@name" too.
+ *   Return sends and the box goes away at once: the main window sends it in one hub step (lib/boxRoute.ts), into a
+ *   thread of its own that keeps the hand-off line. A team question ("who handles visas?") is answered in the box.
  * - A bot that is working (a turn running, whoever started it) has a busy dot and a turning ring on its picture.
  *
  * It is a slim bar that grows upward (quick_ask_fit keeps its bottom edge where it is).
@@ -19,15 +23,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { ArrowUp, Camera, ChevronDown, Mic } from 'lucide-react'
+import { ArrowUp, Camera, Mic } from 'lucide-react'
 import { isWindowsDesktop, transcribeAudio } from '../lib/hub'
 import {
-  addFiles, botByNumber, joinSpoken, leadingMention, matchBots, mentionQuery, pickBot, withCopied, withSelection, type QuickBot,
+  addFiles, botByNumber, joinSpoken, matchBots, mentionQuery, withCopied, withMention, withSelection, type QuickBot,
 } from '../lib/quickAsk'
 import type { BoxAnswer } from '../lib/boxAnswer'
+import { ROUTER_NAME_KEY, isFallback, previewRoute, type BoxPick, type BoxRoute, type Preview } from '../lib/boxShared'
+import { Sauron } from './Sauron'
 import { useVoiceRecording } from '../lib/voiceRecording'
 import {
-  AnswerPanel, BotList, BotPicture, CopiedChip, FileChips, SelectedChip, SelectionHint, VoiceStrip, type Copied,
+  AnswerPanel, BotList, CopiedChip, FileChips, RouteChip, SelectedChip, SelectionHint, TeamAnswer, VoiceStrip, type Copied,
 } from './QuickAskParts'
 
 interface QuickBots {
@@ -37,6 +43,12 @@ interface QuickBots {
 
 /** The Accessibility line was closed with ×: it stays away. */
 const HINT_HIDDEN_KEY = 'quickAsk.selectionHintHidden'
+
+const routerNameNow = () => localStorage.getItem(ROUTER_NAME_KEY) || 'Sauron'
+/** The router is asked once typing pauses this long (Laya answers in well under a second, free). */
+const PREVIEW_PAUSE_MS = 300
+/** On Return before the router has seen the last words: wait this long for its pick, then let the hub route. */
+const SEND_PREVIEW_WAIT_MS = 3000
 
 /** The question field grows to this many pixels, then scrolls. */
 const MAX_FIELD_HEIGHT = 220
@@ -59,12 +71,22 @@ function useShellEvent<T>(name: string, handler: (payload: T) => void) {
 
 export function QuickAsk() {
   const [bots, setBots] = useState<QuickBot[]>([])
-  const [profile, setProfile] = useState('')
+  const [routerName, setRouterName] = useState(routerNameNow)
+  const [route, setRoute] = useState<BoxRoute | null>(null)
+  /** Who the router would give the words to, and the words it was asked about. */
+  const [preview, setPreview] = useState<{ text: string; got: Preview } | null>(null)
+  /** A bot Owner picked in the box (click, Tab, ⌘1-9): wins over the preview until the box is cleared. */
+  const [override, setOverride] = useState<string | null>(null)
+  /** When two bots fit: which of the two is picked. */
+  const [pickIndex, setPickIndex] = useState(0)
+  const [listOpen, setListOpen] = useState(false)
+  const [teamAnswer, setTeamAnswer] = useState<{ question: string; answer: string } | null>(null)
+  /** The bot the last question went to, for the answer panel's name until the thread is known. */
+  const [sentTo, setSentTo] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [picking, setPicking] = useState(false)
   const [dropping, setDropping] = useState(false)
   const [copied, setCopied] = useState<Copied | null>(null)
   const [answerInBox, setAnswerInBox] = useState(false)
@@ -82,7 +104,7 @@ export function QuickAsk() {
   const focusField = () => window.setTimeout(() => field.current?.focus(), 0)
 
   // Speech becomes text in the field; the arrow (or letting go of a held shortcut) sends it straight away.
-  const voice = useVoiceRecording(profile, async (audio, sendNow) => {
+  const voice = useVoiceRecording('', async (audio, sendNow) => {
     const { text: said } = await transcribeAudio(audio)
     if (!said.trim()) {
       setError("Didn't catch that. Try again, a little closer to the mic.")
@@ -172,8 +194,13 @@ export function QuickAsk() {
   // Each opening: the bots, text another app sent (Services › Ask Ghost Bot), and anything copied just now.
   const refresh = useCallback(async () => {
     setError('')
-    setPicking(false)
     setAnswer(null)
+    setRoute(null)
+    setPreview(null)
+    setOverride(null)
+    setListOpen(false)
+    setTeamAnswer(null)
+    setRouterName(routerNameNow())
     void stopVoice.current('cancel')
     const got = await invoke<QuickBots>('quick_ask_bots').catch((): QuickBots => ({ bots: [], last: null, text: '', answerInBox: false }))
     setText(got.text)
@@ -182,8 +209,6 @@ export function QuickAsk() {
     setSelectionAccess(got.selectionAccess !== false)
     setBots(got.bots)
     setAnswerInBox(Boolean(got.answerInBox))
-    // Each opening offers the default bot from Settings, else the one asked last.
-    setProfile(pickBot(got.bots, '', got.last))
     const recent = await invoke<Copied | null>('quick_ask_copied').catch(() => null)
     setCopied(recent && recent.id !== usedCopy.current ? recent : null)
     // The shell opens the window at its slim height; fit it to the bar again in case the bar differs.
@@ -208,6 +233,41 @@ export function QuickAsk() {
   // The answer, streaming in from the main window.
   useShellEvent<BoxAnswer>('quick-ask-answer', (next) => setAnswer((now) => (now && now.profile === next.profile ? next : now)))
 
+  // After a send whose answer shows here: the thread it went to (lib/boxRoute.ts), so the answer panel can follow it.
+  useShellEvent<BoxRoute>('quick-ask-routed', (next) => {
+    setRoute(next)
+    setRouterName(next.router || routerNameNow())
+    setAnswer({ profile: next.chatKey, text: '', done: false, needsChat: false })
+  })
+  useShellEvent<{ router: string; answer: string }>('quick-ask-team-answer', (next) => setTeamAnswer({ question: '', answer: next.answer }))
+
+  // While Owner types, ask the router who would take it. The bot shown stays put while you type and only changes when
+  // the router's answer for newer words names another one: a slow topic check (its fallback to the main bot) or a
+  // failed ask never replaces a real pick. Only the newest answer counts; older requests are dropped.
+  const asked = useRef('')
+  const shownPreview = useRef(preview)
+  shownPreview.current = preview
+  const keep = (words: string, got: Preview) => {
+    if (asked.current !== words) return
+    const now = shownPreview.current
+    const sameTwo = now?.got.options?.map((o) => o.bot).join() === got.options?.map((o) => o.bot).join()
+    setPreview(now && isFallback(got) && !isFallback(now.got) ? { ...now, text: words } : { text: words, got })
+    if (!sameTwo) setPickIndex(0)
+    if (got.router) setRouterName(got.router)
+  }
+  useEffect(() => {
+    const words = text.trim()
+    if (words.length < 2 || mentionQuery(text) !== null) { asked.current = ''; if (!words) setPreview(null); return }
+    const stop = new AbortController()
+    const timer = window.setTimeout(() => {
+      asked.current = words
+      previewRoute(words, stop.signal).then((got) => keep(words, got)).catch(() => {})
+    }, PREVIEW_PAUSE_MS)
+    return () => { window.clearTimeout(timer); stop.abort() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text])
+  useEffect(() => { if (!text.trim()) setOverride(null) }, [text])
+
   // ⌘V of a picture (a screenshot copied with ⌘⌃⇧4): saved by the shell, then sent like a dropped file.
   const onPaste = async (e: React.ClipboardEvent) => {
     const pictures = Array.from(e.clipboardData.files)
@@ -224,22 +284,54 @@ export function QuickAsk() {
     }
   }
 
+  /** The router's last answer, kept on screen while you type; `fresh` only when it was for the words as they are now. */
+  const seen = preview?.got ?? null
+  const fresh = preview && preview.text === text.trim() ? preview.got : null
+  const pickOf = (p: Preview | null, index = pickIndex) =>
+    (p?.kind === 'bot' ? p.bot : p?.kind === 'ask' ? p.options?.[index]?.bot : undefined) ?? null
+  /** The bot the box shows (and sends to): Owner's pick, else the router's. */
+  const shown = override ?? pickOf(seen)
+
   const send = async (openChat: boolean, words = text) => {
-    // "@name question": that bot gets it.
-    const mention = leadingMention(words, bots)
-    const to = mention?.profile ?? profile
-    const question = withSelection(mention?.rest ?? words, selected)
-    if (busy || (!question.trim() && !files.length) || !to) return
+    const question = withSelection(words, selected)
+    if (busy || (!question.trim() && !files.length)) return
     setBusy(true)
     try {
-      await invoke('quick_ask_send', { profile: to, text: question, files, openChat })
-      setProfile(to)
+      // The bot that takes it is the one on screen. When the router hasn't seen the last words yet, ask it now
+      // (well under a second, at most SEND_PREVIEW_WAIT_MS), so what you saw is what happens.
+      let got = fresh
+      const said = words.trim()
+      if (!override && !got && said) {
+        asked.current = said
+        const stop = new AbortController()
+        const timer = window.setTimeout(() => stop.abort(), SEND_PREVIEW_WAIT_MS)
+        got = await previewRoute(said, stop.signal).catch(() => null)
+        window.clearTimeout(timer)
+        if (got && isFallback(got)) got = null
+      }
+      // A team question the router answered: shown here, no bot woken.
+      if (!override && got?.kind === 'answer' && !files.length && !selected) {
+        setTeamAnswer({ question: said, answer: got.answer ?? '' })
+        setText('')
+        setPreview(null)
+        return
+      }
+      const bot = override ?? pickOf(got)
+      const pick: BoxPick | null = override ? { from: 'you' } : bot && got ? { from: 'router', reason: got.reason, tier: got.tier } : null
+      setRoute(null)
+      setAnswer(null)
+      setTeamAnswer(null)
+      setSentTo(bot)
+      // With no bot known the hub routes it itself ("@name" included).
+      await invoke('quick_ask_send', { profile: '', text: question, files, openChat, route: true, bot, pick })
+      if (answerInBox && !openChat) setAnswer({ profile: '', text: '', done: false, needsChat: false })
       setText('')
       setFiles([])
       setSelected(null)
       setError('')
       setCopied(null)
-      if (answerInBox && !openChat) setAnswer({ profile: to, text: '', done: false, needsChat: false })
+      setOverride(null)
+      setPreview(null)
     } catch (e) {
       setError(String(e))
     } finally {
@@ -248,10 +340,17 @@ export function QuickAsk() {
     }
   }
 
+  /** Give it to another bot than the router's pick. */
+  const giveTo = (profile: string) => {
+    setOverride(profile)
+    setListOpen(false)
+    focusField()
+  }
+
+  /** "@" plus a name picked from the list (or ⌘1-9): the name goes in front of the question. */
   const choose = (next: string) => {
-    setProfile(next)
-    setPicking(false)
-    if (mentionQuery(text) !== null) setText('')
+    const bot = bots.find((b) => b.profile === next)
+    if (bot) setText((now) => withMention(mentionQuery(now) !== null ? '' : now, bot.name))
     focusField()
   }
 
@@ -277,22 +376,26 @@ export function QuickAsk() {
     const number = withChatKey(e) ? botByNumber(bots, e.key) : null
     if (number) {
       e.preventDefault()
-      choose(number)
+      giveTo(number)
     } else if (e.key === 'Escape') {
       e.preventDefault()
-      if (picking) setPicking(false)
+      if (listOpen) setListOpen(false)
       else if (mentioned !== null) setText('')
       else void invoke('quick_ask_hide')
     } else if ((e.key === 'Enter' || e.key === 'Tab') && mentionList.length && !e.nativeEvent.isComposing) {
       e.preventDefault()
       choose(mentionList[0].profile)
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !picking) {
+    } else if (e.key === 'Tab' && !e.shiftKey && text.trim()) {
+      // Two bots fit: Tab switches between them. Otherwise Tab opens the bots to give it to.
+      e.preventDefault()
+      if (!override && seen?.kind === 'ask' && (seen.options?.length ?? 0) > 1) setPickIndex((i) => (i + 1) % (seen.options?.length ?? 1))
+      else setListOpen((open) => !open)
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void send(withChatKey(e))
     }
   }
 
-  const bot = bots.find((b) => b.profile === profile)
   if (!bots.length) {
     return (
       <div className="quick-ask" ref={box} onKeyDown={onKey}>
@@ -303,28 +406,28 @@ export function QuickAsk() {
   const canSend = !busy && (Boolean(text.trim()) || files.length > 0 || Boolean(selected)) && mentioned === null
   const showCopied = copied && !(selected && copied.text?.trim() === selected.trim())
   const hideHint = () => { localStorage.setItem(HINT_HIDDEN_KEY, '1'); setHintHidden(true) }
-  const answerBot = answer ? bots.find((b) => b.profile === answer.profile) : undefined
+  const answerBot = bots.find((b) => b.profile === (answer && route?.chatKey === answer.profile ? route.bot : sentTo)) ?? undefined
+  const shownBot = shown ? bots.find((b) => b.profile === shown) : undefined
   return (
     <div className={`quick-ask${dropping ? ' dropping' : ''}`} ref={box} onKeyDown={onKey}>
+      {teamAnswer && <TeamAnswer routerName={routerName} answer={teamAnswer.answer} onClose={() => setTeamAnswer(null)} />}
       {answer && (
         <AnswerPanel answer={answer} bot={answerBot}
-          onOpenChat={() => void invoke('quick_ask_open_chat', { profile: answer.profile })} />
+          onOpenChat={() => answer.profile && void invoke('quick_ask_open_chat', { profile: answer.profile })} />
       )}
       <div className="quick-ask-row" data-tauri-drag-region>
-        <button className="quick-ask-bot" onClick={() => setPicking((open) => !open)} aria-haspopup="listbox"
-          aria-expanded={picking} aria-label={`Bot to ask: ${bot?.name ?? 'none'}`}
-          title={`Pick the bot to ask (or type @name, or ${WINDOWS ? 'Ctrl' : '⌘'}1-9)`}>
-          <BotPicture bot={bot} size={26} />
-          <span>{bot?.name ?? 'Pick a bot'}</span>
-          <ChevronDown size={14} />
-        </button>
+        <span className="quick-ask-router" title={`${routerName} picks the bot and model. Click the bot, press Tab or type @name to pick another.`}>
+          <Sauron size={18} label={routerName} />
+        </span>
+        <RouteChip bot={shownBot} preview={override ? null : seen} picked={override !== null} pickIndex={pickIndex}
+          bots={bots} onPickIndex={(i) => { setPickIndex(i); focusField() }} onOpen={() => setListOpen((open) => !open)} />
         {listening ? (
           <VoiceStrip status={voice.status} seconds={voice.seconds} level={voice.level} stopKeys={CHAT_KEYS}
             onStop={() => void voice.finish('stop')} />
         ) : (
           <textarea ref={field} className="quick-ask-field" value={text} rows={1} autoFocus disabled={busy}
-            placeholder={bot ? `Ask ${bot.name}…` : 'Ask…'} aria-label="Your question"
-            onChange={(e) => setText(e.target.value)} onPaste={(e) => void onPaste(e)} onFocus={() => setPicking(false)} />
+            placeholder={`Give ${routerName} a task, or @name a bot`} aria-label={`Give ${routerName} a task`}
+            onChange={(e) => setText(e.target.value)} onPaste={(e) => void onPaste(e)} />
         )}
         {!listening && (
           <>
@@ -346,9 +449,9 @@ export function QuickAsk() {
         </button>
       </div>
       {mentioned !== null && mentionList.length > 0 && (
-        <BotList bots={mentionList} chosen={profile} hint="Tab" onChoose={choose} />
+        <BotList bots={mentionList} chosen="" hint="Tab" onChoose={choose} />
       )}
-      {picking && mentioned === null && <BotList bots={bots} chosen={profile} onChoose={choose} />}
+      {listOpen && mentioned === null && <BotList bots={bots} chosen={shown ?? ''} onChoose={giveTo} />}
       {selected && <SelectedChip text={selected} onRemove={() => { setSelected(null); focusField() }} />}
       {showCopied && copied && !listening && <CopiedChip copied={copied} onUse={addCopied} onDismiss={dismissCopied} />}
       {!selectionAccess && !hintHidden && !listening && (
@@ -357,7 +460,7 @@ export function QuickAsk() {
       {files.length > 0 && <FileChips files={files} onRemove={(path) => setFiles((now) => now.filter((p) => p !== path))} />}
       {error && <div className="quick-ask-error" role="alert">{error}</div>}
       {voice.status === 'recording' && <div className="quick-ask-tip">{SEND_KEY} sends · {CHAT_KEYS} puts the words in the box · Esc throws it away</div>}
-      {dropping && <div className="quick-ask-drop"><span>Drop to send to {bot?.name ?? 'the bot'}</span></div>}
+      {dropping && <div className="quick-ask-drop"><span>Drop to give it to {shownBot?.name ?? routerName}</span></div>}
     </div>
   )
 }

@@ -1,0 +1,103 @@
+# Everyday questions for the Sauron topic test (KHA-140). Written once, before any tuning.
+# "tune" may be looked at while fixing the router. "check" is only for the final score: never tune on it.
+# Everyday health moved from Researcher to Advisor on 22 Dec 2026 (KHA-142); the messages are unchanged.
+tune:
+  advisor:
+    - can I take ibuprofen and paracetamol together
+    - is it safe to drink alcohol with antibiotics
+    - can I have coffee with allergy tablets
+    - how much vitamin D should I take a day
+    - what are the side effects of melatonin
+    - is it ok to take magnesium every night
+    - does cough syrup make you sleepy
+    - I forgot a dose of my antibiotics, what now
+    - which painkiller is best for a headache
+    - are energy drinks bad for you
+  default:
+    - what's the capital of Australia
+    - how do I get to the airport by bus
+    - my wifi keeps dropping, what can I try
+    - write a polite email to my landlord about the heating
+    - how do I renew my passport
+    - what should I get my sister for her birthday
+    - how do I get a wine stain out of a shirt
+    - is the post office open on Saturday
+  mentor:
+    - why is the sky blue
+    - how do black holes form
+    - I'd like to understand how inflation works
+    - what's a good documentary about ancient Rome
+  coach:
+    - my calves are sore after the run, is that normal
+    - how long should I rest between sets
+    - is it fine to train two days in a row
+  chef:
+    - how long does cooked chicken keep in the fridge
+    - can I freeze cooked rice
+    - what goes well with salmon
+  librarian:
+    - what is the maximum dose of ibuprofen in our lectures
+    - which antibiotic do my notes give for a chest infection
+  recall:
+    - test me on drug interactions from my pharmacology notes
+  study-planner:
+    - how should I split my studying before the pharmacology exam
+  planner:
+    - put my doctor's appointment in the calendar for Tuesday at 9
+  strategist:
+    - is a video about weight cutting a good idea
+  writer:
+    - write a caption for my weigh-in clip
+  buyer:
+    - buy me a pack of paracetamol
+check:
+  advisor:
+    - can I mix aspirin and ibuprofen
+    - can I drink grapefruit juice with my tablets
+    - is it safe to take zinc and iron at the same time
+    - what happens if I take two antihistamines
+    - does melatonin stop working after a while
+    - how long does caffeine stay in your body
+    - should I take probiotics after antibiotics
+    - is ashwagandha safe with other supplements
+    - what helps with a sore throat
+    - I have a fever and a headache, what should I take
+    - can you take omega 3 and vitamin D together
+    - is nicotine gum harmful
+  default:
+    - what's the population of Canada
+    - how do I reset my iPhone
+    - draft a message to my neighbour about the noise
+    - which documents do I need for a driving licence
+    - what time does the pharmacy close today
+    - how do I unclog a sink
+    - what's a nice thing to do with friends this weekend
+    - how many litres are in a gallon
+  mentor:
+    - how do volcanoes work
+    - why do cats purr
+    - I'm curious how the pyramids were built
+    - how does the stock exchange actually function
+  coach:
+    - my wrist hurts when I bench, what should I change
+    - how often should I deadlift
+    - is running on sore legs a bad idea
+  chef:
+    - how do I know if eggs are still good
+    - what can I use instead of butter in pancakes
+    - how do I make rice less sticky
+  librarian:
+    - what do our slides say about antibiotics before an operation
+    - explain the pharmacology lecture on painkillers
+  recall:
+    - ask me five questions about painkillers
+  study-planner:
+    - when should I start revising for pharmacology
+  planner:
+    - move my physio appointment to Thursday in my calendar
+  strategist:
+    - would a post about supplements do well
+  writer:
+    - write a short script about how fighters recover
+  buyer:
+    - order me some vitamin C tablets

@@ -8,7 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
-import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
+import { softIn, softOut, softRise } from '../lib/soft'
 import { homeBot } from '@shared/lib/home'
 import type { RouterHome as RouterHomeView, RouterHomeInput, RouterSuggestion } from '@shared/lib/routerHome'
 import { taskTitle, type BotTask } from '@shared/lib/tasks'
@@ -72,12 +73,12 @@ export function RouterHero({ bots, home, onSuggest, examples: showExamples = tru
       <Text style={s.kicker}>{name.toUpperCase()}</Text>
       <Text style={s.ask} accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>{home.title}</Text>
       <Text style={s.sub} numberOfLines={2}>{home.sub ?? 'Give me a task, or type @ to name a bot.'}</Text>
-      {showExamples && home.suggestions.length > 0 && <Animated.View style={s.examples} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}
-        exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)}>
+      {showExamples && home.suggestions.length > 0 && <Animated.View style={s.examples} entering={softIn}
+        exiting={softOut}>
         {home.suggestions.map((e) => {
           const bot = e.profile ? bots.find((b) => b.profile === e.profile) : undefined
           return (
-            <Animated.View key={e.id} entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(140).reduceMotion(ReduceMotion.System)}>
+            <Animated.View key={e.id} entering={softIn} exiting={softOut}>
               <PressScale onPress={() => { haptic('selection'); onSuggest(e) }}
                 accessibilityRole="button" accessibilityLabel={e.detail ? `${e.text}, ${e.detail}` : e.text}>
                 <Glass interactive style={[s.example, e.detail ? s.exampleTall : null]}>
@@ -97,12 +98,12 @@ export function RouterHero({ bots, home, onSuggest, examples: showExamples = tru
   )
 }
 
-/** What you asked the router, as your own chat bubble (khalil, 19 Dec 2026: a tap on an example opens the chat, even
+/** What you asked the router, as your own chat bubble (Owner, 19 Dec 2026: a tap on an example opens the chat, even
  *  one Sauron answers himself). */
 export function RouterAsked({ text }: { text: string }) {
   const s = useStyles()
   return (
-    <Animated.View entering={FadeInDown.duration(240).reduceMotion(ReduceMotion.System)} style={s.askedRow}>
+    <Animated.View entering={softRise} style={s.askedRow}>
       <View style={s.asked}><Text style={s.askedText}>{text}</Text></View>
     </Animated.View>
   )
@@ -116,7 +117,7 @@ export function RouterThinking() {
   const [dots, setDots] = useState(1)
   useEffect(() => { const t = setInterval(() => setDots((d) => (d % 3) + 1), 380); return () => clearInterval(t) }, [])
   return (
-    <Animated.View entering={FadeIn.delay(120).duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)} style={s.replyRow}>
+    <Animated.View entering={FadeIn.delay(120).duration(200).reduceMotion(ReduceMotion.System)} exiting={softOut} style={s.replyRow}>
       <View style={s.replyFace}><Sauron size={26} glance label={name} /></View>
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={s.replyName}>{name}</Text>
@@ -134,7 +135,7 @@ export function RouterReply({ note, bots, onPick, onClose }: {
   const colors = useColors()
   const name = useRouter((st) => st.settings.name)
   return (
-    <Animated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(140)} style={s.replyRow}>
+    <Animated.View entering={softIn} exiting={softOut} style={s.replyRow}>
       <View style={s.replyFace}><Sauron size={26} label={name} /></View>
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={s.replyName}>{name}</Text>

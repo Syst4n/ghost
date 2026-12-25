@@ -4,9 +4,11 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
-import Animated, { Easing, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from 'react-native-reanimated'
+import Animated, { LinearTransition, ReduceMotion } from 'react-native-reanimated'
+import { softCurve, softPop, softShrink } from '../lib/soft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
+import { useCardTyping } from './SecureAsk'
 import type { Attachment, Bot, ModelPolicy, ModelRef } from '@shared/types'
 import { fileQuote, isLongText, mimeOf, pastedTextName, shortPaths } from '@shared/lib/files'
 import * as Clipboard from 'expo-clipboard'
@@ -36,9 +38,10 @@ import { onRecentModels, recentModels, rememberModel } from '../lib/recentModels
  * it came and went with the text): a short grow with no overshoot, and a glide when the mic makes room for Send.
  * Scale only, never a fade from 0: iOS doesn't draw Liquid Glass under a view that fades in.
  */
-const GROW_IN = ZoomIn.duration(170).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)
-const GROW_OUT = ZoomOut.duration(130).easing(Easing.in(Easing.quad)).reduceMotion(ReduceMotion.System)
-const GLIDE = LinearTransition.duration(200).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System)
+const GROW_IN = softPop
+const GROW_OUT = softShrink
+// Short: the box itself shrinks at once when you send, and slower buttons hung outside it for a moment.
+const GLIDE = LinearTransition.duration(160).easing(softCurve).reduceMotion(ReduceMotion.System)
 /** Models per source in the model menu; the full Model page has them all. */
 const MENU_MODELS = 40
 
@@ -149,6 +152,9 @@ async function chooseFiles(): Promise<Pick[]> {
   return res.assets.map((a) => ({ uri: a.uri, name: a.name, mime: a.mimeType ?? 'application/octet-stream' }))
 }
 
+/** Unsent text per chat, so leaving a chat doesn't lose it (KHA-159). Kept until the app closes. */
+const drafts = new Map<string, string>()
+
 /** `lift`: room under the composer for the dock on Home; the keyboard still meets the composer itself. */
 export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, paused = false }: { bot: Bot; chatKey?: string; onHeight: (h: number) => void; lift?: number; home?: boolean; paused?: boolean }) {
   // The chat this box sends to: the bot's own, or one of its threads ("profile~id", KHA-79). Uploads stay the bot's.
@@ -156,7 +162,9 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
-  const [text, setText] = useState('')
+  const cardTyping = useCardTyping((c) => c.on)
+  const [text, setText] = useState(() => drafts.get(key) ?? '')
+  useEffect(() => { if (text) drafts.set(key, text); else drafts.delete(key) }, [key, text])
   const [files, setFiles] = useState<Pending[]>([])
   const [recording, setRecording] = useState(false)
   // Held mic: what letting go will do, shown above the box.
@@ -277,7 +285,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
     return onCompose(run)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bot.profile, home])
-  // Opening a chat shows the history; the keyboard comes up only when you tap the box (khalil, 9 Dec 2026, KHA-58).
+  // Opening a chat shows the history; the keyboard comes up only when you tap the box (Owner, 9 Dec 2026, KHA-58).
   const stop = useGroove((s) => s.stop)
   const status = useGroove((s) => s.chats[key]?.status ?? 'idle')
   const busy = status === 'sending' || status === 'thinking' || status === 'streaming'
@@ -412,7 +420,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   )
 
   return (
-    <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
+    <KeyboardStickyView enabled={!cardTyping} offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
       {Recorder && <HoldHint hint={holdHint} center={dockHeight - box.mid} half={box.half} />}
       <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => { onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
         {mention && mentionItems.length > 0 && (

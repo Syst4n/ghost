@@ -1,5 +1,5 @@
 /**
- * The bot and model menus of the Agent, Review, LLM and Approval steps (KHA-84, khalil 10 Dec 2026: "see the avatar
+ * The bot and model menus of the Agent, Review, LLM and Approval steps (KHA-84, Owner 10 Dec 2026: "see the avatar
  * of the agent, and choose a model as well for each one"). A step's model is used for that step only: the bot goes
  * back to its own model when the step is done, and its own setting never changes.
  */

@@ -1,5 +1,5 @@
 /** One step on the workflow board: its fields, its ports, Run step, and what the last run did there.
- *  KHA-84 (khalil, 10 Dec 2026): menus with bot avatars and provider logos instead of the system's drop-downs, a model
+ *  KHA-84 (Owner, 10 Dec 2026): menus with bot avatars and provider logos instead of the system's drop-downs, a model
  *  per Agent, Review and LLM step, a lock badge, and Details / Settings that the step's toolbar hides or shows. */
 import { memo, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {

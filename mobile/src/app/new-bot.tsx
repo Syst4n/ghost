@@ -13,7 +13,7 @@ import { Sheet } from '../components/SheetHeader'
 import { Card, Label, Row } from '../components/Grouped'
 import { Icon } from '../components/Icon'
 import { useColors, themedStyles } from '../theme'
-import { newBotChoices, SAME_AS_STANLY } from '@shared/lib/vision'
+import { AUTOMATIC, modelHint, newBotChoices, SAME_AS_STANLY, startModel } from '@shared/lib/vision'
 
 function Preview({ color, shape }: { color: string; shape: string }) {
   const s = useStyles()
@@ -26,6 +26,9 @@ function Preview({ color, shape }: { color: string; shape: string }) {
   )
 }
 
+/** The models the bots use come first, so these are usually enough; one tap shows the rest. */
+const FIRST_MODELS = 6
+
 export default function NewBot() {
   const colors = useColors()
   const s = useStyles()
@@ -36,19 +39,20 @@ export default function NewBot() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const providers = useGroove((st) => st.models)
-  const [model, setModel] = useState('')
-  const choices = useMemo(() => newBotChoices(providers, 8), [providers])
+  const bots = useGroove((st) => st.bots)
+  const [model, setModel] = useState(AUTOMATIC)
+  const [showAll, setShowAll] = useState(false)
+  const choices = useMemo(() => newBotChoices(providers, bots), [providers, bots])
+  const shown = showAll ? choices : choices.slice(0, FIRST_MODELS)
   useEffect(() => { useGroove.getState().loadModels().catch(() => {}) }, [])
-  const ready = name.trim().length > 0 && !!model && !busy
-  const picked = choices.find((c) => `${c.provider}|${c.model}` === model)
+  const ready = name.trim().length > 0 && !busy
 
   const create = async () => {
     if (!ready) return
     setBusy(true)
     setError('')
     try {
-      const profile = await createBot({ name: name.trim(), color, shape,
-        ...(picked ? { model: { provider: picked.provider, model: picked.model } } : {}) })
+      const profile = await createBot({ name: name.trim(), color, shape, ...startModel(model) })
       haptic('success')
       router.back()
       useGroove.getState().openChat(profile)
@@ -74,14 +78,16 @@ export default function NewBot() {
       <View style={s.models}>
         <Label>Model</Label>
         <Card>
-          {[{ key: SAME_AS_STANLY, title: 'Same as the main bot', subtitle: 'May not read photos' },
-            ...choices.map((c) => ({ key: `${c.provider}|${c.model}`, title: c.model, subtitle: `${c.group}${c.vision ? ' · sees photos' : ' · no photos'}` }))]
+          {[{ key: AUTOMATIC, title: 'Automatic', subtitle: 'Recommended' },
+            { key: SAME_AS_STANLY, title: 'Same as the main bot', subtitle: 'May not read photos' },
+            ...shown.map((c) => ({ key: `${c.provider}|${c.model}`, title: c.model, subtitle: `${c.group}${c.vision ? ' · sees photos' : ' · no photos'}` }))]
             .map((o) => (
               <Row key={o.key} title={o.title} subtitle={o.subtitle} chevron={false} onPress={() => setModel(o.key)}
                 right={model === o.key ? <Icon name="checkmark" size={15} color={colors.text} /> : null} />
             ))}
+          {!showAll && choices.length > shown.length && <Row title={`Show all ${choices.length} models`} onPress={() => setShowAll(true)} />}
         </Card>
-        <Text style={s.hint}>{model ? 'You can change it later on the bot\'s page.' : 'Choose the model this bot starts on.'}</Text>
+        <Text style={s.hint}>{modelHint(model, choices) || 'You can change it later on the bot\'s page.'}</Text>
       </View>
     </Sheet>
   )

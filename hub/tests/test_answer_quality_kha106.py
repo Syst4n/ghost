@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from groove_hub import app, router  # noqa: E402
 
 LOOKUPS = ("Copenhagen weather tomorrow", "is the National Museum open today?", "Tivoli hours today",
-           "check why my Kaunas to Copenhagen flight is delayed", "ECB DKK and USD rates today", "is it raining in Dubai",
+           "check why my Oslo to Copenhagen flight is delayed", "ECB DKK and USD rates today", "is it raining in Dubai",
            "who won the F1 title?", "any news about the metro strike?")
 HOME = ("turn on the lights", "are the lights on?", "set a timer for 5", "play some jazz", "hi", "what time is it",
         "remind me tomorrow at 9", "what is playing now", "check the lights", "is the fan on?")
@@ -46,3 +46,9 @@ def test_now_note_names_the_day_and_hides_in_the_apps():
     assert "\n" not in note and note.endswith("]")
     # app/src/lib/chat.ts and chat_search.py hide one-line hub notes with this pattern.
     assert re.fullmatch(r"\[Groove [A-Za-z ]{2,40}: [^\n]*\]", note)
+
+
+def test_the_time_note_has_utc_so_a_bot_can_work_out_another_place() -> None:
+    """KHA-145: with only the local time, bots said 12:00 for Dubai at 13:00."""
+    note = app.now_note(1798102800)  # 24 December 2026, 09:00 UTC
+    assert "Thursday 09:00 UTC" in note and "\n" not in note

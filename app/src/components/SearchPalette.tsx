@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Clock, FileText, Plug, Search, Settings, Sparkles, Workflow as WorkflowIcon, X } from 'lucide-react'
-import { describeWhen } from '../lib/routines'
+import { ownWhen, sayWhen } from '../lib/routinesPage'
 import { openWorkflow } from '../lib/workflowNav'
 import { loadOlderHistory, useGroove } from '../lib/store'
 import { plain, previewOf } from '../lib/chat'
@@ -18,7 +18,7 @@ import { isThreadKey, profileOf, threadIdOf } from '../lib/threads'
 type Hit =
   | { kind: 'bot'; id: string; bot: Bot; sub: string }
   | { kind: 'chat'; id: string; bot: Bot; sub: string; itemId: string; remote?: MessageHit }
-  | { kind: 'page'; id: string; page: 'skills' | 'connectors' | 'settings'; label: string; sub: string }
+  | { kind: 'page'; id: string; page: 'routines' | 'skills' | 'connectors' | 'settings'; label: string; sub: string }
   | { kind: 'file'; id: string; label: string; sub: string; url: string }
   | { kind: 'routine'; id: string; label: string; sub: string; bot: Bot }
   | { kind: 'workflow'; id: string; label: string; sub: string; wf: string }
@@ -37,6 +37,7 @@ export function openHomeSearch() {
 }
 
 const PAGES = [
+  { page: 'routines' as const, label: 'Routines', sub: 'What your bots do on a schedule' },
   { page: 'settings' as const, label: 'Settings', sub: 'Name, groups, computer, model sources, updates' },
   { page: 'connectors' as const, label: 'Connectors', sub: 'Gmail, Notion, MCP servers, tool groups' },
   { page: 'skills' as const, label: 'Skills', sub: 'Shared SKILL.md instructions every bot can use' },
@@ -154,7 +155,7 @@ export function SearchPalette() {
       .map((file) => ({ kind: 'file', id: `f:${bot.profile}:${file.id}`, label: file.name, sub: bot.name, url: file.url }))) : []
     const routineHits: Hit[] = phone && (term || filter === 'Routines') ? visible.flatMap((bot) => (routines[bot.profile] ?? [])
       .filter((routine) => `${routine.name} ${bot.name}`.toLowerCase().includes(term))
-      .map((routine) => ({ kind: 'routine', id: `r:${bot.profile}:${routine.id}`, label: routine.name, sub: describeWhen(routine.schedule), bot }))) : []
+      .map((routine) => ({ kind: 'routine', id: `r:${bot.profile}:${routine.id}`, label: routine.name, sub: sayWhen(ownWhen(routine).when), bot }))) : []
     // Workflows left the app on 19 Dec 2026 (they get an app of their own), so search no longer lists them.
     const workflowsShown = false
     const workflowHits: Hit[] = workflowsShown && term ? workflows.filter((w) => w.name.toLowerCase().includes(term))

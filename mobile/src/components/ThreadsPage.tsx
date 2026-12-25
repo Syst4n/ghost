@@ -7,22 +7,26 @@
  * KHA-124: the page opens on the router (Sauron, "Who should I put to work?") with the threads at work as cards;
  * "All threads" shows the full list. The one box at the bottom goes to the router: no bot picker.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { plain } from '@shared/lib/chat'
-import { warmProfiles } from '@shared/lib/startup'
-import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskOf, taskStatusText, taskTitle, threadTaskOf, workingStatus, type BotTask, type TaskSection } from '@shared/lib/tasks'
+import { canDismiss, groupTasks, questionsToSkip, SECTION_LABEL, taskStatusText, taskTitle, workingStatus, type BotTask, type TaskSection } from '@shared/lib/tasks'
 import type { Bot } from '@shared/types'
-import { loadChat, useGroove } from '../lib/store'
-import { useApprovals } from '../lib/approvals'
-import { confirmDeleteThread, endThread, reopenThread, threadKey, useThreads } from '../lib/threads'
+import { useGroove } from '../lib/store'
+import { useThreadTasks } from '../lib/threadTasks'
+import { confirmDeleteThread, endThread, reopenThread, threadIdOf, threadKey, useThreads } from '../lib/threads'
 import { haptic } from '../lib/haptics'
-import { whenIdle } from '../lib/idle'
+import { heldAt } from '../lib/heldAt'
+import { flatRows, withPins, type Block } from '../lib/threadBlocks'
+import { useThreadPins } from '../lib/threadPins'
+import { HoldMenu, type HoldEntry } from './HoldMenu'
+import { SkeletonRows } from './Skeleton'
+import { SwipeRow, type SwipeAction } from './SwipeRow'
 import { useTaskDismiss } from '../lib/taskDismiss'
-import { keepThreadStates, useThreadStates } from '../lib/threadStates'
+import { keepThreadStates } from '../lib/threadStates'
 import { initials } from '../lib/initials'
 import { shortWhen } from '../lib/when'
 import { useDayTick } from '../lib/dayTick'
@@ -34,64 +38,14 @@ import { PressScale } from './Motion'
 import { UsageMeter } from './UsageMeter'
 import { PullHint, usePullToSearch } from './PullSearch'
 import { GhostLogo } from './GhostLogo'
-import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated'
+import { softIn, softMove, softOut } from '../lib/soft'
 import { Glass } from './Glass'
 import { pickOffered, RouterAsked, RouterBox, RouterHero, RouterReply, RouterThinking, useMinute, useRoutinesSoon, WorkCard, type RouterNote } from './RouterHome'
 import { routerHome, type RouterSuggestion } from '@shared/lib/routerHome'
 import { Sauron } from './Sauron'
 import { useRouter } from '../lib/router'
 import { size, themedStyles, useColors } from '../theme'
-
-/** Thread chats waiting in the background queue, so a list change doesn't queue them twice. */
-const queuedThreads = new Set<string>()
-
-const BUSY = new Set(['sending', 'thinking', 'streaming', 'stopping'])
-
-/** Every visible bot's tasks: the latest request in its chat, and each of its threads. Same rules as the Mac. */
-export function useThreadTasks(): BotTask[] {
-  const bots = useGroove((s) => s.bots)
-  const chats = useGroove((s) => s.chats)
-  const approvals = useApprovals((s) => s.list)
-  const threads = useThreads((s) => s.byProfile)
-  const dismissed = useTaskDismiss((s) => s.keys)
-  const kept = useThreadStates((s) => s.states)
-  // Thread chats load in the background, so their state shows in the list (and on the dock's badge).
-  // Two at a time, once the first screen has settled: loading every thread at once at launch kept the phone busy
-  // for a moment, so the first taps and scrolls lagged (KHA-86, Owner, 10 Dec 2026: "kind of lags in the beginning").
-  useEffect(() => {
-    const keys = bots.flatMap((b) => (threads[b.profile] ?? [])
-      // Ended and archived threads load when you open them, so a long Done list costs nothing up front.
-      .filter((t) => !t.archived && !t.done)
-      .map((t) => threadKey(b.profile, t.id)))
-      .filter((key) => !queuedThreads.has(key) && !useGroove.getState().chats[key])
-    if (!keys.length) return
-    keys.forEach((key) => queuedThreads.add(key))
-    let started = false
-    const cancel = whenIdle(() => {
-      started = true
-      void warmProfiles(keys, loadChat, 2).finally(() => keys.forEach((key) => queuedThreads.delete(key)))
-    })
-    return () => {
-      cancel()
-      if (!started) keys.forEach((key) => queuedThreads.delete(key))
-    }
-  }, [bots, threads])
-  return useMemo(() => bots.filter((b) => !b.hidden).flatMap((b) => {
-    const waiting = approvals.filter((a) => a.profile === b.profile).length
-    const own = threads[b.profile] ?? []
-    // A hub approval ("send this email?") belongs to the thread that is working, else to the bot's chat.
-    const busy = [...own].reverse().find((t) => BUSY.has(chats[threadKey(b.profile, t.id)]?.status ?? 'idle'))
-    const list = own.map((t) => {
-      const key = threadKey(b.profile, t.id)
-      const task = threadTaskOf({ key, title: t.title, created: t.created, done: t.done }, chats[key], busy?.id === t.id ? waiting : 0)
-      // Not loaded yet: the state it had last time, so it starts in its own group instead of Waiting.
-      return !chats[key]?.loaded && kept[key] ? { ...task, state: kept[key] } : task
-    })
-    const main = taskOf(chats[b.profile], busy ? 0 : waiting)
-    // "Don't answer" on the bot's own chat takes it off the list until a new message (KHA-89).
-    return main && !dismissed.has(main.key) ? [main, ...list] : list
-  }), [bots, chats, approvals, threads, dismissed, kept])
-}
 
 /** Ended threads (Done on every device; the hub keeps `done`). A new message reopens one. */
 function useEnded(): ReadonlySet<string> {
@@ -111,7 +65,7 @@ function groupWithDone(tasks: BotTask[], archived: ReadonlySet<string>, ended: R
   const isDone = (t: BotTask) => ended.has(t.key) && t.state !== 'working'
   const grouped: { section: Section; tasks: BotTask[] }[] = groupTasks(tasks.filter((t) => !isDone(t)), archived)
   // Answered threads and ended ones share the one Done group: two groups both keyed 'done' drew two Done headings and
-  // made the list redraw rows in the wrong places (khalil, 18 Dec 2026: "they start disappearing one by one").
+  // made the list redraw rows in the wrong places (Owner, 18 Dec 2026: "they start disappearing one by one").
   const answered = grouped.find((g) => g.section === 'done')?.tasks ?? []
   const rest = grouped.filter((g) => g.section !== 'done')
   const done = [...answered, ...tasks.filter(isDone)].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
@@ -142,6 +96,14 @@ function dontAnswer(task: BotTask) {
     .catch((e: Error) => Alert.alert('Not changed', e.message))
 }
 
+/** A bot's own chat can't be archived, so its row can only leave the list: it is back with your next message there. */
+const canHide = (task: BotTask) => task.chatKey === task.profile && task.state !== 'working'
+function hideRow(task: BotTask) {
+  haptic('success')
+  useThreadPins.getState().set(task.chatKey, false)
+  useTaskDismiss.getState().dismiss(task.key)
+}
+
 /** Re-renders every second while `on`, for the clock on a working row. */
 function useSecondTick(on: boolean): number {
   const [now, setNow] = useState(() => Date.now() / 1000)
@@ -154,7 +116,10 @@ function useSecondTick(on: boolean): number {
   return now
 }
 
-function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: Bot; archived: boolean; ended: boolean; onOpen: (key: string) => void }) {
+// Draws again only when its own thread changes, not whenever another chat in the list does (KHA-159).
+const TaskRow = memo(function TaskRow({ task, bot, archived, ended, pinned, onOpen, onHold }: {
+  task: BotTask; bot: Bot; archived: boolean; ended: boolean; pinned: boolean; onOpen: (key: string) => void; onHold: (task: BotTask, at: number) => void
+}) {
   useDayTick()
   const s = useStyles()
   const colors = useColors()
@@ -169,40 +134,19 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
   const now = useSecondTick(live)
   const clock = live ? workingStatus(task, now) : ''
   const skippable = canDismiss({ state: task.state, done: ended })
-  const actions = () => {
-    if (!thread) {
-      if (!skippable) return
-      haptic('hold')
-      if (Platform.OS === 'ios') {
-        ActionSheetIOS.showActionSheetWithOptions({ options: ["Don't answer", 'Cancel'], cancelButtonIndex: 1, title: taskTitle(task, 60) },
-          (i) => { if (i === 0) dontAnswer(task) })
-      } else dontAnswer(task)
-      return
-    }
-    const id = task.chatKey.slice(task.profile.length + 1)
-    const store = useThreads.getState()
-    const fail = (e: Error) => Alert.alert('Not changed', e.message)
-    const ok = () => haptic('success')
-    const archive = () => void store.update(task.profile, id, { archived: !archived }).then(ok).catch(fail)
-    const busy = task.state === 'working'
-    const end = () => void (ended ? reopenThread(task.chatKey)
-      : endThread(task.chatKey, busy ? () => useGroove.getState().stop(task.chatKey) : undefined)).then(ok).catch(fail)
-    const remove = () => confirmDeleteThread(task.chatKey)
-    haptic('hold')
-    if (Platform.OS === 'ios') {
-      const options = [...(skippable ? ["Don't answer"] : []), ended ? 'Reopen thread' : 'End thread', archived ? 'Unarchive' : 'Archive', 'Delete', 'Cancel']
-      const run = [...(skippable ? [() => dontAnswer(task)] : []), end, archive, remove]
-      ActionSheetIOS.showActionSheetWithOptions({
-        options, destructiveButtonIndex: options.length - 2, cancelButtonIndex: options.length - 1, title: taskTitle(task, 60),
-      }, (i) => run[i]?.())
-    } else end()
-  }
+  // A swipe must never also open the thread.
+  const swiped = useRef(0)
+  const quiet = () => Date.now() - swiped.current > 400
+  const archive: SwipeAction = { label: archived ? 'Unarchive' : 'Archive', icon: archived ? 'tray.and.arrow.up' : 'archivebox', color: '#48484a', onPress: () => archiveThread(task, !archived) }
+  const end: SwipeAction = { label: ended ? 'Reopen thread' : 'End thread', icon: ended ? 'arrow.uturn.backward' : 'checkmark', color: '#2f9e62', onPress: () => endOrReopen(task, ended) }
+  const hide: SwipeAction = { label: 'Hide', icon: 'eye.slash', color: '#48484a', onPress: () => hideRow(task) }
   return (
-    <PressScale onPress={() => { haptic('selection'); onOpen(task.chatKey) }} onLongPress={thread || skippable ? actions : undefined} delayLongPress={380}
-      style={s.row} accessibilityRole="button" accessibilityLabel={`${taskTitle(task)}, ${bot.name}, ${status}`}
-      accessibilityActions={thread ? [{ name: 'longpress', label: skippable ? "Don't answer, end, archive or delete" : 'End, archive or delete' }]
-        : skippable ? [{ name: 'longpress', label: "Don't answer" }] : undefined}
-      onAccessibilityAction={actions}>
+    <SwipeRow pill={{ icon: pinned ? 'pin.slash.fill' : 'pin.fill', onPress: () => togglePin(task) }} actions={thread ? [archive, end] : canHide(task) ? [hide] : []}
+      onDrag={() => { swiped.current = Date.now() }}>
+    <PressScale onPress={() => { if (quiet()) { haptic('selection'); onOpen(task.chatKey) } }}
+      onLongPress={(e) => { if (quiet()) { haptic('hold'); heldAt(e, (y) => onHold(task, y)) } }} delayLongPress={380}
+      style={s.row} accessibilityRole="button" accessibilityLabel={`${taskTitle(task)}, ${bot.name}, ${status}${pinned ? ', pinned' : ''}`}
+      accessibilityActions={[{ name: 'longpress', label: 'Thread actions' }]} onAccessibilityAction={() => onHold(task, 200)}>
       <Avatar bot={bot} size={40} />
       <View style={s.rowBody}>
         <View style={s.rowTop}>
@@ -214,7 +158,7 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
           <Text style={s.rowBot} numberOfLines={1}>{bot.name}</Text>
           <Text style={[s.rowStatus, waits && s.rowWaits, task.state === 'failed' && s.rowFailed]} numberOfLines={1}>· {status}</Text>
         </View>
-        {/* The answer's first words, so a finished thread says what came of it (khalil, 18 Dec 2026). */}
+        {/* The answer's first words, so a finished thread says what came of it (Owner, 18 Dec 2026). */}
         {!live && preview ? <Text style={s.rowPreview} numberOfLines={1}>{preview}</Text> : null}
       </View>
       {skippable && !archived && (
@@ -223,7 +167,62 @@ function TaskRow({ task, bot, archived, ended, onOpen }: { task: BotTask; bot: B
         </Pressable>
       )}
     </PressScale>
+    </SwipeRow>
   )
+})
+
+/** A thread's place in the list: the glide when it moves, the card's corners, and the row itself. */
+const ListRow = memo(function ListRow({ first, last, ...row }: ComponentProps<typeof TaskRow> & { first: boolean; last: boolean }) {
+  const s = useStyles()
+  return (
+    <Animated.View layout={softMove} entering={softIn} exiting={softOut} style={[s.card, s.glassCard, first && s.cardFirst, last && s.cardLast]}>
+      {!first && <View style={s.separator} />}
+      <TaskRow {...row} />
+    </Animated.View>
+  )
+})
+
+const notChanged = (e: Error) => Alert.alert('Not changed', e.message)
+
+/** Reads the pins now, not when the row was drawn (the swipe keeps its first callback). */
+function togglePin(task: BotTask) {
+  haptic('success')
+  const { keys, set } = useThreadPins.getState()
+  set(task.chatKey, !keys.has(task.chatKey))
+}
+
+function archiveThread(task: BotTask, on: boolean) {
+  const id = threadIdOf(task.chatKey)
+  if (!id) return
+  void useThreads.getState().update(task.profile, id, { archived: on }).then(() => {
+    haptic('success')
+    if (on) useThreadPins.getState().set(task.chatKey, false)
+  }).catch(notChanged)
+}
+
+/** Ending a thread stops the bot first if it is still on it. */
+function endOrReopen(task: BotTask, ended: boolean) {
+  const busy = task.state === 'working'
+  void (ended ? reopenThread(task.chatKey) : endThread(task.chatKey, busy ? () => useGroove.getState().stop(task.chatKey) : undefined))
+    .then(() => haptic('success')).catch(notChanged)
+}
+
+/** What holding a thread offers, on the same soft menu as holding a bot (KHA-161). */
+function ThreadMenu({ task, bot, at, archived, ended, pinned, onClose }: {
+  task: BotTask; bot: Bot; at: number; archived: boolean; ended: boolean; pinned: boolean; onClose: () => void
+}) {
+  const thread = task.chatKey !== task.profile
+  const entries: HoldEntry[] = [
+    ...(archived ? [] : [{ label: pinned ? 'Unpin' : 'Pin', icon: pinned ? 'pin.slash' : 'pin', onPress: () => togglePin(task) } as HoldEntry]),
+    ...(canDismiss({ state: task.state, done: ended }) && !archived ? [{ label: "Don't answer", icon: 'xmark', onPress: () => dontAnswer(task) } as HoldEntry] : []),
+    ...(thread ? [
+      { label: ended ? 'Reopen thread' : 'End thread', icon: ended ? 'arrow.uturn.backward' : 'checkmark', onPress: () => endOrReopen(task, ended) },
+      { label: archived ? 'Unarchive' : 'Archive', icon: archived ? 'tray.and.arrow.up' : 'archivebox', onPress: () => archiveThread(task, !archived) },
+      { label: 'Delete', icon: 'trash', danger: true, onPress: () => confirmDeleteThread(task.chatKey) },
+    ] as HoldEntry[] : canHide(task) ? [{ label: 'Hide from this list', icon: 'eye.slash', onPress: () => hideRow(task) } as HoldEntry] : []),
+  ]
+  return <HoldMenu bot={bot} at={at} onClose={onClose} title={taskTitle(task, 90)} entries={entries}
+    text={task.answer ? plain(task.answer).replace(/\s+/g, ' ').trim().slice(0, 300) : taskStatusText(task)} />
 }
 
 /** Done work by day, newest first: Today, Yesterday, This week, then Earlier (folded). */
@@ -247,11 +246,24 @@ function summaryOf(groups: { section: Section; tasks: BotTask[] }[]): string {
   return parts.length ? parts.join(' · ') : 'All caught up'
 }
 
-type Block = { id: string; label: string; tasks: BotTask[]; fold: boolean; accent?: 'warn' | 'live' }
+/** How many rows to draw: about two screenfuls, then more as you scroll towards the end of them. Building a long list in
+ *  one go held the phone for most of a second at launch (153 threads, KHA-159). */
+const FIRST_ROWS = 20
+const MORE_ROWS = 12
+/** How close to the end of the drawn rows (in points) the next ones are added. */
+const AHEAD = 1200
+function useRowsAsNeeded(total: number) {
+  const [count, setCount] = useState(FIRST_ROWS)
+  const onScroll = useCallback(({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const left = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height
+    if (left < AHEAD) setCount((n) => (n < total ? n + MORE_ROWS : n))
+  }, [total])
+  return { count, onScroll }
+}
 
 /** Every thread, grouped as on the Mac: needs you, working, waiting, then finished work by day. Drawn in the glass
- *  panel that slides in from the left (khalil, 19 Dec 2026: "older threads should show with a swipe from the left"). */
-export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void; onClose: () => void }) {
+ *  panel that slides in from the left (Owner, 19 Dec 2026: "older threads should show with a swipe from the left"). */
+export const ThreadList = memo(function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void; onClose: () => void }) {
   const s = useStyles()
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -259,7 +271,7 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
   const conn = useGroove((st) => st.conn)
   const loaded = useThreads((st) => st.loaded)
   const all = useThreadTasks()
-  // One bot's threads only, as the Mac's "All bots" picker (khalil, 19 Dec 2026).
+  // One bot's threads only, as the Mac's "All bots" picker (Owner, 19 Dec 2026).
   const [only, setOnly] = useState<string>()
   const [picking, setPicking] = useState(false)
   const tasks = useMemo(() => (only ? all.filter((t) => t.profile === only) : all), [all, only])
@@ -267,8 +279,10 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
   const archived = useArchived()
   const ended = useEnded()
   const groups = useMemo(() => groupWithDone(tasks, archived, ended), [tasks, archived, ended])
-  // khalil, 18 Dec 2026: everything sat folded under one "Done 25" row and the page looked empty. Now what is going
+  // Owner, 18 Dec 2026: everything sat folded under one "Done 25" row and the page looked empty. Now what is going
   // on sits on top, finished work follows by day (open), and only Earlier and Archived fold.
+  const pins = useThreadPins((st) => st.keys)
+  const [held, setHeld] = useState<{ key: string; at: number } | null>(null)
   const blocks = useMemo<Block[]>(() => {
     const out: Block[] = []
     for (const g of groups) {
@@ -282,8 +296,8 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
           fold: g.section === 'archived', accent: g.section === 'needs' ? 'warn' : g.section === 'working' ? 'live' : undefined })
       }
     }
-    return out
-  }, [groups])
+    return withPins(out, pins)
+  }, [groups, pins])
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const toggle = (id: string) => {
     haptic('selection')
@@ -294,8 +308,13 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
   const byProfile = useMemo(() => new Map(bots.map((b) => [b.profile, b])), [bots])
   const shown = useMemo(() => (q ? blocks.map((g) => ({ ...g, fold: false, tasks: g.tasks.filter((t) =>
     `${taskTitle(t, 200)} ${t.request} ${byProfile.get(t.profile)?.name ?? ''}`.toLowerCase().includes(q)) })).filter((g) => g.tasks.length) : blocks), [blocks, q, byProfile])
+  const rows = useMemo(() => flatRows(shown, unfolded), [shown, unfolded])
+  const { count, onScroll } = useRowsAsNeeded(rows.length)
   const waitingForList = conn === 'connecting' || (!loaded && conn === 'open')
-  const open = (key: string) => { onClose(); onOpen(key) }
+  const open = useCallback((key: string) => { onClose(); onOpen(key) }, [onClose, onOpen])
+  const hold = useCallback((task: BotTask, at: number) => setHeld({ key: task.chatKey, at }), [])
+  const heldTask = held ? tasks.find((t) => t.chatKey === held.key) : undefined
+  const heldBot = heldTask ? byProfile.get(heldTask.profile) : undefined
   return (
     <View style={{ flex: 1 }}>
       <View style={[s.panelHead, { paddingTop: 14 }]}>
@@ -310,40 +329,36 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
           keyboardAppearance={colors.scheme} clearButtonMode="while-editing" autoCorrect={false} returnKeyType="search" accessibilityLabel="Search threads" />
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} showsVerticalScrollIndicator={false}
+        onScroll={onScroll} scrollEventThrottle={64}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+        {/* One flat list, each row with its own key: a thread that moves to another group glides there, and the rows
+            around one that goes close up softly (KHA-161). */}
         {shown.length > 0 && (
-          <Animated.View entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}>
-            {shown.map((g) => {
-              const isOpen = !g.fold || unfolded.has(g.id)
-              return (
-                <View key={g.id} style={s.block}>
+          <LayoutAnimationConfig skipEntering>
+          <Animated.View entering={softIn}>
+            {rows.slice(0, count).map((r) => {
+              const g = r.block
+              if (r.kind === 'head') return (
+                <Animated.View key={r.key} layout={softMove} entering={softIn} exiting={softOut} style={s.block}>
                   <Pressable onPress={g.fold ? () => toggle(g.id) : undefined} style={s.sectionHead}
-                    accessibilityRole={g.fold ? 'button' : 'header'} accessibilityState={g.fold ? { expanded: isOpen } : undefined}>
+                    accessibilityRole={g.fold ? 'button' : 'header'} accessibilityState={g.fold ? { expanded: r.open } : undefined}>
                     {g.accent && <View style={[s.dot, { backgroundColor: g.accent === 'warn' ? colors.warn : colors.success }]} />}
                     <Text style={s.sectionName}>{g.label}</Text>
                     <Text style={s.sectionCount}>{g.tasks.length}</Text>
-                    {g.fold && <Icon name={isOpen ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />}
+                    {g.fold && <Icon name={r.open ? 'chevron.down' : 'chevron.right'} size={12} color={colors.text4} />}
                   </Pressable>
-                  {isOpen && (
-                    <View style={[s.card, s.glassCard]}>
-                      {g.tasks.map((t, i) => {
-                        const bot = byProfile.get(t.profile)
-                        return bot ? (
-                          <View key={t.key}>
-                            {i > 0 && <View style={s.separator} />}
-                            <TaskRow task={t} bot={bot} archived={archived.has(t.key)} ended={ended.has(t.key)} onOpen={open} />
-                          </View>
-                        ) : null
-                      })}
-                    </View>
-                  )}
-                </View>
+                </Animated.View>
               )
+              const bot = byProfile.get(r.task.profile)
+              return bot ? (
+                <ListRow key={r.key} first={r.first} last={r.last} task={r.task} bot={bot} archived={archived.has(r.task.key)} ended={ended.has(r.task.key)} pinned={pins.has(r.task.chatKey)} onOpen={open} onHold={hold} />
+              ) : null
             })}
           </Animated.View>
+          </LayoutAnimationConfig>
         )}
         {!shown.length && (
-          waitingForList ? <Text style={s.empty}>Loading threads…</Text> : q ? <Text style={s.empty}>No thread matches “{query.trim()}”.</Text> : (
+          waitingForList ? <SkeletonRows style={{ marginTop: 16 }} /> : q ? <Text style={s.empty}>No thread matches “{query.trim()}”.</Text> : (
             <View style={s.emptyBox}>
               <GhostLogo size={56} />
               <Text style={s.emptyTitle}>No threads yet</Text>
@@ -352,9 +367,11 @@ export function ThreadList({ onOpen, onClose }: { onOpen: (key: string) => void;
           )
         )}
       </ScrollView>
+      {held && heldTask && heldBot && <ThreadMenu task={heldTask} bot={heldBot} at={held.at} archived={archived.has(heldTask.key)} ended={ended.has(heldTask.key)}
+        pinned={pins.has(heldTask.chatKey)} onClose={() => setHeld(null)} />}
     </View>
   )
-}
+})
 
 /** "All bots ⌄": which bot's threads the panel shows. */
 function BotFilter({ bots, only, open, onToggle }: { bots: Bot[]; only?: string; open: boolean; onToggle: () => void }) {
@@ -387,7 +404,7 @@ function BotPicker({ bots, only, onPick }: { bots: Bot[]; only?: string; onPick:
     </Pressable>
   )
   return (
-    <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120)}>
+    <Animated.View entering={softIn} exiting={softOut}>
       <Glass style={s.picker}>
         <View style={s.pickSearch}>
           <Icon name="magnifyingglass" size={13} color={colors.text3} />
@@ -408,20 +425,20 @@ function BotPicker({ bots, only, onPick }: { bots: Bot[]; only?: string; onPick:
  * cards, and the one box that goes to the router. The full list is in the glass panel on the left: swipe from the
  * left edge, or the sidebar button.
  */
-export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: (key: string) => void; onSearch: () => void }) {
+export const ThreadsPage = memo(function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: (key: string) => void; onSearch: () => void }) {
   const s = useStyles()
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const bots = useGroove((st) => st.bots)
   const conn = useGroove((st) => st.conn)
   const tasks = useThreadTasks()
-  const chats = useGroove((st) => st.chats)
   useDayTick()
   useEffect(() => {
     // A working state isn't kept: after a restart the turn is over, and the chat's own load says what it became.
+    const { chats } = useGroove.getState()
     keepThreadStates(Object.fromEntries(tasks.filter((t) => t.chatKey !== t.profile && chats[t.chatKey]?.loaded && t.state !== 'working')
       .map((t) => [t.chatKey, t.state])))
-  }, [tasks, chats])
+  }, [tasks])
   // The working bot in the Dynamic Island and on the lock screen (KHA-103).
   useLiveActivity(tasks, bots, useGroove((st) => st.startupReady))
   const archived = useArchived()
@@ -440,7 +457,7 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
   const send = useRef<((text: string) => void) | null>(null)
   const input = useRef<TextInputInstance>(null)
   // A conversation with the router on this screen: what you asked, then him working on it or his answer. The hero
-  // shrinks away for it, and the examples go as soon as you tap one or start typing (khalil, 19 Dec 2026).
+  // shrinks away for it, and the examples go as soon as you tap one or start typing (Owner, 19 Dec 2026).
   const talking = !!asked || !!note
   const question = asked ?? note?.question
   // The threads at work, or waiting on you, as cards under the router (newest first, at most four).
@@ -472,10 +489,10 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
     <View style={s.screen}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 48, paddingBottom: lift + 110 }} showsVerticalScrollIndicator={false}
         keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" {...scroll}>
-        <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
+        <Animated.View entering={softIn}>
           {!talking && <RouterHero bots={visible} home={home} examples={!focused && !text.trim()} onSuggest={suggest} />}
           {talking && (
-            <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={s.talkHead}>
+            <Animated.View entering={softIn} style={s.talkHead}>
               <Sauron size={40} glow label={routerName} />
               <Text style={s.talkName}>{routerName.toUpperCase()}</Text>
               {!asked && <Pressable onPress={() => { haptic('selection'); setNote(undefined) }} hitSlop={10} style={s.talkDone}
@@ -504,7 +521,7 @@ export function ThreadsPage({ lift, onOpen, onSearch }: { lift: number; onOpen: 
         onStarted={(key) => { setNote(undefined); onOpen(key) }} />
     </View>
   )
-}
+})
 
 const useStyles = themedStyles((colors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
@@ -528,7 +545,8 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   panelSummary: { paddingHorizontal: 18, marginTop: 2 },
   panelSearch: { flexDirection: 'row', alignItems: 'center', gap: 7, marginHorizontal: 14, marginTop: 12, marginBottom: 2, height: 38, borderRadius: 19, paddingHorizontal: 12, backgroundColor: 'rgba(120,120,128,0.24)' },
   panelSearchInput: { flex: 1, color: colors.text, fontSize: 16, height: 38 },
-  glassCard: { backgroundColor: colors.scheme === 'dark' ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)' },
+  // Solid, so a row that glides past another never shows through it.
+  glassCard: { backgroundColor: colors.scheme === 'dark' ? '#131313' : '#f2f2f2' },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   viewPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 16, borderRadius: 19,
     backgroundColor: colors.group, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassLine },
@@ -536,7 +554,9 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   bigTitle: { color: colors.text, fontSize: 32, fontWeight: '700', letterSpacing: 0.2 },
   summary: { color: colors.text3, fontSize: 15 },
   block: { marginTop: 14 },
-  card: { marginHorizontal: 14, borderRadius: 18, backgroundColor: colors.group, overflow: 'hidden' },
+  card: { marginHorizontal: 14, backgroundColor: colors.group, overflow: 'hidden' },
+  cardFirst: { borderTopLeftRadius: 18, borderTopRightRadius: 18 },
+  cardLast: { borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.groupLine, marginLeft: 66 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   sectionCount: { color: colors.text4, fontSize: 13, fontVariant: ['tabular-nums'] },

@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View 
 import { useLocalSearchParams } from 'expo-router'
 import type { Skill } from '@shared/types'
 import { hub } from '../lib/hub'
+import { SkeletonRows } from '../components/Skeleton'
 import { haptic } from '../lib/haptics'
 import { useGroove } from '../lib/store'
 import { Sheet } from '../components/SheetHeader'
@@ -32,26 +33,27 @@ export default function BotSkills() {
     .catch((e) => { setError((e as Error).message); setSkills([]) })
   useEffect(() => { void reload() }, [profile])
 
-  if (editing) {
-    return <SkillEditor profile={profile} skill={editing} onBack={() => setEditing(null)}
-      onChanged={() => { setEditing(null); void reload() }} />
-  }
-
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase()
     const shown = (skills ?? []).filter((k) => !q || k.name.toLowerCase().includes(q) || (k.description ?? '').toLowerCase().includes(q))
     return GROUPS.map((g) => ({ ...g, rows: shown.filter((k) => (k.source || 'bot') === g.source) })).filter((g) => g.rows.length)
   }, [skills, filter])
 
+  // After every hook: opening a skill used to skip one of them, which React stops the page for (KHA-159).
+  if (editing) {
+    return <SkillEditor profile={profile} skill={editing} onBack={() => setEditing(null)}
+      onChanged={() => { setEditing(null); void reload() }} />
+  }
+
   return (
-    <Sheet half title={bot ? `${bot.name}’s Skills` : 'Skills'} contentStyle={s.content}>
+    <Sheet title={bot ? `${bot.name}’s Skills` : 'Skills'} contentStyle={s.content}>
       <Text style={s.hint}>Bots learn new skills from their own chats. Ask a bot to "save this as a skill", or to share one with every bot.</Text>
       <View style={s.search}>
         <Icon name="magnifyingglass" size={15} color={colors.text4} />
         <TextInput style={s.searchInput} value={filter} onChangeText={setFilter} placeholder="Find a skill" placeholderTextColor={colors.text4}
           keyboardAppearance={colors.scheme} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" />
       </View>
-      {skills === null ? <ActivityIndicator style={{ marginTop: 30 }} color={colors.text3} /> : null}
+      {skills === null ? <SkeletonRows face={0} style={{ marginTop: 12 }} /> : null}
       {groups.map((g) => (
         <View key={g.source}>
           <Label>{`${g.label} · ${g.rows.length}`}</Label>
@@ -103,7 +105,7 @@ function SkillEditor({ profile, skill, onBack, onChanged }: {
     ])
   }
   return (
-    <Sheet half title={skill.name} onClose={onBack} contentStyle={s.content}>
+    <Sheet title={skill.name} onClose={onBack} contentStyle={s.content}>
       {skill.description ? <Text style={s.hint}>{skill.description}</Text> : null}
       {!!error && <Text style={s.error}>{error}</Text>}
       {text === null ? <ActivityIndicator style={{ marginTop: 30 }} color={colors.text3} /> : (

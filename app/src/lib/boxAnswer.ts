@@ -46,16 +46,18 @@ function listenForHide() {
     .catch(() => { listening = false })
 }
 
-/** Call just before sending the box's question to `profile`. */
-export function watchBoxAnswer(profile: string): void {
+/** Call just before sending the box's question to `profile`. For a thread the hub just opened and already sent to
+ *  (the Ask box through Sauron, KHA-129), pass `opened`: every answer in it counts, even one that came in before this
+ *  was called, and a turn that already ended counts as done once it has an answer. */
+export function watchBoxAnswer(profile: string, opened?: { since: number }): void {
   stopWatching?.()
   listenForHide()
   window.clearTimeout(graceTimer)
   answered = false
   setBoxShowing(profile)
   const start = useGroove.getState().chats[profile]
-  const before = new Set((start?.items ?? []).map((item) => item.id))
-  const since = Date.now() / 1000 - 2
+  const before = new Set(opened ? [] : (start?.items ?? []).map((item) => item.id))
+  const since = opened ? opened.since - 2 : Date.now() / 1000 - 2
   let sawWork = false
   let last = ''
   let timer = 0
@@ -87,7 +89,7 @@ export function watchBoxAnswer(profile: string): void {
     if (chat.status !== 'idle') sawWork = true
     const { text, needsChat } = answerSoFar(chat.items, before, since)
     const error = chat.banner?.kind === 'error' ? chat.banner.text : undefined
-    const done = Boolean(error) || (sawWork && chat.status === 'idle')
+    const done = Boolean(error) || (chat.status === 'idle' && (sawWork || (Boolean(opened) && Boolean(text))))
     tell({ profile, text, done, needsChat, error })
     if (done) {
       answered = true

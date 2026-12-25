@@ -230,6 +230,15 @@ export interface Routine {
   /** What the routine asks the bot to do, and its time as Hermes takes it back ("0 7 * * *", "every 30m"). */
   prompt?: string
   when?: string
+  /** Minutes ahead of UTC of the clock its time is on (KHA-164). */
+  offset?: number
+  running?: boolean
+  /** Why the last time it was due did not go well. */
+  problem?: { at?: string | null; text: string; missed: boolean } | null
+  /** The model it is set to; null runs it on its bot's own. */
+  model?: { provider: string; model: string } | null
+  /** It uses files of its own bot, so it can't move to another one. */
+  tied?: boolean
 }
 
 export interface Skill {

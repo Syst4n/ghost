@@ -1,5 +1,5 @@
 /**
- * Pull a list down past PULL_SEARCH and let go to open Search (Owner, 8 Dec 2026, on Bots; khalil, 18 Dec 2026, also on
+ * Pull a list down past PULL_SEARCH and let go to open Search (Owner, 8 Dec 2026, on Bots; 18 Dec 2026, also on
  * Threads). A magnifier fades in as you pull, with a tick when letting go would open it.
  */
 import { useRef } from 'react'

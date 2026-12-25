@@ -19,7 +19,7 @@ function applyNative(choice: AppearancePreference) {
  * Light, Dark or System for the whole app.
  *
  * Switching was slow and laggy (Owner, 8 Dec 2026). A tap set the native look first (glass, keyboard, menus), then
- * redrew every open screen (Home's chat, Bots, Canvas, Settings) before the picker itself could show the tap. The
+ * redrew every open screen (Home's chat, Bots, Routines, Settings) before the picker itself could show the tap. The
  * picker froze, and the native parts showed the new look over the old colours until the redraw finished. Now the
  * picker shows the tap on the next frame, the screens are redrawn in the new colours right after it, and the native
  * look changes in the same commit as the colours.

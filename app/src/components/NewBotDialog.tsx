@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { motion, useIsPresent, useReducedMotion } from 'motion/react'
 import { X } from 'lucide-react'
 import { useGroove } from '../lib/store'
-import { newBotChoices, SAME_AS_STANLY } from '../lib/vision'
+import { AUTOMATIC, modelHint, newBotChoices, SAME_AS_STANLY, startModel } from '../lib/vision'
+import { BotMaker } from './BotMaker'
+import type { MakerCard } from '../lib/botMaker'
 import { Avatar, COLORS, SHAPES, lookAt, lookAway } from './Avatar'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
@@ -50,21 +52,27 @@ export function NewBotDialog() {
   const [shape, setShape] = useState(SHAPES[0]!)
   const [busy, setBusy] = useState(false)
   const providers = useGroove((s) => s.models)
-  const [model, setModel] = useState('')
-  const choices = useMemo(() => newBotChoices(providers), [providers])
+  const bots = useGroove((s) => s.bots)
+  const [model, setModel] = useState(AUTOMATIC)
+  const choices = useMemo(() => newBotChoices(providers, bots), [providers, bots])
   useEffect(() => { void useGroove.getState().loadModels() }, [])
   const [error, setError] = useState('')
   const phone = usePhoneLayout()
+  const [guided, setGuided] = useState(!phone) // phones keep the form; its bot gets a card too
   const reduce = useReducedMotion()
   const close = () => set({ newBotOpen: false })
 
+  const createFromCard = async (card: MakerCard) => {
+    const profile = await createBot({ card, color, shape, ...startModel(model) })
+    close()
+    void openBot(profile)
+  }
   const create = async () => {
-    if (!name.trim() || !model || busy) return
+    if (!name.trim() || busy) return
     setBusy(true)
     setError('')
     try {
-      const profile = await createBot({ name: name.trim(), role: role.trim(), description: description.trim(), section: section || null, color, shape,
-        ...(model && model !== SAME_AS_STANLY ? { model: { provider: model.split('|')[0], model: model.split('|').slice(1).join('|') } } : {}) })
+      const profile = await createBot({ name: name.trim(), role: role.trim(), description: description.trim(), section: section || null, color, shape, ...startModel(model) })
       close()
       void openBot(profile)
     } catch (e) {
@@ -93,7 +101,7 @@ export function NewBotDialog() {
     <label className="form-row">
       <span className="label">Model</span>
       <select className="field" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
-        <option value="" disabled>Choose a model…</option>
+        <option value={AUTOMATIC}>Automatic (recommended)</option>
         <option value={SAME_AS_STANLY}>Same as the main bot</option>
         {[...new Set(choices.map((c) => c.group))].map((g) => (
           <optgroup key={g} label={g}>
@@ -105,8 +113,8 @@ export function NewBotDialog() {
       </select>
     </label>
   )
-  const hint = model && !choices.find((c) => `${c.provider}|${c.model}` === model)?.vision &&
-    <small className="newbot-hint">{model === SAME_AS_STANLY ? 'The main bot\'s model may not read photos. ' : 'This model can\'t read photos. '}You can change it later on the bot's page.</small>
+  const hintText = modelHint(model, choices)
+  const hint = hintText && <small className="newbot-hint">{hintText}</small>
   const options = (
     <>
       <label className="form-row">
@@ -152,6 +160,13 @@ export function NewBotDialog() {
     </div>
   )
 
+  if (guided && !phone) return (
+    <Dialog title="New bot" onClose={close}>
+      <BotMaker look={<>{preview}{shapeRow}{colorRow}</>} model={<>{modelRow}{hint}</>}
+        onName={setName} onForm={() => setGuided(false)} onClose={close} onCreate={createFromCard} />
+    </Dialog>
+  )
+
   return (
     <Dialog title={phone ? 'Create new bot' : 'New bot'} onClose={close} sheet={phone}>
       <div className="newbot">
@@ -175,7 +190,7 @@ export function NewBotDialog() {
           <button className="pill-btn newbot-cancel" onClick={close}>
             Cancel
           </button>
-          <button className="pill-btn primary" disabled={!name.trim() || !model || busy} onClick={() => void create()}>
+          <button className="pill-btn primary" disabled={!name.trim() || busy} onClick={() => void create()}>
             {busy ? 'Creating…' : 'Create bot'}
           </button>
         </div>

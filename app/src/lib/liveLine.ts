@@ -1,6 +1,6 @@
 /**
  * The live line under a working thread (KHA-91): one short sentence saying what the bot is doing now, such as
- * "Reviewing the sources I found…", "Searching: flights Kaunas to Riga…" or "Opening kaunas-airport.lt…".
+ * "Reviewing the sources I found…", "Searching: flights Oslo to Riga…" or "Opening oslo-airport.test…".
  * Owner asked for it on 11 Dec 2026 after looking at OpenBot's Threads page (looked at, not copied).
  * Sources, newest wins: the heading of the model's reasoning summary ("**Reviewing the sources**"), the bot's own
  * commentary between steps, Hermes' one-line description of a step, else the step's name in plain words.
