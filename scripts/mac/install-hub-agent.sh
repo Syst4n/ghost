@@ -1,6 +1,6 @@
 #!/bin/bash
 # Keeps the Ghost Hub running on a Mac: starts it at login and restarts it if it stops (launchd, per user).
-# Usage: scripts/mac/install-hub-agent.sh [--remove]
+# Usage: scripts/mac/install-hub-agent.sh [--remove]   (also installs Laya; GHOSTBOT_SKIP_LAYA=1 skips it)
 set -euo pipefail
 source "$(dirname "$0")/hermes-home.sh"
 LABEL="$GROOVE_AGENT_LABEL"
@@ -20,6 +20,7 @@ cat >"$PLIST" <<EOF
   <key>EnvironmentVariables</key><dict><key>HERMES_HOME</key><string>$HERMES</string><key>PYTHONIOENCODING</key><string>utf-8</string><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardErrorPath</key><string>$STATE/hub.log</string>
   <key>StandardOutPath</key><string>$STATE/hub.log.out</string>
 </dict></plist>
@@ -28,3 +29,6 @@ launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "Hermes install: $HERMES"
 echo "Ghost Hub runs at login and restarts by itself. Web app: http://127.0.0.1:7430"
+# Laya, the router's local model (KHA-127). Optional: if it fails the router decides by its rules.
+HERMES_HOME="$HERMES" bash "$(dirname "$0")/install-laya-agent.sh" \
+  || echo "Warning: Laya did not install. The router still works without it; rerun scripts/mac/install-laya-agent.sh later."

@@ -6,11 +6,20 @@ the same delivery, attribution and chain rules run, and the teammate's answer wa
 
 Faster hand-off returns (KHA-38): Hermes checks a background process every 5 s, so a teammate's answer sat for 4 to
 5 s (measured) before the asking bot was woken with it. For `message_agent` delivery processes only, the gateway's
-watcher now checks every 0.5 s. Other background processes keep Hermes' own cadence."""
+watcher now checks every 0.5 s. Other background processes keep Hermes' own cadence.
+
+Handing a job over (KHA-133): the `hand_over` tool gives a request to the teammate whose job it is and moves the
+user's chat there (hub/groove_hub/hand_over.py). `message_agent` keeps the job with the asking bot."""
 from __future__ import annotations
 
+import json
 import logging
+import os
 import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 THREAD_PREFIX = "Task: "  # threads.SESSION_PREFIX in the hub
@@ -85,7 +94,73 @@ def _patch_watcher() -> bool:
     return True
 
 
-def register(ctx) -> None:  # noqa: ARG001 - no tools, only the gate
+HERE = Path(__file__).resolve().parent
+HAND_OVER_TIMEOUT = 200  # opening the other bot's session can take a minute when it was asleep
+HAND_OVER = {
+    "name": "hand_over",
+    "description": (
+        "Give the user's request to the teammate whose job it is. Their chat continues with that bot, which gets the "
+        "user's own words plus your task and context. Use it at once, without asking, whenever a request is another "
+        "bot's job (buying anything: buyer), unless any bot could answer it equally well in a few steps. Not for a "
+        "question you need answered to finish your own job: use message_agent for that."),
+    "parameters": {"type": "object", "required": ["to", "task"], "properties": {
+        "to": {"type": "string", "description": "The teammate's profile name from your team list, e.g. buyer, chef, librarian. "
+                                                "Or close, only when the user asks to end this thread."},
+        "task": {"type": "string", "description": "What the user wants done, in one clear line that makes sense on its own."},
+        "context": {"type": "string", "description": "Everything useful you know: earlier choices, your own pick, amounts, "
+                                                     "sizes, dates, links, full file paths. No passwords or card details."}}},
+}
+
+
+def _profile() -> str:
+    """This bot's profile: the plugin sits in <home>/plugins/ghost-threads, and bots other than the main one in profiles/."""
+    home = HERE.parents[1]
+    return home.name if home.parent.name == "profiles" else "default"
+
+
+def hand_over(args: dict | None = None, session_id: str = "", **_: Any) -> str:
+    args = args if isinstance(args, dict) else {}
+    body = {"actor": _profile(), "command": "hand-over", "target": str(args.get("to") or "")[:80],
+            "value": str(args.get("task") or "")[:2000], "context": str(args.get("context") or "")[:6000],
+            "session": str(session_id or "")}
+    req = urllib.request.Request(f"http://127.0.0.1:{os.environ.get('GROOVE_HUB_PORT', '7430')}/api/botctl",
+                                 data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=HAND_OVER_TIMEOUT) as res:
+            return json.dumps(json.load(res))
+    except urllib.error.HTTPError as exc:
+        try:
+            reason = json.loads(exc.read().decode("utf-8")).get("error")
+        except ValueError:
+            reason = None
+        return json.dumps({"ok": False, "error": reason or f"The hub said {exc.code}."})
+    except (OSError, ValueError) as exc:
+        return json.dumps({"ok": False, "error": f"The hub could not be reached ({type(exc).__name__})."})
+
+
+TOOLSET = "ghost_threads"
+
+
+def _always_shown() -> bool:
+    """Keep hand_over in plain sight. Hermes puts plugin tools behind tool_search while message_agent is always there,
+    so in the first live test three of seven bots asked the teammate and relayed the answer instead (20 Dec 2026)."""
+    import tools.deferral as deferral
+    if TOOLSET in deferral._DIRECT_SURFACE_TOOLSETS:
+        return False
+    deferral._DIRECT_SURFACE_TOOLSETS = frozenset(deferral._DIRECT_SURFACE_TOOLSETS) | {TOOLSET}
+    return True
+
+
+def register(ctx) -> None:
+    try:
+        _always_shown()
+    except Exception:  # noqa: BLE001 - still reachable through tool_search
+        log.warning("ghost-threads: hand_over stays behind tool_search", exc_info=True)
+    try:
+        ctx.register_tool(name="hand_over", toolset=TOOLSET, handler=hand_over, description=HAND_OVER["description"],
+                          schema=HAND_OVER, emoji="\U0001f91d")
+    except Exception:  # noqa: BLE001
+        log.warning("ghost-threads: hand_over not added", exc_info=True)
     try:
         if _patch():
             log.info("ghost-threads: message_agent is open in Ghost Bot threads")

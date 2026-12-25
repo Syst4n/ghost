@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ClipboardCopy, ClipboardPaste, Eye, Globe, HelpCircle, Monitor, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { hub, computerWord, pasteKeys, isMacDesktop } from '../lib/hub'
+import { answerCard } from '../lib/cardAnswer'
 import { useGroove } from '../lib/store'
 import {
   isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
@@ -26,18 +27,20 @@ export function TakeoverDialog(props: TakeoverProps) {
 
 type TakeoverProps = {
   profile: string; botName: string; fromCard: boolean; cardId?: string; site?: string; initialMode?: TakeoverMode
+  /** The chat that raised the card, where I'm done is said (KHA-147). */
+  chat?: string
   /** Watch (KHA-114): only look, the bot keeps working; Take over switches to a normal take-over. */
   watchOnly?: boolean; onClose: () => void; onDone?: () => void
 }
 
 /** The viewer itself. 'dialog': a window over the app (take-over cards, the phone layout). 'panel': the Mac's side panel
  *  next to the chat (KHA-114), where I'm done goes back to watching instead of closing. */
-export function TakeoverView({ profile, botName, fromCard, cardId, site, initialMode = 'browser', watchOnly = false, onClose, onDone, variant }:
+export function TakeoverView({ profile, botName, fromCard, cardId, chat, site, initialMode = 'browser', watchOnly = false, onClose, onDone, variant }:
   TakeoverProps & { variant: 'dialog' | 'panel' }) {
   const say = useGroove((s) => s.say)
   const [mode, setMode] = useState<TakeoverMode>(initialMode)
   const [watching, setWatching] = useState(watchOnly)
-  const [frame, setFrame] = useState<{ src: string; w: number; h: number } | null>(null)
+  const [frame, setFrame] = useState<{ src: string; w: number; h: number; n?: number } | null>(null)
   const [tabs, setTabs] = useState<{ list: TakeoverTab[]; current: string; browser: string }>({ list: [], current: '', browser: '' })
   const [state, setState] = useState<'connecting' | 'open' | 'closed'>('connecting')
   const [error, setError] = useState('')
@@ -59,7 +62,7 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
     setError('')
     const l = new TakeoverLink(hub.socket(takeoverPath(profile, mode, cardId, site, watching)), {
       message: (m: TakeoverIn) => {
-        if (m.type === 'frame') setFrame({ src: `data:image/jpeg;base64,${m.data}`, w: m.w, h: m.h })
+        if (m.type === 'frame') setFrame({ src: `data:image/jpeg;base64,${m.data}`, w: m.w, h: m.h, n: m.n })
         else if (m.type === 'tabs') setTabs({ list: m.tabs, current: m.current, browser: m.browser ?? '' })
         else if (m.type === 'clipboard') {
           if (m.text) void copyText(m.text).then(() => say('Copied.'), () => say('Could not copy.'))
@@ -67,7 +70,11 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
         } else if (m.type === 'idle') setPaused(m.text)
         else if (m.type === 'error' || (m.type === 'info' && watching)) setError(m.text)
       },
-      state: setState,
+      state: (st) => {
+        setState(st)
+        // A sharp screen shows twice the detail: ask for it, so the page's text isn't soft (KHA-151).
+        if (st === 'open' && watching && window.devicePixelRatio > 1) l.send({ t: 'zoom', on: true })
+      },
     })
     link.current = l
     l.open()
@@ -87,7 +94,7 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
   }
   const done = () => {
     link.current?.finish()
-    if (fromCard) void useGroove.getState().send(profile, TAKEOVER_DONE)
+    if (fromCard) void answerCard({ profile, chat }, TAKEOVER_DONE)
     onDone?.()
     if (variant === 'panel' && !fromCard) { setFrame(null); setZoom(1); setMode('browser'); setWatching(true) }
     else onClose()
@@ -143,7 +150,7 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
           )}
         </div>
         <div className="takeover-screen" aria-label={`${botName}'s browser, live`}>
-          {frame ? <img src={frame.src} alt="" draggable={false} onLoad={() => link.current?.send({ t: 'ack' })} />
+          {frame ? <img src={frame.src} alt="" draggable={false} onLoad={() => link.current?.send({ t: 'ack', n: frame.n })} />
             : <div className="takeover-wait">{state === 'closed' || error ? `${botName} isn't in its browser right now. It shows here as soon as it opens a page.` : 'Opening the bot\'s browser…'}</div>}
           {paused && (
             <div className="takeover-paused">
@@ -219,7 +226,7 @@ export function TakeoverView({ profile, botName, fromCard, cardId, site, initial
           {frame ? (
             <>
               <img ref={img} src={frame.src} alt="" draggable={false} style={zoom > 1 && base.current ? { width: base.current * zoom } : undefined}
-                onLoad={() => link.current?.send({ t: 'ack' })}
+                onLoad={() => link.current?.send({ t: 'ack', n: frame.n })}
                 onContextMenu={(e) => { e.preventDefault(); link.current?.send({ t: 'click', ...at(e), button: 'right' }) }}
                 onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget.closest('.takeover-screen') as HTMLElement).focus(); pressed.current = true; link.current?.send({ t: 'down', ...at(e) }) }}
                 onPointerUp={(e) => { if (e.button !== 0) return; pressed.current = false; link.current?.send({ t: 'up', ...at(e) }) }}

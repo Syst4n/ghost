@@ -17,3 +17,9 @@ export function freezeChat(on: boolean) {
   // Let the menu finish sliding away and the keyboard settle before the chat follows it again.
   thaw = setTimeout(() => { chatFrozen.value = false; thaw = null }, 350)
 }
+
+/** Try again sends from the menu itself: the chat follows the new question at once, not after the wait above (KHA-161). */
+export function thawChat() {
+  if (thaw) { clearTimeout(thaw); thaw = null }
+  chatFrozen.value = false
+}

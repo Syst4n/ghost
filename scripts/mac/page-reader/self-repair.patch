@@ -1,0 +1,516 @@
+Ghost Bot change to firecrawl-local 0.1.1 (AGPL-3.0, https://github.com/firecrawl/firecrawl), same licence (KHA-148).
+The reader never noticed when the link to its Chrome ended, so every page that needs a browser failed until a restart.
+Now it starts a new Chrome by itself (at most 3 an hour), logs why, and writes FIRECRAWL_LOCAL_STATE when it gives up.
+
+diff --git a/src/browser.rs b/src/browser.rs
+index 0ef9b13..5089fc3 100644
+--- a/src/browser.rs
++++ b/src/browser.rs
+@@ -6,7 +6,10 @@
+ 
+ use std::{
+   path::PathBuf,
+-  sync::{Arc, Mutex as StdMutex},
++  sync::{
++    atomic::{AtomicUsize, Ordering},
++    Arc, Mutex as StdMutex,
++  },
+   time::{Duration, Instant},
+ };
+ 
+@@ -15,14 +18,22 @@ use chromiumoxide::{
+   cdp::browser_protocol::network::{
+     EventLoadingFailed, EventLoadingFinished, EventRequestWillBeSent, ResourceType,
+   },
++  error::CdpError,
+   page::ScreenshotParams,
+ };
+ use futures::StreamExt;
+-use tokio::sync::{Mutex, Semaphore};
++use tokio::sync::{watch, Mutex, Semaphore};
+ use url::Url;
+ 
++use crate::browser_repair::{self as repair, Repairs};
+ use crate::guard::{self, NetworkPolicy};
+ 
++/// How long closing a finished tab may take before it is left to Chrome.
++const CLOSE_TAB: Duration = Duration::from_secs(5);
++/// How long the news that the link to Chrome ended may lag behind the error it
++/// causes.
++const LOST_NEWS: Duration = Duration::from_millis(500);
++
+ /// Counts fetch and XHR calls still in flight, so "the page has settled" can
+ /// mean "nothing is still loading", not just "the text stopped changing".
+ const NETWORK_TRACKER: &str = r#"(() => {
+@@ -210,6 +221,10 @@ pub struct Rendered {
+ struct Launched {
+   browser: Browser,
+   handler: tokio::task::JoinHandle<()>,
++  /// Why the link to this Chrome ended; None while it works (KHA-148).
++  lost: watch::Receiver<Option<String>>,
++  /// Blank tabs that did not open in time, in a row.
++  silent_tabs: u32,
+   profile: PathBuf,
+   /// Every connection Chrome makes goes through this; dropped with Chrome.
+   _proxy: crate::netguard::GuardProxy,
+@@ -221,6 +236,18 @@ pub struct BrowserPool {
+   user_agent: String,
+   launched: Mutex<Option<Launched>>,
+   pages: Semaphore,
++  /// Reads that have a tab open right now.
++  reading: AtomicUsize,
++  repairs: StdMutex<Repairs>,
++}
++
++/// Counts one read for as long as it lives.
++struct Reading<'a>(&'a AtomicUsize);
++
++impl Drop for Reading<'_> {
++  fn drop(&mut self) {
++    self.0.fetch_sub(1, Ordering::SeqCst);
++  }
+ }
+ 
+ /// Find a Chromium-family browser. `FIRECRAWL_CHROME_PATH` wins.
+@@ -274,14 +301,33 @@ impl BrowserPool {
+       user_agent: user_agent.to_string(),
+       launched: Mutex::new(None),
+       pages: Semaphore::new(max_pages.max(1)),
++      reading: AtomicUsize::new(0),
++      repairs: StdMutex::new(Repairs::from_env()),
+     }))
+   }
+ 
+   async fn ensure_launched(&self) -> Result<(), String> {
+     let mut guard = self.launched.lock().await;
+-    if guard.is_some() {
+-      return Ok(());
++    if let Some(launched) = guard.as_ref() {
++      let hung = launched.silent_tabs >= repair::SILENT_TABS;
++      let lost = launched.lost.borrow().clone();
++      if lost.is_none() && !hung {
++        return Ok(());
++      }
++      // The link still works, so pages being read may still finish.
++      if lost.is_none() && self.reading.load(Ordering::SeqCst) > 0 {
++        return Err("the browser is not opening new tabs; it restarts once the open pages are done".into());
++      }
++      if let Some(old) = guard.take() {
++        discard(old).await;
++      }
++      let why = lost.unwrap_or_else(|| {
++        repair::log("the browser hangs: it stopped opening tabs");
++        "Chrome stopped opening tabs".into()
++      });
++      self.with_repairs(|r| r.needed(&why));
+     }
++    self.with_repairs(|r| r.may_launch())?;
+     let profile = std::env::temp_dir().join(format!(
+       "firecrawl-local-chrome-{}-{}",
+       std::process::id(),
+@@ -317,16 +363,34 @@ impl BrowserPool {
+     let (browser, mut handler) = Browser::launch(config)
+       .await
+       .map_err(|e| chrome_start_error(&self.chrome, &e.to_string()))?;
++    let mut browser = browser;
++    let pid = browser.get_mut_child().and_then(|c| c.inner.id());
++    let (tell, lost) = watch::channel(None);
+     let handler = tokio::spawn(async move {
++      let started = Instant::now();
++      let tell = repair::OnEnd::new(tell, pid, started);
++      let mut why = "Chrome closed the connection".to_string();
+       while let Some(event) = handler.next().await {
+-        if event.is_err() {
+-          break;
++        match event {
++          Ok(()) => {}
++          // One message that could not be read or sent: the link still works.
++          Err(e @ (CdpError::Serde(_) | CdpError::InvalidMessage(..) | CdpError::UnexpectedWsMessage(_))) => {
++            repair::log(&format!("skipped one browser message: {}", repair::short(&e.to_string())));
++          }
++          Err(e) => {
++            why = e.to_string();
++            break;
++          }
+         }
+       }
++      tell.because(&why);
+     });
++    self.with_repairs(|r| r.launched());
+     *guard = Some(Launched {
+       browser,
+       handler,
++      lost,
++      silent_tabs: 0,
+       profile,
+       _proxy: proxy,
+     });
+@@ -343,24 +407,78 @@ impl BrowserPool {
+   ) -> Result<Rendered, String> {
+     guard::check_url(url, self.policy).map_err(|e| e.0)?;
+     let _permit = self.pages.acquire().await.map_err(|e| e.to_string())?;
+-    self.ensure_launched().await?;
+-
+-    let page = {
+-      let guard = self.launched.lock().await;
+-      let launched = guard.as_ref().ok_or("browser is not running")?;
+-      launched
+-        .browser
+-        .new_page("about:blank")
+-        .await
+-        .map_err(|e| format!("could not open a tab: {e}"))?
+-    };
++    let mut again = true;
++    loop {
++      let (page, mut lost, _reading) = self.open_tab().await?;
++      // A link that ends mid-read gets the page one more try in a new Chrome.
++      let result = tokio::select! {
++        r = tokio::time::timeout(timeout, self.drive(&page, url, wait_for, screenshot)) => Some(r),
++        _ = lost.wait_for(|why| why.is_some()) => None,
++      };
++      match result {
++        Some(Ok(Ok(rendered))) => {
++          let _ = tokio::time::timeout(CLOSE_TAB, page.close()).await;
++          return Ok(rendered);
++        }
++        Some(failed) => {
++          // The page's error can arrive a moment before the news that the link
++          // ended; an ordinary failure waits for that news in vain.
++          let told = lost.wait_for(|why| why.is_some());
++          let link_ended = tokio::time::timeout(LOST_NEWS, told).await.is_ok();
++          if !link_ended || !again {
++            let _ = tokio::time::timeout(CLOSE_TAB, page.close()).await;
++            return failed.unwrap_or_else(|_| Err("the page did not finish loading in time".to_string()));
++          }
++          again = false;
++        }
++        None if again => again = false,
++        None => return Err("the browser stopped while the page was loading".to_string()),
++      }
++    }
++  }
+ 
+-    let result = tokio::time::timeout(timeout, self.drive(&page, url, wait_for, screenshot)).await;
+-    let _ = page.close().await;
+-    match result {
+-      Ok(r) => r,
+-      Err(_) => Err("the page did not finish loading in time".to_string()),
++  /// A blank tab in a working Chrome, starting or replacing Chrome if needed.
++  /// Opening it needs no network, so a tab that does not open is Chrome's
++  /// fault and never the website's.
++  async fn open_tab(
++    &self,
++  ) -> Result<(chromiumoxide::Page, watch::Receiver<Option<String>>, Reading<'_>), String> {
++    let mut last = String::new();
++    let mut replaced = false;
++    for _ in 0..=repair::SILENT_TABS {
++      self.ensure_launched().await?;
++      let mut guard = self.launched.lock().await;
++      let launched = guard.as_mut().ok_or("browser is not running")?;
++      match tokio::time::timeout(repair::OPEN_TAB, launched.browser.new_page("about:blank")).await {
++        Ok(Ok(page)) => {
++          launched.silent_tabs = 0;
++          self.reading.fetch_add(1, Ordering::SeqCst);
++          return Ok((page, launched.lost.clone(), Reading(&self.reading)));
++        }
++        Ok(Err(e)) => {
++          last = e.to_string();
++          // The link may have ended a moment before anyone was told.
++          let mut lost = launched.lost.clone();
++          let told = lost.wait_for(|why| why.is_some());
++          if tokio::time::timeout(LOST_NEWS, told).await.is_err() {
++            launched.silent_tabs += 1;
++          } else if replaced {
++            break; // one new Chrome per page: a Chrome that keeps crashing must not use up the limit at once
++          } else {
++            replaced = true;
++          }
++        }
++        Err(_) => {
++          last = "Chrome did not answer".into();
++          launched.silent_tabs += 1;
++        }
++      }
+     }
++    Err(format!("could not open a tab: {last}"))
++  }
++
++  fn with_repairs<T>(&self, f: impl FnOnce(&mut Repairs) -> T) -> T {
++    f(&mut self.repairs.lock().unwrap_or_else(|e| e.into_inner()))
+   }
+ 
+   async fn drive(
+@@ -488,15 +606,21 @@ impl BrowserPool {
+ 
+   /// Stop Chrome and delete its throwaway profile.
+   pub async fn shutdown(&self) {
+-    if let Some(mut launched) = self.launched.lock().await.take() {
+-      let _ = launched.browser.close().await;
+-      let _ = tokio::time::timeout(Duration::from_secs(3), launched.browser.wait()).await;
+-      launched.handler.abort();
+-      let _ = std::fs::remove_dir_all(&launched.profile);
++    if let Some(launched) = self.launched.lock().await.take() {
++      discard(launched).await;
+     }
+   }
+ }
+ 
++/// End a Chrome that no longer answers, and delete its throwaway profile. Only
++/// the process this pool started is touched.
++async fn discard(mut old: Launched) {
++  old.handler.abort();
++  let _ = tokio::time::timeout(Duration::from_secs(3), old.browser.kill()).await;
++  let _ = tokio::time::timeout(Duration::from_secs(3), old.browser.wait()).await;
++  let _ = std::fs::remove_dir_all(&old.profile);
++}
++
+ /// Wait until the page has really finished: the document is complete, the
+ /// network is idle, no fetch or XHR is in flight, and neither the DOM nor the
+ /// text has changed for about half a second. A page with no text yet gets up
+diff --git a/src/browser_repair.rs b/src/browser_repair.rs
+new file mode 100644
+index 0000000..d1d057f
+--- /dev/null
++++ b/src/browser_repair.rs
+@@ -0,0 +1,229 @@
++//! Ghost Bot addition (KHA-148): when to replace a Chrome that stopped
++//! answering, how often, and what is written down about it.
++
++use std::{
++  path::PathBuf,
++  time::{Duration, Instant},
++};
++
++use tokio::sync::watch;
++
++/// Chrome may be replaced this often within `WINDOW`; after that it is left
++/// alone until the window has passed, so a broken Chrome cannot loop.
++const MAX_REPAIRS: usize = 3;
++const WINDOW: Duration = Duration::from_secs(3600);
++/// A blank tab opens in milliseconds; this many slower ones in a row mean
++/// Chrome hangs.
++pub const SILENT_TABS: u32 = 2;
++pub const OPEN_TAB: Duration = Duration::from_secs(15);
++const LONGEST_REASON: usize = 200;
++
++/// Counts the replacements and keeps the state file the hub reads.
++pub struct Repairs {
++  done: Vec<Instant>,
++  /// Set from the moment a Chrome was lost until a new one runs.
++  why: Option<String>,
++  gave_up: bool,
++  state_file: Option<PathBuf>,
++}
++
++impl Repairs {
++  pub fn from_env() -> Self {
++    Self::new(std::env::var_os("FIRECRAWL_LOCAL_STATE").map(PathBuf::from))
++  }
++
++  fn new(state_file: Option<PathBuf>) -> Self {
++    let repairs = Self { done: Vec::new(), why: None, gave_up: false, state_file };
++    repairs.write("ok");
++    repairs
++  }
++
++  pub fn needed(&mut self, why: &str) {
++    self.why = Some(short(why));
++  }
++
++  /// Whether a Chrome may start now. A first start always may; a replacement
++  /// only within the limit.
++  pub fn may_launch(&mut self) -> Result<(), String> {
++    let Some(why) = self.why.clone() else {
++      return Ok(());
++    };
++    self.done.retain(|at| at.elapsed() < WINDOW);
++    if self.done.len() >= MAX_REPAIRS {
++      if !self.gave_up {
++        self.gave_up = true;
++        log(&format!("gave up: {MAX_REPAIRS} browser restarts within an hour did not help ({why})"));
++        self.write("gave_up");
++      }
++      return Err(format!(
++        "the page browser keeps stopping ({why}); it was restarted {MAX_REPAIRS} times within an hour and is tried again later"
++      ));
++    }
++    self.done.push(Instant::now());
++    log(&format!("restarting the browser, {} of {MAX_REPAIRS} within an hour ({why})", self.done.len()));
++    Ok(())
++  }
++
++  pub fn launched(&mut self) {
++    if self.why.take().is_some() {
++      log("the browser runs again");
++    }
++    if self.gave_up {
++      self.gave_up = false;
++      self.write("ok");
++    }
++  }
++
++  fn write(&self, state: &str) {
++    let Some(path) = &self.state_file else {
++      return;
++    };
++    let body = serde_json::json!({
++      "state": state,
++      "at": chrono::Local::now().to_rfc3339(),
++      "error": self.why,
++    });
++    let part = path.with_extension("part");
++    let written = std::fs::write(&part, body.to_string()).and_then(|()| std::fs::rename(&part, path));
++    if let Err(e) = written {
++      log(&format!("could not write {}: {e}", path.display()));
++    }
++  }
++}
++
++/// Tells the pool that the link to Chrome ended, also when the task that
++/// keeps the link panics, and logs what was known at that moment.
++pub struct OnEnd {
++  tell: watch::Sender<Option<String>>,
++  pid: Option<u32>,
++  started: Instant,
++  /// None until the link ended by itself.
++  why: std::cell::RefCell<Option<String>>,
++}
++
++impl OnEnd {
++  pub fn new(tell: watch::Sender<Option<String>>, pid: Option<u32>, started: Instant) -> Self {
++    let why = std::cell::RefCell::new(None);
++    Self { tell, pid, started, why }
++  }
++
++  pub fn because(&self, why: &str) {
++    *self.why.borrow_mut() = Some(short(why));
++  }
++}
++
++impl Drop for OnEnd {
++  fn drop(&mut self) {
++    if self.why.borrow().is_none() && !std::thread::panicking() {
++      return; // the reader ended this Chrome itself
++    }
++    let why = if std::thread::panicking() {
++      "the browser link crashed".to_string()
++    } else {
++      self.why.borrow().clone().unwrap_or_default()
++    };
++    log(&format!(
++      "lost the browser: {why}; it ran {} s; Mac last woke {}; Chrome process {}",
++      self.started.elapsed().as_secs(),
++      since_wake(),
++      process_state(self.pid),
++    ));
++    let _ = self.tell.send(Some(why));
++  }
++}
++
++pub fn log(text: &str) {
++  eprintln!("{} [browser] {text}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
++}
++
++pub fn short(text: &str) -> String {
++  text.chars().take(LONGEST_REASON).collect()
++}
++
++fn output(program: &str, args: &[&str]) -> Option<String> {
++  let out = std::process::Command::new(program).args(args).output().ok()?;
++  Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
++}
++
++fn since_wake() -> String {
++  let woke = output("/usr/sbin/sysctl", &["-n", "kern.waketime"]).and_then(|t| wake_second(&t));
++  match woke {
++    Some(at) => format!("{} s ago", chrono::Utc::now().timestamp() - at),
++    None => "unknown".into(),
++  }
++}
++
++/// The second in "{ sec = 1766583779, usec = 1 } Thu Dec 24 ..."; 0 means
++/// it has not slept since it started.
++fn wake_second(text: &str) -> Option<i64> {
++  let digits: String = text.split("sec = ").nth(1)?.chars().take_while(char::is_ascii_digit).collect();
++  digits.parse().ok().filter(|at| *at > 0)
++}
++
++fn process_state(pid: Option<u32>) -> String {
++  let Some(pid) = pid else {
++    return "already gone".into();
++  };
++  match output("/bin/ps", &["-o", "stat=", "-p", &pid.to_string()]) {
++    Some(s) if s.is_empty() || s.starts_with('Z') => format!("{pid} ended"),
++    Some(s) => format!("{pid} still there ({s})"),
++    None => format!("{pid} unknown"),
++  }
++}
++
++#[cfg(test)]
++mod tests {
++  use super::*;
++
++  fn state(path: &std::path::Path) -> String {
++    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
++    v["state"].as_str().unwrap().to_string()
++  }
++
++  #[test]
++  fn a_first_start_is_never_limited() {
++    let mut r = Repairs::new(None);
++    for _ in 0..10 {
++      assert!(r.may_launch().is_ok());
++    }
++  }
++
++  #[test]
++  fn gives_up_after_three_and_says_so_then_tries_again_an_hour_later() {
++    let file = std::env::temp_dir().join(format!("kha148-{}.json", uuid::Uuid::new_v4()));
++    let mut r = Repairs::new(Some(file.clone()));
++    for _ in 0..MAX_REPAIRS {
++      r.needed("test");
++      assert!(r.may_launch().is_ok());
++      r.launched();
++      assert_eq!(state(&file), "ok");
++    }
++    r.needed("test");
++    assert!(r.may_launch().unwrap_err().contains("tried again later"));
++    assert!(r.may_launch().is_err());
++    assert_eq!(state(&file), "gave_up");
++    let Some(earlier) = Instant::now().checked_sub(WINDOW) else {
++      return; // this computer started less than an hour ago
++    };
++    r.done = vec![earlier; MAX_REPAIRS];
++    assert!(r.may_launch().is_ok());
++    r.launched();
++    assert_eq!(state(&file), "ok");
++    let _ = std::fs::remove_file(file);
++  }
++
++  #[test]
++  fn a_start_that_fails_after_a_loss_counts() {
++    let mut r = Repairs::new(None);
++    r.needed("test");
++    let allowed = (0..10).filter(|_| r.may_launch().is_ok()).count();
++    assert_eq!(allowed, MAX_REPAIRS);
++  }
++
++  #[test]
++  fn reads_the_wake_time() {
++    assert_eq!(wake_second("{ sec = 1766583779, usec = 5 } Wed"), Some(1766583779));
++    assert_eq!(wake_second("{ sec = 0, usec = 0 }"), None);
++    assert_eq!(wake_second(""), None);
++  }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index 3aea477..a4e6916 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -30,6 +30,7 @@ pub mod crawler;
+ pub mod document;
+ 
+ pub mod browser;
++mod browser_repair;
+ pub mod cloud;
+ pub mod crawl;
+ pub mod documents;

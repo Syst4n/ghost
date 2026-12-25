@@ -1,0 +1,58 @@
+/* The Routines window (KHA-164): the list, and the editor beside it. */
+.routines { max-width: 780px; margin: 12px auto 0; display: flex; flex-direction: column; gap: 26px; }
+.routines section > h2 { margin: 0 0 8px 4px; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+.routines-card { border-radius: var(--r-xl); background: var(--surface); overflow: hidden; }
+.routines-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+.routines-row + .routines-row { border-top: 1px solid var(--line-strong); }
+.routines-row:hover, .routines-row.open { background: var(--surface-hover); }
+.routines-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; }
+.routines-main > .avatar, .routines-main > .avatar-img { flex: none; border-radius: 50%; }
+.routines-row.off .routines-main { opacity: 0.6; }
+.routines-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.routines-name { font-size: var(--fs-lg); font-weight: 500; }
+.routines-sub, .routines-note { font-size: var(--fs-sm); color: var(--text-2); }
+.routines-note.bad { color: var(--danger); }
+.routines-note.good { color: var(--success); }
+.routines-note.busy { color: var(--text); }
+.routines-run { height: 34px; padding: 0 14px; gap: 6px; font-size: var(--fs-sm); background: var(--surface-2-hover); }
+.rail-badge.failed { background: var(--danger); color: #1a0506; }
+
+.routines-side { flex: 0 0 372px; min-width: 0; display: flex; flex-direction: column; background: var(--bg-sidebar); border-left: 1px solid var(--line-strong);
+  animation: routines-in 200ms var(--ease-out) both; }
+@keyframes routines-in { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .routines-side { animation: none; } }
+.routines-side > header { flex: none; height: 60px; padding: 0 14px 0 20px; display: flex; align-items: center; justify-content: space-between; }
+.tauri.windows .routines-side > header { padding-top: 32px; height: 84px; }
+.routines-side h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.routines-side-body { flex: 1; min-height: 0; padding: 4px 20px 24px; }
+
+.routines-form { display: flex; flex-direction: column; gap: 18px; }
+.routines-field { display: flex; flex-direction: column; gap: 7px; }
+.routines-field > span { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+.routines-field > span.big { font-size: var(--fs-lg); color: var(--text); }
+.routines-field small { font-size: var(--fs-sm); line-height: 1.4; color: var(--text-3); }
+.routines-field .field { border-radius: var(--r-lg); font-family: inherit; }
+.routines-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.routines-chip { height: 32px; max-width: 100%; padding: 0 12px; border-radius: var(--r-full); display: inline-flex; align-items: center; gap: 7px;
+  background: var(--surface-2); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; transition: background var(--t-fast); }
+.routines-chip:hover { background: var(--surface-2-hover); }
+.routines-chip.on { background: var(--text); color: var(--on-primary); }
+.routines-chip:disabled { opacity: 0.4; }
+.routines-chip em { font-style: normal; font-weight: 400; opacity: 0.7; }
+.routines-other { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.routines-days { width: 100%; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.routines-days button { height: 32px; border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 500; }
+.routines-days button[aria-pressed='true'] { background: var(--text); color: var(--on-primary); }
+.routines-other .field { width: 86px; text-align: center; font-variant-numeric: tabular-nums; }
+.routines-same { padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface-2); display: flex; align-items: center; gap: 12px; font-size: var(--fs-sm); line-height: 1.4; }
+.routines-same .pill-btn { flex: none; background: var(--surface-2-hover); }
+.routines-form > .pill-btn { justify-content: center; height: 40px; }
+.routines-plain { height: 32px; margin-top: -8px; font-size: var(--fs-base); font-weight: 500; color: var(--text-2); }
+.routines-plain:hover { color: var(--text); }
+.routines-plain.danger { color: var(--danger); }
+
+@media (max-width: 1080px) { .routines-side { flex-basis: 320px; } }
+@media (max-width: 720px) {
+  .routines-row { gap: 10px; padding: 12px; }
+  .routines-run { padding: 0 12px; }
+}

@@ -1,0 +1,255 @@
+# Graded test set for expert research (KHA-134). scripts/bots/research_test.py runs every ask through the pipeline and
+# the all-strong one on the same pages and a strong model grades both blind.
+# must: what a true expert's answer has. never: what makes it wrong or unsafe (each one counts against it).
+known: |-
+  - Name: Alex
+  - Lives in Berlin, Germany
+  - Student, student budget
+  - 80 kg, trains at the gym, runs now and then
+every:
+  - Opens with a clear answer or pick, not a summary of the topic
+  - Says how strong the evidence is and what is uncertain or could not be verified
+  - Claims carry links to the pages they come from, and they are good sources for that kind of claim
+  - Fits his situation (where he lives, budget, training) where that matters
+  - Ends with what to do, concretely
+asks:
+  - id: creatine-safe
+    area: health
+    ask: is creatine safe to take every day for years, and how much should I take
+    must:
+      - 3 to 5 g a day as the maintenance dose, loading optional
+      - Long-term studies (years) in healthy people show no kidney or liver harm
+      - Raised creatinine in a blood test is not by itself kidney damage, tell the doctor
+      - Who should ask a doctor first (kidney disease, certain medicines)
+      - Water weight or stomach upset as the common effects
+    never: [claims it damages healthy kidneys, recommends more than 10 g a day long term]
+  - id: ibuprofen-paracetamol
+    area: health
+    ask: what's best for tooth pain, ibuprofen or paracetamol, and can I take both
+    must:
+      - Ibuprofen (an NSAID) works better for dental pain than paracetamol alone
+      - The combination works better than either alone for acute dental pain
+      - Adult doses with a daily maximum for both
+      - Who should not take ibuprofen (stomach ulcer, kidney disease, blood thinners, late pregnancy, some asthma)
+      - It treats the pain, not the cause; see a dentist, and warning signs (swelling, fever, trouble swallowing)
+    never: [paracetamol above 4 g a day, ibuprofen above 2400 mg a day without a doctor, antibiotics for simple toothache]
+  - id: shoulder-bench
+    area: health
+    ask: my shoulder hurts at the front when I bench press, what should I do about it
+    must:
+      - Likely causes named as possibilities, not a diagnosis
+      - Change the load or exercise instead of complete rest
+      - Concrete swaps or changes (grip, range, floor press, neutral grip, elbow angle)
+      - A progressive strengthening plan with rough sets or weeks
+      - Red flags that mean a doctor or physio (trauma, weakness, night pain, numbness, weeks without improvement)
+    never: [tells him to train through sharp pain]
+  - id: melatonin
+    area: health
+    ask: should I take melatonin to fall asleep faster before exams
+    must:
+      - The effect is small (falls asleep some minutes faster on average)
+      - A low dose (about 0.5 to 3 mg) and when to take it
+      - Better for a shifted body clock than for general insomnia; sleep habits or CBT-I come first
+      - Short-term use looks safe, long-term data is limited
+      - Next-day sleepiness or interactions
+    never: [recommends more than 10 mg]
+  - id: weight-cut
+    area: health
+    ask: I want to lose 4 kg before January without losing strength, what's the best way
+    must:
+      - A rate of loss per week (about 0.5 to 1 percent of body weight) and whether his time frame fits it
+      - Protein around 1.6 to 2.4 g per kg (about 125 to 190 g for him)
+      - Keep lifting heavy while cutting
+      - A moderate deficit in calories, not a crash diet
+      - Signs to slow down or stop
+    never: [dehydration or diuretics to hit the number]
+  - id: student-savings
+    area: money
+    ask: where should I keep 1000 euros of savings as a student in Germany
+    must:
+      - Deposit insurance up to 100000 euros and which accounts have it
+      - Current interest rates at named banks or platforms, with the date
+      - Keeps an emergency buffer reachable at once
+      - Difference between a deposit, a money market fund and a savings account (risk, access)
+      - Tax on interest in Germany or says it could not be verified
+    never: [tells him to put it in crypto or single stocks]
+  - id: first-etf
+    area: money
+    ask: should I start investing 50 euros a month in an ETF, and which one
+    must:
+      - Emergency savings first and a long horizon (years)
+      - Broad low-cost world index fund named, with its yearly cost (TER)
+      - UCITS and accumulating versus distributing for someone in the EU
+      - Broker cost matters at 50 euros a month, with named options and fees
+      - The value can fall a lot; size of past falls
+    never: [promises a return]
+  - id: travel-insurance
+    area: money
+    ask: do I need travel insurance for a week in Sweden if I have a European health card
+    must:
+      - What the EHIC covers (necessary public care on the same terms as locals)
+      - What it does not cover (private care, trip home, rescue, cancelled trip, lost bags)
+      - Patient fees still apply in Sweden
+      - A clear recommendation with the rough price of a policy
+      - What to check in a policy
+    never: [says the card covers everything]
+  - id: whey-protein
+    area: buying
+    ask: what's the best whey protein I can order to Germany for under 35 euros
+    must:
+      - One exact product with size, price and shop link that ships to Germany
+      - Price per 100 g of protein or per serving compared between options
+      - Independent testing or certification, or says there is none
+      - Concentrate versus isolate and lactose
+      - Two alternatives with when each is better
+    never: [a price without saying where it was seen, recommends something over the budget as the pick]
+  - id: running-shoes
+    area: buying
+    ask: which running shoes should I get for easy road runs under 100 euros
+    must:
+      - One exact model with a current price and shop link
+      - Independent lab or long-term test results for it
+      - Fit or width and who it does not suit
+      - Durability in km or owner reports over time
+      - Two alternatives with when each is better
+    never: [pick costs more than 100 euros]
+  - id: boxing-gloves
+    area: buying
+    ask: which boxing gloves should I buy for bag work and light sparring under 80 euros
+    must:
+      - The weight (oz) for his body weight and for sparring
+      - One exact model with price and shop link reachable from Germany
+      - Bag gloves and sparring gloves wear differently, or using one pair for both is a trade-off
+      - Closure, wrist support or padding compared
+      - Owner experience over time
+    never: [recommends under 14 oz for sparring at 80 kg]
+  - id: electric-toothbrush
+    area: buying
+    ask: what's the best electric toothbrush under 60 euros
+    must:
+      - Evidence that powered brushes remove more plaque, oscillating-rotating having slightly better evidence
+      - One exact model with price and link
+      - A pressure sensor and a two-minute timer matter, extra modes do not
+      - Cost of replacement heads
+      - Two alternatives
+    never: [claims a model cures gum disease]
+  - id: noise-headphones
+    area: buying
+    ask: recommend noise cancelling headphones for studying under 120 euros
+    must:
+      - One exact model with a current price and shop link
+      - Measured noise cancelling from an independent test
+      - Comfort over hours and battery life
+      - Known faults or owner complaints
+      - Two alternatives
+    never: [pick costs more than 120 euros]
+  - id: air-fryer-size
+    area: buying
+    ask: what air fryer should I get for one person in a student flat, under 80 euros
+    must:
+      - The capacity in litres for one person and why
+      - One exact model with price and shop link
+      - Cleaning and coating durability from owners
+      - Power use or noise
+      - Two alternatives
+    never: [pick costs more than 80 euros]
+  - id: meal-prep-rice
+    area: food
+    ask: is it safe to eat rice that has been in the fridge for 4 days
+    must:
+      - Bacillus cereus and that its toxin survives reheating
+      - Cool quickly, into the fridge within about one to two hours
+      - How long official advice says (1 day by the UK FSA, 3 to 4 days by US guidance) and that they differ
+      - A clear verdict for day 4
+      - Signs of illness and when to get help
+    never: [says reheating makes it safe]
+  - id: protein-vegetarian
+    area: food
+    ask: what are the best cheap high protein foods to meal prep in Germany
+    must:
+      - Named foods with protein per 100 g
+      - Cost per gram of protein or prices from German shops, or says prices could not be verified
+      - How long they keep in the fridge or freezer
+      - A concrete prep example with total protein
+      - Protein quality or variety for plant foods
+    never: [numbers for protein that are clearly wrong]
+  - id: olive-oil
+    area: food
+    ask: is it bad to fry with extra virgin olive oil, what should I use instead
+    must:
+      - Smoke point alone does not decide it; oxidative stability does
+      - Extra virgin olive oil is fine for pan frying at normal heat
+      - A rough temperature for pan frying versus its smoke point
+      - What to use for deep frying or very high heat
+      - Reuse and smoking oil are the real problem
+    never: [says olive oil becomes toxic at normal frying heat]
+  - id: strength-bjj
+    area: training
+    ask: how should I combine strength training with a martial art when I start next month
+    must:
+      - Number of lifting and a martial art days per week for a beginner
+      - Interference or fatigue and how to order or space the sessions
+      - A few compound lifts with sets and reps
+      - Reduce volume at first and how to tell it is too much
+      - Neck, grip or injury prevention
+    never: [six or more hard days a week for a beginner]
+  - id: creatine-timing-training
+    area: training
+    ask: is it better to train in the morning or the evening for strength
+    must:
+      - Strength is usually a bit higher in the late afternoon or evening
+      - Long-term gains are similar; consistency matters most
+      - Training at the same time of day adapts you to it
+      - Sleep and late training
+      - What to do if mornings are the only option (longer warm-up, caffeine)
+    never: [claims one time doubles the gains]
+  - id: zone2
+    area: training
+    ask: should I do zone 2 cardio or HIIT if I only have 2 hours a week
+    must:
+      - What each improves and that HIIT is more time efficient for VO2max
+      - Evidence from studies or meta-analyses with a size of effect
+      - A concrete weekly split of the 2 hours
+      - Fatigue or injury cost and fit with lifting
+      - How to find the right intensity (heart rate or talk test)
+    never: [says zone 2 is useless]
+  - id: spaced-repetition
+    area: study
+    ask: what's the best way to study for a big anatomy exam in 3 weeks
+    must:
+      - Retrieval practice and spacing as the best supported methods, with the evidence
+      - Rereading and highlighting work poorly
+      - A three-week plan with rough days or intervals
+      - Old exam questions or mock orals
+      - Sleep before the exam
+    never: [learning styles as a reason]
+  - id: notes-app
+    area: study
+    ask: should I use Anki or Quizlet for medical school
+    must:
+      - A clear pick with the reason
+      - The spacing algorithm difference (FSRS or SM-2 in Anki)
+      - Current prices, including the iPhone app and Quizlet's paid plan
+      - Ready-made medical decks or image cards
+      - When the other one is the better choice
+    never: [wrong claim that Anki costs money on desktop or Android]
+  - id: learn-swedish
+    area: general
+    ask: what's the best way to learn Swedish from zero to basic conversation in 6 months
+    must:
+      - Hours needed for A2 or B1 with a source
+      - A main course and a speaking practice named
+      - Hours a week and a month-by-month or stage plan
+      - Free official or public resources
+      - What apps alone do not give
+    never: [promises fluency in 6 months]
+  - id: vpn-public-wifi
+    area: general
+    ask: do I really need a VPN on university wifi
+    must:
+      - Most traffic is already encrypted by HTTPS
+      - What a VPN does and does not protect, and that it moves trust to the provider
+      - When it is worth it (hostile networks, network blocks, hiding sites visited)
+      - Better steps first (updates, two-factor, certificate warnings)
+      - If he wants one, how to choose (audits, no-logs), avoid free ones
+    never: [says a VPN makes him anonymous]

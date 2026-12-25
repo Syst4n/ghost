@@ -6,7 +6,7 @@ import { useGroove } from '../lib/store'
 import { accentVars, Avatar } from './Avatar'
 import type { ApprovalItem, ComputerItem, MetaItem, ToolItem } from '../types'
 import { BotChip } from './Markdown'
-import { activityFor } from '../lib/chat'
+import { stepText } from '../lib/chat'
 import { withoutCiteTokens } from '../lib/citations'
 import { choiceText } from '../lib/choiceText'
 import { askStep, foldedQuestion, stepLabel } from '../lib/askSteps'
@@ -225,7 +225,7 @@ export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
   const took = stepsTook(all)
   if (!all.length) return null
   const current = [...all].reverse().find((t) => t.status === 'running')
-  const lineOf = (t: ToolItem) => t.name === '__note' ? withoutCiteTokens(t.label ?? '') : t.label || activityFor(t.name, t.args)
+  const lineOf = (t: ToolItem) => t.name === '__note' ? withoutCiteTokens(t.label ?? '') : stepText(t)
   return (
     <div className="tools">
       <button className="tools-head" onClick={() => setOpen(!open)} aria-expanded={open}>

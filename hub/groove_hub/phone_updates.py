@@ -30,6 +30,7 @@ import mimetypes
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -123,10 +124,20 @@ def _flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def computer_quiet() -> bool:
+    """No more work waiting than the processor has cores (always true on Windows, which can't say)."""
+    return not hasattr(os, "getloadavg") or os.getloadavg()[0] < (os.cpu_count() or 1)
+
+
+def _gently(command: list[str]) -> list[str]:
+    """On a Mac in the background class: a build must never slow the hub, the bots or the apps (KHA-159)."""
+    return ["/usr/sbin/taskpolicy", "-b", *command] if sys.platform == "darwin" and os.path.exists("/usr/sbin/taskpolicy") else command
+
+
 def _run(args: list[str], cwd: Path, timeout: int) -> str:
     env = node_env({**os.environ, "CI": "1", "EXPO_NO_TELEMETRY": "1"})
     exe = shutil.which(f"{args[0]}.cmd", path=env["PATH"]) or shutil.which(args[0], path=env["PATH"]) or args[0]
-    done = subprocess.run([exe, *args[1:]], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+    done = subprocess.run(_gently([exe, *args[1:]]), cwd=cwd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=timeout, creationflags=_flags(),
                           env=env)
     if done.returncode:

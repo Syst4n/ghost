@@ -1,7 +1,7 @@
 import { FIRST, ShowMore, useShowMore } from './ShowMore'
 import { memo, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Clock, LayoutGrid, ListChecks, Plug, Plus, Search, Sparkles, Star, X } from 'lucide-react'
+import { ChevronDown, Clock, FolderPlus, LayoutGrid, ListChecks, MoreHorizontal, Pencil, Plug, Plus, Search, Sparkles, Star, Trash2, X } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { hub, isTauri, isWindowsDesktop } from '../lib/hub'
 import { UsageMeter } from './UsageMeter'
@@ -15,6 +15,8 @@ import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { SwipeRow } from './SwipeRow'
 import { useBotHoldMenu } from './BotHoldMenu'
 import type { Bot } from '../types'
+import { ask } from '../lib/ask'
+import { openContextMenu, openMenuUnder, type MenuItem } from '../lib/contextMenu'
 import { initials } from '../lib/initials'
 import { useNeedsYou } from './TasksPage'
 
@@ -121,6 +123,51 @@ type SortControls = {
   drop: (event: DragEvent, section: string | null, rows: Bot[], row?: string) => void
 }
 
+/** Adds, renames or deletes a group (KHA-165). The hub moves the group's bots along; the list is read again before this ends. */
+async function editGroup(body: { action: 'add' | 'rename' | 'delete'; name: string; to?: string }): Promise<boolean> {
+  try {
+    await hub.rest('/api/sections/edit', body)
+    await useGroove.getState().loadRoster()
+    return true
+  } catch (error) {
+    useGroove.getState().say((error as Error).message)
+    return false
+  }
+}
+
+/** A group's name being typed, in its place in the list. Return or a click elsewhere saves, Escape cancels; a name
+ *  the hub refuses stays in the box to be changed. */
+function GroupNameField({ value = '', label, save, onClose }: { value?: string; label: string; save: (name: string) => Promise<boolean>; onClose: () => void }) {
+  const [text, setText] = useState(value)
+  const busy = useRef(false)
+  const finish = async () => {
+    if (busy.current) return
+    const name = text.trim()
+    if (!name || name === value) { onClose(); return }
+    busy.current = true
+    const saved = await save(name)
+    busy.current = false
+    if (saved) onClose()
+  }
+  return (
+    <div className="section-edit">
+      <input className="field" autoFocus value={text} maxLength={40} aria-label={label} placeholder={label}
+        onFocus={(event) => event.currentTarget.select()} onChange={(event) => setText(event.target.value)} onBlur={() => void finish()}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') { event.preventDefault(); void finish() }
+          if (event.key === 'Escape') { event.stopPropagation(); if (!busy.current) { busy.current = true; onClose() } }
+        }} />
+    </div>
+  )
+}
+
+function AddGroup() {
+  const [adding, setAdding] = useState(false)
+  if (adding) return <GroupNameField label="Group name" save={(name) => editGroup({ action: 'add', name })} onClose={() => setAdding(false)} />
+  return <button className="add-group" onClick={() => setAdding(true)}><FolderPlus size={15} /> Add group</button>
+}
+
 function Section({ name, section, bots, active, sort }: {
   name: string; section: string | null; bots: Bot[]; active: string; sort?: SortControls
 }) {
@@ -128,6 +175,17 @@ function Section({ name, section, bots, active, sort }: {
   const set = useGroove((s) => s.set)
   const all = useGroove((s) => s.collapsed)
   const target = sort?.target?.section === section ? sort.target : null
+  const [renaming, setRenaming] = useState(false)
+  // Right-click on the group's name, or its ⋯ button (Mac and PC; "Unassigned" is not a real group).
+  const editable = Boolean(sort) && section !== null
+  const actions = (): MenuItem[] => [
+    { id: 'rename', label: 'Rename', icon: Pencil, run: () => setRenaming(true) },
+    { id: 'delete', label: 'Delete group', icon: Trash2, danger: true, run: () => void remove() },
+  ]
+  const remove = async () => {
+    const moves = bots.length ? ` Its ${bots.length === 1 ? 'bot moves' : `${bots.length} bots move`} to Unassigned.` : ''
+    if (await ask(`Delete the group ${name}?${moves} No bot is deleted.`, { confirm: 'Delete group', danger: true })) await editGroup({ action: 'delete', name })
+  }
   // PC: 5 bots per section and "Show more"; the open bot always shows, and a drag shows them all.
   const [limit, more, less] = useShowMore(`section:${name}`)
   const capped = Boolean(sort) && !sort?.drag
@@ -136,6 +194,8 @@ function Section({ name, section, bots, active, sort }: {
     <div className="section" data-target={target && !target.row ? target.edge ?? 'group' : undefined}
       onDragOver={(event) => sort?.over(event, section)}
       onDrop={(event) => sort?.drop(event, section, bots)}>
+      {renaming ? <GroupNameField value={name} label="Group name" save={(to) => editGroup({ action: 'rename', name, to })} onClose={() => setRenaming(false)} /> : <div className="section-bar"
+        onContextMenu={editable ? (event) => openContextMenu(event, actions()) : undefined}>
       <button className="section-head" onClick={() => set({ collapsed: { ...all, [name]: !collapsed } })} aria-expanded={!collapsed}
         draggable={Boolean(sort && section !== null)}
         onDragStart={(event) => section !== null && sort?.start(event, { kind: 'group', id: section })}
@@ -144,6 +204,9 @@ function Section({ name, section, bots, active, sort }: {
         {bots.length > 0 && <span className="section-count" aria-label={`${bots.length} ${bots.length === 1 ? 'bot' : 'bots'}`}>{bots.length}</span>}
         <ChevronDown size={13} className="section-chev" style={{ transform: collapsed ? 'rotate(-90deg)' : undefined }} />
       </button>
+      {editable && <button className="section-more" aria-label={`${name} group actions`} aria-haspopup="menu" title="Group actions"
+        onClick={(event) => openMenuUnder(event.currentTarget, actions())}><MoreHorizontal size={15} /></button>}
+      </div>}
       <div className="section-content" data-collapsed={Boolean(collapsed)} inert={collapsed}>
         <div className="section-body">
           {shown.map((b) => (
@@ -244,6 +307,7 @@ export function Sidebar() {
   const page = useGroove((s) => s.page)
   const userName = useGroove((s) => s.userName)
   const rosterError = useGroove((s) => s.rosterError)
+  const rosterLoaded = useGroove((s) => s.rosterLoaded)
   const conn = useGroove((s) => s.conn)
   const set = useGroove((s) => s.set)
   const [apps, setApps] = useState(false)
@@ -349,12 +413,13 @@ export function Sidebar() {
         </div>}
         {sections.map((name) => {
           const list = sortRows(rest.filter((b) => b.section === name))
-          return list.length || !phone ? <Section key={name} name={name} section={name} bots={list} active={current} sort={phone ? undefined : sort} /> : null
+          return <Section key={name} name={name} section={name} bots={list} active={current} sort={phone ? undefined : sort} />
         })}
         {(loose.length > 0 || drag?.kind === 'bot') && <Section name={sections.length ? 'Unassigned' : 'Bots'} section={null} bots={sortRows(loose)} active={current} sort={phone ? undefined : sort} />}
+        {visible.length > 0 && <AddGroup />}
         {!visible.length && (
           <div className="empty-note">
-            {conn === 'connecting' ? 'Connecting…' : rosterError ? `Bots are unavailable: ${rosterError}` : 'No bots yet. Press + to create one.'}
+            {rosterLoaded ? 'No bots yet. Press + to create one.' : conn === 'closed' || rosterError ? 'Your computer isn’t answering. Trying again…' : 'Loading your bots…'}
           </div>
         )}
       </div>

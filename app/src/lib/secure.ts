@@ -75,9 +75,11 @@ export const secureDecline = (id: unknown) => ({ jsonrpc: '2.0', id, error: { co
  */
 export interface SignInCard {
   id: string; kind?: 'signin' | 'takeover' | 'save-login' | 'pay' | 'login' | 'code' | 'vault-add'; mode?: 'browser' | 'desktop'; profile: string; slug: string; url: string
-  site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped'
+  site?: string; operation?: string | null; reason?: string; at: number; done?: boolean | 'done' | 'skipped' | 'google'
   /** During a hand-off: the asking bot's chat, where Owner is looking, shows the card too (KHA-63). */
   shownIn?: string
+  /** The chat that raised the card (KHA-147): "profile" or "profile~threadId". Missing on older cards. */
+  chat?: string
   /** kind "pay" (botctl pay): the saved card's label, and the vault handle the bot got after Allow. */
   label?: string; handle?: string
   /** Under Owner's automatic limit (AED 200 / USD 50): allowed without a tap. */
@@ -142,15 +144,32 @@ export const signInState = (r: { settled?: boolean; state?: string }): SignInSta
   /connected|active|ok|success/i.test(r.state ?? '') ? 'connected' : /fail|error|denied|expired/i.test(r.state ?? '') ? 'failed' : r.settled ? 'connected' : 'waiting'
 
 
+const isThread = (key: string) => key.includes('~')
+
+/** Where the answer to a card goes: the chat that raised it, or the bot's main chat when that is unknown or the thread
+ *  is gone (KHA-147). `load` refreshes the app's thread list, for a thread started on another device. */
+export async function cardAnswerChat(card: Pick<SignInCard, 'profile' | 'chat'>, exists: (key: string) => boolean, load: () => Promise<void>): Promise<string> {
+  if (!card.chat) return card.profile
+  if (isThread(card.chat) && !exists(card.chat)) await load()
+  return !isThread(card.chat) || exists(card.chat) ? card.chat : card.profile
+}
+
+/** A card shows in the chat that raised it. Without one, or when its thread is gone, it shows by bot, as before. */
+function showsIn(card: SignInCard, chatKey: string, profile: string, exists: (key: string) => boolean): boolean {
+  if (card.chat === chatKey) return true
+  if (card.chat && (isThread(chatKey) || (isThread(card.chat) && exists(card.chat)))) return false
+  return card.profile === profile || card.shownIn === profile
+}
+
 export type SignInRow = { kind: 'signin'; id: string; card: SignInCard; ts: number }
 
 /** Cards use their creation time, not the time they were dismissed or fetched. */
 export function placeSignIns<T extends { kind: string }>(
-  rows: T[], cards: SignInCard[], profile: string,
+  rows: T[], cards: SignInCard[], profile: string, chatKey = profile, threadExists: (key: string) => boolean = () => false,
 ): (T | SignInRow)[] {
   const timeline: (T | SignInRow)[] = rows.slice()
   const now = Date.now()
-  const inChat = cards.filter((card) => (card.profile === profile || card.shownIn === profile) && now - card.at < 86_400_000)
+  const inChat = cards.filter((card) => showsIn(card, chatKey, profile, threadExists) && now - card.at < 86_400_000)
   for (const card of inChat.sort((a, b) => a.at - b.at)) {
     const ts = card.at / 1000
     const next = timeline.findIndex((row) => {

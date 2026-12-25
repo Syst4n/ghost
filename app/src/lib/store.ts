@@ -11,7 +11,9 @@ import { isPhoneLayout } from './phoneLayout'
 import { currentSubscription } from './notifications'
 import { useApprovals } from './approvalsLive'
 import { isThreadKey, profileOf, threadOf, useThreads } from './threads'
+import { movedKeys, tellMoved } from './moved'
 import { eventChatKey, singleLoads } from './chatSync'
+import { packRoster, ROSTER_KEY, steadyLoad, unpackRoster } from './lastKnown'
 import type {
   Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef,
   Routine, Skill,
@@ -19,7 +21,7 @@ import type {
 
 export type Panel = 'activity' | 'library' | 'abilities'
 export type PhoneDetail = 'home' | 'library' | 'routines' | 'abilities'
-export type Page = 'chat' | 'tasks' | 'workflows' | 'canvas' | 'skills' | 'connectors' | 'settings'
+export type Page = 'chat' | 'tasks' | 'routines' | 'workflows' | 'canvas' | 'skills' | 'connectors' | 'settings'
 type SendOptions = { tier?: 'fast' | 'deep'; attachments?: Attachment[] }
 type QueuedMessage = { text: string; opts: SendOptions; item?: Item }
 const queuedMessages = new Map<string, QueuedMessage[]>()
@@ -31,6 +33,8 @@ interface State {
   bots: Bot[]
   sections: string[]
   rosterError?: string
+  /** The computer has sent its list at least once this visit; before that an empty list means nothing. */
+  rosterLoaded: boolean
   startupReady: boolean
   userName: string
   active: string
@@ -102,7 +106,6 @@ interface State {
   setModels: (profile: string, models: ModelPolicy) => Promise<void>
   setThinking: (profile: string, level: string, tier?: ModelTier) => Promise<string>
   createBot: (input: Record<string, unknown>) => Promise<string>
-  setSections: (sections: string[]) => Promise<void>
   say: (text: string) => void
   notify: (profile: string, text: string, thread?: { key: string; title: string }) => void
   setMuted: (profile: string, muted: boolean) => Promise<void>
@@ -131,6 +134,11 @@ function savePrefs(s: State) {
 /** When this visit started: Home shows the main bot's messages from here on (lib/home.ts visitRows). */
 export const HOME_SINCE = Date.now() / 1000
 let openedHome = false
+/** Home as the last known list had it, until the computer's own list comes. */
+let keptHome = ''
+/** The chats still have to load for this connection: done once the bots are known, also when their list came late. */
+let warmDue = false
+let warming: Promise<unknown> = Promise.resolve()
 
 const emptyChat = (profile: string): ChatState => ({ profile, loaded: false, status: 'idle', items: [], thinking: false, deliveries: {} })
 const prefs = loadPrefs()
@@ -139,6 +147,7 @@ let toastId = 0
 export const useGroove = create<State>((set, get) => ({
   conn: 'connecting',
   startupReady: false,
+  rosterLoaded: false,
   bots: [],
   sections: [],
   userName: prefs.userName || '',
@@ -233,22 +242,14 @@ export const useGroove = create<State>((set, get) => ({
     hub.onConnection((state) => {
       set({ conn: state })
       if (state === 'open') syncReads()
+      // The bots don't wait for the live connection: on a busy computer it can take much longer than the list (KHA-159).
+      if (state === 'connecting' && hub.canAsk) void get().loadRoster().then(() => pause(CHAT_GRACE_MS)).then(() => { if (get().bots.length) set({ startupReady: true }) })
+      if (state === 'demo' || state === 'unpaired' || state === 'unauthorized') forgetRoster(state !== 'demo')
       if (state === 'open' || state === 'demo') {
         // A (re)connected hub has fresh Hermes connections: every chat re-attaches before it can send.
         set({ chats: Object.fromEntries(Object.entries(get().chats).map(([k, c]) => [k, { ...c, loaded: false, status: c.status === 'opening' ? 'idle' : c.status }])) })
-        void get().loadRoster().then(async () => {
-          const active = get().active
-          const profiles = get().bots.map((bot) => bot.profile)
-          const ordered = active ? [active, ...profiles.filter((p) => p !== active)] : profiles
-          const libraries = warmProfiles(ordered, loadLibrary)
-          void warmProfiles(ordered, get().loadRoutines)
-          // The thread on screen too: a reconnect marked it not loaded and missed its events (KHA-90).
-          const shown = shownKey(get())
-          if (shown !== active && isThreadKey(shown)) void loadChat(shown)
-          const firstChat = active ? loadChat(active) : Promise.resolve()
-          void warmProfiles(ordered, loadChat)
-          await Promise.all([firstChat, libraries])
-        }).finally(() => set({ startupReady: true }))
+        warmDue = true
+        void get().loadRoster().then(() => Promise.race([warmChats(), pause(CHAT_GRACE_MS)])).finally(() => set({ startupReady: true }))
         void useThreads.getState().load()
         void get().loadModels()
         void get().loadHealth()
@@ -258,6 +259,7 @@ export const useGroove = create<State>((set, get) => ({
       }
     })
     hub.on(handleMessage)
+    showLastRoster()
     void hub.start()
     installPresence()
     const query = new URLSearchParams(location.search)
@@ -276,23 +278,33 @@ export const useGroove = create<State>((set, get) => ({
     }, 20000)
   },
 
-  loadRoster: async () => {
+  loadRoster: steadyLoad(async (isCurrent) => {
     try {
       const data = await hub.rest<{ sections: string[]; bots: Bot[]; user?: { name?: string } }>('/api/roster')
+      if (!isCurrent()) return true
       const prev = get()
+      // There is always a main bot, so an empty answer means the computer isn't ready yet.
+      if (!data.bots.length && prev.bots.length) return false
       let active = data.bots.some((b) => b.profile === prev.active) ? prev.active : (data.bots.find((b) => b.featured) ?? data.bots[0])?.profile || ''
       // The app opens on Home: the main bot's chat with a fresh page and the greeting, like the iPhone (Owner,
       // 8 Dec 2026), not on the chat that was open last. Only the first roster of a visit; a link or a
       // notification that names a bot still opens that bot (openWhenListed runs after this).
-      const home = !openedHome ? homeBot(data.bots) : undefined
+      const first = !openedHome
+      const home = first || (keptHome && prev.active === keptHome) ? homeBot(data.bots) : undefined
+      keptHome = ''
       if (data.bots.length) openedHome = true
       if (home) active = home.profile
-      set({ bots: data.bots, sections: data.sections, rosterError: undefined, active, userName: prev.userName || data.user?.name || '',
-        ...(home && isPhoneLayout() ? { mobileView: 'chat' as const } : {}) })
+      const userName = prev.userName || data.user?.name || ''
+      set({ bots: data.bots, sections: data.sections, rosterError: undefined, rosterLoaded: true, active, userName,
+        ...(first && home && isPhoneLayout() ? { mobileView: 'chat' as const } : {}) })
+      if (!hub.demo && data.bots.length) try { localStorage.setItem(ROSTER_KEY, packRoster({ bots: data.bots, sections: data.sections, userName })) } catch { /* storage off or full */ }
+      void warmChats()
+      return true
     } catch (e) {
-      set({ rosterError: (e as Error).message })
+      if (isCurrent()) set({ rosterError: (e as Error).message })
+      return false
     }
-  },
+  }, () => hub.canAsk),
 
   loadHealth: async () => {
     try {
@@ -555,10 +567,6 @@ export const useGroove = create<State>((set, get) => ({
     return res.profile
   },
 
-  setSections: async (sections) => {
-    set({ sections })
-    await hub.rest('/api/sections', { sections })
-  },
 }))
 
 function scheduleSend(profile: string) {
@@ -721,6 +729,21 @@ function handleMessage(msg: HubMessage) {
   }
   if (msg.type === 'threads') {
     void useThreads.getState().load()
+    return
+  }
+  if (msg.type === 'moved') {
+    const moved = movedKeys(msg)
+    if (!moved) return
+    const follow = s.page === 'chat' && onScreen(moved.from)
+    void useThreads.getState().load().then(() => {
+      tellMoved(moved)
+      const now = useGroove.getState()
+      if (!follow || now.page !== 'chat' || !onScreen(moved.from)) return  // Owner went somewhere else meanwhile
+      const to = profileOf(moved.to)
+      now.set({ chatTab: { ...now.chatTab, [to]: moved.to } })
+      void now.openBot(to)
+      void loadChat(moved.to)
+    })
     return
   }
   if (msg.type === 'link') {
@@ -902,6 +925,52 @@ function scheduleRefresh(profile: string, delay: number) {
     // Marked not loaded by a reconnect while on screen: load it again (KHA-90).
     else if (chat && onScreen(profile)) void loadChat(profile, true)
   }, delay))
+}
+
+/** Loads every bot's chat, Library and routines, once per connection. */
+/** The window opens with its first chat filled in, but once the bots are known it doesn't wait longer than this for it. */
+const CHAT_GRACE_MS = 800
+const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms) })
+
+function warmChats(): Promise<unknown> {
+  if (!warmDue || !useGroove.getState().bots.length) return warming
+  warmDue = false
+  const work = async () => {
+    const active = useGroove.getState().active
+    const profiles = useGroove.getState().bots.map((bot) => bot.profile)
+    const ordered = active ? [active, ...profiles.filter((p) => p !== active)] : profiles
+    const libraries = warmProfiles(ordered, loadLibrary)
+    void warmProfiles(ordered, useGroove.getState().loadRoutines)
+    // The thread on screen too: a reconnect marked it not loaded and missed its events (KHA-90).
+    const shown = shownKey(useGroove.getState())
+    if (shown !== active && isThreadKey(shown)) void loadChat(shown)
+    const firstChat = active ? loadChat(active) : Promise.resolve()
+    void warmProfiles(ordered, loadChat)
+    await Promise.all([firstChat, libraries])
+  }
+  return (warming = work())
+}
+
+/** The bots from the last visit, on screen before the computer answers (KHA-159). Opens on Home, like the first real list. */
+function showLastRoster() {
+  if (new URLSearchParams(location.search).has('demo')) return
+  let kept = null
+  try { kept = unpackRoster(localStorage.getItem(ROSTER_KEY)) } catch { /* storage off */ }
+  if (!kept) return
+  const { userName, active } = useGroove.getState()
+  const home = homeBot(kept.bots)
+  openedHome = true
+  keptHome = home?.profile ?? ''
+  useGroove.setState({ bots: kept.bots, sections: kept.sections, userName: userName || kept.userName, active: home?.profile ?? active, startupReady: true,
+    ...(home && isPhoneLayout() ? { mobileView: 'chat' as const } : {}) })
+}
+
+/** Demo, or a computer this app may no longer see: its bots leave the screen, and the saved copy goes unless it's the demo. */
+function forgetRoster(copyToo: boolean) {
+  openedHome = false
+  keptHome = ''
+  useGroove.setState({ bots: [], sections: [], rosterLoaded: false, rosterError: undefined })
+  if (copyToo) try { localStorage.removeItem(ROSTER_KEY) } catch { /* storage off */ }
 }
 
 /** Opens a bot's chat once the bot list has it. A thread's chat key ("profile~id") opens that thread (KHA-77). */

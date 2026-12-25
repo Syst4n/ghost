@@ -1,0 +1,28 @@
+# Ghost Bot teams v2 (KHA-130). For anyone: {owner} becomes the name in the app's settings, and nothing about a real
+# person belongs here or in the cards. What the bots know about their owner is in that person's own memory (KHA-141).
+# Order here is the order of the groups in the app. Each team has exactly one lead (set in its card).
+teams:
+  - id: command
+    name: Command
+    about: "{owner}'s day and week, time, reminders, anything no other team fits."
+    color: "#F4F1EA"
+  - id: training
+    name: Training
+    about: gym, runs, conditioning, recovery, food.
+    color: "#E4572E"
+  - id: school
+    name: School
+    about: their studies, their own lectures and books, exams, revision.
+    color: "#2E86AB"
+  - id: learn
+    name: Learn
+    about: what they are curious about outside school, everyday advice, and new studies.
+    color: "#59A96A"
+  - id: content
+    name: Content
+    about: their content for Instagram, TikTok, YouTube and X.
+    color: "#9B5DE5"
+  - id: shopping
+    name: Shopping
+    about: buying things online; the Buyer is the only bot that can pay.
+    color: "#F2B134"

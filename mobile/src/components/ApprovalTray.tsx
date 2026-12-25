@@ -17,6 +17,7 @@ import { haptic } from '../lib/haptics'
 import { font, themedStyles, useColors } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
+import { PayCard } from './PayCard'
 
 const SHOWN = 2
 const SWIPE_AWAY = 110
@@ -109,6 +110,7 @@ function ApprovalCard({ item, floating = false }: { item: PendingApproval; float
     haptic(choice === 'once' ? 'success' : 'selection')
     void decide(item.id, choice)
   }
+  if (item.checkout) return <PayCard item={item} checkout={item.checkout} name={name} />
   return (
     <View style={s.card} accessibilityRole="alert" accessibilityLabel={approvalHeadline(name, item)}>
       <View style={s.top}>

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PanelRightOpen } from 'lucide-react'
 import { hub } from '../lib/hub'
-import { takeoverPreviewPath } from '../lib/takeover'
+import { openSmallView, type SmallPicture, type SmallView } from '../lib/smallView'
+import { takeoverSmallPath } from '../lib/takeover'
 import { useGroove } from '../lib/store'
 import { profileOf } from '../lib/threads'
 import { useBrowserOpen, useBrowserPanel, useRunResets } from '../lib/browserPanel'
@@ -51,33 +52,28 @@ export function BrowserDock() {
 
 const CLOSE_AFTER_MS = 4000
 
-const CARD_REFRESH_MS = 2000
-
 /**
  * A small live picture of the bot's browser in the chat, at the step where it started browsing (KHA-114, Owner 18 Dec
- * 2026). Clicking it opens the side panel. A fresh still every two seconds (no second stream next to the panel's);
- * the next picture loads under the one on show, so it never flashes empty.
+ * 2026). Clicking it opens the side panel.
  */
 export function BrowserCard({ profile, botName }: { profile: string; botName: string }) {
   const working = useWorking(profile)
   const open = useBrowserOpen(profile, working)
   const inPanel = useBrowserPanel((s) => s.shown === profile)
-  const [shown, setShown] = useState('')
-  const [next, setNext] = useState('')
+  const url = open && !hub.demo ? hub.socket(takeoverSmallPath(profile)) : ''
+  const [picture, setPicture] = useState<SmallPicture | null>(null)
+  const view = useRef<SmallView | null>(null)
   useEffect(() => {
-    if (!open || hub.demo) return
-    const load = () => setNext(`${hub.media(takeoverPreviewPath(profile))}&t=${Date.now()}`)
-    load()
-    const timer = window.setInterval(load, CARD_REFRESH_MS)
-    return () => window.clearInterval(timer)
-  }, [open, profile])
+    if (!url) return
+    const v = openSmallView(url, setPicture)
+    view.current = v
+    return () => v.stop()
+  }, [url])
   if (!open) return null
   return (
     <button type="button" className="browser-card" onClick={() => useBrowserPanel.getState().show(profile)}
       aria-label={inPanel ? `${botName}'s browser, live, shown in the panel` : `Open ${botName}'s browser next to the chat`}>
-      {shown && <img src={shown} alt="" draggable={false} />}
-      {next && next !== shown && <img className="browser-card-next" src={next} alt="" onLoad={() => setShown(next)} onError={() => setNext('')} />}
-      {!shown && <span className="browser-card-wait">{botName}'s browser</span>}
+      {picture ? <img src={picture.uri} alt="" draggable={false} onLoad={() => view.current?.seen(picture.n)} /> : <span className="browser-card-wait">{botName}'s browser</span>}
       <span className="browser-card-badge"><i aria-hidden="true" /> Live</span>
       {!inPanel && <span className="browser-card-open"><PanelRightOpen size={13} /> Open</span>}
     </button>

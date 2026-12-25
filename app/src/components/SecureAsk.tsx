@@ -4,6 +4,7 @@ import { CreditCard, KeyRound, LogIn, Lock, Monitor, ShieldCheck } from 'lucide-
 import { hub, computerWord } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
+import { answerCard } from '../lib/cardAnswer'
 import { TakeoverDialog } from './Takeover'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '../lib/takeover'
 import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
@@ -73,7 +74,7 @@ function TakeoverCardView({ card }: { card: SignInCard }) {
   const answer = (how: 'done' | 'skipped') => {
     mark(how)
     void hub.rest('/api/takeover/release', { profile: card.profile }).catch(() => {})
-    void useGroove.getState().send(card.profile, how === 'done' ? TAKEOVER_DONE : TAKEOVER_SKIP)
+    void answerCard(card, how === 'done' ? TAKEOVER_DONE : TAKEOVER_SKIP)
   }
   return (
     <div className={`secure-card takeover-card${card.done ? ' done' : ''}`}>
@@ -97,7 +98,7 @@ function TakeoverCardView({ card }: { card: SignInCard }) {
         {!desktop && <small className="takeover-shield"><ShieldCheck size={13} /> If you sign in, you do it in the browser on {name}'s computer, and the session stays signed in there. Your provider may email you a sign-in alert for a new device.</small>}
       </>}
       {open && createPortal(
-        <TakeoverDialog profile={card.profile} botName={name} initialMode={card.mode} cardId={card.id} site={card.site} fromCard
+        <TakeoverDialog profile={card.profile} botName={name} initialMode={card.mode} cardId={card.id} chat={card.chat} site={card.site} fromCard
           onClose={() => setOpen(false)} onDone={() => mark('done')} />,
         document.body,
       )}
@@ -150,6 +151,7 @@ function SaveLoginCardView({ card }: { card: SignInCard }) {
 function LoginCardView({ card }: { card: SignInCard }) {
   const bot = useGroove((s) => s.bots.find((b) => b.profile === card.profile))
   const name = bot?.name ?? 'The bot'
+  const buyer = card.profile === 'buyer'
   const [user, setUser] = useState('')
   const [pass, setPass] = useState('')
   const [save, setSave] = useState(true)
@@ -158,7 +160,7 @@ function LoginCardView({ card }: { card: SignInCard }) {
   const site = (card.site || '').replace(/^https:\/\//, '')
   const finish = (updated: SignInCard, message: string) => {
     useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
-    void useGroove.getState().send(card.profile, message)
+    void answerCard(card, message)
   }
   const submit = async () => {
     setBusy(true)
@@ -181,14 +183,28 @@ function LoginCardView({ card }: { card: SignInCard }) {
     void hub.rest('/api/vault/login', { id: card.id, skip: true }).catch(() => {})
     finish({ ...card, done: 'skipped' }, LOGIN_SKIPPED)
   }
+  /** The Buyer only: he uses Google (or Apple, a passkey) at this shop, so the hub sends a take-over card instead. */
+  const google = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ error?: string }>('/api/vault/login', { id: card.id, google: true })
+      if (out.error) throw new Error(out.error)
+      useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, { ...card, done: 'google' }) }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <form className={`secure-card${card.done ? ' done' : ''}`} autoComplete="off"
       onSubmit={(e) => { e.preventDefault(); if (!busy && (user || pass)) void submit() }}>
       <div className="secure-head">
         <span className="secure-icon"><LogIn size={16} /></span>
         <div className="secure-title">
-          <strong>{card.done === 'done' ? `Signed in to ${site}` : card.done ? 'Sign-in skipped' : `Sign in to ${site}`}</strong>
-          <small>{card.done === 'done' ? `${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done ? `${name} carries on without it.`
+          <strong>{card.done === 'done' ? `Signed in to ${site}` : card.done && card.done !== 'google' ? 'Sign-in skipped' : `Sign in to ${site}`}</strong>
+          <small>{card.done === 'done' ? `${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done === 'google' ? `Sign in there in ${name}'s browser, on the card below.` : card.done ? `${name} carries on without it.`
             : `${card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into ${name}'s page on your ${computerWord()}. ${name} never sees it.`}</small>
           {error && <small className="secure-error">{error}</small>}
         </div>
@@ -205,9 +221,10 @@ function LoginCardView({ card }: { card: SignInCard }) {
           </label>
           <label className="secure-check">
             <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
-            <span>Save to my Vault so bots sign in by themselves next time</span>
+            <span>{buyer ? `Save it so ${name} signs in by itself next time` : 'Save to my Vault so bots sign in by themselves next time'}</span>
           </label>
           <div className="secure-actions">
+            {buyer && <button type="button" className="pill-btn sm ghost" disabled={busy} onClick={() => void google()}>I use Google here</button>}
             <button type="button" className="pill-btn sm ghost" disabled={busy} onClick={skip}>Skip</button>
             <button type="submit" className="pill-btn sm primary" disabled={busy || (!user && !pass)}>{busy ? 'Signing in…' : 'Sign in'}</button>
           </div>
@@ -227,7 +244,7 @@ function CodeCardView({ card }: { card: SignInCard }) {
   const site = (card.site || '').replace(/^https:\/\//, '')
   const finish = (updated: SignInCard, message: string) => {
     useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
-    void useGroove.getState().send(card.profile, message)
+    void answerCard(card, message)
   }
   const submit = async () => {
     setBusy(true)
@@ -301,7 +318,7 @@ function VaultAddCardView({ card }: { card: SignInCard }) {
       const { updated, message } = await answerVaultRequest(card, skip ? null : values, (body) => hub.rest('/api/vault/ask', body))
       setValues({})
       useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
-      if (message) void useGroove.getState().send(card.profile, message)
+      if (message) void answerCard(card, message)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work. Try again.')
     } finally {
@@ -396,7 +413,10 @@ export function SignInCardView({ card }: { card: SignInCard }) {
 
 function ConnectorSignIn({ card }: { card: SignInCard }) {
   const [opened, setOpened] = useState(false)
-  const [state, setState] = useState<SignInState | 'checking'>('waiting')
+  const [checked, setState] = useState<SignInState | 'checking'>('waiting')
+  // The hub closes a card Hermes opened in a chat once it is answered or over (KHA-166).
+  const skipped = card.done === 'skipped'
+  const state = card.done === 'done' ? 'connected' : checked
   const name = connectorName(card.slug)
   const check = async () => {
     if (!card.operation) return
@@ -407,18 +427,23 @@ function ConnectorSignIn({ card }: { card: SignInCard }) {
       setState('waiting')
     }
   }
+  const notNow = () => {
+    useGroove.setState((s) => ({ signins: upsertSignIn(s.signins, { ...card, done: 'skipped' }) }))
+    void hub.rest('/api/signins/done', { id: card.id, how: 'skipped' }).catch(() => {})
+  }
   const done = state === 'connected'
   return (
-    <div className={`secure-card${done ? ' done' : ''}`}>
+    <div className={`secure-card${done || skipped ? ' done' : ''}`}>
       <div className="secure-head">
         <span className="secure-icon"><LogIn size={16} /></span>
         <div className="secure-title">
           <strong>Sign in to {name}</strong>
-          <small>{done ? 'Connected. The bot can carry on.' : state === 'failed' ? 'That sign-in didn\'t work. Try again.' : card.reason || `The bot needs ${name} for this.`}</small>
+          <small>{done ? 'Connected. The bot can carry on.' : skipped ? 'Not connected.' : state === 'failed' ? 'That sign-in didn\'t work. Try again.' : card.reason || `The bot needs ${name} for this.`}</small>
         </div>
       </div>
-      {!done && (
+      {!done && !skipped && (
         <div className="secure-actions">
+          <button type="button" className="pill-btn sm ghost" onClick={notNow}>Not now</button>
           {opened && card.operation && <button type="button" className="pill-btn sm" disabled={state === 'checking'} onClick={() => void check()}>{state === 'checking' ? 'Checking…' : 'I signed in'}</button>}
           <button type="button" className="pill-btn sm primary" onClick={() => { setOpened(true); void openExternal(card.url) }}>Sign in</button>
         </div>

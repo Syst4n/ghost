@@ -83,6 +83,14 @@ export function isLight(hex: string): boolean {
   return l > 170
 }
 
+/** So dark that text on it has to be white. */
+export function isDark(hex: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return false
+  const n = parseInt(m[1]!, 16)
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 90
+}
+
 /**
  * The color that stands for a bot: its shape color, or for a photo the photo's main color (the hub finds it).
  * A photo with no clear color (mostly grey or dark) falls back to the bot's own color.

@@ -5,6 +5,7 @@ import { menuOwnsKey, startMacShell } from './lib/macShell'
 import { installServiceWorker, syncNotificationIcons } from './lib/notifications'
 import { Sidebar } from './components/Sidebar'
 import { PageRail } from './components/PageRail'
+import { RoutinesPage } from './components/RoutinesPage'
 import { ApprovalTray } from './components/ApprovalTray'
 import { ContextMenu } from './components/ContextMenu'
 import './styles/contextMenu.css'
@@ -215,12 +216,13 @@ function settleDuration(app: HTMLElement | null | undefined, distance: number, v
 const KeptChatView = memo(ChatView)
 const KeptInfoPanel = memo(InfoPanel)
 
-const KEPT_PAGES: readonly Page[] = ['tasks', 'workflows', 'canvas', 'skills']
+const KEPT_PAGES: readonly Page[] = ['tasks', 'routines', 'workflows', 'canvas', 'skills']
 
 /** One page of the stage other than the chat. */
 const StagePage = isTauri() && isWindowsDesktop() ? memo(PageContent) : PageContent
 function PageContent({ page }: { page: Page }): ReactNode {
   return page === 'tasks' ? <TasksPage />
+    : page === 'routines' ? <RoutinesPage />
     : page === 'workflows' ? (WorkflowsLoaded ? <WorkflowsLoaded /> : <Suspense fallback={<div role="status" className="empty-note">Opening Workflows…</div>}><WorkflowsPage /></Suspense>)
     : page === 'canvas' ? (CanvasLoaded ? <CanvasLoaded /> : <Suspense fallback={<div role="status" className="empty-note">Opening Canvas…</div>}><WorkflowCanvas /></Suspense>)
     : page === 'skills' ? <SkillsPage />

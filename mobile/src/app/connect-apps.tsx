@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated'
+import Animated, { ReduceMotion } from 'react-native-reanimated'
+import { softIn, softMove, softOut } from '../lib/soft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
@@ -163,7 +164,7 @@ export default function ConnectApps({ left }: { left?: ReactNode }) {
   const pcServers = servers.filter((c) => match(c.name) && (filter !== 'connected' || c.enabled))
 
   const appRow = (a: Hosted) => (
-    <Animated.View key={a.slug} entering={FadeIn.duration(160).reduceMotion(motion)} exiting={FadeOut.duration(120).reduceMotion(motion)} layout={LinearTransition.duration(200).reduceMotion(motion)} style={s.row}>
+    <Animated.View key={a.slug} entering={softIn} exiting={softOut} layout={softMove} style={s.row}>
       <Logo src={a.logo} name={a.name} />
       <View style={s.rowBody}>
         <Text style={s.name} numberOfLines={1}>{a.name}</Text>
@@ -187,7 +188,7 @@ export default function ConnectApps({ left }: { left?: ReactNode }) {
         </View>
       }>
         {auth && (
-          <Animated.View entering={FadeIn.duration(160).reduceMotion(motion)} style={s.notice}>
+          <Animated.View entering={softIn} style={s.notice}>
             <ActivityIndicator size="small" color={colors.text2} />
             <Text style={s.noticeText}>{auth.connectUrl ? 'Finish signing in on the page that opened. This updates on its own.' : 'Getting the sign-in page ready on your PC…'}</Text>
           </Animated.View>

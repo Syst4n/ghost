@@ -9,7 +9,8 @@ import { Archive, ArchiveRestore, CircleCheck, ChevronLeft, ChevronRight, Messag
 import { ask } from '../lib/ask'
 import { openContextMenu, openMenuUnder, type MenuItem } from '../lib/contextMenu'
 import { usePhoneLayout } from '../lib/phoneLayout'
-import { loadChat, useGroove } from '../lib/store'
+import { useGroove } from '../lib/store'
+import { warmThreads } from '../lib/warmThreads'
 import { plain } from '../lib/chat'
 import { threadKey, useThreads, type Thread } from '../lib/threads'
 import { taskStatusText, threadTaskOf } from '../lib/tasks'
@@ -38,7 +39,7 @@ export async function newThreadWith(profile: string) {
 function useThreadTask(profile: string, thread: Thread) {
   const key = threadKey(profile, thread.id)
   const chat = useGroove((s) => s.chats[key])
-  useEffect(() => { if (!useGroove.getState().chats[key]) void loadChat(key) }, [key])
+  useEffect(() => { if (!useGroove.getState().chats[key]) warmThreads([key]) }, [key])
   return { key, chat, task: threadTaskOf({ key, title: thread.title, created: thread.created, done: thread.done }, chat) }
 }
 

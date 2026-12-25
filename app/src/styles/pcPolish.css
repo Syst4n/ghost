@@ -128,6 +128,21 @@ select.field { cursor: pointer; }
 .newbot-cols .newbot-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px 6px; justify-items: center; }
 .newbot-cols .shape-pick { width: 100%; height: 44px; }
 .newbot-cols .color-pick { width: 26px; height: 26px; }
+/* The guided New bot screen (KHA-156). */
+.pill-btn.ghost.botmaker-form { margin-right: auto; padding-inline: 0; color: var(--text-2); }
+.pill-btn.ghost.botmaker-form:hover { background: transparent; color: var(--text); }
+.botmaker-told { scroll-margin-bottom: 96px; }
+textarea.field.botmaker-say { min-height: 84px; resize: none; }
+.newbot-main textarea.field.botmaker-examples { min-height: 128px; }
+.botmaker-note { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface); font-size: var(--fs-base); line-height: 1.45; }
+.botmaker-note > span { color: var(--text-2); }
+.botmaker-routine { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; font-size: var(--fs-base); cursor: pointer; }
+.botmaker-routine input { margin-top: 3px; }
+.botmaker-routine b { font-weight: 500; }
+.botmaker-routine small { display: block; color: var(--text-3); }
+.botmaker-more > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-base); }
+.botmaker-more > .form-row { margin-top: 12px; }
+.botmaker-more > p { margin: 12px 0 0; color: var(--text-2); font-size: var(--fs-base); }
 /* Selected shape, colour and group: a quiet grey ring, the same in every picker. */
 .shape-pick.on { background: var(--surface); border-color: color-mix(in srgb, var(--text) 32%, transparent); }
 .seg-item.on { border-color: color-mix(in srgb, var(--text) 32%, transparent); background: var(--surface-hover); }

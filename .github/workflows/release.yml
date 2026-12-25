@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing beta tag to build
+        description: Existing release tag to build
         required: true
         type: string
 
@@ -145,14 +145,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: downloads
-      - name: Publish beta and available downloads
+      - name: Publish the release and available downloads
         env:
           GH_TOKEN: ${{ github.token }}
           DESKTOP_RESULT: ${{ needs.desktop.result }}
           IPHONE_RESULT: ${{ needs.iphone.result }}
         run: |
           printf '\nDesktop build status: %s\n\niPhone build status: %s\n' "$DESKTOP_RESULT" "$IPHONE_RESULT" >> .github/release-notes.md
+          # A tag with a dash (v0.5.0-beta.1) is a beta; a plain one (v0.4.0) is a full release.
+          case "$RELEASE_TAG" in *-*) KIND=--prerelease ;; *) KIND=--latest ;; esac
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
-            gh release create "$RELEASE_TAG" --verify-tag --prerelease --title "Ghost Bot $RELEASE_TAG" --notes-file .github/release-notes.md
+            gh release create "$RELEASE_TAG" --verify-tag $KIND --title "Ghost Bot $RELEASE_TAG" --notes-file .github/release-notes.md
           find downloads -type f -print0 | xargs -0 -r gh release upload "$RELEASE_TAG" --clobber
           gh release edit "$RELEASE_TAG" --notes-file .github/release-notes.md

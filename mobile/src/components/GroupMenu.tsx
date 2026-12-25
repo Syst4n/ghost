@@ -1,9 +1,10 @@
 /**
- * Holding a group name on the home screen (Owner, 24 Nov): the same Liquid Glass menu as a held bot, with
+ * Add group at the end of the bot list (KHA-165), and holding a group name on the home screen (Owner, 24 Nov): the same Liquid Glass menu as a held bot, with
  * Move Up, Move Down, Rename and Delete. Deleting a group keeps its bots; they move to Unassigned.
  */
 import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import Animated, { FadeIn, Keyframe, ReduceMotion } from 'react-native-reanimated'
+import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated'
+import { softCurve, softIn } from '../lib/soft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { SFSymbol } from 'expo-symbols'
 import { hub } from '../lib/hub'
@@ -20,13 +21,28 @@ const GAP = 10
 const MENU_W = 250
 const motion = ReduceMotion.System
 const grow = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.88 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }] },
-}).duration(190)
+  0: { opacity: 0, transform: [{ scale: 0.92 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }], easing: softCurve },
+}).duration(380)
 
 const fail = (e: Error) => Alert.alert('That didn’t work', e.message)
 
-/** before: the group this one goes in front of (null = last). Up and down skip groups that have no bots on screen. */
+/** Asks for a name and adds an empty group at the end; bots go in with Move to. A name the hub refuses is asked again. */
+export function addGroup(typed = '') {
+  const save = (name?: string) => {
+    if (!name?.trim()) return
+    void hub.rest('/api/sections/edit', { action: 'add', name: name.trim() }).then(() => useGroove.getState().loadRoster())
+      .catch((e: Error) => Alert.alert('That didn’t work', e.message, [{ text: 'OK', onPress: () => addGroup(name) }]))
+  }
+  if (Platform.OS === 'ios') {
+    Alert.prompt('New group', 'Then hold a bot and choose Move to.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Add', onPress: (name?: string) => save(name) },
+    ], 'plain-text', typed, 'default')
+  } else save(globalThis.prompt?.('New group', typed) ?? undefined)
+}
+
+/** before: the group this one goes in front of (null = last). Up and down follow the groups on screen. */
 export function GroupMenu({ name, count, shown, at, onClose }: {
   name: string; count: number; shown: string[]; at: number; onClose: () => void
 }) {
@@ -90,7 +106,7 @@ export function GroupMenu({ name, count, shown, at, onClose }: {
       <View style={StyleSheet.absoluteFill}>
         <Pressable style={[StyleSheet.absoluteFill, s.dim]} onPress={onClose} accessibilityLabel="Close menu" />
         <View style={[s.stack, { top, left, right: 16 }]} pointerEvents="box-none">
-          <Animated.View entering={FadeIn.duration(140).reduceMotion(motion)} style={s.head}>
+          <Animated.View entering={softIn} style={s.head}>
             <Icon name="folder" size={19} color={colors.text2} />
             <Text style={s.name} numberOfLines={1}>{name}</Text>
             <Text style={s.count}>{count} {count === 1 ? 'bot' : 'bots'}</Text>

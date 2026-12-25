@@ -1,7 +1,8 @@
 /** Settings > What the bots know, on the iPhone: the shared knowledge pages on the PC, newest first.
  *  Read only, like the PC's list in Settings > Memory. A page opens in the file viewer. */
 import { useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text } from 'react-native'
+import { StyleSheet, Text } from 'react-native'
+import { SkeletonRows } from '../components/Skeleton'
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
 import { Card, Row } from '../components/Grouped'
@@ -22,7 +23,7 @@ export default function Memory() {
   return (
     <Sheet title="What the bots know" contentStyle={s.content}>
       <Text style={s.hint}>Details your bots saved for later: bookings, dates, names, numbers and decisions. Every bot reads these pages before it answers. Tap a page to fix or delete a line.</Text>
-      {error ? <Text style={s.error}>{error}</Text> : !pages ? <ActivityIndicator color={colors.text2} style={s.spin} /> : pages.length ? (
+      {error ? <Text style={s.error}>{error}</Text> : !pages ? <SkeletonRows face={0} /> : pages.length ? (
         <Card>
           {pages.map((p) => (
             <Row key={p.name} title={p.title} subtitle={pageDetail(p)}

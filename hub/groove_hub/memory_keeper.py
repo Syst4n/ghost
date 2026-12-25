@@ -247,10 +247,11 @@ def _stem(word: str) -> str:
 
 
 def recall(folder: Path, text: str, limit: int = 6, today: date | None = None,
-           ignore: set[str] | None = None) -> list[str]:
+           ignore: set[str] | None = None, own: str = "", every_bot: bool = False) -> list[str]:
     """Saved lines that match a message, best first, as 'page.md: line'. Plain word matching, so it never invents:
     it only hands back lines that are on the pages. Expired lines and the archive are left out. Names in `ignore`
-    (the bots, the owner) never count as a match: "Hi Ghost" pulled a line that said "Ghost buys" (25 Nov 2026)."""
+    (the bots, the owner) never count as a match: "Hi Ghost" pulled a line that said "Ghost buys" (25 Nov 2026).
+    What another bot learned (bot-*.md, KHA-134) stays with that bot unless `every_bot`; `own` is the asking profile."""
     today = (today or date.today()).isoformat()
     skip = {w for name in (ignore or set()) for w in _words(str(name))}
     words = {_stem(w) for w in _words(text) if len(w) >= 3 and w not in STOP and w not in skip}
@@ -259,6 +260,8 @@ def recall(folder: Path, text: str, limit: int = 6, today: date | None = None,
     hinted = {HINT_OF[w] for w in words if w in HINT_OF}
     scored = []
     for page in _pages(folder):
+        if page.stem.startswith("bot-") and not every_bot and page.stem != f"bot-{own}":
+            continue
         for line in page.read_text(encoding="utf-8", errors="replace").splitlines():
             if not re.match(r"^\s*[-*]\s+\S", line):
                 continue
@@ -267,7 +270,7 @@ def recall(folder: Path, text: str, limit: int = 6, today: date | None = None,
                 continue
             have = {_stem(w) for w in _words(_plain(line))}
             score = len(words & have) + (0.5 if page.stem in hinted else 0)
-            need = 1 if len(words) <= 2 or page.stem in hinted else 2
+            need = 1 if every_bot or len(words) <= 2 or page.stem in hinted else 2
             if len(words & have) >= need:
                 stamp = re.search(r"\d{4}-\d{2}-\d{2}", line)
                 scored.append((score, stamp.group(0) if stamp else "", f"{page.name}: {line.strip()[2:][:240]}"))

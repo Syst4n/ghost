@@ -1,7 +1,7 @@
 /** Colors and sizes for the iPhone app. Values match app/src/styles/tokens.css so both apps read as one product. */
 import { createContext, useContext } from 'react'
 import type { ColorScheme } from '@shared/lib/appearance'
-import { botTint, bubbleFor, isLight, isPale } from '@shared/lib/avatarShapes'
+import { botTint, bubbleFor, isDark, isLight, isPale } from '@shared/lib/avatarShapes'
 
 export const darkColors = {
   scheme: 'dark' as ColorScheme,
@@ -139,7 +139,8 @@ export function accentFor(colors: Palette, bot?: { color: string; avatar: string
     if (!tint) return { accent, bubble: '#dedede', onBubble: colors.text, link: darken(accent, 0.42) }
     if (isPale(tint)) return { accent, bubble: '#161616', onBubble: '#ffffff', link: '#9cc3ff' }  // drawn black in light mode
     const pale = isLight(tint)
-    return { accent, bubble: tint, onBubble: pale ? '#161616' : '#ffffff', link: pale ? darken(tint, 0.42) : lighten(tint, 0.7) }
+    // White only on a really dark bubble; on every other color the dark text reads better.
+    return { accent, bubble: tint, onBubble: isDark(tint) ? '#ffffff' : colors.text, link: pale ? darken(tint, 0.42) : lighten(tint, 0.7) }
   }
   if (!tint) return { accent: '#8a8a8a', bubble: '#303030', onBubble: colors.text, link: lighten('#8a8a8a', 0.55) }
   return { accent: tint, bubble: bubbleFor(tint), onBubble: colors.text, link: lighten(tint, 0.55) }

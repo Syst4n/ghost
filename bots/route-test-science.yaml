@@ -1,0 +1,214 @@
+# How a medicine or supplement works (Researcher) or whether to take it (Advisor)? KHA-140, 24 Dec 2026. Written before any change.
+# "borders": where two bots' jobs touch. "science" and "borders" may be looked at while fixing; the "-final" sets are scored once at the end.
+# Buying sports or kitchen goods that aren't chosen yet starts with Coach or Chef on purpose (KHA-134): they pick, the Buyer pays.
+science:
+  researcher:
+  - how does tongkat ali work
+  - how does ashwagandha work in the body
+  - how does ibuprofen work
+  - what does zinc do in the body
+  - how does melatonin make you sleepy
+  - how do antidepressants work
+  - why does caffeine keep you awake
+  - what is berberine and what does it do
+  - how does metformin lower blood sugar
+  - explain how antihistamines work
+  advisor:
+  - should I take tongkat ali
+  - is ashwagandha safe to take every day
+  - how much berberine per day
+  - can I take ibuprofen with alcohol
+  - what are the side effects of metformin
+  - is rhodiola worth taking
+  - when should I take zinc
+  mentor:
+  - how does a microwave work
+  - how do airplanes stay in the air
+  - how does bitcoin work
+  buyer:
+  - order me some ashwagandha
+  recall:
+  - quiz me on how ibuprofen works
+  librarian:
+  - what do my lecture notes say about how ibuprofen works
+science-final:
+  researcher:
+  - how does fadogia agrestis work
+  - how does shilajit work
+  - how does sertraline work
+  - what does l theanine do
+  - how does paracetamol stop pain
+  - why does alcohol make you tired
+  - what does turkesterone do to the body
+  - mechanism of action of omeprazole
+  - how do statins work
+  - how does nicotine affect the brain
+  - how does maca root work
+  - what does magnesium do for muscles
+  - how do painkillers know where it hurts
+  - how does amoxicillin kill bacteria
+  advisor:
+  - should I try shilajit
+  - is maca root safe
+  - how much l theanine should I take
+  - can I mix sertraline and alcohol
+  - does omeprazole have side effects
+  - is fadogia agrestis dangerous
+  - what is the right dose of paracetamol
+  - should I stop taking statins
+  - is it ok to take amoxicillin with food
+  - which is better for sleep, melatonin or magnesium
+  mentor:
+  - how does a camera work
+  - how does wifi work
+  - how do clocks work
+  - how does the stock market work
+  chef:
+  - how does yeast work in bread
+  coach:
+  - how does progressive overload work
+  - buy me a tub of creatine
+  buyer: []
+  recall:
+  - quiz me on how statins work
+  librarian:
+  - explain the slide about how penicillin works
+  default:
+  - how does the bus ticket work here
+borders:
+  advisor:
+  - my neck hurts when I wake up
+  - I can't sleep, what helps
+  - should I take creatine
+  - is too much salt bad for you
+  - should I buy a used car or lease one
+  - which laptop is better for me
+  - is it worth getting a gym membership
+  coach:
+  - my knee hurts when I squat
+  - my shoulder hurts after bench
+  - how was my sleep recovery last night
+  - which creatine product should I get
+  - how do I throw a better jab
+  - is it okay to train with sore legs
+  - buy me the cheapest running shoes
+  chef:
+  - how much protein is in this meal
+  - what should I eat for dinner
+  - teach me to chop an onion fast
+  - what can I cook with lentils
+  researcher:
+  - how does creatine work in the muscles
+  - how does fasting affect the body
+  - how does the immune system work
+  - why do we dream
+  - is it true that sugar makes kids hyper
+  - what do studies say about salt
+  mentor:
+  - how does an engine work
+  - teach me to play chess
+  - why did Rome fall
+  - I want to learn about investing
+  default:
+  - what is the capital of Norway
+  - write an email to my landlord
+  - what do I have today
+  - look for hotels in Paris
+  - remind me to stretch at 8
+  - help me set my priorities
+  planner:
+  - what is in my calendar on Thursday
+  - when am I free this week
+  - put my workout in the calendar
+  - move my Friday plans to Saturday
+  study-planner:
+  - which classes do I have on Friday
+  - when is my next exam
+  - what should I study today
+  librarian:
+  - explain this topic from my lecture
+  - what does my book say about the heart
+  recall:
+  - quiz me on the heart
+  - which topics am I weak in
+  strategist:
+  - what should my next video be about
+  - what angle should I take on this fight
+  - what time should I post tomorrow
+  - plan my content for next week
+  writer:
+  - write a hook for my video
+  - what hook should I use for this clip
+  - write a caption about my workout
+  - title for my new video
+  buyer:
+  - find the best kettle and order it
+  - where is my order
+borders-final:
+  advisor:
+  - my lower back aches from my desk chair
+  - I keep waking up tired
+  - should I take omega 3
+  - is red meat unhealthy
+  - should I sell my car
+  - which phone is better for me
+  - are cold showers safe for me
+  coach:
+  - my elbow hurts when I bench press
+  - how recovered am I today
+  - what is the best whey for me to get
+  - how do I improve my kick
+  - can I work out two days in a row
+  - buy me a new gym bag
+  chef:
+  - how many calories does this soup have
+  - what should I have for lunch
+  - how do I sharpen a kitchen knife
+  - what can I make with chickpeas
+  - order the best blender under 80
+  researcher:
+  - how does omega 3 work
+  - how does coffee affect the body
+  - how does the liver work
+  - why do we yawn
+  - is it true that cold weather makes you ill
+  - what does the evidence say about red meat
+  mentor:
+  - how does a jet engine work
+  - teach me to solve a rubiks cube
+  - why did the Soviet Union collapse
+  - I want to learn about wine
+  default:
+  - what is the population of Spain
+  - write a message to my teacher
+  - what is on today
+  - find flights to Madrid
+  - remind me to take my pills at 9
+  - what should I do first this morning
+  planner:
+  - do I have anything on Tuesday
+  - find a free evening this week
+  - add my run to the calendar
+  - cancel my meeting on Friday
+  study-planner:
+  - what lectures do I have on Monday
+  - how long until my exam
+  - what should I revise tonight
+  librarian:
+  - explain this chapter from my book
+  - what do the slides say about bones
+  recall:
+  - test me on bones
+  - give me practice questions
+  strategist:
+  - give me an idea for a new reel
+  - which fight should I make a video about
+  - when is the best time to post
+  - plan my posts for this month
+  writer:
+  - write three hooks for this video
+  - make my caption better
+  - write a script about the fight
+  - hashtags for this post
+  buyer:
+  - track my package

@@ -11,7 +11,8 @@ It watches the live events of every bot (the same stream the apps get) and stops
 - the reply keeps repeating the same chunk of text (a model stuck in a loop), or passed 60,000 characters.
 
 After a stop it frees a local model's GPU right away, tells Owner in the app (a banner), and keeps the last 40
-stops for Settings. A bot Owner is driving through Take over is never stopped for being idle.
+stops for Settings. A bot Owner is driving through Take over is never stopped for being idle, and time a bot spends
+waiting for Owner's answer (a question, an approval, a sign-in) doesn't count, up to `WAIT_LIMIT_S` (KHA-166).
 Settings live in hub-state.json under "runaway"; the app edits them with /api/runaway.
 """
 from __future__ import annotations
@@ -32,6 +33,7 @@ DEFAULTS = {"enabled": True, "maxMinutes": 25, "idleMinutes": 6, "repeat": 5, "m
 MAX_TEXT = 60_000
 CHECK_EVERY_S = 20
 LOG_SIZE = 40
+WAIT_LIMIT_S = 60 * 60  # an unanswered card doesn't hold a turn open for ever
 
 
 @dataclass
@@ -47,6 +49,9 @@ class Turn:
     text: list[str] = field(default_factory=list)
     chars: int = 0
     stopping: bool = False
+    asking: bool = False  # a question of its own is on screen
+    waited: float = 0.0
+    checked: float = 0.0
 
 
 def _repeating(tail: str) -> bool:
@@ -64,12 +69,14 @@ def _repeating(tail: str) -> bool:
 class RunawayGuard:
     def __init__(self, state, stop: Callable[[str, str | None, int | None], Awaitable[None]],
                  tell: Callable[[str, str], Awaitable[None]], free_gpu: Callable[[str], Awaitable[None]],
-                 driving: Callable[[str], bool] = lambda _p: False) -> None:
+                 driving: Callable[[str], bool] = lambda _p: False,
+                 waiting: Callable[[str, str | None], bool] = lambda _p, _s: False) -> None:
         self.state = state
         self.stop = stop
         self.tell = tell
         self.free_gpu = free_gpu
         self.driving = driving
+        self.waiting = waiting  # (profile, session): a card of the hub's holds this turn
         self.turns: dict[str, Turn] = {}
         self.sessions: dict[str, tuple[str | None, int | None]] = {}
         self.log: deque[dict] = deque(self.state.get("runawayLog", [])[-LOG_SIZE:], maxlen=LOG_SIZE)
@@ -122,6 +129,11 @@ class RunawayGuard:
         turn.last = now
         if sid and not turn.session_id:
             turn.session_id = sid
+        if kind == "clarify.request":
+            turn.asking = True
+        elif kind in ("clarify.settled", "tool.complete", "tool.start", "message.delta") and (
+                not sid or not turn.session_id or sid == turn.session_id):
+            turn.asking = False
         if kind == "tool.start":
             turn.tools += 1
             name = str(payload.get("tool_name") or payload.get("name") or "tool")
@@ -139,7 +151,23 @@ class RunawayGuard:
                     joined = "".join(turn.text)[-2000:]
                     turn.text = [joined]
 
+    def on_request(self, profile: str, frame: dict) -> bool:
+        """A question Hermes sends as a request instead of an event. Only noted here: the apps answer it."""
+        turn = self.turns.get(profile)
+        if turn and isinstance(frame, dict) and frame.get("id") is not None:
+            turn.asking = True
+        return False
+
     # ------------------------------------------------------------------ checks
+    def _pause(self, profile: str, turn: Turn, now: float) -> None:
+        """While the turn waits for Owner, its clocks stand still."""
+        since, turn.checked = now - (turn.checked or now), now
+        if not (turn.asking or self.waiting(profile, turn.session_id)) or turn.waited > WAIT_LIMIT_S:
+            return
+        turn.waited += since
+        turn.started = min(now, turn.started + since)
+        turn.last = now
+
     def reason(self, profile: str, turn: Turn, now: float) -> str | None:
         s = self.settings()
         minutes = (now - turn.started) / 60
@@ -168,6 +196,7 @@ class RunawayGuard:
                 if now - turn.last > 120:  # Hermes never confirmed: forget it, the next turn starts fresh
                     self.turns.pop(profile, None)
                 continue
+            self._pause(profile, turn, now)
             why = self.reason(profile, turn, now)
             if why:
                 turn.stopping = True

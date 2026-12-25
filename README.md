@@ -4,13 +4,13 @@ Ghost Bot is a self-hosted app for chatting with multiple Hermes Agent bots from
 
 ## Install Ghost Bot
 
-Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the latest beta. If a platform's asset is missing, use the source instructions below.
+Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the latest release (0.4.0). Already running Ghost Bot, or using Claude Code to set it up? Start with [docs/RELEASE-0.4.md](docs/RELEASE-0.4.md). If a platform's asset is missing, use the source instructions below.
 
 | Platform | Download or install |
 | --- | --- |
 | Windows x64 | Download the `-setup.exe` installer. Windows may warn that it is unsigned. |
-| macOS | Download the DMG marked `aarch64` for Apple silicon or `x64` for Intel. Drag Ghost Bot to Applications. The beta is ad-hoc signed and is not notarized. You can also build locally using the instructions below. |
-| iPhone | Build and install from a Mac with Xcode using the steps below. If the release has an unsigned IPA, it requires signing and provisioning before it can run. There's no App Store or TestFlight build for this beta. |
+| macOS | Download the DMG marked `aarch64` for Apple silicon or `x64` for Intel. Drag Ghost Bot to Applications. The app is ad-hoc signed and is not notarized. You can also build locally using the instructions below. |
+| iPhone | Build and install from a Mac with Xcode using the steps below. If the release has an unsigned IPA, it requires signing and provisioning before it can run. There's no App Store or TestFlight build for this release. |
 | Web | Run your own hub and open [http://127.0.0.1:7430](http://127.0.0.1:7430) on the host. |
 
 ### Install on a Mac with Claude Code
@@ -59,4 +59,4 @@ After installing the web dependencies above, install Rust and the [Tauri prerequ
 
 ### Platform limits
 
-Whole-computer control (take-over) and system notifications work on Windows and macOS; on a Mac, take-over needs Screen Recording and Accessibility for Ghost Bot (Settings asks for them). The Mac app also has a Quick Ask box (shortcut, voice and files), Services menu items, Dock-icon file drops and start at login (see [docs/MAC-SETUP.md](docs/MAC-SETUP.md)). The Windows app has the same Quick Ask box: press Alt+Space in any app (Settings › This PC to change or turn it off); hold it to talk, Ctrl+1–9 or `@name` picks the bot, and the camera button adds a snip. The iPhone client connects to an existing hub. Android and native Linux installers are outside this beta.
+Whole-computer control (take-over) and system notifications work on Windows and macOS; on a Mac, take-over needs Screen Recording and Accessibility for Ghost Bot (Settings asks for them). The Mac app also has a Quick Ask box (shortcut, voice and files), Services menu items, Dock-icon file drops and start at login (see [docs/MAC-SETUP.md](docs/MAC-SETUP.md)). The Windows app has the same Quick Ask box: press Alt+Space in any app (Settings › This PC to change or turn it off); hold it to talk, Ctrl+1–9 or `@name` picks the bot, and the camera button adds a snip. The iPhone client connects to an existing hub. Android and native Linux installers are outside this release.

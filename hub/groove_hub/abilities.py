@@ -23,7 +23,7 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import urlsplit
 
-from . import guard, router
+from . import guard, here, router
 from .config import HERMES_AGENT, PORT, ROOT, add_hermes_to_path, profile_home
 
 add_hermes_to_path()
@@ -32,6 +32,7 @@ from hermes_constants import reset_hermes_home_override, set_hermes_home_overrid
 
 SHARED_DIR = guard.SHARED_DIR  # outside AppData on purpose, see guard.py
 BROWSER_DIR = SHARED_DIR / "browser"
+BUYER_PROFILE = "buyer"  # buyer.BUYER; kept here so this module needs no hub imports
 HOOK_FILE = SHARED_DIR / "hooks" / "groove_guard.py"
 BOTCTL_FILE = SHARED_DIR / "tools" / "botctl.py"
 TAG_IMAGE_FILE = SHARED_DIR / "tools" / "tag_image.py"
@@ -253,6 +254,9 @@ def browser_dir(profile: str) -> Path:
     # One Ghost Bot browser profile shared by every bot (23 Nov 2026): sign in to a site once and every bot is signed in,
     # like Grok. Before, bots browsed a copy of the everyday Chrome profile, which Windows locks while Chrome is open,
     # so they mostly got a fresh signed-out browser ("your Chrome profile was locked").
+    # The Buyer (KHA-133) is the one exception: its own profile, so no other bot can reach a signed-in shop.
+    if profile == BUYER_PROFILE:
+        return BROWSER_DIR / "buyer"
     return BROWSER_DIR / "shared"
 
 
@@ -533,6 +537,29 @@ def lean_calls(profile: str) -> list[str]:
 
     _edit_config(profile, change)
     return changed
+
+
+HOSTED_TOOLSET = "connections"  # Hermes' own Google, Slack... tools and the card that connects them
+
+
+def hosted_tools(profile: str, on: bool) -> bool:
+    """Switch Hermes' own app connections off or on for one bot. True when that changed something."""
+    from agent.skill_utils import parse_config_string_list
+    changed = False
+
+    def change(cfg: dict) -> None:
+        nonlocal changed
+        agent = dict(cfg.get("agent") or {})
+        off = [str(v) for v in parse_config_string_list(agent.get("disabled_toolsets") or [])]
+        if on != (HOSTED_TOOLSET in off):
+            return
+        changed = True
+        off = [v for v in off if v != HOSTED_TOOLSET] if on else [*off, HOSTED_TOOLSET]
+        cfg["agent"] = {**agent, "disabled_toolsets": off}
+
+    _edit_config(profile, change)
+    return changed
+
 
 def _installed_chrome() -> str | None:
     roots = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
@@ -908,6 +935,8 @@ def turn_notes(profile: str, text: str, bots: list[dict], skills: list[dict], co
         notes.append(SHARE_NOTE)
     if LIVE_NUMBER.search(text):
         notes.append(LIVE_NOTE)
+    if place := here.note(text):
+        notes.append(place)
     if len(text.split()) >= ASK_MIN_WORDS:
         notes.append(ASK_NOTE)
         notes.append(ANSWER_NOTE)

@@ -10,7 +10,9 @@ import { useGroove } from '../lib/store'
 import { Avatar, accentVars } from './Avatar'
 import { ModelPicker } from './ModelPicker'
 import { Dialog } from './NewBotDialog'
-import { describeWhen, WHEN_HELP, WHEN_PICKS, type RoutineDraft } from '../lib/routines'
+import { draftOf, emptyDraft, ownWhen, sayWhen, type RoutineDraft } from '../lib/routinesPage'
+import { useRoutines } from '../lib/routinesLive'
+import { RoutineDialog } from './RoutinesPage'
 import type { Bot, Item, LibraryItem, Routine } from '../types'
 import { openFile } from './FileCard'
 import { baseName, fileKind, filesInText, fileSubtitle, mimeOf, pageFileTitle } from '../lib/files'
@@ -322,15 +324,16 @@ function RoutineList({ profile }: { profile: string }) {
   const [pending, setPending] = useState<string | null>(null)
   const [editing, setEditing] = useState<RoutineDraft | null>(null)
   const [limit, more] = useShowMore(`routines:${profile}`)
+  useEffect(() => { if (editing) void useRoutines.getState().load() }, [editing]) // the models and the bots' clock
   const editor = (
     <AnimatePresence>
-      {editing && <RoutineEditor key="routine" profile={profile} draft={editing} onClose={() => setEditing(null)} />}
+      {editing && <RoutineDialog key="routine" start={editing} onClose={() => setEditing(null)} />}
     </AnimatePresence>
   )
   if (!routines?.length) return (
     <>
       <div className="library-empty">No routines yet. Ask this bot to do something on a schedule, or make one here.</div>
-      <button className="pill-btn sm routine-new" onClick={() => setEditing({ name: '', when: '', prompt: '' })}>New routine</button>
+      <button className="pill-btn sm routine-new" onClick={() => setEditing(emptyDraft(profile))}>New routine</button>
       {editor}
     </>
   )
@@ -340,9 +343,9 @@ function RoutineList({ profile }: { profile: string }) {
       {routines.slice(0, limit).map((r) => (
         <div key={r.id} className="list-row">
           <button type="button" className="list-text routine-edit"
-            onClick={() => setEditing({ id: r.id, name: r.name, when: r.when || r.schedule, prompt: r.prompt ?? '' })}>
+            onClick={() => setEditing(draftOf({ ...r, profile }))}>
             <div className="list-title">{r.name}</div>
-            <div className="list-sub">{describeWhen(r.schedule) || r.state}</div>
+            <div className="list-sub">{sayWhen(ownWhen(r).when) || r.state}</div>
           </button>
           <button className="switch" role="switch" aria-checked={r.enabled} aria-label={`${r.name} enabled`} disabled={pending !== null} onClick={async () => {
             setPending(r.id)
@@ -358,65 +361,9 @@ function RoutineList({ profile }: { profile: string }) {
       ))}
     </div>
     <ShowMore left={routines.length - limit} onClick={more} />
-    <button className="pill-btn sm routine-new" onClick={() => setEditing({ name: '', when: '', prompt: '' })}>New routine</button>
+    <button className="pill-btn sm routine-new" onClick={() => setEditing(emptyDraft(profile))}>New routine</button>
     {editor}
     </>
-  )
-}
-
-/** Change a routine's name, time or task, delete it, or make a new one that reports in this bot's chat. */
-function RoutineEditor({ profile, draft, onClose }: { profile: string; draft: RoutineDraft; onClose: () => void }) {
-  const phone = usePhoneLayout()
-  const [name, setName] = useState(draft.name)
-  const [when, setWhen] = useState(draft.when)
-  const [prompt, setPrompt] = useState(draft.prompt)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const finish = (rows: Routine[]) => {
-    useGroove.setState((st) => ({ routines: { ...st.routines, [profile]: rows } }))
-    onClose()
-  }
-  const run = async (path: string, body: Record<string, unknown>) => {
-    setBusy(true)
-    setError('')
-    try {
-      finish((await hub.rest<{ routines: Routine[] }>(path, body)).routines)
-    } catch (e) {
-      setError((e as Error).message)
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog title={draft.id ? 'Edit routine' : 'New routine'} sheet={phone} onClose={() => !busy && onClose()}>
-      <form className="connector-form scroll" onSubmit={(e) => { e.preventDefault(); void run('/api/routines/save', { profile, id: draft.id, name, when, prompt }) }}>
-        <fieldset disabled={busy}>
-          <label className="connector-field"><span>Name</span>
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Morning brief" /></label>
-          <label className="connector-field"><span>When</span>
-            <input className="field" value={when} onChange={(e) => setWhen(e.target.value)} required placeholder="0 7 * * *" spellCheck={false} />
-            <small>{when.trim() && describeWhen(when) !== when.trim() ? `Runs: ${describeWhen(when)}. ` : ''}{WHEN_HELP}</small></label>
-          <div className="routine-picks">
-            {WHEN_PICKS.map((p) => (
-              <button key={p.when} type="button" className={`pill-btn sm${when.trim() === p.when ? ' primary' : ''}`} onClick={() => setWhen(p.when)}>{p.label}</button>
-            ))}
-          </div>
-          <label className="connector-field"><span>What to do</span>
-            <textarea className="field routine-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} required rows={5}
-              placeholder="Check my calendar and email, then send me a short brief for today." />
-            {!draft.id && <small>It reports in this bot's chat.</small>}</label>
-        </fieldset>
-        {error && <div className="error-line" role="alert">{error}</div>}
-        <div className="dialog-foot">
-          {draft.id && (
-            <button type="button" className="pill-btn danger" disabled={busy} onClick={() => {
-              void ask(`Delete ${draft.name || 'this routine'}? It stops running.`, { confirm: 'Delete', danger: true })
-                .then((yes) => { if (yes) void run('/api/routines/delete', { profile, id: draft.id }) })
-            }}>Delete</button>
-          )}
-          <button className="pill-btn primary" type="submit" disabled={busy || !when.trim() || !prompt.trim()}>{busy ? 'Saving…' : 'Save'}</button>
-        </div>
-      </form>
-    </Dialog>
   )
 }
 

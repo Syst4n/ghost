@@ -3,18 +3,19 @@
  * bottom above the bar (thumb reach, as the old search dock did) and rides up with the keyboard.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputInstance } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
-import { describeWhen } from '@shared/lib/routines'
+import { ownWhen, sayWhen } from '@shared/lib/routinesPage'
 import { plain } from '@shared/lib/chat'
 import type { Bot, LibraryItem, Routine } from '@shared/types'
 import { hub } from '../lib/hub'
 import { Chips } from './Chips'
 import { loadOlderHistory, useGroove } from '../lib/store'
 import { threadKey } from '../lib/threads'
+import { SkeletonRows } from './Skeleton'
 import { haptic } from '../lib/haptics'
 import { Avatar } from './Avatar'
 import { Glass } from './Glass'
@@ -170,7 +171,7 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
     <View style={StyleSheet.absoluteFill}>
       <Chips items={FILTERS} value={filter} onChange={onFilter} style={{ marginTop: insets.top + 8, flexShrink: 0 }} />
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: bottom }}>
-        {loading && <ActivityIndicator style={{ marginTop: 40 }} color={colors.text3} />}
+        {loading && <SkeletonRows round={false} style={{ marginTop: 8 }} />}
         {files?.map((f) => (
           <PressScale key={`f${f.bot.profile}${f.id}`} onPress={() => open(f.bot.profile)} style={s.hit} accessibilityRole="button" accessibilityLabel={f.name}>
             {f.mime.startsWith('image/')
@@ -187,7 +188,7 @@ function SearchResults({ query, filter, onFilter, bottom, open }: { query: strin
             <Avatar bot={r.bot} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={s.hitName} numberOfLines={1}>{r.name}</Text>
-              <Text style={s.hitText} numberOfLines={1}>{describeWhen(r.schedule)} · {r.bot.name}</Text>
+              <Text style={s.hitText} numberOfLines={1}>{sayWhen(ownWhen(r).when)} · {r.bot.name}</Text>
             </View>
             <Switch value={r.enabled} onValueChange={(v) => { haptic('selection'); remote.toggle(r, v) }} />
           </View>

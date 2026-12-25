@@ -1,6 +1,7 @@
 /** A bot needs a code, a login or a password (same card as the PC). What you type goes straight to Hermes on the
  *  PC, never into the chat or a model. */
 import { useEffect, useState } from 'react'
+import { create } from 'zustand'
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
 import { formatExpiry, groupCard, previewCard, VAULT_FIELDS } from '@shared/lib/vault'
@@ -10,6 +11,7 @@ import { router } from 'expo-router'
 import { Image } from 'expo-image'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '@shared/lib/takeover'
 import { openLink } from './Links'
+import { answerCard } from '../lib/cardAnswer'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
 import { Icon } from './Icon'
@@ -82,13 +84,13 @@ function TakeoverCard({ card }: { card: SignInCard }) {
     const timer = setInterval(() => { if (++n >= 24) clearInterval(timer); else load() }, 5000)
     return () => clearInterval(timer)
   }, [card.done, card.profile, desktop])
-  const open = () => { haptic('selection'); router.push({ pathname: '/takeover', params: { profile: card.profile, card: card.id, mode: card.mode ?? 'browser', ...(card.site ? { site: card.site } : {}) } }) }
+  const open = () => { haptic('selection'); router.push({ pathname: '/takeover', params: { profile: card.profile, card: card.id, mode: card.mode ?? 'browser', ...(card.chat ? { chat: card.chat } : {}), ...(card.site ? { site: card.site } : {}) } }) }
   const answer = (how: 'done' | 'skipped') => {
     haptic(how === 'done' ? 'success' : 'selection')
     useGroove.setState((st) => ({ signins: st.signins.map((c) => (c.id === card.id ? { ...c, done: how } : c)) }))
     void hub.rest('/api/signins/done', { id: card.id, how }).catch(() => {})
     void hub.rest('/api/takeover/release', { profile: card.profile }).catch(() => {})
-    useGroove.getState().send(card.profile, how === 'done' ? TAKEOVER_DONE : TAKEOVER_SKIP)
+    void answerCard(card, how === 'done' ? TAKEOVER_DONE : TAKEOVER_SKIP)
   }
   if (card.done) {
     return (
@@ -165,6 +167,11 @@ function SaveLoginCard({ card }: { card: SignInCard }) {
   )
 }
 
+/** Typing in a card, not in the message box: the box then stays down instead of riding the keyboard over the card's
+ *  buttons (Owner's Amazon sign-in, 23 Dec 2026, KHA-133). */
+export const useCardTyping = create<{ on: boolean }>(() => ({ on: false }))
+const typing = { onFocus: () => useCardTyping.setState({ on: true }), onBlur: () => useCardTyping.setState({ on: false }) }
+
 /** A bot reached a sign-in page (same card as the PC). Like Grok's Secure Form: you type the login here, the hub
  *  types it into the bot's page on your PC and presses Enter. The bot never sees it and it never goes in the chat. */
 function LoginCard({ card }: { card: SignInCard }) {
@@ -172,16 +179,18 @@ function LoginCard({ card }: { card: SignInCard }) {
   const s = useStyles()
   const bot = useGroove((st) => st.bots.find((b) => b.profile === card.profile))
   const name = bot?.name ?? 'The bot'
+  useEffect(() => typing.onBlur, []) // a card that goes away while its field is open
+  const buyer = card.profile === 'buyer'
   const [user, setUser] = useState('')
   const [pass, setPass] = useState('')
   const [save, setSave] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const site = (card.site || '').replace(/^https:\/\//, '')
+  const site = (card.site || '').replace(/^https:\/\/(www\.)?/, '')
   const ready = !busy && (!!user || !!pass)
   const finish = (updated: SignInCard, message: string) => {
     useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
-    void useGroove.getState().send(card.profile, message)
+    void answerCard(card, message)
   }
   const submit = async () => {
     if (!ready) return
@@ -207,10 +216,25 @@ function LoginCard({ card }: { card: SignInCard }) {
     void hub.rest('/api/vault/login', { id: card.id, skip: true }).catch(() => {})
     finish({ ...card, done: 'skipped' }, LOGIN_SKIPPED)
   }
+  /** The Buyer only: he uses Google (or Apple, a passkey) at this shop, so the hub sends a take-over card instead. */
+  const google = async () => {
+    haptic('selection')
+    setBusy(true)
+    setError('')
+    try {
+      const out = await hub.rest<{ error?: string }>('/api/vault/login', { id: card.id, google: true })
+      if (out.error) throw new Error(out.error)
+      useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, { ...card, done: 'google' }) }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
   if (card.done) {
     return (
       <View style={[s.card, s.done]}>
-        <Text style={s.detail}>{card.done === 'done' ? `Signed in to ${site}. ${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : `Sign-in skipped. ${name} carries on without it.`}</Text>
+        <Text style={s.detail}>{card.done === 'done' ? `Signed in to ${site}. ${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done === 'google' ? `Sign in to ${site} in ${name}'s browser, on the card below.` : `Sign-in skipped. ${name} carries on without it.`}</Text>
       </View>
     )
   }
@@ -220,22 +244,22 @@ function LoginCard({ card }: { card: SignInCard }) {
         <View style={s.icon}><Icon name="key" size={15} color={colors.text} /></View>
         <View style={s.titles}>
           <Text style={s.title}>Sign in to {site}</Text>
-          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into {name}'s page on your PC. {name} never sees it.</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into {name}'s page on your computer. {name} never sees it. To fill it with Face ID, tap a field, then the key or Passwords above the keyboard.</Text>
           {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
         </View>
       </View>
       <View style={s.field}>
         <Text style={s.label}>Email or user name</Text>
-        <TextInput style={s.input} value={user} onChangeText={setUser} textContentType="username" autoComplete="off"
+        <TextInput {...typing} style={s.input} value={user} onChangeText={setUser} textContentType="username" autoComplete="off"
           autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" keyboardAppearance={colors.scheme} returnKeyType="next" />
       </View>
       <View style={s.field}>
         <Text style={s.label}>Password</Text>
-        <TextInput style={s.input} value={pass} onChangeText={setPass} secureTextEntry textContentType="password" autoComplete="off"
+        <TextInput {...typing} style={s.input} value={pass} onChangeText={setPass} secureTextEntry textContentType="password" autoComplete="off"
           autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardAppearance={colors.scheme} returnKeyType="go" onSubmitEditing={() => void submit()} />
       </View>
       <View style={s.saveRow}>
-        <Text style={[s.detail, { flex: 1 }]}>Save to my Vault so bots sign in by themselves next time</Text>
+        <Text style={[s.detail, { flex: 1 }]}>{buyer ? `Save it so ${name} signs in by itself next time` : 'Save to my Vault so bots sign in by themselves next time'}</Text>
         <Switch value={save} onValueChange={(v) => { haptic('selection'); setSave(v) }} />
       </View>
       <View style={s.actions}>
@@ -246,6 +270,9 @@ function LoginCard({ card }: { card: SignInCard }) {
           <Text style={[s.btnText, s.primaryText]}>{busy ? 'Signing in…' : 'Sign in'}</Text>
         </Pressable>
       </View>
+      {buyer && <Pressable disabled={busy} onPress={() => void google()} style={({ pressed }) => [s.btn, s.ghost, pressed && s.pressed]} accessibilityRole="button">
+        <Text style={s.btnText}>I use Google or a passkey here</Text>
+      </Pressable>}
     </View>
   )
 }
@@ -263,7 +290,7 @@ function CodeCard({ card }: { card: SignInCard }) {
   const ready = !busy && !!code.trim()
   const finish = (updated: SignInCard, message: string) => {
     useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
-    void useGroove.getState().send(card.profile, message)
+    void answerCard(card, message)
   }
   const submit = async () => {
     if (!ready) return
@@ -306,7 +333,7 @@ function CodeCard({ card }: { card: SignInCard }) {
       </View>
       <View style={s.field}>
         <Text style={s.label}>Code</Text>
-        <TextInput style={s.input} value={code} onChangeText={setCode} textContentType="oneTimeCode" autoComplete="one-time-code"
+        <TextInput {...typing} style={s.input} value={code} onChangeText={setCode} textContentType="oneTimeCode" autoComplete="one-time-code"
           keyboardType="number-pad" maxLength={12} autoCorrect={false} spellCheck={false} keyboardAppearance={colors.scheme}
           returnKeyType="go" onSubmitEditing={() => void submit()} />
       </View>
@@ -349,7 +376,7 @@ function VaultAddCard({ card }: { card: SignInCard }) {
       setValues({})
       haptic(skip ? 'selection' : 'success')
       useGroove.setState((st) => ({ signins: upsertSignIn(st.signins, updated) }))
-      if (message) void useGroove.getState().send(card.profile, message)
+      if (message) void answerCard(card, message)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work. Try again.')
     } finally {
@@ -465,7 +492,10 @@ function ConnectorSignIn({ card }: { card: SignInCard }) {
   const colors = useColors()
   const s = useStyles()
   const [opened, setOpened] = useState(false)
-  const [state, setState] = useState<SignInState | 'checking'>('waiting')
+  const [checked, setState] = useState<SignInState | 'checking'>('waiting')
+  // The hub closes a card Hermes opened in a chat once it is answered or over (KHA-166).
+  const skipped = card.done === 'skipped'
+  const state = card.done === 'done' ? 'connected' : checked
   const name = connectorName(card.slug)
   const check = () => {
     if (!card.operation) return
@@ -473,18 +503,25 @@ function ConnectorSignIn({ card }: { card: SignInCard }) {
     hub.rest<{ settled?: boolean; state?: string }>('/api/connectors/connect', { operation: card.operation })
       .then((r) => { const next = signInState(r); setState(next); if (next === 'connected') haptic('success') }, () => setState('waiting'))
   }
+  const notNow = () => {
+    useGroove.setState((g) => ({ signins: upsertSignIn(g.signins, { ...card, done: 'skipped' }) }))
+    void hub.rest('/api/signins/done', { id: card.id, how: 'skipped' }).catch(() => {})
+  }
   const done = state === 'connected'
   return (
-    <View style={[s.card, done && s.done]}>
+    <View style={[s.card, (done || skipped) && s.done]}>
       <View style={s.head}>
         <View style={s.icon}><Icon name="person.crop.circle" size={15} color={colors.text} /></View>
         <View style={s.titles}>
           <Text style={s.title}>Sign in to {name}</Text>
-          <Text style={s.detail}>{done ? 'Connected. The bot can carry on.' : state === 'failed' ? 'That sign-in didn\'t work. Try again.' : card.reason || `The bot needs ${name} for this.`}</Text>
+          <Text style={s.detail}>{done ? 'Connected. The bot can carry on.' : skipped ? 'Not connected.' : state === 'failed' ? 'That sign-in didn\'t work. Try again.' : card.reason || `The bot needs ${name} for this.`}</Text>
         </View>
       </View>
-      {!done && (
+      {!done && !skipped && (
         <View style={s.actions}>
+          <Pressable onPress={notNow} style={({ pressed }) => [s.btn, pressed && s.pressed]} accessibilityRole="button">
+            <Text style={s.btnText}>Not now</Text>
+          </Pressable>
           {opened && !!card.operation && (
             <Pressable disabled={state === 'checking'} onPress={check} style={({ pressed }) => [s.btn, pressed && s.pressed]} accessibilityRole="button">
               <Text style={s.btnText}>{state === 'checking' ? 'Checking…' : 'I signed in'}</Text>

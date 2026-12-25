@@ -1,7 +1,8 @@
 /** Web preview of GlassMenu: a glass circle that opens a small glass menu under it. */
 import { useRef, useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native'
-import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated'
+import Animated from 'react-native-reanimated'
+import { softOut, softPop } from '../lib/soft'
 import { haptic } from '../lib/haptics'
 import { size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
@@ -31,7 +32,7 @@ export function GlassMenu({ icon, label, items, size = sizes.button, plain = fal
       </Pressable>
       <Modal transparent visible={open} onRequestClose={() => setOpen(false)} animationType="none">
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityLabel="Close menu" />
-        <Animated.View entering={ZoomIn.duration(160)} exiting={FadeOut.duration(120)}
+        <Animated.View entering={softPop} exiting={softOut}
           style={[s.menu, at.y > screen.height / 2 ? { bottom: screen.height - at.y + 8 } : { top: at.y + at.h + 8 }, at.x > screen.width / 2 ? { right: 16 } : { left: at.x }]}>
           <Glass style={s.glass}>
             {items.map((it) => (

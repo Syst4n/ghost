@@ -1,18 +1,7 @@
-/** Routine editor (PC and iPhone): quick picks for "when", in the forms Hermes understands. Times are the PC's. */
-export const WHEN_PICKS: { label: string; when: string }[] = [
-  { label: 'Every morning 7:00', when: '0 7 * * *' },
-  { label: 'Every evening 20:00', when: '0 20 * * *' },
-  { label: 'Every hour', when: 'every 1h' },
-  { label: 'Mondays 9:00', when: '0 9 * * 1' },
-]
-
-export const WHEN_HELP = 'Pick one, or type "every 30m", a time like 2026-12-01T09:00 for once, or a cron line like 0 7 * * 1-5.'
-
-export interface RoutineDraft { id?: string; name: string; when: string; prompt: string }
-
+/** A routine's schedule in words. The Routines window and the editor are in routinesPage.ts. */
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const clock = (h: number, m: number) => `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+const clock = (h: number, m: number, h24 = false) => h24 ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` : `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
 const and = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`)
 const every = (n: number, unit: string) => (n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`)
@@ -30,7 +19,7 @@ function numbers(field: string, max: number): number[] | null {
   return out
 }
 
-function cronText(expr: string): string | null {
+function cronText(expr: string, h24: boolean): string | null {
   const parts = expr.split(/\s+/)
   if (parts.length !== 5 || !parts.every((p) => /^[\d*,/-]+$/.test(p))) return null
   const [min, hour, dom, month, dow] = parts as [string, string, string, string, string]
@@ -42,7 +31,7 @@ function cronText(expr: string): string | null {
   if (anyDay && (hour === '*' || step(hour))) return `${every(step(hour) || 1, 'hour')}${past}`
   const hours = numbers(hour, 23)
   if (!hours) return 'Custom schedule'
-  const at = `at ${and(hours.map((h) => clock(h, Number(min))))}`
+  const at = `at ${and(hours.map((h) => clock(h, Number(min), h24)))}`
   if (anyDay) return `Every day ${at}`
   if (dom === '*' && month === '*') {
     const days = numbers(dow, 7)?.map((d) => d % 7)
@@ -59,15 +48,9 @@ function cronText(expr: string): string | null {
   return `Every year on ${and(dates.map(String))} ${and(months.map((n) => MONTHS[n - 1]!))} ${at}`
 }
 
-/** The next run ("2026-12-12T09:00:00+04:00", the PC's time) as "12 Dec at 9:00 AM". */
-export function describeNext(iso: string | undefined | null): string {
-  const m = /^\d{4}-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(iso ?? '')
-  return m ? `${Number(m[2])} ${MONTHS[Number(m[1]) - 1]} at ${clock(Number(m[3]), Number(m[4]))}` : ''
-}
-
 /** A routine's schedule in words: "0 9 12 * *" reads "Monthly on the 12th at 9:00 AM" (Owner, 5 Dec 2026: the
- *  cron marks meant nothing). Text that is already words stays as it is. */
-export function describeWhen(schedule: string | undefined | null): string {
+ *  cron marks meant nothing). Text that is already words stays as it is. h24: "at 09:00". */
+export function describeWhen(schedule: string | undefined | null, h24 = false): string {
   const text = (schedule ?? '').trim()
   const interval = /^every\s+(\d+)\s*(m|h|d)(?:in(?:ute)?s?|(?:ou)?rs?|ays?)?$/i.exec(text)
   if (interval) {
@@ -77,6 +60,6 @@ export function describeWhen(schedule: string | undefined | null): string {
     return every(n, { m: 'minute', h: 'hour', d: 'day' }[unit])
   }
   const once = /^(?:once at\s+)?(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/i.exec(text)
-  if (once) return `Once on ${Number(once[3])} ${MONTHS[Number(once[2]) - 1]} ${once[1]} at ${clock(Number(once[4]), Number(once[5]))}`
-  return cronText(text) ?? text
+  if (once) return `Once on ${Number(once[3])} ${MONTHS[Number(once[2]) - 1]} ${once[1]} at ${clock(Number(once[4]), Number(once[5]), h24)}`
+  return cronText(text, h24) ?? text
 }

@@ -3,7 +3,7 @@
 // Live Activity pushes, so it only changes while the app is open or just closed. After a few minutes without an
 // update it says so instead of showing an old step as if it were current.
 // Look (Owner, 13 Dec 2026: "like a call, with seconds… I want it to show that it's working, green loading"):
-// no clock. A green spinner while it works, an orange "!" when it needs you, a green check when it's done.
+// no clock. Redone 19 Dec 2026 (KHA-128, Owner picked look C, "the bot talks"): see BotTalks and SideMark.
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -28,7 +28,7 @@ struct GhostWorkAttributes: ActivityAttributes {
     /// The bot's own plan (Hermes todo list): steps finished and steps in all. 0 of 0 when it has none.
     var done: Int
     var total: Int
-    /// Which look (a = calm, b = busy) while Owner compares them; see StatusMark.
+    /// Which look (a = calm, b = busy) from the 13 Dec comparison; no longer used by the island (KHA-128).
     var style: String
     /// The hub approval the Approve / Deny buttons answer, and their words (nil: no buttons, a tap opens the chat).
     var ask: String?
@@ -47,42 +47,23 @@ struct GhostLiveActivity: Widget {
     ActivityConfiguration(for: GhostWorkAttributes.self) { context in
       LockScreenView(state: context.state, stale: context.isStale)
         .widgetURL(chatURL(context.state.chat))
-        .activityBackgroundTint(nil)
+        .activityBackgroundTint(Color.black.opacity(0.82))
+        .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
       let s = context.state
       let stale = context.isStale
       return DynamicIsland {
-        DynamicIslandExpandedRegion(.leading) {
-          LiveAvatar(state: s, side: 44).padding(.leading, 4)
-        }
-        DynamicIslandExpandedRegion(.trailing) {
-          StatusMark(state: s, stale: stale, side: 26).padding(.trailing, 6)
-        }
-        DynamicIslandExpandedRegion(.center) {
-          VStack(alignment: .leading, spacing: 2) {
-            Text(s.name).font(.headline).lineLimit(1)
-            Text(headline(s, stale: stale)).font(.caption.weight(.medium)).foregroundStyle(liveTint(s)).lineLimit(1)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(alignment: .leading, spacing: 6) {
-            Text(detail(s, stale: stale)).font(.subheadline).lineLimit(2)
-              .frame(maxWidth: .infinity, alignment: .leading)
-            PlanBar(state: s)
-            AnswerButtons(state: s)
-            if s.more > 0 {
-              Text(moreText(s.more)).font(.caption2).foregroundStyle(.secondary)
-            }
-          }
-          .padding(.horizontal, 4)
+          BotTalks(state: s, stale: stale, side: 58, inIsland: true)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 2)
         }
       } compactLeading: {
         LiveAvatar(state: s, side: 22)
       } compactTrailing: {
-        CompactTrailing(state: s, stale: stale)
+        SideMark(state: s, stale: stale, side: 22)
       } minimal: {
-        StatusMark(state: s, stale: stale, side: 20)
+        SideMark(state: s, stale: stale, side: 22)
       }
       .widgetURL(chatURL(s.chat))
       .keylineTint(liveTint(s))
@@ -102,7 +83,8 @@ private func liveTint(_ s: GhostWorkAttributes.ContentState) -> Color {
   switch s.state {
   case "approval", "question": return amber
   case "failed": return .red
-  default: return workGreen
+  case "done": return workGreen
+  default: return botColor(s)
   }
 }
 
@@ -153,97 +135,6 @@ private struct LiveAvatar: View {
   }
 }
 
-/// The look (Owner, 13 Dec 2026: didn't like the spinner or the "!"). Tested in the simulator: symbol effects
-/// (breathe, pulse, variable color) do not move in the island, so the only motion that runs without the app is the
-/// system's timer ring. Working: a green ring that keeps filling (WorkRing). Waiting: still amber marks, and in
-/// style "b" a word ("Reply", "OK?"). Changes between states morph with a symbol replace.
-private struct StatusMark: View {
-  let state: GhostWorkAttributes.ContentState
-  let stale: Bool
-  let side: CGFloat
-
-  var body: some View {
-    Group {
-      if stale && !ended(state) && !waits(state) {
-        mark("moon.zzz.fill", .secondary)
-      } else if state.style == "b" {
-        busy
-      } else {
-        calm
-      }
-    }
-    .frame(width: side, height: side)
-  }
-
-  @ViewBuilder private var calm: some View {
-    switch state.state {
-    case "approval": mark("hand.raised.fill", amber)
-    case "question": mark("bubble.left.and.text.bubble.right.fill", amber)
-    case "done": mark("checkmark.circle.fill", workGreen)
-    case "failed": mark("xmark.circle.fill", .red)
-    default: WorkRing(since: state.since)
-    }
-  }
-
-  @ViewBuilder private var busy: some View {
-    switch state.state {
-    case "approval", "question": mark("circle.fill", amber).scaleEffect(0.5)
-    case "done": mark("checkmark.circle.fill", workGreen)
-    case "failed": mark("xmark.circle.fill", .red)
-    default: WorkRing(since: state.since)
-    }
-  }
-
-  private func mark(_ name: String, _ color: some ShapeStyle) -> some View {
-    Image(systemName: name).resizable().scaledToFit().foregroundStyle(color)
-      .contentTransition(.symbolEffect(.replace))
-  }
-}
-
-/// Style "b" puts a word next to the amber pulse when it waits, so the island says what it wants.
-private struct CompactTrailing: View {
-  let state: GhostWorkAttributes.ContentState
-  let stale: Bool
-
-  var body: some View {
-    if state.style == "b" && waits(state) {
-      HStack(spacing: 3) {
-        StatusMark(state: state, stale: stale, side: 12)
-        Text(state.state == "approval" ? "OK?" : "Reply").font(.caption2.weight(.semibold)).foregroundStyle(amber)
-      }
-    } else {
-      StatusMark(state: state, stale: stale, side: 20)
-    }
-  }
-}
-
-/// A green ring the system fills on its own, also with the app closed: one turn a minute, starting again
-/// whenever the app sends an update in a new turn. The only motion iOS runs in the island without the app.
-private struct WorkRing: View {
-  let since: Date
-  private let turn: TimeInterval = 60
-
-  var body: some View {
-    let laps = max(0, floor(Date().timeIntervalSince(since) / turn))
-    let start = since.addingTimeInterval(laps * turn)
-    ProgressView(timerInterval: start...start.addingTimeInterval(turn), countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() })
-      .progressViewStyle(.circular)
-      .tint(workGreen)
-  }
-}
-
-/// "2 of 5" as a green bar when the bot has a plan.
-private struct PlanBar: View {
-  let state: GhostWorkAttributes.ContentState
-
-  var body: some View {
-    if state.total > 0 && !waits(state) {
-      ProgressView(value: Double(state.state == "done" ? state.total : state.done), total: Double(state.total))
-        .tint(liveTint(state))
-    }
-  }
-}
-
 /// Approve / Deny for a hub approval, answered without opening the app (AnswerLiveIntent). The answer needs an
 /// unlocked iPhone: locked, the activity says to unlock and tap again.
 private struct AnswerButtons: View {
@@ -272,23 +163,128 @@ private struct LockScreenView: View {
   let stale: Bool
 
   var body: some View {
-    HStack(alignment: .center, spacing: 12) {
-      LiveAvatar(state: state, side: 44)
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 6) {
-          Text(state.name).font(.headline).lineLimit(1)
-          Text(headline(state, stale: stale)).font(.caption.weight(.medium)).foregroundStyle(liveTint(state)).lineLimit(1)
-          Spacer(minLength: 0)
-        }
-        Text(detail(state, stale: stale)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-        PlanBar(state: state)
-        AnswerButtons(state: state)
-        if state.more > 0 {
-          Text(moreText(state.more)).font(.caption2).foregroundStyle(.tertiary)
+    BotTalks(state: state, stale: stale, side: 54)
+      .padding(14)
+  }
+}
+
+/// Look C (Owner, 19 Dec 2026, KHA-128): the bot is the star. It sits big, in its pose for the state, and says
+/// its step in a speech bubble under "Name · browsing". Approve / Deny and "+N more working" go under it.
+private struct BotTalks: View {
+  let state: GhostWorkAttributes.ContentState
+  let stale: Bool
+  let side: CGFloat
+  /// The expanded island is short: with Approve / Deny it gets a smaller bot and no "+N more" line, so the
+  /// question keeps its two lines.
+  var inIsland = false
+
+  private var asks: Bool { state.state == "approval" && state.ask != nil }
+  private var tight: Bool { inIsland && asks }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: tight ? 6 : 8) {
+      HStack(alignment: .bottom, spacing: 12) {
+        LiveAvatar(state: state, side: tight ? side * 0.75 : side)
+        VStack(alignment: .leading, spacing: 5) {
+          Text(label(state, stale: stale))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(liveTint(state))
+            .lineLimit(1)
+          Text(detail(state, stale: stale))
+            .font(.subheadline)
+            .foregroundStyle(.white)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 11)
+            .padding(.vertical, tight ? 6 : 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(BubbleShape().fill(Color.white.opacity(0.12)))
+            .contentTransition(.opacity)
         }
       }
-      StatusMark(state: state, stale: stale, side: 28)
+      AnswerButtons(state: state)
+      if state.more > 0 && !tight {
+        Text(moreText(state.more)).font(.caption2).foregroundStyle(.white.opacity(0.55))
+      }
     }
-    .padding(14)
+    .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state)
   }
+}
+
+/// A speech bubble whose bottom-left corner points at the bot.
+private struct BubbleShape: Shape {
+  func path(in rect: CGRect) -> Path {
+    Path(roundedRect: rect, cornerRadii: RectangleCornerRadii(topLeading: 16, bottomLeading: 4, bottomTrailing: 16, topTrailing: 16))
+  }
+}
+
+/// The closed island's right side: a soft glow in the bot's color while it works, an amber "?" when it needs you,
+/// a check or an X when it ends, a moon when the app hasn't updated it for a while.
+private struct SideMark: View {
+  let state: GhostWorkAttributes.ContentState
+  let stale: Bool
+  let side: CGFloat
+
+  var body: some View {
+    Group {
+      if waits(state) {
+        Text("?").font(.system(size: side * 0.78, weight: .heavy, design: .rounded)).foregroundStyle(amber)
+      } else if state.state == "done" {
+        mark("checkmark.circle.fill", workGreen)
+      } else if state.state == "failed" {
+        mark("xmark.circle.fill", .red)
+      } else if stale {
+        mark("moon.zzz.fill", .secondary)
+      } else {
+        let glow = botColor(state)
+        // The glow is drawn inside the mark's own box: iOS clips shadows at the edge of the island's compact
+        // region, which left a hard-edged half-moon on Owner's iPhone (19 Dec).
+        ZStack {
+          Circle().fill(RadialGradient(stops: [.init(color: glow.opacity(0.7), location: 0),
+                                               .init(color: glow.opacity(0.5), location: 0.42),
+                                               .init(color: glow.opacity(0.16), location: 0.72),
+                                               .init(color: glow.opacity(0), location: 1)],
+                                       center: .center, startRadius: 0, endRadius: side / 2))
+          Circle().fill(glow).frame(width: side * 0.42, height: side * 0.42)
+        }
+      }
+    }
+    .frame(width: side, height: side)
+    .contentTransition(.symbolEffect(.replace))
+  }
+
+  private func mark(_ name: String, _ color: some ShapeStyle) -> some View {
+    Image(systemName: name).resizable().scaledToFit().foregroundStyle(color)
+      .frame(width: side * 0.7, height: side * 0.7)
+  }
+}
+
+private func botColor(_ s: GhostWorkAttributes.ContentState) -> Color {
+  Color(hex: GhostBots.find(s.profile)?.color ?? s.color)
+}
+
+/// "Luna · browsing · 2 of 5": who, what it is doing (the app's MODE_WORD), and its plan step when it has one.
+private func label(_ s: GhostWorkAttributes.ContentState, stale: Bool) -> String {
+  let doing: String
+  switch s.state {
+  case "approval": doing = "needs your OK"
+  case "question": doing = "asks you"
+  case "done": doing = "done"
+  case "failed": doing = "stopped with an error"
+  default:
+    if stale { doing = "paused" } else {
+      switch s.mode ?? "working" {
+      case "thinking": doing = "thinking"
+      case "browsing": doing = "browsing"
+      case "asking": doing = "asking a teammate"
+      case "question": doing = "asks you"
+      case "waiting": doing = "waiting"
+      case "typing": doing = "writing"
+      default: doing = "working"
+      }
+    }
+  }
+  var out = "\(s.name) · \(doing)"
+  if s.state == "working" && !stale && s.total > 0 { out += " · \(min(s.done + 1, s.total)) of \(s.total)" }
+  return out
 }

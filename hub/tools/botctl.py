@@ -62,7 +62,8 @@ def main(argv: list[str]) -> int:
         print(USAGE)
         return 0
     command, rest = argv[0], argv[1:]
-    body: dict = {"actor": actor(), "command": command}
+    # The session names the chat this runs in, so a card's answer comes back to it (KHA-147).
+    body: dict = {"actor": actor(), "command": command, "session": os.environ.get("HERMES_SESSION_ID") or ""}
     if command in ("list", "facts") and not rest:
         pass
     elif command == "lyrics":

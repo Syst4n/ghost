@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerUpLeft, FileText, Forward, History, MailOpen, MessageSquare, MoreHorizontal, Search, SmilePlus, SquarePen, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react'
 import { hub, computerWord, isTauri, isWindowsDesktop } from '../lib/hub'
 import { HOME_SINCE, loadChat, loadOlderHistory, useGroove, type LiveWorkflowRun } from '../lib/store'
-import { profileOf, threadKey, useThreads } from '../lib/threads'
+import { profileOf, threadKey, threadOf, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
 import { newThreadWith, ThreadBar, ThreadCard } from './ThreadParts'
 import { WatchButton } from './Takeover'
@@ -733,9 +733,9 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
       }
       return !item.image || !embeddedImages.has(item.image)
     })
-    const rows = placeSignIns(groupItems(foldRelays(visible.reverse(), working), working), own ? signins : [], bot.profile)
+    const rows = placeSignIns(groupItems(foldRelays(visible.reverse(), working), working), own ? signins : signins.filter((card) => card.chat === chatKey), bot.profile, chatKey, (key) => !!threadOf(key))
     return own ? placeThreads(rows, (threads ?? []).filter((t) => !t.archived)) : rows
-  }, [items, deleted, signins, bot.profile, working, own, threads])
+  }, [items, deleted, signins, bot.profile, chatKey, working, own, threads])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()

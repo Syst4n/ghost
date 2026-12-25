@@ -1,7 +1,8 @@
 /** The rows of a chat transcript: message bubbles, step rows, meta lines, question cards, errors. */
-import { createContext, memo, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import Animated, { Easing, FadeIn, FadeInDown, interpolate, LinearTransition, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, { Easing, interpolate, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { softIn, softRise } from '../lib/soft'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Image } from 'expo-image'
@@ -9,18 +10,18 @@ import { useLayoutState } from '@shopify/flash-list'
 import { LinearGradient } from 'expo-linear-gradient'
 import * as Clipboard from 'expo-clipboard'
 import { hub } from '../lib/hub'
-import { activityFor, DRAFT_SEND, messageKey, plain, splitBubbles, splitChoices, splitDraft, timeLabel, type Draft } from '@shared/lib/chat'
+import { DRAFT_SEND, messageKey, plain, splitBubbles, splitChoices, splitDraft, stepLine, stepText, timeLabel, type Draft } from '@shared/lib/chat'
 import { useDayTick } from '../lib/dayTick'
 import type { ApprovalItem, AssistantItem, Bot, IncomingItem, MetaItem, ToolItem, UserItem } from '@shared/types'
 import { router } from 'expo-router'
 import { useGroove } from '../lib/store'
-import { profileOf } from '../lib/threads'
+import { questionBefore } from '../lib/tryAgain'
 import { haptic } from '../lib/haptics'
 import { accentFor, font, useColors, themedStyles } from '../theme'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { WatchChip } from './WatchChip'
-import { WorkIndicator } from './WorkGlyph'
+import { Breathing, WorkIndicator } from './WorkGlyph'
 import type { WorkMode } from '@shared/lib/workMode'
 import { DocIcon } from './DocIcon'
 import { PageCard, ProductCarousel, RichCards } from './RichCards'
@@ -39,6 +40,8 @@ import { agentBot, findBot } from '@shared/lib/agents'
 import { baseName, fileKind, fileMissing, fileQuote, filesInText, fileSubtitle, shortPaths, withoutFileLines } from '@shared/lib/files'
 import { revealDrag, revealEnd, useReveal } from './Reveal'
 import { MessageSwipe, usePageSwipe } from '../lib/pageSwipe'
+import { StreamedText } from './StreamedText'
+import { workedFor } from '../lib/workRows'
 
 /** New messages rise a little and fade in with a soft spring; history and Reduce Motion skip it. */
 
@@ -200,7 +203,7 @@ function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onRe
   return (
     <GestureDetector gesture={pan}>
       {/* Only as wide as the message, so a swipe in the empty space beside it does nothing. */}
-      <View style={inline ? (mine ? s.swipeInlineMine : s.swipeInline) : [s.swipe, mine ? s.msgMine : s.msgTheirs]}>
+      <View style={inline ? (mine ? s.swipeInlineMine : s.swipeInline) : [s.swipe, mine ? s.msgMine : s.msgTheirs, s.narrow]}>
         <Animated.View style={[s.swipeIcon, icon]} pointerEvents="none">
           <Icon name="arrowshape.turn.up.left" size={14} color={colors.text} />
         </Animated.View>
@@ -211,7 +214,9 @@ function SwipeToReply({ mine, onReply, inline, children }: { mine: boolean; onRe
   )
 }
 
-const rise = FadeInDown.springify().damping(19).stiffness(230).mass(0.9).reduceMotion(ReduceMotion.System)
+/** An answer that arrives whole only fades in (KHA-154). */
+const appear = softIn
+const rise = softRise
 
 export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserItem | AssistantItem | IncomingItem; bot: Bot; enter: boolean }) {
   const colors = useColors()
@@ -227,7 +232,12 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
     ?? (item.kind === 'incoming' ? agentBot(item.from) : undefined)
   // A long reply shows as a few consecutive bubbles (lists, tables and code stay whole), as on the PC.
   // A reply ending in a ```choices block offers its options as buttons under the bubbles (same rule as the PC).
-  const streamingNow = item.kind === 'assistant' && !!item.streaming
+  // An answer that was being written keeps writing until its last words are on screen, also after the PC is done.
+  const arriving = item.kind === 'assistant' && !!item.streaming
+  const [writing, setWriting] = useState(arriving)
+  if (arriving && !writing) setWriting(true)
+  const written = useCallback(() => setWriting(false), [])
+  const streamingNow = item.kind === 'assistant' && (arriving || writing)
   // A line that only names a file is dropped from the text: the file shows as its card or picture below.
   // A ```draft block becomes the draft card with a Send button (same rule as the PC).
   // ```map, ```music and ```product blocks become cards under the message (shared lib/cards.ts).
@@ -241,7 +251,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
   const parts = useMemo(() => (mine ? (item.text ? [item.text] : []) : body.trim() ? splitBubbles(body) : []), [mine, item.text, body])
   // Links take the color of the bot that wrote them: the teammate's for a handoff reply.
   const link = accentFor(colors, from ?? bot).link
-  const streaming = item.kind === 'assistant' && !!item.streaming
+  const streaming = streamingNow
   // Files the user sent, then files a bot saved on the PC and named in its reply (same rule as the PC).
   // (a product card's photo path belongs to its card, not to a separate file card)
   const latestPages = useContext(LatestPages)
@@ -271,6 +281,8 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
     const name = mine ? 'You' : from?.name ?? bot.name
     useGroove.getState().setReply(chatKey, { key, name, snippet: shortPaths(plain(part ?? touched.current ?? item.text)).slice(0, 140) })
   }
+  // Try again sends the question this answer belongs to once more, as a new message (KHA-161).
+  const asked = held !== null && !mine ? questionBefore(useGroove.getState().chats[chatKey], item.id) : undefined
   const unread = () => {
     useGroove.getState().markUnread(profile)
     if (router.canGoBack()) router.back()
@@ -338,8 +350,8 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
   )
   return (
     // Each piece swipes on its own: a text bubble quotes that text, a file quotes the file, photos quote the photos.
-    <View style={[s.swipe, mine ? s.msgMine : s.msgTheirs]}>
-    <Animated.View entering={enter ? rise : undefined} style={[s.msg, mine ? s.msgMine : s.msgTheirs]}>
+    <View style={[s.swipe, mine ? s.msgMine : s.msgTheirs, s.narrow]}>
+    <Animated.View entering={!enter ? undefined : mine ? rise : streaming ? undefined : appear} style={[s.msg, mine ? s.msgMine : s.msgTheirs]}>
       {item.kind === 'incoming' && (
         <View style={s.fromRow}>
           {from && <Avatar bot={from} size={16} />}
@@ -358,19 +370,17 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
         </View>
       )}
       {mine && attached}
-      {parts.map((part, i) => {
-        const card = mine || streaming ? null : standaloneLink(part)
+      {streaming ? <StreamedText id={item.id} text={body} ended={!arriving} linkColor={link} onDone={written} box={[s.bubble, s.theirs]} /> : parts.map((part, i) => {
+        const card = mine ? null : standaloneLink(part)
         const swipe = () => { haptic('selection'); reply(part) }
         if (card) return <SwipeToReply key={i} inline mine={mine} onReply={swipe}><LinkCard {...card} color={link} /></SwipeToReply>
         return (
         <SwipeToReply key={i} inline mine={mine} onReply={swipe}>
         <Pressable onPressIn={() => { touched.current = part }} onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(part) }} delayLongPress={320}
           style={({ pressed }) => [s.bubble, mine ? [s.mine, { backgroundColor: accent.bubble }] : s.theirs, mine && item.pending && s.pending, pressed && s.pressed]}>
-          {streaming ? <Markdown text={part} linkColor={link} selectable={false} /> : (
-            <Clamp max={mine ? CLAMP.mine : CLAMP.theirs} fade={mine ? accent.bubble : colors.bubbleTop} text={part}>
-              {mine ? <MineText text={part} style={s.mineText} /> : <Markdown text={part} linkColor={link} selectable={false} />}
-            </Clamp>
-          )}
+          <Clamp max={mine ? CLAMP.mine : CLAMP.theirs} fade={mine ? accent.bubble : colors.bubbleTop} text={part}>
+            {mine ? <MineText text={part} style={s.mineText} color={accent.onBubble} /> : <Markdown text={part} linkColor={link} selectable={false} />}
+          </Clamp>
         </Pressable>
         </SwipeToReply>
         )
@@ -392,10 +402,10 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
       })}
       {!mine && !streaming && draft && (
         <SwipeToReply inline mine={false} onReply={() => { haptic('selection'); reply(`✏️ Draft${draft.to ? ` to ${draft.to}` : ''}: ${draft.text.slice(0, 80)}`) }}>
-          <DraftCard profile={profile} itemId={item.id} draft={draft} />
+          <DraftCard profile={chatKey} itemId={item.id} draft={draft} />
         </SwipeToReply>
       )}
-      {!mine && !streaming && options.length > 0 && <Choices profile={profile} itemId={item.id} options={options} />}
+      {!mine && !streaming && options.length > 0 && <Choices profile={chatKey} itemId={item.id} options={options} />}
       {!mine && attached}
       {counts.length > 0 && (
         <View style={s.reacts}>
@@ -414,7 +424,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
           bubbleColor={mine ? accent.bubble : colors.bubbleTop} requestId={item.id}
           mineReactions={(reactions ?? []).filter((r) => r.actor === 'user').map((r) => r.emoji)}
           onReact={(emoji) => void useGroove.getState().react(profile, key, emoji, plain(item.text).slice(0, 140))}
-          onReply={() => reply(held)} onUnread={unread} profile={profile} msgKey={key} />
+          onReply={() => reply(held)} onUnread={unread} onAgain={asked ? () => useGroove.getState().send(chatKey, asked.text, asked.attachments) : undefined} profile={profile} msgKey={key} />
       )}
     </Animated.View>
     </View>
@@ -554,7 +564,7 @@ function FileSub({ url, text }: { url: string; text: string }) {
 // No layout or entering animation on rows the list draws while you scroll: FlashList mounts and recycles cells as
 // you scroll up, and each mount replayed the animation, so the step rows flickered (Owner, 2026-11-21). The open
 // state is tied to this group's id, because a recycled cell keeps its state and showed another group opened.
-export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
+export function ToolRow({ tools: all, live, took }: { tools: ToolItem[]; live?: boolean; took?: number }) {
   const colors = useColors()
   const s = useStyles()
   // The bot's in-between lines ride along inside the menu but don't count as steps.
@@ -563,27 +573,38 @@ export function ToolRow({ tools: all }: { tools: ToolItem[] }) {
   const [openId, setOpenId] = useLayoutState<string | null>(null)
   const open = openId === group
   const setOpen = (next: boolean) => setOpenId(next ? group : null)
-  const running = tools.some((t) => t.status === 'running')
+  // Seen live here: its first line then folds away in front of you, so the row it becomes fades in.
+  const [sawLive] = useState(!!live)
   const failed = tools.filter((t) => t.status === 'error').length
   const last = tools.at(-1)
-  if (!last) return null
-  const label = running ? last.label || activityFor(last.name, last.args) : `${tools.length} step${tools.length > 1 ? 's' : ''}${failed ? ` · ${failed} failed` : ''}`
+  // While the bot works, its latest line reads like an answer; when the answer comes it folds into the row below
+  // with the steps, "Worked for 8s" (KHA-154; lib/workRows says which row is live).
+  const line = live ? all.findLast((t) => t.name === '__note')?.label : undefined
+  const count = `${tools.length} step${tools.length === 1 ? '' : 's'}`
+  const label = live ? (last ? stepLine(last.name, last.args, last.label) : '')
+    : `${took ? `Worked for ${workedFor(took)}` : tools.length ? count : 'Worked on it'}${failed ? ` · ${failed} failed` : ''}`
+  if (!all.length) return null
   return (
     <View style={s.tools}>
-      <Pressable onPress={() => { haptic('selection'); setOpen(!open) }} style={s.toolsHead} hitSlop={8}>
-        <Icon name="wrench.and.screwdriver" size={12} color={colors.text3} />
-        <Text style={s.toolsText}>{label}</Text>
-        <Icon name={open ? 'chevron.down' : 'chevron.right'} size={11} color={colors.text4} />
-      </Pressable>
+      {line ? <View style={[s.bubble, s.theirs, s.liveLine]}><Markdown text={line} selectable={false} /></View> : null}
+      {label ? (
+        <Animated.View key={live ? 'live' : 'done'} entering={sawLive && !live ? softIn : undefined}>
+        <Pressable onPress={() => { haptic('selection'); setOpen(!open) }} style={s.toolsHead} hitSlop={8}
+          accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={label}>
+          {live ? <Breathing style={s.toolsText}>{label}</Breathing> : <Text style={s.toolsText} numberOfLines={1}>{label}</Text>}
+          <Icon name={open ? 'chevron.down' : 'chevron.right'} size={11} color={colors.text4} />
+        </Pressable>
+        </Animated.View>
+      ) : null}
       {open && (
-        <Animated.View entering={FadeIn.duration(160)} style={s.toolsBody}>
+        <Animated.View entering={softIn} style={s.toolsBody}>
           {all.map((t) => t.name === '__note' ? (
             <Text key={t.id} style={[s.toolName, { paddingLeft: 19, color: colors.text3 }]}>{t.label}</Text>
           ) : (
             <View key={t.id} style={s.toolLine}>
               {t.status === 'running' ? <ActivityIndicator size="small" color={colors.text3} style={{ transform: [{ scale: 0.6 }] }} />
                 : <Icon name={t.status === 'done' ? 'checkmark' : 'xmark'} size={11} color={t.status === 'done' ? colors.success : colors.danger} />}
-              <Text style={s.toolName} numberOfLines={2}>{t.label || activityFor(t.name, t.args)}</Text>
+              <Text style={s.toolName} numberOfLines={2}>{stepText(t)}</Text>
             </View>
           ))}
         </Animated.View>
@@ -693,16 +714,16 @@ export function ErrorLine({ text }: { text: string }) {
 }
 
 /** "Thinking", "Browsing": what the bot is doing while a turn runs, with its own steps. */
-export function StatusLine({ text, mode = 'thinking', todos, profile }: { text: string; mode?: WorkMode; todos?: { text: string; status: string }[]; profile?: string }) {
+export function StatusLine({ text, mode = 'thinking', todos, profile, quiet }: { text: string; mode?: WorkMode; todos?: { text: string; status: string }[]; profile?: string; quiet?: boolean }) {
   const colors = useColors()
   const s = useStyles()
   // Motion says what kind of work it is, with one short word; a long wait keeps its words (KHA-120). One line:
   // a status that wrapped changed the row's height and the list re-laid out under you (Owner, 22 Nov).
   const note = /^(Summarizing|Waiting)/.test(text) ? text : undefined
-  const who = useGroove((st) => (profile ? st.bots.find((b) => b.profile === profileOf(profile)) : undefined))
+  // The bot itself acts it out at the top of the chat, once (KHA-157), so here it is only the word.
   return (
-    <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={s.status}>
-      <WorkIndicator bot={who} mode={mode} note={note} />
+    <Animated.View entering={softIn} style={s.status}>
+      {quiet && !note ? null : <WorkIndicator mode={mode} note={note} />}
       {profile ? <WatchChip profile={profile} /> : null}
       {(todos?.length ?? 0) > 2 && todos?.map((t, i) => {
         const done = /complete|done/.test(t.status)
@@ -737,19 +758,21 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   fileText: { flexShrink: 1, gap: 1 },
   fileName: { color: colors.text, fontSize: 15, fontWeight: '500' },
   fileSub: { color: colors.text3, fontSize: 12 },
-  swipe: { maxWidth: '86%' },
+  swipe: { maxWidth: '100%' },
   swipeInline: { alignSelf: 'flex-start', maxWidth: '100%' },
   swipeInlineMine: { alignSelf: 'flex-end', maxWidth: '100%' },
   msg: { gap: 4 },
   msgMine: { alignSelf: 'flex-end', alignItems: 'flex-end' },
+  narrow: { maxWidth: '86%' },
   msgTheirs: { alignSelf: 'flex-start', alignItems: 'flex-start' },
   // No overflow: 'hidden' here, so text is never cut off by the bubble's edge.
   bubble: { borderRadius: 20 },
-  mine: { paddingHorizontal: 14, paddingVertical: 9 },
-  mineText: { color: colors.text, fontFamily: font.text, fontSize: 17, lineHeight: 24 },
+  mine: { paddingHorizontal: 16, paddingVertical: 10 },
+  mineText: { color: colors.text, fontFamily: font.text, fontSize: 17, lineHeight: 26 },
+  // Answers without a box were tried for an evening and went back into bubbles (Owner, 24 Dec 2026, KHA-157).
   theirs: {
     backgroundColor: colors.bubbleTop, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.bubbleBorder,
-    paddingHorizontal: 14, paddingVertical: 10,
+    paddingHorizontal: 16, paddingVertical: 11,
   },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 56 },
   moreRow: { flexDirection: 'row', gap: 18 },
@@ -780,9 +803,10 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   relayText: { color: colors.text3, fontSize: 14 },
   relayName: { color: colors.text2, fontSize: 14 },
   relayRow: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.subtle },
-  tools: { alignSelf: 'flex-start', gap: 6, paddingLeft: 4 },
-  toolsHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  toolsText: { color: colors.text3, fontSize: 13 },
+  tools: { alignSelf: 'flex-start', gap: 12 },
+  liveLine: { alignSelf: 'flex-start', maxWidth: '86%' },
+  toolsHead: { paddingLeft: 4, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  toolsText: { color: colors.text3, fontFamily: font.text, fontSize: 16, flexShrink: 1 },
   toolsBody: { gap: 6, paddingLeft: 4, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.lineStrong, marginLeft: 5 },
   toolLine: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 8 },
   toolName: { color: colors.text3, fontSize: 13, flexShrink: 1 },
@@ -831,7 +855,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   askDoneText: { color: colors.text2, fontSize: 14 },
   error: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', paddingHorizontal: 4 },
   errorText: { color: colors.danger, fontSize: 14, flexShrink: 1 },
-  status: { alignSelf: 'flex-start', gap: 6, paddingLeft: 4 },
+  status: { alignSelf: 'flex-start', gap: 6 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 },
   stepMark: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.text4, alignItems: 'center', justifyContent: 'center' },
   stepDone: { backgroundColor: colors.text3, borderColor: colors.text3 },

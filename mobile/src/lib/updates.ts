@@ -75,9 +75,8 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
         const runningAt = Updates.createdAt?.getTime() ?? 0
         const previous = waiting?.id
         const offeredAt = newest ? Date.parse(newest.createdAt) : 0
-        // A same-version update still needs to be newer than this build (KHA-56).
         waiting = newest && newest.id !== running && offeredAt > runningAt &&
-          canOfferUpdate(newest.version, APP_VERSION, offeredAt, runningAt) ? newest : null
+          canOfferUpdate(newest.version, APP_VERSION, offeredAt, runningAt, Updates.isEmbeddedLaunch) ? newest : null
         given = !!waiting && view.released?.id === waiting.id
         if (waiting) set({ state: 'available', notes: (waiting.notes ?? []).slice(0, 6), version: waiting.version ?? '', fromPc: given && view.sent?.by === 'pc',
           checkedAt: Date.now(), dismissed: quiet && waiting.id === previous ? get().dismissed : false })
@@ -90,6 +89,7 @@ export const useUpdates = create<UpdateStore>((set, get) => ({
         versionOf(found.manifest), APP_VERSION,
         Date.parse((found.manifest as { createdAt?: string }).createdAt ?? ''),
         Updates.createdAt?.getTime() ?? 0,
+        Updates.isEmbeddedLaunch,
       )) {
         set({ state: 'available', notes: notesOf(found.manifest), version: versionOf(found.manifest), fromPc: false, checkedAt: Date.now(), dismissed: quiet ? get().dismissed : false })
       } else {

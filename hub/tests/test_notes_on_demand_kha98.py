@@ -34,6 +34,7 @@ def test_guides_keep_the_moved_rules() -> None:
 
 def test_write_guides_writes_files(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(app, "guides_dir", lambda _p: tmp_path / "guides")
+    monkeypatch.setattr(app, "profile_home", lambda _p: tmp_path)  # a bot without a folder gets no guides
     app.write_guides("default")
     assert sorted(f.name for f in (tmp_path / "guides").iterdir()) == sorted(app._guides("default"))
 

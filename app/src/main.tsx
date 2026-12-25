@@ -14,6 +14,7 @@ import './styles/approvals.css'
 import './styles/island.css'
 import './styles/work.css'
 import { App } from './App'
+import { CrashScreen } from './components/CrashScreen'
 import { isMacDesktop, isTauri, isWindowsDesktop } from './lib/hub'
 import { routeExternalLinks } from './lib/open'
 import { installLabelledCopy } from './lib/copyChat'
@@ -51,5 +52,5 @@ if (windowLabel() === 'island') {
     void import('@tauri-apps/api/core').then(({ invoke }) => invoke<boolean>('window_glass'))
       .then((on) => { if (on) document.documentElement.classList.add('win-glass') }).catch(() => {})
   }
-  createRoot(document.getElementById('root')!).render(<App />)
+  createRoot(document.getElementById('root')!).render(<CrashScreen><App /></CrashScreen>)
 }

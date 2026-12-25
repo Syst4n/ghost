@@ -21,8 +21,9 @@ stays for GRACE like a dropped connection, and "Continue" in the app picks it up
 
 What the viewer sends (JSON):  {t:"click"|"down"|"up"|"move", x, y, button?}  (x, y from 0 to 1 over the picture)
                                 {t:"wheel", x, y, dx?, dy}   {t:"text", text}   {t:"key", key}   {t:"copy"}
-                                {t:"back"} {t:"reload"} {t:"tab", id}   {t:"ack"}   {t:"done"}
-What it gets:                   {type:"frame", data, w, h}   {type:"tabs", tabs, current, browser, mode}
+                                {t:"back"} {t:"reload"} {t:"tab", id}   {t:"ack", n}   {t:"done"}
+                                {t:"size", w, h}  (the room for a phone-sized page)   {t:"zoom", on}
+What it gets:                   {type:"frame", data, w, h, n}   {type:"tabs", tabs, current, browser, mode}
                                 {type:"clipboard", text}   {type:"idle", text}   {type:"info"|"error", text}
 """
 from __future__ import annotations
@@ -256,8 +257,37 @@ async def _connect(url: str):
     return await connect(url, max_size=None, open_timeout=5, ping_interval=None)
 
 
-# A phone-sized page for a take-over from the iPhone: iPhone 15/16 points, 3x so text is sharp after the 1280 px cap.
+# A phone-sized page for a take-over from the iPhone: iPhone 15/16 points until the app says how much room it has.
+# The live stream ignores the 3x (Chrome sends it at 1x), the sharp stills use it.
 PHONE_METRICS = {"width": 393, "height": 760, "deviceScaleFactor": 3, "mobile": True}
+
+
+def phone_metrics(w=None, h=None) -> dict:
+    """The page size for the phone's own viewing area, so the picture fills it without bars at the sides."""
+    try:
+        w, h = int(float(w)), int(float(h))
+    except (TypeError, ValueError, OverflowError):
+        return dict(PHONE_METRICS)
+    if not (300 <= w <= 1100 and 180 <= h <= 1400):
+        return dict(PHONE_METRICS)
+    return {**PHONE_METRICS, "width": w, "height": h}
+
+
+# Says no to a cookie box that covers the page someone is looking at (KHA-151). It only presses a button that plainly
+# refuses, inside a box that talks about cookies; it never accepts, and gives up after a few looks.
+COOKIE_JS = r"""(() => { if (window.__ghostCookies) return; window.__ghostCookies = 1;
+  const NO = /^(only (strictly )?(necessary|essential)( cookies)?|(use |accept |allow )?(only )?(strictly )?(necessary|essential) (cookies )?only|(reject|decline|refuse|deny)( all| optional| non-essential)?( cookies)?|avvisa( alla)?( cookies| kakor)?|neka( alla)?( cookies| kakor)?|(endast|bara) nödvändiga( cookies| kakor)?|(alle )?ablehnen|alle ablehnen|nur notwendige( cookies)?|tout refuser|refuser( tout)?|rechazar( todo| todas)?|rifiuta( tutto| tutti)?|alles weigeren|weigeren|afvis( alle)?|avvis( alle)?)$/i;
+  const KNOWN = '#onetrust-reject-all-handler,#CybotCookiebotDialogBodyButtonDecline,#didomi-notice-disagree-button';
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  const boxed = (e) => { for (let p = e.parentElement, i = 0; p && p !== document.body && i < 8; p = p.parentElement, i++) {
+      const t = p.innerText || ''; if (t.length > 6000) return false; if (/cookie|kakor/i.test(t.replace(e.innerText || '', ''))) return true; } return false; };
+  const look = () => { const known = [...document.querySelectorAll(KNOWN)].find(seen); if (known) { known.click(); return true; }
+    const b = [...document.querySelectorAll('button,[role=button],input[type=button]')].slice(0, 600)
+      .find((e) => NO.test((e.innerText || e.value || '').trim().replace(/\s+/g, ' ')) && seen(e) && boxed(e));
+    if (b) { b.click(); return true; } return false; };
+  let n = 0; const again = () => { try { if (look()) return; } catch (e) { return; } if (++n < 8) setTimeout(again, 700); };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', again); else again();
+})()"""
 
 
 class Session:
@@ -265,14 +295,26 @@ class Session:
 
     mode = "browser"
     active_leases: set[str] = set()
-    IN_FLIGHT = 2
+    # How many pictures may be on the way to the viewer. It moves between these by how long a picture takes to be shown:
+    # more hides a long round trip, fewer keeps a slow line from filling up with old pictures (KHA-151).
+    WINDOW = (1, 6)
+    FAST, SLOW = 0.22, 0.35  # seconds from sending a picture to hearing it was shown
+    LOST = 3.0  # an answer that never came: carry on after this
+    MIN_GAP = 0.0  # seconds between two pictures (the small preview needs fewer)
+    CAST = {"format": "jpeg", "quality": 62, "maxWidth": 1280, "maxHeight": 1280, "everyNthFrame": 1}
+    QUIET = 0.15  # the page has stood still this long: send it sharp
+    SCROLLING = 0.25  # this long after the last scroll step the viewer may still be dragging
     front = True  # bring the page to the front when it opens (a watcher leaves the bot's tabs alone)
     idle_after = IDLE
+    STILL_WAIT = 2.0  # a page that is loading can keep a sharp still waiting
+    STILL_SLOW = 0.3  # a still that takes longer than this no longer holds back the stream
+    INPUT_WAIT = 1.0  # Chrome never answers a touch whose page went away under it: carry on after this
 
     def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, shared: bool = False,
-                 phone: bool = False):
+                 phone: bool = False, area: tuple | None = None):
         self.viewer, self.profile, self.port = viewer, profile, port
         self.phone = phone
+        self.metrics = phone_metrics(*(area or ()))
         self.page_id = page_id
         self.lease = action_guard.BROWSER_LEASE if shared else profile
         self.page_lock = asyncio.Lock()
@@ -286,7 +328,18 @@ class Session:
         self.frame: tuple[str, int, int] | None = None
         self.frame_new = asyncio.Event()
         self.viewer_ready = asyncio.Event()
-        self.unacked = 0
+        self.sent = self.shown = 0  # the number of the newest picture sent, and of the newest one shown
+        self.sent_at: dict[int, float] = {}
+        self.window = 2
+        self.cast_data = ""
+        self.cast_at = 0.0
+        self.changes = 0
+        self.moving = self.shooting = False
+        self.shot_at = self.shoot_at = -1.0
+        self.still: asyncio.Task | None = None
+        self.wheel: dict | None = None
+        self.wheel_at = -1.0
+        self.wheeling: asyncio.Task | None = None
         self.size = (1280, 800)
         self.tasks: list[asyncio.Task] = []
 
@@ -326,7 +379,9 @@ class Session:
             # tiny desktop page. The override belongs to this DevTools connection only: Chrome drops it when the viewer
             # leaves, and the bot's page goes back to its normal size.
             with contextlib.suppress(Exception):
-                await self.call("Emulation.setDeviceMetricsOverride", PHONE_METRICS)
+                await self.call("Emulation.setDeviceMetricsOverride", self.metrics)
+                # The page's scrollbar fades out half a second after a drag, which flipped the picture blurry and back.
+                await self.call("Emulation.setScrollbarsHidden", {"hidden": True})
         metrics = await self.call("Page.getLayoutMetrics")
         view = metrics.get("cssLayoutViewport") or metrics.get("layoutViewport") or {}
         self.size = (int(view.get("clientWidth") or 1280), int(view.get("clientHeight") or 800))
@@ -334,11 +389,12 @@ class Session:
         with contextlib.suppress(Exception):  # the bot's pointer, on this page and the pages it opens next
             await self.call("Page.addScriptToEvaluateOnNewDocument", {"source": CURSOR_JS})
             await self.call("Runtime.evaluate", {"expression": CURSOR_JS})
-        # A phone screen is ~400 px wide, so 1024 px frames are plenty even zoomed in and are ~40% fewer bytes than
-        # 1280 px at quality 55 — faster frames, especially over Tailscale (Owner, 27 Nov 2026: the viewer felt laggy).
+        with contextlib.suppress(Exception):
+            await self.call("Page.addScriptToEvaluateOnNewDocument", {"source": COOKIE_JS})
+            await self.call("Runtime.evaluate", {"expression": COOKIE_JS})
         self.frame = None
-        await self.call("Page.startScreencast", {"format": "jpeg", "quality": 62, "maxWidth": 1280, "maxHeight": 1280,
-                                                 "everyNthFrame": 1})
+        self.cast_data = ""
+        await self.call("Page.startScreencast", self.CAST)
         await self.tell(self._tabs(tabs))
         self.tasks.append(asyncio.create_task(self._first_frame(self.cdp)))
 
@@ -352,8 +408,76 @@ class Session:
         with contextlib.suppress(Exception):
             shot = await self.call("Page.captureScreenshot", {"format": "jpeg", "quality": 62}, timeout=6)
             if shot.get("data") and self.frame is None and cdp is self.cdp:
-                self.frame = (shot["data"], self.size[0], self.size[1])
-                self.frame_new.set()
+                self._put(shot["data"], *self.size)
+
+    def _put(self, data: str, w: int, h: int) -> None:
+        self.frame = (data, w, h)
+        self.frame_new.set()
+
+    def _sharp(self) -> dict | None:
+        """How to take a sharp still, or None when the stream is sharp enough. Chrome streams a phone-sized page at 1x
+        (~400 px stretched over ~1200), but a screenshot of it comes at the full 3x."""
+        return {"format": "jpeg", "quality": 70, "optimizeForSpeed": True} if self.phone else None
+
+    def _cast(self, data: str, w: int, h: int) -> None:
+        """One picture from the stream. While the page moves the stream itself is sent. A page that changes once (a tap,
+        a blinking text cursor) or comes to rest is sent as a sharp still instead, so it never flips blurry and back."""
+        if data == self.cast_data:  # Chrome repaints without a change, also right after a screenshot
+            return
+        # While Chrome takes the sharp still, the stream sends a picture at the still's size too. That is no change of the
+        # page, and taking its size would move where taps land.
+        odd = (w, h) != ((self.metrics["width"], self.metrics["height"]) if self.phone else self.size)
+        if odd and (self.shooting or time.monotonic() - self.shot_at < 0.3):
+            return
+        if self.shooting:
+            self.changes += 1  # the page did change meanwhile: the still is taken again
+            if time.monotonic() - self.shoot_at > self.STILL_SLOW:  # a loading page: keep the picture moving (KHA-151)
+                self.cast_data = data
+                self._put(data, w, h)
+            return
+        self.cast_data = data
+        self.size = (w, h)
+        self.changes += 1
+        now = time.monotonic()
+        # Scrolling counts as moving from its first picture: a screenshot takes a moment, and one in the middle of a drag
+        # made the page stutter.
+        self.moving = moving = now - self.cast_at < self.QUIET or now - self.wheel_at < self.SCROLLING
+        self.cast_at = now
+        if moving or not self._sharp():
+            self._put(data, w, h)
+        if self._sharp() and (self.still is None or self.still.done()):
+            self.still = asyncio.create_task(self._sharpen(self.QUIET if moving else 0.0))
+            self.tasks.append(self.still)
+
+    async def _sharpen(self, wait: float = 0.0) -> None:
+        last = ""
+        while True:
+            await asyncio.sleep(wait)
+            wait = self.QUIET
+            now = time.monotonic()
+            if now - self.wheel_at < self.SCROLLING or (self.moving and now - self.cast_at < self.QUIET):
+                continue
+            how, cdp, before = self._sharp(), self.cdp, self.changes
+            if not how or cdp is None:
+                return
+            self.shooting, self.shoot_at = True, time.monotonic()
+            try:
+                shot = await self.call("Page.captureScreenshot", how, timeout=self.STILL_WAIT)
+            except Exception:  # noqa: BLE001 - the page went away or is busy: show what the stream has
+                if self.cast_data and cdp is self.cdp:
+                    self._put(self.cast_data, *self.size)
+                return
+            finally:
+                self.shooting = False
+                self.shot_at = time.monotonic()
+            if cdp is not self.cdp:
+                return
+            data = shot.get("data") or ""
+            if before == self.changes or data == last:
+                if data:
+                    self._put(data, *self.size)
+                return
+            last = data
 
     def _tabs(self, tabs: list[dict]) -> dict:
         return {"type": "tabs", "current": self.page.get("id"), "browser": self.browser, "mode": self.mode,
@@ -374,9 +498,8 @@ class Session:
                     p = msg["params"]
                     meta = p.get("metadata") or {}
                     w, h = int(meta.get("deviceWidth") or self.size[0]), int(meta.get("deviceHeight") or self.size[1])
-                    self.size = (w, h)
-                    self.frame = (p["data"], w, h)
-                    self.frame_new.set()
+                    if cdp is self.cdp:
+                        self._cast(p["data"], w, h)
                     await cdp.send(json.dumps({"id": 0, "method": "Page.screencastFrameAck",
                                                "params": {"sessionId": p["sessionId"]}}))
                 elif msg.get("method") == "Page.frameNavigated" and not (msg["params"].get("frame") or {}).get("parentId"):
@@ -398,21 +521,41 @@ class Session:
                 await self.tell({"type": "error", "text": "The browser closed. Reopen the take-over card to continue."})
 
     async def _send_frames(self) -> None:
-        """Newest frame only, with at most IN_FLIGHT pictures the viewer hasn't shown yet, so a slow phone never lags
-        behind. One at a time (the old rule) capped the stream at one picture per network round trip, which over
-        Tailscale felt like 2 fps (Owner, 4 Dec 2026: "too slow"); two in flight hides the round trip."""
+        """Newest picture only, with at most `window` on the way that the viewer hasn't shown yet, so a slow phone never
+        lags behind. One at a time capped the stream at one picture per round trip (Owner, 4 Dec 2026: "too slow").
+        Counting every answer as "all shown" let the pictures queue up on the line, and the page on the phone was 1 to 2
+        seconds old (KHA-151), so each picture has a number and an answer only counts for that one and older ones."""
         while True:
             await self.frame_new.wait()
-            while self.unacked >= self.IN_FLIGHT:
+            while self.sent - self.shown >= self.window:
                 self.viewer_ready.clear()
                 try:
-                    await asyncio.wait_for(self.viewer_ready.wait(), 3)
+                    await asyncio.wait_for(self.viewer_ready.wait(), self.LOST)
                 except asyncio.TimeoutError:
-                    self.unacked = 0  # an ack got lost: don't stall for good
+                    self._acked(self.sent)  # an answer got lost: don't stall for good
+                    self.window = self.WINDOW[0]
             self.frame_new.clear()
             data, w, h = self.frame
-            self.unacked += 1
-            await self.tell({"type": "frame", "data": data, "w": w, "h": h})
+            self.sent += 1
+            self.sent_at[self.sent] = time.monotonic()
+            await self.tell({"type": "frame", "data": data, "w": w, "h": h, "n": self.sent})
+            if self.MIN_GAP:
+                await asyncio.sleep(self.MIN_GAP)
+
+    def _acked(self, n) -> None:
+        """The viewer shows picture n. An app from before the numbers sends none: then the newest one counts."""
+        n = min(n, self.sent) if type(n) is int else self.sent
+        if n <= self.shown:
+            return
+        took = time.monotonic() - self.sent_at.get(n, time.monotonic())
+        self.shown = n
+        self.sent_at = {k: v for k, v in self.sent_at.items() if k > n}
+        low, high = self.WINDOW
+        if took < self.FAST:
+            self.window = min(high, self.window + 1)
+        elif took > self.SLOW:
+            self.window = max(low, self.window - 1)
+        self.viewer_ready.set()
 
     async def _renew(self) -> None:
         while True:
@@ -438,17 +581,36 @@ class Session:
 
     async def _mouse(self, kind: str, msg: dict, **extra) -> None:
         x, y = self._at(msg)
-        await self.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **extra})
+        # A tap that opens a new page often gets no answer, and waiting the full time for it froze the picture and every
+        # tap after it for 10 seconds (KHA-151). The touch itself did arrive.
+        with contextlib.suppress(asyncio.TimeoutError):
+            await self.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **extra}, timeout=self.INPUT_WAIT)
+
+    async def _scroll(self) -> None:
+        while self.wheel:
+            step, self.wheel = self.wheel, None
+            with contextlib.suppress(RuntimeError, asyncio.TimeoutError, OSError):
+                await self._mouse("mouseWheel", step, deltaX=step["dx"], deltaY=step["dy"])
+
+    async def _resize(self, w, h) -> None:
+        """The phone laid out its viewing area: give the page exactly that size."""
+        metrics = phone_metrics(w, h)
+        if self.phone and metrics != self.metrics:
+            shorter, self.metrics = metrics["height"] < self.metrics["height"], metrics
+            await self.call("Emulation.setDeviceMetricsOverride", metrics)
+            if shorter:  # the phone's keyboard came up: keep the field he types in above it, as Safari does
+                await self.call("Runtime.evaluate", {"expression": "document.activeElement?.scrollIntoViewIfNeeded?.()"})
 
     async def handle(self, msg: dict) -> bool:
         """One viewer message. False ends the session."""
         t = msg.get("t")
-        if t != "ack":
+        if t not in ("ack", "size"):
             self.last_input = time.time()
+        if t not in ("ack", "wheel") and self.wheeling and not self.wheeling.done():
+            await self.wheeling  # a tap lands after the scrolling before it
         button = "right" if msg.get("button") == "right" else "left"
         if t == "ack":
-            self.unacked = 0  # the viewer shows the newest picture it got; older ones were replaced, not lost
-            self.viewer_ready.set()
+            self._acked(msg.get("n"))
         elif t == "done":
             return False
         elif t == "click":
@@ -460,7 +622,16 @@ class Session:
         elif t == "move":
             await self._mouse("mouseMoved", msg, button="left" if msg.get("pressed") else "none")
         elif t == "wheel":
-            await self._mouse("mouseWheel", msg, deltaX=float(msg.get("dx") or 0), deltaY=float(msg.get("dy") or 0))
+            self.wheel_at = time.monotonic()
+            dx, dy = float(msg.get("dx") or 0), float(msg.get("dy") or 0)
+            if self.wheel:  # the page is still busy with the last step: add this one to the next
+                dx, dy = dx + self.wheel["dx"], dy + self.wheel["dy"]
+            self.wheel = {"x": msg.get("x"), "y": msg.get("y"), "dx": dx, "dy": dy}
+            if self.wheeling is None or self.wheeling.done():
+                self.wheeling = asyncio.create_task(self._scroll())
+                self.tasks.append(self.wheeling)
+        elif t == "size":
+            await self._resize(msg.get("w"), msg.get("h"))
         elif t == "text":
             text = str(msg.get("text") or "")[:2000]
             if text:
@@ -512,6 +683,39 @@ class Session:
     async def start(self) -> None:
         await self.open_page(self.page_id)
 
+    async def _act(self, msg: dict) -> bool:
+        try:
+            return await self.handle(msg)
+        except (RuntimeError, asyncio.TimeoutError, OSError) as exc:
+            await self.tell({"type": "error", "text": str(exc)[:200] or "The browser didn't answer."})
+            return True
+
+    async def _work(self, todo: asyncio.Queue) -> None:
+        """Taps, keys and scrolling, one after the other. Ends when one of them ends the session."""
+        while await self._act(await todo.get()):
+            pass
+
+    async def _listen(self, todo: asyncio.Queue) -> bool:
+        """What the viewer sends. An answer to a picture counts at once, never behind a tap on a page that is still busy:
+        that stopped the picture. True when he is done."""
+        while True:
+            try:
+                msg = json.loads(await self.viewer.receive_text())
+            except ValueError:
+                continue
+            except Exception:
+                if self.idled:  # we closed it ourselves for being idle
+                    return False
+                raise
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("t") == "ack":
+                self._acked(msg.get("n"))
+            else:
+                todo.put_nowait(msg)
+                if msg.get("t") == "done":
+                    return True
+
     async def run(self) -> None:
         if self.lease in self.active_leases:
             await self.tell({"type": "error", "text": "This browser is already open in another take-over viewer."})
@@ -523,23 +727,17 @@ class Session:
         done = False
         try:
             await self.start()
-            while True:
-                try:
-                    msg = json.loads(await self.viewer.receive_text())
-                except ValueError:
-                    continue
-                except Exception:
-                    if self.idled:  # we closed it ourselves for being idle
-                        break
-                    raise
-                if not isinstance(msg, dict):
-                    continue
-                try:
-                    if not await self.handle(msg):
-                        done = True
-                        break
-                except (RuntimeError, asyncio.TimeoutError, OSError) as exc:
-                    await self.tell({"type": "error", "text": str(exc)[:200] or "The browser didn't answer."})
+            todo: asyncio.Queue = asyncio.Queue()
+            work, listen = asyncio.create_task(self._work(todo)), asyncio.create_task(self._listen(todo))
+            self.tasks += [work, listen]
+            await asyncio.wait({work, listen}, return_when=asyncio.FIRST_COMPLETED)
+            if work.done():
+                work.result()  # an unexpected fault still ends the session, as before
+                done = True
+            else:
+                done = listen.result()
+                if done:  # what he typed just before Done still goes in, but a stuck page doesn't keep him waiting
+                    await asyncio.wait({work}, timeout=1.5)
         finally:
             for task in self.tasks:
                 task.cancel()
@@ -561,6 +759,26 @@ class WatchSession(Session):
     front = False
     idle_after = WATCH_IDLE
     FOLLOW = 1.5  # seconds between looks at which tabs the bot has open
+
+    def __init__(self, viewer, profile: str, port: int, page_id: str | None = None, *, small: bool = False):
+        """`small`: the little live picture in the chat, with small pictures and at most ten a second. The page always keeps
+        the bot's own size: laying it out for the phone changed it under the bot while it worked (KHA-151)."""
+        super().__init__(viewer, profile, port, page_id)
+        self.small, self.zoomed = small, False
+        # A whole desktop page is a big picture: lighter while it moves, and a clear still when it rests.
+        self.CAST = {**self.CAST, "quality": 40}
+        if small:
+            self.MIN_GAP, self.WINDOW = 0.1, (1, 2)
+            self.CAST = {**self.CAST, "quality": 60, "maxWidth": 720, "maxHeight": 720}
+
+    def _sharp(self) -> dict | None:
+        if self.small:
+            return None
+        still = {"format": "jpeg", "quality": 75, "optimizeForSpeed": True}
+        if not self.zoomed:
+            return still
+        # Zoomed in on the phone: twice the detail. Taking it changes nothing for the page (no resize, tested).
+        return {**still, "clip": {"x": 0, "y": 0, "width": self.size[0], "height": self.size[1], "scale": 2}}
 
     async def _follow(self) -> None:
         seen = {p["id"] for p in await asyncio.to_thread(pages, self.port)}
@@ -607,10 +825,14 @@ class WatchSession(Session):
                     continue
                 t = msg.get("t")
                 if t == "ack":
-                    self.unacked = 0
-                    self.viewer_ready.set()
+                    self._acked(msg.get("n"))
                 elif t == "done":
                     break
+                elif t == "zoom":
+                    self.zoomed = bool(msg.get("on"))
+                    if self._sharp() and (self.still is None or self.still.done()):
+                        self.still = asyncio.create_task(self._sharpen())
+                        self.tasks.append(self.still)
                 elif t == "tab":
                     with contextlib.suppress(RuntimeError, asyncio.TimeoutError, OSError):
                         await self.open_page(str(msg.get("id") or ""))
@@ -676,8 +898,7 @@ class DesktopSession(Session):
         if t != "ack":
             self.last_input = time.time()
         if t == "ack":
-            self.unacked = 0  # the viewer shows the newest picture it got; older ones were replaced, not lost
-            self.viewer_ready.set()
+            self._acked(msg.get("n"))
             return True
         if t == "done":
             return False
