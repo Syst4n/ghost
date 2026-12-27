@@ -34,6 +34,8 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-pn
 [target.'cfg(windows)'.dependencies]
 # Ask from anywhere (quick_ask.rs) on Windows too.
 tauri-plugin-global-shortcut = "2"
+# The tray icon (win_tray.rs). macos-private-api is repeated for the same reason as on the Mac line above.
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-groove-native = { path = "native-ui" }
