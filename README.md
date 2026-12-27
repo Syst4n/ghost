@@ -53,6 +53,10 @@ Start the hub with `bash scripts/mac/start-hub.sh` on macOS or `.\scripts\start-
 4. On the host, open Settings → Notifications and copy the Tailscale pairing link. In the iPhone app, open Settings → This PC → Pair with your PC, then paste it. Treat the pairing link like a password.
 5. This full build includes widget and Share Sheet targets that use App Groups. Sign it with a team that supports App Groups. The unsigned release IPA has no automatic update endpoint. A source build can connect to your own hub.
 
+### Let bots use your own open browser
+
+The extension in [browser-extension/](browser-extension/README.md) lets bots use the Chrome, Edge or Firefox you have open, in the tabs you choose. It is off until you turn it on.
+
 ### Build desktop installers from source
 
 After installing the web dependencies above, install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. From `app/` run `pnpm tauri build` on Windows or `pnpm tauri build --config src-tauri/tauri.macos.conf.json` on macOS. Installers are under `app/src-tauri/target/release/bundle/`.

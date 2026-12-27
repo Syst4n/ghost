@@ -60,6 +60,7 @@ from .hermes import vault_worker as hermes_vault_worker
 from .vault_worker import same_site
 from . import mcp_repair
 from . import workflows as workflow_store, workflow_plugin, thread_plugin
+from . import browser_link
 from . import buyer, buyer_asks, buyer_pay, buyer_signin, buyer_plugin
 from . import whoop, whoop_plugin
 from .config import HERMES_AGENT
@@ -811,7 +812,7 @@ GROOVE_TOOLS = {"browser", "terminal", "computer_use", "cronjob", "memory", "ses
 COMPOSIO_CONFIG = {"url": "https://connect.composio.dev/mcp", "auth": "oauth"}
 NOTES_START = "<!-- groove:notes -->"
 NOTES_END = "<!-- /groove:notes -->"
-NOTES_VERSION = 82
+NOTES_VERSION = 83
 LEGACY_NOTES = re.compile(r"^## Ghost Bot operating notes\s*$.*?(?=^## |\Z)", re.S | re.M)
 MANAGED_NOTES = re.compile(re.escape(NOTES_START) + r".*?" + re.escape(NOTES_END) + r"\n?", re.S)
 
@@ -991,6 +992,8 @@ If he doesn't have a shortcut for it yet, tell him in a few short steps how to m
         "browser-and-vault.md": head + f"""### Signing in to websites
 - A website that needs signing in: never answer "I can't log in" without trying. 1) Open the site in your browser: when using the shared browser, existing sign-ins are available to every bot using it. 2) If not, go to its sign-in page and run `{botctl} login --site <https://site> "<why>"` right away: don't click through the form yourself, don't ask in chat. It types the saved login, or gives Owner a card to type his. 3) If the site blocks your browser (ERR_HTTP2_PROTOCOL_ERROR, "Access denied", a check that never ends) or still isn't signed in, use Owner's own Chrome with computer use: it is open on the PC and already signed in to his accounts (Owner's OK, 2026-11-21). Open a new tab there (Ctrl+T), do the job, close only your own tab, and never touch his other tabs, close Chrome or change its settings. 4) A texted or emailed code: `{botctl} code` (above). When a sign-in needs more (a robot check, an app approval) or Owner asks to do it himself, send the take over card for that site (`botctl takeover`, below) so Owner signs in on the page himself; the sign-in then stays in the shared Ghost Bot browser for every bot. Paying or ordering still needs his clear OK first, and at checkout use the card already saved on the site or `{botctl} pay` (below), never a card number in the chat.
 - Your browser can run in a stealth mode that shops like noon, namshi and zara don't block; Owner turns it on in Settings > Bots. On a Mac it runs hidden (no window on his screen); he can watch it or take over in the app. If it's on, trust your own browser on shopping sites and don't jump to his Chrome. If a site still blocks it ("Access denied", a check that never ends), send a take over card for that page instead of giving up. If stealth is off and a shop refuses your browser, tell Owner it loads once he turns on "harder for shops to detect" in Settings > Bots.
+
+- When Owner means his own open browser ("my Edge", "the tab I have open"), use open_browser_look and open_browser_act if you have them: they work in the tabs he opened to bots with the Ghost Bot browser extension. If you don't have them or they say no browser is open to bots, tell him: he adds the extension from Settings > Privacy and Security, or turns it on with the Ghost Bot button in that browser's toolbar.
 
 ### Handing your browser or the PC to Owner
 - If a web page in your browser needs Owner himself (a password that isn't in the vault, a 2-step code, an "I'm not a robot" check, a payment confirmation), leave its page open. For a sign-in page, run `{botctl} login --site <https://site> "<why>"` FIRST: it types a login saved in your vault at once, or Owner gets a sign-in card where he types his user name and password and they are typed into your page for him (fast, and you never see them). If the page then asks for a code sent by text or email, run `{botctl} code --site <https://site> "<where it was sent>"`: Owner types the code in a card and it goes into your page. Use takeover with --site only for steps no card can do (a robot check, a confirmation in an app). For any other open browser page, run `{botctl} takeover "<what he should do there>"`. He gets a card that shows your browser live and does that step himself. Tell him in one line what to do, then end your turn. While he has it your browser tools wait; carry on when his next message says he's done.
@@ -1514,7 +1517,8 @@ def install_bot_plugins() -> list[str]:
             (thread_plugin.BROWSER_PLUGIN,
              lambda: thread_plugin.install(run_hermes, thread_plugin.BROWSER_PLUGIN, thread_plugin.BROWSER_SOURCE)),
             (thread_plugin.EXPERT_PLUGIN,
-             lambda: thread_plugin.install(run_hermes, thread_plugin.EXPERT_PLUGIN, thread_plugin.EXPERT_SOURCE)))
+             lambda: thread_plugin.install(run_hermes, thread_plugin.EXPERT_PLUGIN, thread_plugin.EXPERT_SOURCE)),
+            (browser_link.NAME, lambda: browser_link.install(run_hermes)))
     problems = []
     for name, job in jobs:
         try:
@@ -8039,6 +8043,42 @@ async def spa_fallback(request: Request) -> Response:
     return await index(request)
 
 
+@guard
+async def browsers_view(request: Request) -> Response:
+    """The owner's own browsers (browser_link.py). GET: the list. POST {id, action: allow|remove}."""
+    if request.method == "POST":
+        body = await request.json()
+        change = {"allow": browser_link.allow, "remove": browser_link.remove}.get(str(body.get("action") or ""))
+        if not change:
+            return JSONResponse({"error": "action must be allow or remove"}, status_code=400)
+        if not await change(str(body.get("id") or "")):
+            return JSONResponse({"error": "That browser isn't there any more. Press Connect in it again."}, status_code=404)
+    return JSONResponse({"browsers": browser_link.listing()})
+
+
+@guard
+async def browsers_run(request: Request) -> Response:
+    """A bot's request for the owner's open browser (hermes_plugins/ghost-open-browser)."""
+    body = await request.json()
+    bot = str(body.get("bot") or "default")
+    name = str(((STATE.get("bots") or {}).get(bot) or {}).get("name") or bot)
+    args = body.get("args") if isinstance(body.get("args"), dict) else {}
+    try:
+        return JSONResponse(await browser_link.run(bot, name, str(body.get("browser") or ""), str(body.get("what") or ""), args))
+    except browser_link.Refused as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+
+
+async def browsers_link(ws: WebSocket) -> None:
+    """The browser extension's connection. From this computer only: a proxied (phone, LAN) one is refused."""
+    if not direct_loopback(ws):
+        await ws.close(code=4403)
+        return
+    lan = os.environ.get("GROOVE_LAN_HOST")
+    own = [await asyncio.to_thread(_tailscale_https), f"http://{lan}:{browser_link.PORT}" if lan else None]
+    await browser_link.serve(ws, [urllib.parse.urlsplit(u).netloc for u in own if u])
+
+
 async def ws_endpoint(ws: WebSocket) -> None:
     if not authorized(ws):
         await _throttle_bad_auth(ws)
@@ -8574,6 +8614,9 @@ Route("/api/interim", interim_view),
             Route("/api/vault/autopay", vault_autopay, methods=["POST"]),
             Route("/api/takeover/release", takeover_release, methods=["POST"]),
             WebSocketRoute("/api/takeover", takeover_ws),
+            Route("/api/browsers", browsers_view, methods=["GET", "POST"]),
+            Route("/api/browsers/run", browsers_run, methods=["POST"]),
+            WebSocketRoute("/api/browsers/link", browsers_link),
             WebSocketRoute("/api/ws", ws_endpoint),
             Route("/", index),
             Route("/{path:path}", spa_fallback),

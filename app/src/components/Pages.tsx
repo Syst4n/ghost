@@ -17,6 +17,7 @@ import { NotificationSettings } from './NotificationSettings'
 import { VaultSettings } from './Vault'
 import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
+import { OpenBrowsers } from './OpenBrowsers'
 import { UsageSettings } from './UsageSettings'
 import { BuyerSettings } from './BuyerSettings'
 import { Subscriptions, useSubscriptions } from './Subscriptions'
@@ -651,6 +652,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       <section {...sec('browser')}>
         <h2>Bots' browser</h2>
         <BrowserStealth />
+        {shown.has('browser') && <OpenBrowsers />}
       </section>
 
       <section {...sec('chats')}>

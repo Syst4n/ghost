@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "name": "Ghost Bot Browser Control",
+  "short_name": "Ghost Bot",
+  "version": "1.0.0",
+  "description": "Let your own Ghost Bot bots read and use the tabs you choose. Off until you turn it on.",
+  "homepage_url": "https://github.com/Syst4n/ghost/tree/main/browser-extension",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "browser_action": {
+    "default_title": "Ghost Bot: bots can't use this browser",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "background": { "scripts": ["background.js"], "persistent": true },
+  "permissions": ["alarms", "scripting", "storage", "tabs", "http://127.0.0.1/*"],
+  "optional_permissions": ["<all_urls>"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser-control@ghost-bot",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["websiteContent", "browsingActivity"] }
+    }
+  }
+}
