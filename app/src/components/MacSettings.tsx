@@ -1,5 +1,5 @@
 /**
- * Settings > This Mac (and This PC in the Windows app, which has only the Ask box part): the Ask-from-anywhere shortcut (quick_ask.rs), opening Ghost Bot at
+ * Settings > This Mac (and This PC in the Windows app, which has the Ask box and starting with Windows, win_tray.rs): the Ask-from-anywhere shortcut (quick_ask.rs), opening Ghost Bot at
  * login, and whether the hub's own service is set up (mac_login.rs).
  */
 import { useEffect, useState } from 'react'
@@ -22,6 +22,7 @@ export function MacSettings() {
   const [ask, setAsk] = useState<QuickAskSettings | null>(null)
   const [draft, setDraft] = useState('')
   const [startup, setStartup] = useState<MacStartup | null>(null)
+  const [withWindows, setWithWindows] = useState<boolean | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [islandWork, setIslandWork] = useState(islandShowsWorking)
@@ -29,7 +30,8 @@ export function MacSettings() {
 
   useEffect(() => {
     void call<QuickAskSettings>('quick_ask_settings').then((s) => { setAsk(s); setDraft(s.shortcut) }).catch(() => undefined)
-    if (!windows) void call<MacStartup>('mac_startup').then(setStartup).catch(() => undefined)
+    if (windows) void call<boolean>('windows_startup').then(setWithWindows).catch(() => undefined)
+    else void call<MacStartup>('mac_startup').then(setStartup).catch(() => undefined)
   }, [windows])
 
   const saveAsk = async (next: QuickAskSettings) => {
@@ -53,6 +55,17 @@ export function MacSettings() {
     setBusy(true)
     try {
       setStartup(await call<MacStartup>('set_open_at_login', { on: !startup.openAtLogin }))
+    } catch (e) {
+      setNote(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleWithWindows = async () => {
+    setBusy(true)
+    try {
+      setWithWindows(await call<boolean>('set_windows_startup', { on: !withWindows }))
     } catch (e) {
       setNote(String(e))
     } finally {
@@ -117,6 +130,16 @@ export function MacSettings() {
           <span className="tile-desc">Off: the answer comes as a notification.</span>
         </div>
       )}
+      {windows && (
+        <div className="local-models-head">
+          <div>
+            <div className="tile-title">Start with Windows</div>
+            <div className="tile-desc">Ghost Bot starts without a window when you sign in and waits as an icon near the clock. Closing the window also keeps it there; right-click the icon to quit.</div>
+          </div>
+          <button className="switch" role="switch" aria-checked={withWindows ?? false} aria-label="Start with Windows"
+            disabled={busy || withWindows === null} onClick={() => void toggleWithWindows()} />
+        </div>
+      )}
       {!windows && (
         <>
           <div className="local-models-head">
@@ -146,5 +169,5 @@ export function MacSettings() {
   )
 }
 
-/** The Mac app has all of these; the Windows app has the Ask box ones. */
+/** The Mac app has all of these; the Windows app has the Ask box ones and starting with Windows. */
 export const hasMacSettings = () => isTauri() && (isMacDesktop() || isWindowsDesktop())
