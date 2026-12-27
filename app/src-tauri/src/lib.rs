@@ -27,6 +27,8 @@ mod selection_mac;
 mod selection_windows;
 #[cfg(windows)]
 mod win_glass;
+#[cfg(windows)]
+mod win_tray;
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -207,7 +209,12 @@ async fn hub_info(app: tauri::AppHandle) -> Result<HubInfo, String> {
     #[cfg(desktop)]
     let started = start_hub(&app);
     let _ = &app;
-    for _ in 0..160 {
+    // Opened by Windows at sign-in, the app comes up well before Hermes and the hub: wait minutes, not 40 seconds.
+    #[cfg(windows)]
+    let tries = if win_tray::started_hidden(std::env::args()) { 1200 } else { 160 };
+    #[cfg(not(windows))]
+    let tries = 160;
+    for _ in 0..tries {
         if hub_up() {
             if let Some(token) = read_token() {
                 return Ok(HubInfo { url: format!("http://127.0.0.1:{}", hub_port()), token });
@@ -440,6 +447,11 @@ pub fn run() {
                 }
                 return;
             }
+            // Windows' own start at sign-in while the app is already open: nothing to show.
+            #[cfg(windows)]
+            if win_tray::started_hidden(argv.iter().cloned()) {
+                return;
+            }
             show_main(app);
             if let Some(profile) = target_from_args(argv) {
                 let _ = app.emit("groove-open", profile);
@@ -470,6 +482,14 @@ pub fn run() {
                     win_glass::apply(&window);
                 }
                 quick_ask::install(_app.handle())?;
+                // Without a tray icon the app still works; closing the window then quits it.
+                if let Err(e) = win_tray::install(_app.handle()) {
+                    eprintln!("tray icon: {e}");
+                }
+                // The window starts hidden (tauri.windows.conf.json), so a start at sign-in never flashes it.
+                if !win_tray::started_hidden(std::env::args()) {
+                    show_main(_app.handle());
+                }
             }
             #[cfg(target_os = "macos")]
             {
@@ -520,6 +540,10 @@ pub fn run() {
             mac_files::pending_files,
             #[cfg(any(target_os = "macos", windows))]
             mac_files::read_dropped_file,
+            #[cfg(windows)]
+            win_tray::windows_startup,
+            #[cfg(windows)]
+            win_tray::set_windows_startup,
             #[cfg(target_os = "macos")]
             mac_login::mac_startup,
             #[cfg(target_os = "macos")]
@@ -571,6 +595,14 @@ pub fn run() {
             }
             #[cfg(windows)]
             match _event {
+                // The close button puts the window away; the tray icon brings it back or quits.
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
+                    if label == "main" =>
+                {
+                    if win_tray::hide_to_tray(_app) {
+                        api.prevent_close();
+                    }
+                }
                 // As on a Mac: a click elsewhere puts the Ask box away, unless it starts dragging files to it.
                 tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(false), .. }
                     if label == quick_ask::WINDOW =>
@@ -587,7 +619,8 @@ pub fn run() {
         });
 }
 
-/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); on Windows only the Ask box's bot list.
+/// The Mac menu bar, Dock badge and menu-bar icon (mac_shell.rs); on Windows the Ask box's bot list and the tray
+/// icon's menu (win_tray.rs).
 #[tauri::command]
 fn update_mac_shell(
     app: tauri::AppHandle,
@@ -606,12 +639,19 @@ fn update_mac_shell(
     #[cfg(windows)]
     {
         let _ = unread;
-        let bots = bots
-            .into_iter()
+        let names = bots
+            .iter()
+            .cloned()
             .map(serde_json::from_value)
             .collect::<Result<Vec<quick_ask::BotName>, _>>()
             .map_err(|e| e.to_string())?;
-        quick_ask::set_bots(&app, bots);
+        let tray = bots
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<win_tray::TrayBot>, _>>()
+            .map_err(|e| e.to_string())?;
+        quick_ask::set_bots(&app, names);
+        win_tray::set_bots(&app, tray);
         Ok(())
     }
     #[cfg(not(any(target_os = "macos", windows)))]
