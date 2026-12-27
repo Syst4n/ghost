@@ -24,7 +24,7 @@ import { TEXT_QUESTION, islandItems, islandWorking, type IslandAnswer } from './
 const UPDATE_DELAY_MS = 300
 
 export const hasMacMenu = () => isTauri() && isMacDesktop()
-/** The Windows app has no menu bar to keep, only the Ask box (quick_ask.rs): its bots and the messages it sends. */
+/** The Windows app has no menu bar to keep, only the tray icon (win_tray.rs) and the Ask box (quick_ask.rs). */
 const hasWindowsBox = () => isTauri() && isWindowsDesktop()
 
 /** True for a shortcut the Mac menu bar already handles (the page must not run it a second time). */
@@ -186,7 +186,7 @@ function islandOpen({ profile, chatKey }: { profile: string; chatKey: string }) 
   openWhenListed(profile)
 }
 
-/** Start keeping the Mac shell (or, on Windows, the Ask box) in step with the page. Returns a stop function. */
+/** Start keeping the Mac shell (or, on Windows, the tray icon and the Ask box) in step with the page. Returns a stop function. */
 export function startMacShell(): () => void {
   const mac = hasMacMenu()
   if (!mac && !hasWindowsBox()) return () => {}
@@ -234,7 +234,8 @@ export function startMacShell(): () => void {
     ]))
     .then((offs) => (disposed ? offs.forEach((off) => off()) : (offIsland = offs)))
     .catch(() => {})
-  if (mac) void import('@tauri-apps/api/event')
+  // The Mac's menus, and a bot picked in the Windows tray menu.
+  void import('@tauri-apps/api/event')
     .then(({ listen }) => listen<string>('groove-menu', (e) => runMenuAction(e.payload)))
     .then((unlisten) => (disposed ? unlisten() : (offMenu = unlisten)))
     .catch(() => {})
