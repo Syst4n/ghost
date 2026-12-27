@@ -1,0 +1,7 @@
+name: ghost-open-browser
+version: 0.1.0
+description: "Lets the bot read and use the owner's own open Chrome, Edge or Firefox, in the tabs the owner opened to bots with the Ghost Bot browser extension."
+author: Ghost Bot
+provides_tools:
+  - open_browser_look
+  - open_browser_act

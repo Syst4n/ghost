@@ -14,8 +14,9 @@ def test_every_plugin_is_installed_and_a_failure_is_reported(monkeypatch):
 
     monkeypatch.setattr(app.workflow_plugin, "install", lambda _run: done.append(app.workflow_plugin.NAME))
     monkeypatch.setattr(app.thread_plugin, "install", threads)
+    monkeypatch.setattr(app.browser_link, "install", lambda _run: done.append(app.browser_link.NAME))
     problems = app.install_bot_plugins()
-    assert done == [app.workflow_plugin.NAME, app.thread_plugin.NAME, app.thread_plugin.EXPERT_PLUGIN]
+    assert done == [app.workflow_plugin.NAME, app.thread_plugin.NAME, app.thread_plugin.EXPERT_PLUGIN, app.browser_link.NAME]
     assert len(problems) == 1 and "ghost-browser" in problems[0] and "disk full" in problems[0]
 
 
