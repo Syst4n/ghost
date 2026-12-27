@@ -29,10 +29,14 @@ export function OpenBrowsers() {
   const [busy, setBusy] = useState('')
   useEffect(() => {
     let gone = false
-    const load = () => hub.rest<{ browsers: OpenBrowser[] }>('/api/browsers').then((v) => { if (!gone) setRows(v.browsers) }, () => {})
+    let timer = 0
+    // The next look waits for the last answer, so a slow hub never gets a pile of them.
+    const load = async () => {
+      await hub.rest<{ browsers: OpenBrowser[] }>('/api/browsers').then((v) => { if (!gone) setRows(v.browsers) }, () => {})
+      if (!gone) timer = window.setTimeout(load, 3000)
+    }
     void load()
-    const timer = setInterval(load, 3000)
-    return () => { gone = true; clearInterval(timer) }
+    return () => { gone = true; clearTimeout(timer) }
   }, [])
   const act = async (b: OpenBrowser, action: 'allow' | 'remove') => {
     setBusy(b.id)
