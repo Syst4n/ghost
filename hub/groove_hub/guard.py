@@ -48,7 +48,7 @@ BROWSER_LEASE = "_shared_browser"
 # A bot that hands a task to a teammate waits for the answer instead of doing the same work itself, and reports the
 # answer instead of redoing it. HANDOFF_DIR remembers, per bot, the turn in which it handed something off.
 HANDOFF_DIR = SHARED_DIR / "handoff"
-RESEARCH_TOOL = re.compile(r"^(web_search|web_extract|x_search|expert_research|quick_lookup|delegate_task|browser\w*|computer\w*)$", re.I)
+RESEARCH_TOOL = re.compile(r"^(web_search|web_extract|x_search|expert_research|quick_lookup|delegate_task|browser\w*|open_browser\w*|computer\w*)$", re.I)
 RUN_TOOLS = ("terminal", "shell", "bash", "powershell", "execute_command", "execute_code", "code")
 DESKTOP_LEASE = "_desktop"  # lease name while Owner drives the whole PC: every bot's computer tools wait
 
@@ -196,6 +196,7 @@ GUARD_PARTS = (  # (pattern on the normalised text, what it is in plain words)
     (r"\.groovebot/audit", "Ghost Bot's action log"),
     (r"\.groovebot/tools", "Ghost Bot's bot tools (botctl, tag_image)"),
     (r"groovebot/hub\.db|\.groovebot/hub\.json", "Ghost Bot's hub files"),
+    (r"/api/browsers|plugins/ghost-open-browser", "which of your browsers bots can use"),
 )
 
 
@@ -223,6 +224,37 @@ def _touches_vault(tool: str, text: str, command: str) -> bool:
     return bool(VAULT_FILES.search(_norm(text)) or (command and VAULT_CLI.search(command)))
 
 
+# Your own open browser (hermes_plugins/ghost-open-browser). The bot has to name what it presses in the page's own words, and
+# the extension refuses when they differ, so these words can be trusted. Sites there are signed in as the owner: words
+# that only confirm something ask too, and so does a button without a name.
+OPEN_BROWSER = re.compile(r"^open_browser_")
+OPEN_SEND = re.compile(r"\b(confirm|approve|authori[sz]e|grant|transfer|share|comment|apply|sign up|register)\b|"
+                       r"إرسال|ارسال|أرسل|نشر|مشاركة|تأكيد|موافق|envoyer|publier|confirmer|senden|enviar|skicka", re.I)
+OPEN_BUY = re.compile(r"شراء|اشتر|ادفع|الدفع|إتمام الطلب|تأكيد الطلب|أضف إلى (?:السلة|العربة)|acheter|payer|commander|"
+                      r"kaufen|bezahlen|bestellen|comprar|pagar|köp|betala|beställ", re.I)
+OPEN_DELETE = re.compile(r"حذف|إلغاء (?:الطلب|الاشتراك)|supprimer|löschen|eliminar|ta bort", re.I)
+OPEN_SEARCH = re.compile(r"\b(search|find|filter|look ?up|go to|address|url|query|where to)\b|بحث|ابحث|recherch|such|buscar|sök", re.I)
+
+
+def _open_browser_kind(args) -> tuple[str, str] | None:
+    """What a press in the owner's open browser does, when the owner has to okay it."""
+    a = args if isinstance(args, dict) else {}
+    action, label = str(a.get("action") or ""), " ".join(str(a.get("element") or "").split())
+    submits = action == "type" and str(a.get("submit")).lower() in ("true", "1", "yes")
+    if action != "click" and not submits:
+        return None
+    said = f"\"{label[:60]}\"" if label else "something without a name"
+    if submits:
+        return None if OPEN_SEARCH.search(label) else ("send", f"type into {said} in your open browser and press Enter")
+    for kind, patterns, verb in (("buy", (BUY, OPEN_BUY), "pay or order"), ("delete", (DELETE, OPEN_DELETE), "delete"),
+                                 ("send", (SEND, OPEN_SEND), "send or confirm")):
+        if any(p.search(label) for p in patterns):
+            return kind, f"{verb} in your open browser (press {said})"
+    if not label or label.lower().startswith("unlabelled"):
+        return "send", f"press {said} in your open browser"
+    return None
+
+
 def _slug_kind(slug: str) -> tuple[str, str] | None:
     """What a connector action such as GMAIL_SEND_EMAIL does, when Owner has to okay it."""
     for kind, pattern in (("buy", SLUG_BUY), ("delete", SLUG_DELETE), ("send", SLUG_SEND)):
@@ -247,6 +279,8 @@ def classify(profile: str, tool: str, args) -> tuple[str, str] | None:
     shell = low_tool in ("terminal", "shell", "bash", "powershell", "execute_command", "process_manage") or bool(command)
     writes = bool(WRITE_TOOL.search(low_tool)) or (shell and not (READ_ONLY_CMD.match(command) and not SHELL_CHAIN.search(command)))
 
+    if OPEN_BROWSER.match(low_tool):
+        return _open_browser_kind(args)
     if _touches_vault(tool, text, command):
         return "guard", "open the vault files (saved logins and cards)"
     runs_botctl = bool(shell and "\n" not in command and "\r" not in command and BOTCTL_RUN.match(command)
@@ -516,6 +550,10 @@ def plain_step(tool: str, args) -> str:
         step = ", then ".join(said) or "run a command"
     elif a.get("code") and ("execute" in low or low == "code"):
         step = "run Python code on the computer"
+    elif OPEN_BROWSER.match(low):
+        words = " ".join(str(a.get("element") or "something without a name").split())[:80]
+        step = (f"type \"{str(a.get('text') or '')[:90]}\" into \"{words}\" and press Enter" if a.get("action") == "type"
+                else f"press \"{words}\"") + f" in your open browser{' (' + str(a['browser'])[:20] + ')' if a.get('browser') else ''}"
     elif "browser" in low:
         step = "act on the page in its browser"
     elif "computer" in low:
@@ -894,7 +932,7 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     low_tool = (tool or "").lower()
     controls = "browser" in low_tool or low_tool.startswith("computer")
     # Looking is fine while Owner drives (a screenshot shows the bot what he did); only control waits.
-    looks = "screenshot" in low_tool or "snapshot" in low_tool
+    looks = "screenshot" in low_tool or "snapshot" in low_tool or low_tool == "open_browser_look"
     if controls and not looks:
         if takeover_until(DESKTOP_LEASE) and low_tool.startswith("computer"):
             audit(profile, "takeover", "waited (take-over)", f"use {tool} while Owner has the PC", tool)
@@ -962,6 +1000,9 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
         return None  # botctl can only queue here. The hub requires a separate approval to apply it.
     if mode not in MODES:
         mode = "ask"
+    if kind == "buy" and OPEN_BROWSER.match(low_tool):  # the owner's own accounts and saved cards: buying there always asks
+        mode = "block" if mode == "block" else "ask"
+        rules = {**rules, "allow": []}
     if mode == "block":
         audit(profile, kind, "blocked by setting", summary, tool)
         what = "changing other bots" if kind == "edit_bot" else f"actions that {kind}"
