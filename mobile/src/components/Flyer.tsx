@@ -17,7 +17,8 @@ function Flying({ flight: { bot, from }, x }: { flight: Flight; x: SharedValue<n
   // Drawn at the larger of the two sizes and only ever made smaller, so it stays sharp.
   const size = Math.max(HERO_AVATAR, from.size)
   const style = useAnimatedStyle(() => {
-    const away = Math.min(1, Math.abs(x.value) / width)
+    // The chat is dropped 2 points before the edge (index.tsx): be home by then, not 2 points short of it.
+    const away = Math.min(1, Math.abs(x.value) / (width - 2))
     const now = interpolate(away, [0, 1], [HERO_AVATAR, from.size])
     return {
       // Once the chat is in place its own bot takes over.

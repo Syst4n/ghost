@@ -8,7 +8,7 @@ Why it exists (Dec 2026):
   * Hermes' vault fills a card only on the exact website it is bound to, and a card saved in Settings > Vault has
     none, so bots were refused at every checkout ("no_origin"). "bind" adds a copy of the card bound to one site
     after Owner allowed it.
-  * Example Pay rejected the CVV that Hermes' vault sets by script, so cards are typed key by key here.
+  * a payment page rejected the CVV that Hermes' vault sets by script, so cards are typed key by key here.
   * Most shops take the card in a payment provider's frame (Stripe, Checkout.com, Adyen, Amazon). Hermes and the
     first version of this file only looked at the top page, so those checkouts found no card fields. Every frame of
     the tab is searched now, as long as the tab itself is on the allowed site.
@@ -81,7 +81,7 @@ def main() -> None:
     action = args.get("action")
     try:
         if action == "list":
-            out = {"items": [{"id": m.id, "kind": m.kind, "label": m.label, "origin": m.origin,
+            out = {"items": [{"id": m.id, "kind": m.kind, "label": m.label, "origin": m.origin, "created_at": str(getattr(m, "created_at", "") or ""),
                               **({"has_otp": True} if getattr(m, "has_otp", False) else {})}
                              for m in store.list_items()]}
         elif action == "faces":
@@ -392,7 +392,7 @@ async def fill_checkout(port: int, origin: str, card: dict | None, address: dict
 
     async with _open(_tab(port, origin)) as tab:
         await tab.find_frames()
-        # Expiry <select>s named like ddlMonth / ddlYear carry no autocomplete hint (Example Pay): tag them first.
+        # Expiry <select>s named like ddlMonth / ddlYear carry no autocomplete hint (a payment page): tag them first.
         controls, slots = await _inspect(tab, pre=_TAG_EXPIRY)
         classified = [c for c in (classify_checkout_control(x) for x in controls) if c is not None]
         fills = select_checkout_fills(classified, card, PAYMENT_FIELDS) if card else []
@@ -463,6 +463,29 @@ async def fill_code(port: int, origin: str, code: str) -> dict:
         return {"filled": ["code"], "submitted": True, "origin": origin}
 
 
+# What a site says when it doesn't take the password (Amazon: "Your password is incorrect").
+REFUSED = (r"(?:password|passcode|credentials|log-?in details)[^.\n]{0,40}(?:incorrect|wrong|invalid|not correct|not valid|not recogni[sz]ed|n.t match|not match)"
+           r"|(?:incorrect|wrong|invalid)[^.\n]{0,30}(?:password|passcode|credentials|log-?in details)")
+_REFUSED_JS = f"(() => {{ const m = ((document.body || {{}}).innerText || '').slice(0, 20000).match(/{REFUSED}/i); return !!m }})()"
+REFUSED_WAIT_S = 6
+
+
+async def _refused(tab: Tab, before: bool) -> bool:
+    """True when the page answers the sent password with "incorrect". before: it already said so when we typed (an earlier
+    try), so that text counts only on a page that has loaded again since (the mark on window is gone)."""
+    moved_on = 0
+    for _ in range(int(REFUSED_WAIT_S / 0.5)):
+        await asyncio.sleep(0.5)
+        with contextlib.suppress(Exception):  # the page is loading
+            same_page = bool(await tab.evaluate("!!window.__ghostSent"))
+            if await tab.evaluate(_REFUSED_JS) and not (before and same_page):
+                return True
+            moved_on += not same_page and await tab.evaluate("document.readyState") == "complete"
+        if moved_on >= 3:  # another page, loaded, with no complaint
+            break
+    return False
+
+
 async def fill_login(port: int, origin: str, identifier: str, password: str, otp_secret: str = "") -> dict:
     """Type a user name and password into the sign-in page on ``origin`` and press Enter, the way a person does.
 
@@ -520,6 +543,11 @@ async def fill_login(port: int, origin: str, identifier: str, password: str, otp
         filled: list[str] = []
         if ident and identifier and await _type(tab, site, ident, identifier, 0.02):
             filled.append("username")
+        if pw is None and not password:  # only the user name was given: send it, so the page goes on
+            sent = bool(filled and await tab.evaluate(_js(_FOCUS, ident.stamp, origin=site), ident.ctx))
+            if sent:
+                await tab.enter()
+            return {"filled": filled, "submitted": sent, "origin": origin, "note": "only the user name was given, no password"}
         if pw is None and password:
             # Two-step sign-in: send the identifier, then wait for the password screen.
             if ident and await tab.evaluate(_js(_FOCUS, ident.stamp, origin=site), ident.ctx):
@@ -537,11 +565,17 @@ async def fill_login(port: int, origin: str, identifier: str, password: str, otp
             if not same_site(origin, site):
                 raise FillError(f"the sign-in moved to {site}, so the password was not typed")
         if not (pw and password and await _type(tab, site, pw, password, 0.02)):
-            return {"filled": filled, "submitted": False, "origin": origin}
+            return {"filled": filled, "submitted": False, "origin": origin, "note": "the password was not typed"}
         filled.append("password")
+        before = False
+        with contextlib.suppress(Exception):
+            before = bool(await tab.evaluate(_REFUSED_JS))
+            await tab.evaluate("window.__ghostSent = true")
         if await tab.evaluate(_js(_FOCUS, pw.stamp, origin=site), pw.ctx):
             await tab.enter()
         out = {"filled": filled, "submitted": True, "origin": origin}
+        if not otp_secret and await _refused(tab, before):
+            out["refused"] = True
         if otp_secret:
             # The saved authenticator key: wait for a code screen and type the current code, like a person
             # reading it off their authenticator app.

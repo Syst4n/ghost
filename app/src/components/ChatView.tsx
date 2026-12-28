@@ -25,7 +25,7 @@ import { useMessageSwipe } from '../lib/messageSwipe'
 import { Dialog } from './NewBotDialog'
 import { openFindInChat } from './SearchPalette'
 import { AHEAD_SCREENS, initialHidden, onRevealWholeChat, revealWholeChat, rowsForScreens } from '../lib/chatWindow'
-import { cardSnippet, splitCards, type RichCard } from '../lib/cards'
+import { cardSnippet, foundItems, splitCards, type RichCard } from '../lib/cards'
 import { ProductCarousel, RichCards } from './RichCards'
 import { FileGroup, photoSnippet } from './FileCard'
 import { Avatar, accentVars } from './Avatar'
@@ -345,7 +345,7 @@ export const Bubble = memo(function Bubble({ item, bot, animate, chatKey }: {
     const { body: rest, draft: found } = streaming ? { body: split.body, draft: null } : splitDraft(split.body)
     // ```map, ```music and ```product blocks become cards under the message (lib/cards.ts).
     const rich = splitCards(rest)
-    return { options: split.options, draft: found, cards: streaming ? [] : rich.cards, body: streaming ? rich.body : withoutFileLines(rich.body) }
+    return { options: split.options, draft: found, cards: streaming ? [] : [...rich.cards, ...foundItems(rich.body, rich.cards)], body: streaming ? rich.body : withoutFileLines(rich.body) }
   }, [mine, item.text, streaming])
   // A long reply is shown as a few consecutive bubbles (lists, tables and code stay whole), as before 0.1.3.
   const parts = useMemo(() => (mine || !body.trim() ? [] : splitBubbles(body)), [mine, body])

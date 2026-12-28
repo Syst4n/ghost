@@ -232,9 +232,12 @@ class Approvals:
                 future.set_result({"choice": choice, **{k: str(v)[:60] for k, v in (extra or {}).items()
                                                         if k in ("identity", "contact")}})
             elif entry.get("promptId"):
+                if entry.get("generation") is None:
+                    entry["generation"] = await self._generation(entry)
+                # Exactly these four fields: Hermes answers invalid_params to any other one.
                 await self.link(entry["profile"]).call("approval.respond", {
-                    "session_id": entry["sessionId"], "prompt_id": entry["promptId"], "request_id": entry["promptId"],
-                    "execution_generation": entry.get("generation"), "choice": choice}, timeout=30)
+                    "session_id": entry["sessionId"], "prompt_id": entry["promptId"],
+                    "execution_generation": entry["generation"], "choice": choice}, timeout=30)
             else:
                 await self.link(entry["profile"]).reply({"jsonrpc": "2.0", "id": entry["requestId"], "result": {"choice": choice}})
         except Exception:
@@ -248,6 +251,12 @@ class Approvals:
         return {"id": entry["id"], "status": status}
 
     # --- inside
+    async def _generation(self, entry: dict) -> int | None:
+        """The turn an ask belongs to. `approval.pending` (resync) leaves it out, the session's own snapshot has it."""
+        snap = await self.link(entry["profile"]).call("session.resume", {"session_id": entry["sessionId"]}, timeout=60)
+        prompts = (snap or {}).get("prompts") or []
+        return next((p.get("execution_generation") for p in prompts if p.get("prompt_id") == entry["promptId"]), None)
+
     async def _announce(self, profile: str, entry: dict) -> None:
         await self.hub.send({"type": "approval", "approval": entry})
         try:

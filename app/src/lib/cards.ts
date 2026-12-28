@@ -18,7 +18,7 @@
 export type RichCard =
   | { kind: 'map'; name: string; address?: string; photo?: string; lat?: number; lng?: number; note?: string }
   | { kind: 'music'; title: string; artist: string; album?: string; artwork?: string; url?: string; spotify?: string }
-  | { kind: 'product'; name: string; price?: string; store?: string; url?: string; photo?: string; note?: string; storePhoto?: string }
+  | { kind: 'product'; name: string; price?: string; store?: string; url?: string; photo?: string; note?: string; storePhoto?: string; found?: boolean }
   // A drive from one place to another (Owner, 2026-11-21): the hub fills both ends' coordinates, the drive time,
   // the distance and the road's shape (OpenStreetMap + OSRM).
   | { kind: 'route'; from: string; to: string; avoid?: string; note?: string; minutes?: number; km?: number;
@@ -88,6 +88,51 @@ export function splitCards(text: string): { body: string; cards: RichCard[] } {
     return '\n'
   })
   return cards.length || canvas ? { body: body.replace(/\n{3,}/g, '\n\n').trim(), cards } : { body: text, cards: [] }
+}
+
+const LINK = /\[([^\]\n]+)\]\((https:\/\/[^\s)]*(?:\([^\s)]*\)[^\s)]*)*)\)/g
+const MONEY = /(?:\b(?:AED|USD|EUR|GBP|SAR|QAR|KWD|INR|TRY|Dhs?\.?)|US\$|[$\u20ac\u00a3\u20b9])\s?\d[\d,.]*\d|(?:\bAED|US\$|[$\u20ac\u00a3\u20b9])\s?\d\b|\b\d[\d,.]*\s?(?:AED\b|USD\b|EUR\b|GBP\b|SAR\b|\u20ac|\u00a3|dirhams?\b|dollars\b|euros?\b)/i
+/** Pages about money or an account, not about a thing with a look. */
+const NOT_AN_ITEM = /\/(?:account|orders?|order-history|your-account|cart|basket|checkout|login|sign-?in|track(?:ing)?|help|support|invoices?|billing|pricing|plans?|subscriptions?|news|blog|articles?|docs?|search|s)(?:[/?#.]|$)/i
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+
+/**
+ * Things a bot found and linked with a price, but sent as plain text: they get the same photo card a ```product block
+ * gives, so what was found is always shown, whichever model answered (Owner, 28 Dec 2026: a found game skin came without
+ * its picture). `found` cards only show once the hub has a photo, since the text already says the rest. A source link
+ * in brackets, "([reuters.com](...))", is where a fact came from, not a thing.
+ */
+export function foundItems(body: string, cards: RichCard[] = []): RichCard[] {
+  if (cards.some((c) => c.kind === 'product') || !body.includes('](https://') || !MONEY.test(body)) return []
+  const out: Extract<RichCard, { kind: 'product' }>[] = []
+  for (const line of body.replace(/```[\s\S]*?(?:```|$)/g, '').split('\n')) {
+    const links = [...line.matchAll(LINK)].filter((m) => !(line[m.index! - 1] === '(' && line[m.index! + m[0].length] === ')'))
+    const said = line.replace(LINK, '$1')
+    const price = said.match(MONEY)
+    if (!links.length || !price || /^\s*(?:million|billion|bn\b|m\b|k\b)/i.test(said.slice(price.index! + price[0].length))) continue
+    for (const m of links) {
+      let page: URL
+      try { page = new URL(m[2]!) } catch { continue }
+      if (page.pathname.length < 2 || NOT_AN_ITEM.test(page.pathname)) continue
+      const label = m[1]!.replace(/[*_`]/g, '').trim()
+      const host = letters(page.hostname.replace(/^www\./, ''))
+      const isShop = host.includes(letters(label)) || /^[\w-]+(?:\.[a-z]{2,})+$/i.test(label) || letters(label).startsWith(letters(page.hostname.replace(/^www\./, '').split('.')[0]!))
+      // The link says the thing's name, or only the shop's: then the bold words (or the start of the line) name it.
+      let name = label
+      if (isShop) {
+        if (links.length > 1) continue
+        name = (line.match(/\*\*(.+?)\*\*/)?.[1] ?? line).replace(LINK, '').replace(/^[\s>*\-\u2022\d.)|]+/, '').replace(/[*_`]/g, '')
+        name = name.replace(/^[^:|]{2,30}:\s+(?=\S)/, '')
+        const at = name.search(MONEY)
+        if (at >= 0) name = name.slice(0, at)
+        name = name.replace(/[\s,;:(|\u2013\u2014-]*(?:\b(?:for|at|is|costs?|about|around|approx\.?|from|only|just|on|now)\b[\s:~]*)*$/i, '').replace(/[\s,;:(|\u2013\u2014-]+$/, '').trim()
+      }
+      if (name.length < 3 || name.length > 90 || !/\p{L}/u.test(name) || out.some((c) => c.url === m[2])) continue
+      out.push({ kind: 'product', name, price: price[0].trim(), store: isShop ? label : undefined, url: m[2], found: true })
+      if (out.length === 5) return out
+    }
+  }
+  return out
 }
 
 /** What a reply to a card quotes: "📍 Example Bistro", "🎵 Good News · Mac Miller", "🛍 Sony WH-1000XM6". */
@@ -194,7 +239,7 @@ export function needsLookup(card: RichCard): boolean {
   if (card.kind === 'route') return card.minutes === undefined || !card.path
   // A product's own picture comes from the shop page of its link: the bot's saved photo can belong to another
   // product (a Doors shirt showed the Sublime shirt, 2026-12-03).
-  if (card.kind === 'product') return !!card.url && !card.storePhoto
+  if (card.kind === 'product') return (!!card.url || /^https:/.test(card.photo ?? '')) && !card.storePhoto
   return false
 }
 

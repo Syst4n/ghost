@@ -227,18 +227,9 @@
     width: auto;
     bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
   }
-  /* while typing, the text gets its own full-width line and the controls sit on a row beneath it */
-  .composer:focus-within:not(:has(.composer-input > p.is-editor-empty:only-child)) .composer-row {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .composer:focus-within:not(:has(.composer-input > p.is-editor-empty:only-child)) .composer-editor {
-    order: -1;
-    flex: 1 0 100%;
+  /* text longer than one line gets its own full-width line and the controls sit on a row beneath it (app.css) */
+  .composer-row[data-lines="many"] > .composer-editor {
     padding: 5px 8px 0;
-  }
-  .composer:focus-within:not(:has(.composer-input > p.is-editor-empty:only-child)) .composer-row > .round-btn:first-of-type {
-    margin-right: auto;
   }
   .keyboard-open .composer-wrap {
     padding-bottom: 8px;

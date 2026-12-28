@@ -54,7 +54,7 @@ test('inbox ids are plain names, never paths', () => {
 })
 
 test('the App Group is the one the build was signed with, not the PC config that came with an update', () => {
-  assert.equal(pickGroup('group.ai.groove.bot.native', ['group.ai.ghostbot.owner']), 'group.ai.ghostbot.owner')
+  assert.equal(pickGroup('group.ai.groove.bot.native', ['group.ai.ghostbot.yourname']), 'group.ai.ghostbot.yourname')
   assert.equal(pickGroup('group.a', ['group.b', 'group.a']), 'group.a')
   assert.equal(pickGroup('group.a', []), 'group.a')
 })

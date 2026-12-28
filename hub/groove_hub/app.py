@@ -215,11 +215,13 @@ def _watch_interim(profile: str, event: dict) -> None:
 # The page each bot was last on, from its own browser tool calls: a take-over opens there instead of whatever tab
 # Chrome lists first (the shared browser holds every bot's tabs).
 LAST_PAGE: dict[str, tuple[str, float]] = {}
+BROWSER_ACTIVITY = takeover.BrowserActivity()
 _PAGE_IN_CODE = re.compile(r"(?:goto_url|new_tab|navigate|goto|open_url)\(\s*['\"](https?://[^'\"\s]+)")
 _PAGE_IN_RESULT = re.compile(r"['\"]url['\"]\s*:\s*['\"](https?://[^'\"\s]+)")
 
 
 def _watch_pages(profile: str, event: dict) -> None:
+    BROWSER_ACTIVITY.observe(profile, event)
     kind = event.get("type")
     if kind not in ("tool.start", "tool.complete"):
         return
@@ -291,9 +293,7 @@ def _profile_meta(row: dict, seed: dict) -> dict:
     if groove:
         return dict(groove)
     seeded = dict(seed.get("bots", {}).get(row["name"], {}))
-    old = ui.get("primary") or {}
-    merged = {**{k: old[k] for k in ("name", "role", "section", "color", "hidden") if k in old}, **seeded}
-    return merged
+    return seeded
 
 
 async def roster_rows(*, include_sessions: bool = True) -> list[dict]:
@@ -394,7 +394,7 @@ async def fill_last_seen() -> None:
         profile = row["name"]
         canon = row.get("canonical_session") if isinstance(row.get("canonical_session"), dict) else {}
         # Always read the chat's own last message: Hermes' canonical preview can be an older message of the same turn
-        # (Echo's list row showed the first of its two last replies, Owner, 4 Dec 2026).
+        # (One bot's list row showed the first of its two last replies, Owner, 4 Dec 2026).
         if profile in LAST_SEEN:
             continue
         with contextlib.suppress(Exception):
@@ -956,17 +956,17 @@ artist: Mac Miller
 ```
 - A drive or directions ("how long to Windsor", "fastest road without tolls"): a route card. Ghost Bot works out the drive time, the distance and the road by itself, and its buttons open Apple Maps, Google Maps (avoiding tolls when you write `avoid: tolls`) and Waze. Never send a maps link instead of a card.
 ```route
-from: Central Station, London
+from: King's Cross, London
 to: Windsor Castle, Windsor
 avoid: tolls
 ```
 - A Spotify playlist or album you made or found: a music card with its link, so it opens in the Spotify app with its cover. Never a bare Spotify link.
 ```music
-title: Windsor Trip
+title: Road Trip
 artist: Your playlist Â· 20 songs
 spotify: https://open.spotify.com/playlist/...
 ```
-- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Example Store) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, leave `photo:` out and Ghost Bot takes the shop's own picture from `url:`. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
+- A product, when Owner asks about something to buy or compare: a product card for each one (up to 5), always with a photo. Download the product picture into your folder (`curl -L -o name.jpg "<image address>"`), check the file really is an image of that exact product, and put its path in `photo:`. Each card gets its own picture: never reuse a file you downloaded for another product, and give each file the product's own name. Many brand sites (Sony, Apple) block downloads: then take the picture from the shop page (Amazon, Example Store) instead. Never use a screenshot of the page as the photo: if you can't download the product picture itself, put the https address of a page that shows exactly this item in `photo:`, or leave it out: Ghost Bot takes the shop's own picture from `url:` first. Always give `url:` (the product's own page), the price and the store, plus a `note:` with the facts that matter (sizes in stock, colour, delivery).
 ```product
 name: Sony WH-1000XM6
 price: USD 349
@@ -1114,7 +1114,7 @@ Not now
 ```
 His pick comes back as his next message. 2 to 6 options, each a few words. Leave it out only for open questions ("What should the email say?").
 - Never claim something happened unless a tool returned it. Never say a file was saved, a song is playing or a message was sent without the tool result that shows it, and never state a personal fact about Owner (names, family, addresses) that isn't in his saved facts, the knowledge pages or this chat; if you don't know, say so. When you search past conversations, only what Owner himself wrote there counts: a bot's earlier answer (yours too) is not a source (a bot once kept repeating its own guess at a family member's name). Answer in the language Owner writes in.
-- Never guess a detail the task depends on (where he starts from, which date, which account, a budget). Check his saved facts and the knowledge pages first; if it isn't there, ask in one short line before you start that part, with a choices block when there are a few likely answers. Do the parts that don't need it meanwhile. Not "assuming you start in London" but "Where are you starting from?".
+- Never guess a detail the task depends on (where he starts from, which date, which account, a budget). Check his saved facts and the knowledge pages first; if it isn't there, ask in one short line before you start that part, with a choices block when there are a few likely answers. Do the parts that don't need it meanwhile. Not "assuming you start in the city centre" but "Where are you starting from?".
 - But don't ask what his files, his messages or this chat already answer. Files and statements he sent are the source of truth. When he gives a rough or slightly wrong number, name or date and only one thing in his files fits it, that is the one: use it and say it in passing ("the Basic 19 (you said 550)"), with no question and no "assumption" warnings. Ask only when two or more real things fit, or nothing does. One clear answer beats a list of caveats: put at most one short "could change" line at the end.
 
 ### How to lay out an answer
@@ -2566,7 +2566,7 @@ async def _apply_profile_model(profile: str, provider: str, model: str) -> str:
     if profile == "default":
         return "default profile config left untouched"
     if provider in LOCAL_ENDPOINTS:
-        # api_mode must be reset too: Lumen kept "codex_responses" from her ChatGPT model and every turn failed at
+        # api_mode must be reset too: Lumen kept "codex_responses" from its ChatGPT model and every turn failed at
         # once on Ollama (2026-11-21). A local server speaks chat completions; a small local model can't see photos.
         for key, value in (("model.provider", "custom"), ("model.base_url", LOCAL_ENDPOINTS[provider]),
                            ("model.default", model), ("model.api_mode", "chat_completions"),
@@ -3674,7 +3674,7 @@ def now_note(now: float | None = None) -> str:
     rebuild, and some Hermes builds drop the date from Bot Chat prompts altogether. In the Oslo flight test the bot
     took a saved "December 20" booking for today's flight. The line rides on the message, after the cached prefix."""
     at = now if now is not None else time.time()
-    stamp, utc = time.localtime(at), time.gmtime(at)  # with UTC beside it: every bot had London's time wrong (KHA-145)
+    stamp, utc = time.localtime(at), time.gmtime(at)  # with UTC beside it: every bot had another city's time wrong (KHA-145)
     zone = time.strftime("%Z", stamp) or time.strftime("UTC%z", stamp)
     return (f"[Groove now: {time.strftime('%A', stamp)} {stamp.tm_mday} {time.strftime('%B %Y, %H:%M', stamp)} ({zone}), "
             f"this computer's clock, {time.strftime('%A %H:%M', utc)} UTC. For the time in another place, add that place's offset to the UTC time. "
@@ -5948,8 +5948,8 @@ SIGNINS: list[dict] = []  # sign-in and take-over cards from the last day, for a
 CARD_KEEP_S = 24 * 3600
 CARD_COMMANDS = ("takeover", "login", "code", "ask-login", "ask-card", "signin")  # their cards name the chat (KHA-147)
 
-# Payments up to these totals go through without an Allow tap (Owner, 4 Dec 2026: the vault card is a secondary card
-# kept for the bots; "add an approve button for anything above 200 AED or 50 $"). Any other currency, or a total the
+# Payments up to these totals go through without an Allow tap (meant for a card kept for the bots, with
+# little on it). Any other currency, or a total the
 # bot did not state, still asks. Owner changes them in Settings > Vault (hub-state "autoPay"; 0 = always ask). Only the
 # app's token can change them, never botctl.
 AUTO_PAY_DEFAULT = {"AED": 200.0, "USD": 50.0}
@@ -6003,8 +6003,6 @@ async def _botctl_takeover(actor: str, reason: str, rows: list[dict], mode: str 
             url = abilities.https_browser_url(url)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
-    elif not await asyncio.to_thread(takeover.browser_port, actor):
-        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, actor)}, status_code=409)
     card = {"id": secrets.token_hex(6), "kind": "takeover", "profile": actor, "slug": "", "url": "", "operation": None,
             "site": url if mode == "browser" else "", "page": last_page(actor) if mode == "browser" and not url else "",
             "reason": reason.strip()[:200], "at": time.time(), "mode": mode, **card_chat.field(chat, actor)}
@@ -6019,7 +6017,7 @@ async def _botctl_takeover(actor: str, reason: str, rows: list[dict], mode: str 
 
 async def _botctl_pay(actor: str, site: str, card_hint: str, reason: str, rows: list[dict]) -> Response:
     """A bot is at a checkout and needs Owner's saved card. Hermes fills a card only on the site it is bound to, and
-    cards saved in Settings > Vault have none, so bots were refused with "no_origin" (Ghost on Example Pay, Dec 2026).
+    cards saved in Settings > Vault have none, so bots were refused with "no_origin" (Ghost on a payment page, Dec 2026).
     This shows Owner a "Use your card on <site>?" card with what is being paid. Allow binds a copy of the card to that
     one site (vault_worker.py) and the bot gets the handle; the card number never passes through here or the bot."""
     if not any(r["name"] == actor for r in rows):
@@ -6162,6 +6160,25 @@ async def _card_route(actor: str, rows: list[dict], browser: bool = True) -> tup
     return actor, ""
 
 
+# Sites that answered a saved login with "wrong password", and when. Not typed again until a newer one is saved: one bot sent the
+# refused password, and the next bot would have sent it again (27 Dec 2026).
+REFUSED_LOGINS: dict[str, float] = {}
+
+
+def _was_refused(saved: dict) -> bool:
+    at = REFUSED_LOGINS.get(vault_site(str(saved.get("origin") or "")))
+    if at is None:
+        return False
+    try:
+        return datetime.fromisoformat(str(saved.get("created_at") or "")).timestamp() < at
+    except ValueError:
+        return True
+
+
+def vault_site(origin: str) -> str:
+    return (urllib.parse.urlsplit(origin).hostname or origin).removeprefix("www.")
+
+
 async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict], use_saved=lambda origin: True,
                         chat: str = "") -> Response:
     """A bot reached a sign-in page. Driving the page and handing Owner the browser was slow (Owner, 4 Dec 2026: "the
@@ -6184,31 +6201,38 @@ async def _botctl_login(actor: str, site: str, reason: str, rows: list[dict], us
         listed = []
     # The login saved for this site: the exact address first, else the same site ("amazon.co.uk" saved, the bot on
     # "www.amazon.co.uk"); Hermes itself only matches the exact address, so saved logins were never used.
-    logins = [i for i in listed if i.get("kind") == "login"]
+    # Newest first: a login added again in Settings doesn't replace the old one.
+    logins = sorted((i for i in listed if i.get("kind") == "login"), key=lambda i: str(i.get("created_at") or ""), reverse=True)
     saved = (next((i for i in logins if i.get("origin") == origin), None)
              or next((i for i in logins if same_site(str(i.get("origin") or ""), origin)), None))
-    if saved is not None and use_saved(origin):
+    refused = saved is not None and _was_refused(saved)
+    if saved is not None and use_saved(origin) and not refused:
         try:
             out = await asyncio.to_thread(hermes_vault_worker, actor,
                                           {"action": "login", "id": saved["id"], "origin": origin, "port": port}, 90)
         except Exception as exc:  # noqa: BLE001 - fall back to Owner's card
             out = {"error": type(exc).__name__}
-        if not out.get("error") and "password" in (out.get("filled") or []):
+        if out.get("refused"):
+            refused = True
+            REFUSED_LOGINS[vault_site(str(saved.get("origin") or origin))] = time.time()
+            action_guard.audit(actor, "vault", "refused by the site", f"saved login {saved.get('label')} on {origin}: wrong password")
+        elif not out.get("error") and "password" in (out.get("filled") or []):
             action_guard.audit(actor, "vault", "signed in", f"saved login {saved.get('label')} typed on {origin}")
             code = "code" in out["filled"]
             return JSONResponse({"ok": True, **out, "next": (
                 "The saved login was typed in and sent" + (", with the code from the saved authenticator key" if code else "")
                 + ". Look at the page: if it asks for a code sent by text or email, run "
                 f"{_botctl_cmd()} code --site {origin} \"<where the code was sent>\" and Owner types it in a card. "
-                "For a robot check or an approval in an app, send a take-over card. If the login was wrong, tell Owner "
-                "in one line; don't retry it.")})
+                "For a robot check or an approval in an app, send a take-over card. If the page says the login is wrong, "
+                "run this command once more: Owner gets a card for the right one.")})
         log.info("saved login on %s for %s did not fill: %s", origin, actor, out.get("error") or out.get("filled"))
     card = {"id": secrets.token_hex(6), "kind": "login", "profile": owner_of_page, "slug": "", "url": "", "operation": None,
-            "site": origin, "reason": reason.strip()[:200], "at": time.time(), **({"shownIn": shown_in} if shown_in else {}),
-            **card_chat.field(chat, owner_of_page)}
+            "site": origin, "at": time.time(), **({"shownIn": shown_in} if shown_in else {}),
+            "reason": ("The site says the saved password is wrong. Type the right one: it replaces the saved one. " if refused else "")
+                      + reason.strip()[:200], **card_chat.field(chat, owner_of_page)}
     SIGNINS[:] = [c for c in SIGNINS if time.time() - c["at"] < CARD_KEEP_S][-40:] + [card]
     await HUB.send({"type": "signin", **card})
-    return JSONResponse({"ok": True, "note": (
+    return JSONResponse({"ok": True, "note": ("The site refused the saved password, so it is not typed again. " if refused else "") + (
         f"Owner now sees a sign-in card for {origin} in your chat. He types his login there and it is typed into your "
         "page for him; you never see it. Tell him in one line, then end your turn and wait. When he is done you get "
         "a message: then look at the page and carry on.")})
@@ -6253,6 +6277,14 @@ async def _botctl_vault_ask(actor: str, want: str, site: str, reason: str, rows:
             origin = vault.origin(site)
         except vault.VaultError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+    if want == "login" and await _login_port((await _card_route(actor, rows))[0]):
+        # One is saved already, so it is the wrong one: a sign-in card signs in with the new one and saves it, where an Add to
+        # your Vault card only saved it and the job stood still.
+        with contextlib.suppress(Exception):
+            listed = (await asyncio.to_thread(hermes_vault_worker, actor, {"action": "list"}))["items"]
+            if any(i.get("kind") == "login" and same_site(str(i.get("origin") or ""), origin) for i in listed):
+                REFUSED_LOGINS[vault_site(origin)] = time.time()
+                return await _botctl_login(actor, origin, reason, rows, use_saved=lambda _origin: False, chat=chat)
     _, shown_in = await _card_route(actor, rows, browser=False)
     card = {"id": secrets.token_hex(6), "kind": "vault-add", "want": want, "profile": actor, "slug": "", "url": "",
             "operation": None, "site": origin, "reason": reason.strip()[:200], "at": time.time(),
@@ -6431,33 +6463,49 @@ async def vault_login(request: Request) -> Response:
     username, password = str(body.get("username") or "").strip(), str(body.get("password") or "")
     if not username and not password:
         return JSONResponse({"error": "Enter the user name and the password."}, status_code=400)
+    if body.get("save") and not (username and password):  # 27 Dec 2026: the e-mail alone was sent and the card said "Signed in"
+        return JSONResponse({"error": f"Type the {'password' if username else 'user name'} too, so it can be saved. To send only this, "
+                                      "turn off Save to my Vault."}, status_code=400)
+    # Saved first: a page that has moved on or a closed browser must not lose what the owner typed.
+    saved_to, not_saved = await _keep_login(card, username, password) if body.get("save") else ([], "")
+    kept = " Your login is saved in the Vault." if saved_to else ""
     port = await _login_port(card["profile"])
     if not port:
-        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, card["profile"])}, status_code=409)
+        return JSONResponse({"error": await asyncio.to_thread(takeover.no_browser_reason, card["profile"]) + kept, "saved": bool(saved_to)},
+                            status_code=409)
     try:
         out = await asyncio.to_thread(hermes_vault_worker, card["profile"],
                                       {"action": "login", "origin": card["site"], "port": port,
                                        "identifier": username, "password": password}, 90)
     except Exception as exc:  # noqa: BLE001 - shown on the card; the message never carries a value
-        return JSONResponse({"error": f"Could not type it in: {type(exc).__name__}"}, status_code=502)
+        return JSONResponse({"error": f"Could not type it in: {type(exc).__name__}.{kept}", "saved": bool(saved_to)}, status_code=502)
     if out.get("error"):
-        return JSONResponse({"error": out["error"][:200]}, status_code=409)
-    saved_to: list[str] = []
-    if body.get("save") and username and password:
-        try:
-            saved = await vault.add({"kind": "login", "origin": card["site"],
-                                     "secret": {"username": username, "password": password}},
-                                    [buyer.BUYER] if card["profile"] == buyer.BUYER else await _vault_bots())
-            saved_to = saved.get("saved") or []
-        except Exception as exc:  # noqa: BLE001 - the sign-in itself already went through
-            log.info("saving the login for %s failed: %s", card["site"], type(exc).__name__)
-    card.update(done="done", filled=out.get("filled") or [], saved=bool(saved_to))
+        return JSONResponse({"error": out["error"][:200].rstrip(".") + "." + kept, "saved": bool(saved_to)}, status_code=409)
+    if out.get("refused"):  # the card stays open for the right one, and no bot types this one again
+        REFUSED_LOGINS[vault_site(card["site"])] = time.time()
+        return JSONResponse({"error": f"{vault_site(card['site'])} says this password is wrong. Check it and send it again.", "saved": bool(saved_to)},
+                            status_code=409)
+    card.update(done="done", filled=out.get("filled") or [], saved=bool(saved_to), notSaved=not_saved)
     action_guard.audit(card["profile"], "vault", "signed in",
                        f"Owner's login typed on {card['site']} ({', '.join(card['filled'])})"
                        + (" and saved to the vault" if saved_to else ""))
     await HUB.send({"type": "signin", **card})
     return JSONResponse({"ok": True, "done": "done", "filled": card["filled"], "submitted": out.get("submitted", False),
-                         "saved": bool(saved_to), "note": out.get("note", "")})
+                         "saved": bool(saved_to), "notSaved": not_saved, "note": out.get("note", "")})
+
+
+async def _keep_login(card: dict, username: str, password: str) -> tuple[list[str], str]:
+    """(the bots that have the login now, why it could not be saved). The reason never carries a value."""
+    try:
+        bots = [buyer.BUYER] if card["profile"] == buyer.BUYER else await _vault_bots()
+        out = await vault.save_login(card["site"], username, password, bots)
+    except Exception as exc:  # noqa: BLE001 - the sign-in goes on; the card says it was not saved
+        log.warning("saving the login for %s failed: %s", card["site"], type(exc).__name__)
+        return [], str(exc)[:160] if isinstance(exc, vault.VaultError) else type(exc).__name__
+    if out["failed"]:
+        log.warning("the login for %s was not saved for %s", card["site"], ", ".join(f["profile"] for f in out["failed"]))
+    action_guard.audit("user", "vault", "added", f"login: {out['label']} from a sign-in card, for {len(out['saved'])} bots")
+    return out["saved"], ""
 
 
 async def _botctl_snapshot(actor: str, rows: list[dict], mode: str = "browser") -> Response:
@@ -6491,10 +6539,11 @@ async def takeover_status(request: Request) -> Response:
     profile = request.query_params.get("profile") or ""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile):
         return JSONResponse({"error": "Unknown bot."}, status_code=400)
-    port = await asyncio.to_thread(takeover.browser_port, profile)
+    port, shared, current = await takeover.chat_browser(profile, BROWSER_ACTIVITY)
     browser = await asyncio.to_thread(takeover.browser_name, port) if port else ""
-    # Watch (KHA-114) also shows the shared Ghost Bot browser while this bot works in it.
-    watch = bool(port) or bool(await asyncio.to_thread(takeover.shared_browser_port, profile))
+    watch = bool(port) and current()
+    if shared and not watch:
+        port, browser = None, ""
     return JSONResponse({"open": bool(port), "watch": watch, "held": takeover.held(profile), "browser": browser,
                          "desktop": not (why := await asyncio.to_thread(desktop.problem)), "desktopWhy": why,
                          "desktopHeld": takeover.held(action_guard.DESKTOP_LEASE)})
@@ -6542,13 +6591,15 @@ async def takeover_ws(ws: WebSocket) -> None:
             await ws.send_text(json.dumps({"type": "error", "text": "Unknown bot."}))
             return
         if ws.query_params.get("mode") == "desktop":
+            if why := await asyncio.to_thread(desktop.unavailable):
+                await ws.send_text(json.dumps({"type": "error", "text": why}))
+                return
             action_guard.audit(profile, "takeover", "started", "Owner took over the whole PC")
             await takeover.DesktopSession(ws, profile).run()
             return
         if ws.query_params.get("watch") == "1":
-            port = await asyncio.to_thread(takeover.browser_port, profile) or \
-                await asyncio.to_thread(takeover.shared_browser_port, profile)
-            if not port:
+            port, _, current = await takeover.chat_browser(profile, BROWSER_ACTIVITY)
+            if not port or not current():
                 await ws.send_text(json.dumps({"type": "info", "text": "The bot's browser isn't open right now."}))
                 return
             page_id = None
@@ -6556,7 +6607,10 @@ async def takeover_ws(ws: WebSocket) -> None:
                 page_id = await asyncio.to_thread(takeover.pick_page, port, last_page(profile))
             # Watching shows the page as the bot has it, on the iPhone too: the phone layout resized it under the bot while
             # it worked, so only a take-over has it now (KHA-151).
-            await takeover.WatchSession(ws, profile, port, page_id, small=ws.query_params.get("small") == "1").run()
+            if current():
+                session = takeover.WatchSession(ws, profile, port, page_id, small=ws.query_params.get("small") == "1")
+                session.current = current
+                await session.run()
             return
         card_id = ws.query_params.get("card") or ""
         card = next((c for c in SIGNINS if c["id"] == card_id and c["profile"] == profile
@@ -6574,10 +6628,15 @@ async def takeover_ws(ws: WebSocket) -> None:
                 await ws.send_text(json.dumps({"type": "error", "text": str(exc)[:200]}))
                 return
         else:
-            port = await asyncio.to_thread(takeover.browser_port, profile)
-            if port:
-                with contextlib.suppress(Exception):
-                    page_id = await asyncio.to_thread(takeover.pick_page, port, card.get("page") or last_page(profile))
+            try:
+                port, page_id, other = await takeover.own_takeover(profile, BROWSER_ACTIVITY, card.get("page") or last_page(profile))
+            except (OSError, RuntimeError, ValueError) as exc:
+                await ws.send_text(json.dumps({"type": "error", "text": str(exc)[:200]}))
+                return
+            if other:
+                name = next((t["name"] for t in _team_names(rows, load_seed()) if t["profile"] == other), other)
+                await ws.send_text(json.dumps({"type": "error", "text": f"{name} is working in the bots' browser right now. Try again when it is done."}))
+                return
         if not port:
             await ws.send_text(json.dumps({"type": "error", "text": await asyncio.to_thread(takeover.no_browser_reason, profile)}))
             return

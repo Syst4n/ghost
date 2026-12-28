@@ -51,7 +51,7 @@ STOP = frozenset("about with from that this your their them they have will what 
                  # lights bot because its job says check, tools and connected).
                  "check tool tools connect connected connection status find look show open need want work working "
                  "task tasks today tomorrow time thing please give send tell know keep sure able using use used "
-                 "handle handles owner user main assistant team bot bots teammate teammates request requests "
+                 "handle handles owner main assistant team bot bots teammate teammates request requests "
                  "anything everyone someone something always never directly own".split())
 
 # Hard work the rules in router.py missed on real messages (19 Dec 2026, 150 labelled messages): shopping and booking

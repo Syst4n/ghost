@@ -1,12 +1,12 @@
 import { copyText } from '../lib/nativeActions'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ClipboardCopy, ClipboardPaste, Eye, Globe, HelpCircle, Monitor, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeft, ClipboardCopy, ClipboardPaste, Eye, Globe, HelpCircle, Monitor, Plus, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { hub, computerWord, pasteKeys, isMacDesktop } from '../lib/hub'
 import { answerCard } from '../lib/cardAnswer'
 import { useGroove } from '../lib/store'
 import {
-  isTakeoverKey, pageHost, pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
+  isTakeoverKey, pageHost, pagePoint, tabName, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress,
   type TakeoverIn, type TakeoverMode, type TakeoverTab,
 } from '../lib/takeover'
 import { Dialog } from './NewBotDialog'
@@ -175,10 +175,10 @@ export function TakeoverView({ profile, botName, fromCard, cardId, chat, site, i
             <button className="icon-btn ghost sm" aria-label="Back" onClick={() => link.current?.send({ t: 'back' })}><ArrowLeft size={15} /></button>
             <button className="icon-btn ghost sm" aria-label="Reload" onClick={() => link.current?.send({ t: 'reload' })}><RotateCw size={15} /></button>
           </>}
-          {tabs.list.length > 1 ? (
-            <select className="field takeover-tabs" value={tabs.current} aria-label={mode === 'desktop' ? 'Screen' : 'Page'}
+          {mode === 'desktop' && tabs.list.length > 1 ? (
+            <select className="field takeover-tabs" value={tabs.current} aria-label="Screen"
               onChange={(e) => link.current?.send({ t: 'tab', id: e.target.value })}>
-              {tabs.list.map((t) => <option key={t.id} value={t.id}>{mode === 'desktop' ? t.title : `${tabs.browser ? `${tabs.browser} · ` : ''}${t.title || pageHost(t.url)}`}</option>)}
+              {tabs.list.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
             </select>
           ) : (
             <span className="takeover-host">{mode === 'desktop' ? <Monitor size={13} /> : <Globe size={13} />} {where}</span>
@@ -194,6 +194,19 @@ export function TakeoverView({ profile, botName, fromCard, cardId, chat, site, i
             <button className="icon-btn ghost sm" aria-label="How this works" aria-pressed={help} onClick={() => setHelp((h) => !h)}><HelpCircle size={15} /></button>
           </span>
         </div>
+        {mode === 'browser' && tabs.list.length > 0 && (
+          <div className="takeover-strip">
+            <div className="takeover-strip-tabs" role="tablist" aria-label="Open tabs">
+              {tabs.list.map((t) => (
+                <span key={t.id} className={`takeover-tab${t.id === tabs.current ? ' on' : ''}`}>
+                  <button role="tab" aria-selected={t.id === tabs.current} onClick={() => link.current?.send({ t: 'tab', id: t.id })}>{tabName(t)}</button>
+                  <button aria-label={`Close ${tabName(t)}`} onClick={() => link.current?.send({ t: 'shutTab', id: t.id })}><X size={12} /></button>
+                </span>
+              ))}
+            </div>
+            <button className="icon-btn ghost sm" aria-label="New tab" onClick={() => link.current?.send({ t: 'newTab' })}><Plus size={15} /></button>
+          </div>
+        )}
         {mode === 'browser' && (
           <form className="takeover-address" onSubmit={(e) => { e.preventDefault(); go() }}>
             <Globe size={13} />

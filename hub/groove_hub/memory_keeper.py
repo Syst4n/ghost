@@ -28,7 +28,7 @@ NOISE = re.compile(
     r"\b(set|turned|switched|changed)\b[^.]*\b(to|at)\b[^.]*\d+ ?%|"  # a device set to 50% now is not a memory
     r"\b(can ?not|can't|unable to|couldn't|could not|isn't able to)\b[^.]*\b(provide|do|control|access|open|send|see)\b", re.I)
 # One-off requests are not facts ("Owner asked Sage to say hi", "Find the Bitcoin price", "Show a photo of..."),
-# and the examples in the keeper's own prompt must never come back as facts (22 Nov: "Flight to Rome on 3 Dec").
+# and the examples in the keeper's own prompt must never come back as facts (22 Nov: "Flight to Oslo on 3 Dec").
 REQUEST = re.compile(r"^(find|show|send|turn|set|check|open|play|tell|say|ask|try|retry|remind|schedule|repeat)\b|"
                      r"^(to|whether|when|what|how|if)\b", re.I)
 SAVE_REQUEST = re.compile(r"^(?:please\s+)?(?:remember(?: this| that)? for (?:all bots|the team)|"

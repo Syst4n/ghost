@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CreditCard, KeyRound, LogIn, Lock, Monitor, ShieldCheck } from 'lucide-react'
 import { hub, computerWord } from '../lib/hub'
@@ -7,7 +7,7 @@ import { useGroove } from '../lib/store'
 import { answerCard } from '../lib/cardAnswer'
 import { TakeoverDialog } from './Takeover'
 import { TAKEOVER_DONE, TAKEOVER_SKIP, takeoverPreviewPath } from '../lib/takeover'
-import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
+import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, loginMissing, loginResult, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '../lib/secure'
 import { formatExpiry, groupCard, previewCard, VAULT_FIELDS } from '../lib/vault'
 import { CardFace } from './CardFace'
 import { VaultAddDialog } from './Vault'
@@ -155,6 +155,7 @@ function LoginCardView({ card }: { card: SignInCard }) {
   const [user, setUser] = useState('')
   const [pass, setPass] = useState('')
   const [save, setSave] = useState(true)
+  const passField = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const site = (card.site || '').replace(/^https:\/\//, '')
@@ -163,15 +164,21 @@ function LoginCardView({ card }: { card: SignInCard }) {
     void answerCard(card, message)
   }
   const submit = async () => {
+    const missing = loginMissing(user, pass, save)
+    if (missing) {
+      setError(missing)
+      if (user.trim()) passField.current?.focus()
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      const out = await hub.rest<{ error?: string; filled?: string[]; saved?: boolean; note?: string }>('/api/vault/login',
+      const out = await hub.rest<{ error?: string; filled?: string[]; saved?: boolean; notSaved?: string; note?: string }>('/api/vault/login',
         { id: card.id, username: user, password: pass, save })
       if (out.error) throw new Error(out.error)
       setUser('')
       setPass('')
-      const updated = { ...card, done: 'done' as const, filled: out.filled, saved: out.saved }
+      const updated = { ...card, done: 'done' as const, filled: out.filled, saved: out.saved, notSaved: out.notSaved }
       finish(updated, out.note ? `${LOGIN_DONE(updated)} (${out.note})` : LOGIN_DONE(updated))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work. Try again.')
@@ -199,13 +206,13 @@ function LoginCardView({ card }: { card: SignInCard }) {
   }
   return (
     <form className={`secure-card${card.done ? ' done' : ''}`} autoComplete="off"
-      onSubmit={(e) => { e.preventDefault(); if (!busy && (user || pass)) void submit() }}>
+      onSubmit={(e) => { e.preventDefault(); if (!busy) void submit() }}>
       <div className="secure-head">
         <span className="secure-icon"><LogIn size={16} /></span>
         <div className="secure-title">
-          <strong>{card.done === 'done' ? `Signed in to ${site}` : card.done && card.done !== 'google' ? 'Sign-in skipped' : `Sign in to ${site}`}</strong>
-          <small>{card.done === 'done' ? `${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done === 'google' ? `Sign in there in ${name}'s browser, on the card below.` : card.done ? `${name} carries on without it.`
-            : `${card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into ${name}'s page on your ${computerWord()}. ${name} never sees it.`}</small>
+          <strong>{card.done === 'done' ? loginResult(card, site, name).title : card.done && card.done !== 'google' ? 'Sign-in skipped' : `Sign in to ${site}`}</strong>
+          <small>{card.done === 'done' ? loginResult(card, site, name).detail : card.done === 'google' ? `Sign in there in ${name}'s browser, on the card below.` : card.done ? `${name} carries on without it.`
+            : `${card.reason ? `${card.reason.replace(/[.\s]+$/, '')}. ` : ''}Type your login and it goes straight into ${name}'s page on your ${computerWord()}. ${name} never sees it.`}</small>
           {error && <small className="secure-error">{error}</small>}
         </div>
       </div>
@@ -217,7 +224,7 @@ function LoginCardView({ card }: { card: SignInCard }) {
           </label>
           <label className="secure-field">
             <span>Password</span>
-            <input className="field" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+            <input ref={passField} className="field" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />
           </label>
           <label className="secure-check">
             <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
@@ -273,7 +280,7 @@ function CodeCardView({ card }: { card: SignInCard }) {
         <div className="secure-title">
           <strong>{card.done === 'done' ? `Code sent to ${site}` : card.done ? 'Code skipped' : `Enter the code for ${site}`}</strong>
           <small>{card.done === 'done' ? `${name} carries on.` : card.done ? `${name} carries on without it.`
-            : `${card.reason ? `${card.reason}. ` : ''}Type the code you got and it goes straight into ${name}'s page. ${name} never sees it.`}</small>
+            : `${card.reason ? `${card.reason.replace(/[.\s]+$/, '')}. ` : ''}Type the code you got and it goes straight into ${name}'s page. ${name} never sees it.`}</small>
           {error && <small className="secure-error">{error}</small>}
         </div>
       </div>
@@ -333,7 +340,7 @@ function VaultAddCardView({ card }: { card: SignInCard }) {
         <div className="secure-title">
           <strong>{card.done === 'done' ? `Saved to your Vault${card.label ? `: ${card.label}` : ''}` : card.done ? 'Not added' : title}</strong>
           <small>{card.done === 'done' ? outcome : card.done ? `${name} carries on without it.`
-            : `${card.reason ? `${card.reason}. ` : ''}Saved encrypted on your ${computerWord()} for every bot. ${name} never sees it and it never goes in the chat.`}</small>
+            : `${card.reason ? `${card.reason.replace(/[.\s]+$/, '')}. ` : ''}Saved encrypted on your ${computerWord()} for every bot. ${name} never sees it and it never goes in the chat.`}</small>
           {error && <small className="secure-error">{error}</small>}
         </div>
       </div>

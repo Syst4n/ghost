@@ -196,7 +196,7 @@ def handoff_cases() -> int:
             check("search after handing off", "web_search", {}, "t1", True)
             check("browser after handing off", "browser_exec", {"code": "x"}, "t1", True)
             check("command after handing off", "terminal", {"command": "python x.py"}, "t1", True)
-            check("a second teammate", "message_agent", {"target": "scout", "message": "m"}, "t1", False)
+            check("a second teammate", "message_agent", {"target": "nova", "message": "m"}, "t1", False)
             check("memory after handing off", "memory", {}, "t1", False)
             check("a later request", "web_search", {}, "t2", False)
             said(notice + json.dumps({"outcome": "@ghost answered.", "reply": "found"}) + "]")
@@ -206,7 +206,7 @@ def handoff_cases() -> int:
             check("no answer came", "web_search", {}, "t4", False)
             said("check it yourself")
             check("the user asks again", "web_search", {}, "t5", False)
-            check("notify only", "message_agent", {"target": "scout", "message": "fyi", "expects_reply": False}, "t6", False)
+            check("notify only", "message_agent", {"target": "nova", "message": "fyi", "expects_reply": False}, "t6", False)
             check("search after a notify", "web_search", {}, "t6", False)
             db.close()
         finally:
@@ -235,7 +235,7 @@ def handoff_pair_cases() -> int:
             (Path(tmp) / "lead.json").write_text(json.dumps({"session": "s", "turn": "t", "to": "ghost"}))
             check("the asking bot", "lead", ("lead", "ghost"))
             check("the teammate", "ghost", ("lead", "ghost"))
-            check("a bystander", "scout", ("", ""))
+            check("a bystander", "nova", ("", ""))
             stale = time.time() - 3600
             os.utime(Path(tmp) / "lead.json", (stale, stale))
             check("an old hand-off", "lead", ("", ""))
@@ -266,7 +266,7 @@ def hermes_home_cases() -> int:
     try:
         check("install from HERMES_HOME", {"HERMES_HOME": "/x/GhostHermes"}, "lead", "/x/GhostHermes/profiles/lead")
         check("default bot from HERMES_HOME", {"HERMES_HOME": "/x/GhostHermes"}, "default", "/x/GhostHermes")
-        check("hook run inside another bot", {"HERMES_HOME": "/x/GhostHermes/profiles/scout"}, "lead",
+        check("hook run inside another bot", {"HERMES_HOME": "/x/GhostHermes/profiles/nova"}, "lead",
               "/x/GhostHermes/profiles/lead")
         check("hook run inside the same bot", {"HERMES_HOME": "/x/GhostHermes/profiles/lead"}, "lead",
               "/x/GhostHermes/profiles/lead")

@@ -330,7 +330,7 @@ export class DemoBackend {
         return {
           enabled: body?.enabled ?? true, model: body?.model || 'bot', chosen: body?.model ?? '', models: ['qwen2.5:3b'], suggested: 'bot',
           lastRun: Date.now() / 1000 - 600, folder: 'C:\\Users\\you\\AppData\\Local\\hermes\\knowledge',
-          recent: [{ at: Date.now() / 1000 - 600, bot: 'Ghost', line: 'shopping.md: - 2026-11-17: ASUS Dual 5070 OC ordered on amazon.co.uk, arrives 19 Nov [until 2026-11-26] (from: chat with Ghost, memory keeper)' }],
+          recent: [{ at: Date.now() / 1000 - 600, bot: 'Ghost', line: 'shopping.md: - 2026-11-17: Desk lamp ordered, arrives 19 Nov [until 2026-11-26] (from: chat with Ghost, memory keeper)' }],
           ran: body?.run ? { bot: 'Ghost', saved: [] } : null,
         }
       case '/api/vault':

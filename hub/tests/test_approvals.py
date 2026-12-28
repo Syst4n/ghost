@@ -180,7 +180,7 @@ def test_gateway_prompt_event_becomes_card_and_answer_uses_approval_respond():
         assert entry["detail"] == 'It matched "rm".' and entry["inChat"] is True
         await box.answer(entry["id"], "once")
         bot.call.assert_awaited_once_with("approval.respond", {
-            "session_id": "sess-9", "prompt_id": "p-77", "request_id": "p-77", "execution_generation": 3, "choice": "once"}, timeout=30)
+            "session_id": "sess-9", "prompt_id": "p-77", "execution_generation": 3, "choice": "once"}, timeout=30)  # Hermes refuses any other field
         bot.reply.assert_not_awaited()
         assert box.listing() == []
     asyncio.run(run())
@@ -214,6 +214,31 @@ def test_resync_brings_back_asks_still_waiting_after_a_restart():
         await box.resync("default")  # a second reconnect: still one card
         [entry] = box.listing()
         assert entry["promptId"] == "r-5" and entry["sessionId"] == "sess-9" and entry["action"] == "delete files"
+    asyncio.run(run())
+
+
+def test_a_card_brought_back_after_a_restart_can_be_answered():
+    """`approval.pending` has no execution_generation and Hermes refuses an answer without it: ask the session."""
+    async def run():
+        box, hub, bot, _ = make()
+        sent = []
+
+        async def call(method, params, timeout=0):
+            if method == "session.active_list":
+                return {"sessions": [{"id": "sess-9"}]}
+            if method == "approval.pending":
+                return {"approvals": [{"request_id": "r-5", "command": "rm -rf old", "description": "recursive delete"}]}
+            if method == "session.resume":
+                return {"session_id": "sess-9", "prompts": [{"kind": "approval", "prompt_id": "r-4", "execution_generation": 6},
+                                                            {"kind": "approval", "prompt_id": "r-5", "execution_generation": 7}]}
+            sent.append((method, params))
+            return {"status": "resolved"}
+        bot.call = call
+        await box.resync("default")
+        [entry] = box.listing()
+        await box.answer(entry["id"], "deny")
+        assert sent == [("approval.respond", {"session_id": "sess-9", "prompt_id": "r-5", "execution_generation": 7, "choice": "deny"})]
+        assert box.listing() == []
     asyncio.run(run())
 
 

@@ -28,7 +28,8 @@ export type TakeoverOut =
   /** The room the phone has for the page, and whether the picture is zoomed in (it then comes with more detail). */
   | { t: 'size'; w: number; h: number }
   | { t: 'zoom'; on: boolean }
-  | { t: 'tab'; id: string }
+  | { t: 'tab' | 'shutTab'; id: string }
+  | { t: 'newTab' }
   | { t: 'go'; url: string }
 
 export const TAKEOVER_KEYS = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
@@ -98,6 +99,9 @@ export function pagePoint(px: number, py: number, w: number, h: number): { x: nu
   const clamp = (v: number) => Math.min(1, Math.max(0, v))
   return { x: clamp(w ? px / w : 0), y: clamp(h ? py / h : 0) }
 }
+
+/** A tab's name in the row of tabs, without the horse the bots put in front of the pages they drive. */
+export const tabName = (tab: TakeoverTab): string => tab.title.replace(/^\s*🐴\s*/u, '').trim() || pageHost(tab.url) || 'New tab'
 
 /** The page's host, for the viewer's header. */
 export function pageHost(url: string): string {

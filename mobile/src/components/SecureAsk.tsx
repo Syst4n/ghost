@@ -1,9 +1,9 @@
 /** A bot needs a code, a login or a password (same card as the PC). What you type goes straight to Hermes on the
  *  PC, never into the chat or a model. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { create } from 'zustand'
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
+import { CODE_DONE, CODE_SKIPPED, connectorName, LOGIN_DONE, loginMissing, loginResult, LOGIN_SKIPPED, PAY_DENIED, payAllowed, secureReady, secureValue, signInState, upsertSignIn, answerVaultRequest, type SecureAsk, type SignInCard, type SignInState } from '@shared/lib/secure'
 import { formatExpiry, groupCard, previewCard, VAULT_FIELDS } from '@shared/lib/vault'
 import { CardFace } from './CardFace'
 import { hub } from '../lib/hub'
@@ -184,6 +184,7 @@ function LoginCard({ card }: { card: SignInCard }) {
   const [user, setUser] = useState('')
   const [pass, setPass] = useState('')
   const [save, setSave] = useState(true)
+  const passField = useRef<ComponentRef<typeof TextInput>>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const site = (card.site || '').replace(/^https:\/\/(www\.)?/, '')
@@ -194,16 +195,23 @@ function LoginCard({ card }: { card: SignInCard }) {
   }
   const submit = async () => {
     if (!ready) return
+    const missing = loginMissing(user, pass, save)
+    if (missing) {
+      haptic('selection')
+      setError(missing)
+      if (user.trim()) passField.current?.focus()
+      return
+    }
     haptic('success')
     setBusy(true)
     setError('')
     try {
-      const out = await hub.rest<{ error?: string; filled?: string[]; saved?: boolean; note?: string }>('/api/vault/login',
+      const out = await hub.rest<{ error?: string; filled?: string[]; saved?: boolean; notSaved?: string; note?: string }>('/api/vault/login',
         { id: card.id, username: user, password: pass, save })
       if (out.error) throw new Error(out.error)
       setUser('')
       setPass('')
-      const updated = { ...card, done: 'done' as const, filled: out.filled, saved: out.saved }
+      const updated = { ...card, done: 'done' as const, filled: out.filled, saved: out.saved, notSaved: out.notSaved }
       finish(updated, out.note ? `${LOGIN_DONE(updated)} (${out.note})` : LOGIN_DONE(updated))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work. Try again.')
@@ -234,7 +242,7 @@ function LoginCard({ card }: { card: SignInCard }) {
   if (card.done) {
     return (
       <View style={[s.card, s.done]}>
-        <Text style={s.detail}>{card.done === 'done' ? `Signed in to ${site}. ${name} carries on.${card.saved ? ' Saved to your Vault for next time.' : ''}` : card.done === 'google' ? `Sign in to ${site} in ${name}'s browser, on the card below.` : `Sign-in skipped. ${name} carries on without it.`}</Text>
+        <Text style={s.detail}>{card.done === 'done' ? `${loginResult(card, site, name).title}. ${loginResult(card, site, name).detail}` : card.done === 'google' ? `Sign in to ${site} in ${name}'s browser, on the card below.` : `Sign-in skipped. ${name} carries on without it.`}</Text>
       </View>
     )
   }
@@ -244,18 +252,18 @@ function LoginCard({ card }: { card: SignInCard }) {
         <View style={s.icon}><Icon name="key" size={15} color={colors.text} /></View>
         <View style={s.titles}>
           <Text style={s.title}>Sign in to {site}</Text>
-          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Type your login and it goes straight into {name}'s page on your computer. {name} never sees it. To fill it with Face ID, tap a field, then the key or Passwords above the keyboard.</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason.replace(/[.\s]+$/, '')}. ` : ''}Type your login and it goes straight into {name}'s page on your computer. {name} never sees it. To fill it with Face ID, tap a field, then the key or Passwords above the keyboard.</Text>
           {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
         </View>
       </View>
       <View style={s.field}>
         <Text style={s.label}>Email or user name</Text>
         <TextInput {...typing} style={s.input} value={user} onChangeText={setUser} textContentType="username" autoComplete="off"
-          autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" keyboardAppearance={colors.scheme} returnKeyType="next" />
+          autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" keyboardAppearance={colors.scheme} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passField.current?.focus()} />
       </View>
       <View style={s.field}>
         <Text style={s.label}>Password</Text>
-        <TextInput {...typing} style={s.input} value={pass} onChangeText={setPass} secureTextEntry textContentType="password" autoComplete="off"
+        <TextInput {...typing} ref={passField} style={s.input} value={pass} onChangeText={setPass} secureTextEntry textContentType="password" autoComplete="off"
           autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardAppearance={colors.scheme} returnKeyType="go" onSubmitEditing={() => void submit()} />
       </View>
       <View style={s.saveRow}>
@@ -327,7 +335,7 @@ function CodeCard({ card }: { card: SignInCard }) {
         <View style={s.icon}><Icon name="key" size={15} color={colors.text} /></View>
         <View style={s.titles}>
           <Text style={s.title}>Enter the code for {site}</Text>
-          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Type the code you got and it goes straight into {name}'s page on your PC. {name} never sees it.</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason.replace(/[.\s]+$/, '')}. ` : ''}Type the code you got and it goes straight into {name}'s page on your PC. {name} never sees it.</Text>
           {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
         </View>
       </View>
@@ -396,7 +404,7 @@ function VaultAddCard({ card }: { card: SignInCard }) {
         <View style={s.icon}><Icon name={want === 'card' ? 'creditcard' : 'key'} size={15} color={colors.text} /></View>
         <View style={s.titles}>
           <Text style={s.title}>{want === 'card' ? 'Add a card to your Vault' : `Add your ${site} login`}</Text>
-          <Text style={s.detail}>{card.reason ? `${card.reason}. ` : ''}Saved encrypted on your PC for every bot. {name} never sees it and it never goes in the chat.</Text>
+          <Text style={s.detail}>{card.reason ? `${card.reason.replace(/[.\s]+$/, '')}. ` : ''}Saved encrypted on your PC for every bot. {name} never sees it and it never goes in the chat.</Text>
           {!!error && <Text style={[s.detail, s.error]}>{error}</Text>}
         </View>
       </View>

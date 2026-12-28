@@ -284,13 +284,14 @@ export default function Main() {
   const [side, setSide] = useState<1 | -1>(1)
   const sideV = useSharedValue(1)
   const endFlight = useFlight((st) => st.land)
+  const aim = useFlight((st) => st.aim)
   // Set from the moment a chat starts to leave until the next one is opened: a new tap counts as a new chat then.
   const closing = useRef(false)
   // The same for the UI thread: a leaving chat takes no more touches, they go to the page under it.
   const leaving = useSharedValue(false)
   // A chat opened in the meantime stays.
   const dropLayer = () => { if (closing.current) { setLayer(null); endFlight() } }
-  const leave = () => { closing.current = true; glideIn.current = null; Keyboard.dismiss(); screenShown(PAGE_NAMES[page]) }
+  const leave = () => { closing.current = true; aim(); glideIn.current = null; Keyboard.dismiss(); screenShown(PAGE_NAMES[page]) }
   const focusField = () => setFocusSearch((n) => n + 1)
   const glideIn = useRef<(() => void) | null>(null)
   const layerKind = useRef<Layer['kind']>('chat')
@@ -320,7 +321,7 @@ export default function Main() {
       cancelAnimation(layerX)
       layerX.value = from * width
       // The search field takes the cursor once Search is in place, so the keyboard doesn't rise during the slide.
-      glideIn.current = () => { layerX.value = withSpring(0, pageSpring(), (done) => { if (done && search) scheduleOnRN(focusField) }) }
+      glideIn.current = () => { layerX.value = withSpring(0, pageSpring(), (done) => { if (done) scheduleOnRN(search ? focusField : aim) }) }
       // A chat slides in once it is drawn: drawing it during the slide held the page still and then made it leap
       // (Owner's recording, 24 Dec 2026). It never waits longer than CHAT_WAIT.
       if (search) startGlide()

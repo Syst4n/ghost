@@ -95,6 +95,17 @@ def test_the_checkers_corrections_are_applied(tmp_path):
     assert "cures" not in out["answer"]
 
 
+@pytest.mark.parametrize('results', [[], [{'url': 'https://a.test/x', 'title': 't', 'snippet': 's'}]])
+def test_empty_research_progress(tmp_path, results):
+    messages = []
+    ask, _ = fake_models({'You plan research': PLAN})
+    e = engine.Engine(ask, packs.Store(tmp_path), search=lambda q: results,
+                      read=lambda u, live=False, whole=False: '', say=messages.append)
+    with pytest.raises(engine.ResearchError, match='No page with usable facts'):
+        e.run('how much creatine a day')
+    assert messages == ['No usable information yet. Trying another search.']
+
+
 def test_no_check_means_no_answer(tmp_path, monkeypatch):
     ask, _ = fake_models({"You plan research": PLAN, "You read one web page": READ, "answering Owner": "Yes [F1]", "You are the fact checker": "sorry"})
     e = engine.Engine(ask, packs.Store(tmp_path), search=lambda q: [{"url": "https://a.test/x", "title": "", "snippet": ""}],

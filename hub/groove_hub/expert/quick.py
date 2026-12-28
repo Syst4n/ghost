@@ -224,7 +224,7 @@ def _answer(question: str, note: str, pages: dict[str, str], ask: Callable[..., 
     """`extra` = the rules for a list that holds the shop's whole range."""
     live = "\n\n".join(f"LIVE PAGE {u}\n{t}" for u, t in pages.items()) or "LIVE PAGES: none opened."
     part = not extra and bool(lookup.CHEAPEST.search(question)) and not any(shows_range(t) for t in pages.values())
-    user = f"QUESTION: {question}\n\nSEARCH NOTE (can be old):\n{note}\n\n{live}{ONLY_SOME if part else ''}\n\nAnswer now, in {"English" if ENGLISH.search(question) else "the language of this question"}: {question}"
+    user = f"QUESTION: {question}\n\nSEARCH NOTE (can be old):\n{note}\n\n{live}{ONLY_SOME if part else ''}\n\nAnswer now, in {'English' if ENGLISH.search(question) else 'the language of this question'}: {question}"
     system = ANSWER.format(today=today) + extra
     answer, others = _split(ask(MODEL, system, user, "low", 900))
     answer = _site_names(answer)

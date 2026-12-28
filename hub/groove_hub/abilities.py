@@ -308,7 +308,7 @@ def _launcher():
 
 
 def pin_shared_browser(profile: str) -> str | None:
-    """Every bot on the shared Ghost Bot browser must open it with the same Chrome build. Iris, Onyx and Verse had
+    """Every bot on the shared Ghost Bot browser must open it with the same Chrome build. Three bots had
     no `executable_path`, so Hermes opened the shared profile with its own bundled Chromium (v145) while the others
     used the installed Chrome (v158). Chrome treats an older build opening a newer profile as a downgrade and resets
     the profile, and the two builds can't read each other's cookies: on 1 Dec 2026 that signed every bot out of
@@ -914,6 +914,16 @@ def small_task_note(text: str, team_size: int) -> str:
 MEMORY_REQUEST = re.compile(r"^(?:please\s+)?(?:remember\b|save\b[^\n]{0,40}\bmemory\b)", re.I)
 
 
+# Owner, 28 Dec 2026: a skin he asked for came as text only; what a bot finds should always come with its photo.
+FINDS = re.compile(r"\b(?:find|show me|search|look(?:ing)? (?:up|for|me)|recommend|suggest|which|best|cheap(?:er|est)?|compare|pictures?|photos?|"
+                   r"images?|buy|order|shop(?:ping)?|gifts?|price|cost|who is|what does .{1,40} look like|what is an? )\b", re.I)
+PHOTO_NOTE = ("[Groove photos: when what you found can be seen (a product, a game item, a place, a film, a person, a car, an animal), show it. "
+              "Something with a price: a fenced block marked product for each, up to 5, with the lines name:, price:, store:, url: (its own page) and "
+              "photo: (the picture's https address, or the address of a page you opened that shows exactly that item). A place: a map block. "
+              "Anything else: download one fitting picture, check it, and write its path alone on a line. Never a picture of something else, and "
+              "don't write about the photo.]")
+
+
 def turn_notes(profile: str, text: str, bots: list[dict], skills: list[dict], connectors: list[str],
                browser_mode: str, force_plan: bool = False) -> tuple[list[str], list[str]]:
     """(notes to append to the prompt, Library ids to attach)."""
@@ -940,6 +950,8 @@ def turn_notes(profile: str, text: str, bots: list[dict], skills: list[dict], co
     if len(text.split()) >= ASK_MIN_WORDS:
         notes.append(ASK_NOTE)
         notes.append(ANSWER_NOTE)
+    if FINDS.search(text):
+        notes.append(PHOTO_NOTE)
     if conf.get("setup") == "read-only" and (MEMORY_REQUEST.match(text.strip()) or EDIT_BOT.search(text)):
         notes.append(READONLY_NOTE)
     return notes, files

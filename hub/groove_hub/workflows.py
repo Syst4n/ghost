@@ -359,8 +359,7 @@ async def _wait(profile: str, delivery: str, record: dict) -> str:
 
 def lead_of(workflow: dict, home: str | None = None) -> str:
     """The bot that runs a workflow and tells Owner the result. A workflow without its own lead used to fall to the
-    main Hermes profile ("default"), which isn't Owner's main bot (Owner, 9 Dec 2026: "Pico shouldn't be the one
-    reporting"): it goes to the bot picked in Settings > Opens first instead."""
+    main Hermes profile ("default"), which isn't always the main bot: it goes to the bot picked in Settings > Opens first instead."""
     lead = str(workflow.get("lead") or "")
     if lead and lead != "default":
         return lead

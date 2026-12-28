@@ -602,8 +602,8 @@ mod tests {
         let saved = parse_settings(Some(r#"{"shortcut":"Super+Shift+G","enabled":false}"#));
         assert_eq!(saved, QuickAskSettings { shortcut: "Super+Shift+G".into(), enabled: false, ..Default::default() });
         assert!(!saved.answer_in_box);
-        let with_bot = parse_settings(Some(r#"{"shortcut":"Alt+Space","enabled":true,"defaultBot":"tempo"}"#));
-        assert_eq!(with_bot.default_bot, "tempo");
+        let with_bot = parse_settings(Some(r#"{"shortcut":"Alt+Space","enabled":true,"defaultBot":"nova"}"#));
+        assert_eq!(with_bot.default_bot, "nova");
     }
 
     fn bot(profile: &str) -> BotName {
@@ -612,17 +612,17 @@ mod tests {
 
     #[test]
     fn the_box_hears_only_of_real_changes() {
-        assert!(replace_bots(vec![bot("ghost"), bot("tempo")]));
-        assert!(!replace_bots(vec![bot("ghost"), bot("tempo")]));
-        let busy = BotName { working: true, ..bot("tempo") };
+        assert!(replace_bots(vec![bot("ghost"), bot("nova")]));
+        assert!(!replace_bots(vec![bot("ghost"), bot("nova")]));
+        let busy = BotName { working: true, ..bot("nova") };
         assert!(replace_bots(vec![bot("ghost"), busy.clone()]));
         assert_eq!(bot_names()[1], busy);
     }
 
     #[test]
     fn the_default_bot_wins_while_it_exists() {
-        let bots = [bot("ghost"), bot("tempo")];
-        assert_eq!(offered_bot("tempo", Some("ghost".into()), &bots), Some("tempo".into()));
+        let bots = [bot("ghost"), bot("nova")];
+        assert_eq!(offered_bot("nova", Some("ghost".into()), &bots), Some("nova".into()));
         assert_eq!(offered_bot("gone", Some("ghost".into()), &bots), Some("ghost".into()));
         assert_eq!(offered_bot("", Some("ghost".into()), &bots), Some("ghost".into()));
         assert_eq!(offered_bot("", None, &bots), None);

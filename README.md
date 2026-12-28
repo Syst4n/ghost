@@ -4,7 +4,7 @@ Ghost Bot is a self-hosted app for chatting with multiple Hermes Agent bots from
 
 ## Install Ghost Bot
 
-Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the latest release (0.4.0). Already running Ghost Bot, or using Claude Code to set it up? Start with [docs/RELEASE-0.4.md](docs/RELEASE-0.4.md). If a platform's asset is missing, use the source instructions below.
+Open [GitHub Releases](https://github.com/Syst4n/ghost/releases) and choose the latest release (0.4.1). Already running Ghost Bot, or using Claude Code to set it up? Start with [docs/RELEASE-0.4.md](docs/RELEASE-0.4.md). If a platform's asset is missing, use the source instructions below.
 
 | Platform | Download or install |
 | --- | --- |

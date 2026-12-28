@@ -67,7 +67,7 @@ const NOT_A_NAME_AFTER = /^\s+(?:this|that|these|those|you|it|we|i|so|to|for|is|
 /**
  * A bot's name written plainly in a reply ("Onyx", "Lumen" in a table) shows the bot's logo beside it (Owner, 20 Dec
  * 2026). Markdown: `[Onyx](botname:onyx)`; the apps draw the logo and keep the words' own colour and weight.
- * Exact name and capitals only, so "hope" or "the onyx" stay words; never "Ghost Bot" (the app), never inside code,
+ * Exact name and capitals only, so "hope" or "the onyx" stay words; never "Ghost Bot" or "Ghost Hub" (the app), never inside code,
  * links or URLs, and an explicit "@name" stays a tag (run after linkBotTags).
  */
 export function linkBotNames(text: string, bots: Pick<Bot, 'name' | 'profile'>[]): string {
@@ -75,7 +75,7 @@ export function linkBotNames(text: string, bots: Pick<Bot, 'name' | 'profile'>[]
   for (const b of bots) if (b.name && b.name.trim().length >= 3) table.set(b.name.trim(), b.profile)
   const names = [...table.keys()].sort((a, b) => b.length - a.length)
   if (!names.length) return text
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_@/\\\\.\\-#[])(${names.map(escape).join('|')})(?![\\p{L}\\p{N}_]|[-.][\\p{L}\\p{N}_]|\\s+Bot\\b|\\]\\()`, 'gu')
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_@/\\\\.\\-#[])(${names.map(escape).join('|')})(?![\\p{L}\\p{N}_]|[-.][\\p{L}\\p{N}_]|\\s+(?:Bot|Hub)\\b|\\]\\()`, 'gu')
   const swap = (piece: string) => piece.replace(re, (m: string, name: string, at: number) => {
     const before = piece.slice(0, at)
     const opens = /(?:^|[.!?:|]\s*|\n)\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__)?$/.test(before)

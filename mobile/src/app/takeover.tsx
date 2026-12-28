@@ -13,7 +13,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import {
-  pagePoint, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress, typedDiff,
+  pagePoint, tabName, TAKEOVER_DONE, takeoverPath, takeoverWhere, TakeoverLink, typedAddress, typedDiff,
   type TakeoverKey, type TakeoverMode, type TakeoverTab,
 } from '@shared/lib/takeover'
 import { latestPicture, sameSize } from '@shared/lib/latestPicture'
@@ -32,6 +32,7 @@ const KEYS: { key: TakeoverKey; label: string }[] = [{ key: 'Enter', label: 'Ent
 const HOLD_MS = 550
 const WATCH_RETRY_MS = 3000
 const TOOLBAR = 46 // the browser toolbar and its gap, there only while taking over
+const TAB_ROW = 44 // the row of tabs and its gap
 const SCROLL_MS = 16 // one scroll step per screen refresh; the hub adds up what the page can't keep up with
 const GLIDE = 0.95 // how much speed a flicked page keeps each step
 
@@ -64,7 +65,7 @@ export default function Takeover() {
   // not whatever a mid-animation onLayout happened to report — Owner, 28 Nov 2026: the PC/browser view showed small
   // in a corner until the keyboard forced a relayout). The header ~56 and the bottom bar ~70 are fixed.
   // Browser mode also has the back/reload/close toolbar (~44 + its gap) below the header.
-  const chrome = 126 + (mode === 'browser' && !watching ? 54 : 0)
+  const chrome = 126 + (mode === 'browser' && !watching ? 54 + TAB_ROW : 0)
   const guess = { w: win.width, h: Math.max(240, win.height - insets.top - insets.bottom - chrome) }
   // The real area once laid out (it differs from the guess when the toolbar or the keyboard changes the layout).
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
@@ -226,7 +227,7 @@ export default function Takeover() {
   const where = mode === 'desktop' && tabs.list.length > 1 ? `Whole PC · screen ${at}` : takeoverWhere(tabs.browser, page?.url, mode)
   const takeOver = () => {
     haptic('selection')
-    live.current = { ...live.current, watching: false, area: { w: area.w, h: area.h - TOOLBAR } }
+    live.current = { ...live.current, watching: false, area: { w: area.w, h: area.h - TOOLBAR - TAB_ROW } }
     setWatching(false)
     setFrame(null)
     connect()
@@ -280,6 +281,32 @@ export default function Takeover() {
           <Pressable style={s.toolBtn} accessibilityRole="button" accessibilityLabel={`Close ${name}'s page`}
             onPress={() => { haptic('light'); send({ t: 'closeTab' }); finish(false) }}>
             <Icon name="xmark" size={16} color={colors.text} />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Every tab that is open, like a browser on a computer: tap one to go there, its x closes it (Owner, 27 Dec 2026). */}
+      {mode === 'browser' && !watching ? (
+        <View style={s.tabRow}>
+          <ScrollView horizontal style={s.tabScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} keyboardShouldPersistTaps="handled">
+            {tabs.list.map((t) => {
+              const on = t.id === tabs.current
+              return (
+                <View key={t.id} style={[s.tab, on && s.tabOn]}>
+                  <Pressable style={s.tabText} onPress={() => { haptic('selection'); if (!on) send({ t: 'tab', id: t.id }) }} hitSlop={{ top: 6, bottom: 6 }}
+                    accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={tabName(t)}>
+                    <Text style={[s.tabName, on && s.tabNameOn]} numberOfLines={1}>{tabName(t)}</Text>
+                  </Pressable>
+                  <Pressable style={s.tabX} onPress={() => { haptic('light'); send({ t: 'shutTab', id: t.id }) }} hitSlop={{ top: 6, bottom: 6, right: 4 }}
+                    accessibilityRole="button" accessibilityLabel={`Close ${tabName(t)}`}>
+                    <Icon name="xmark" size={10} color={colors.text3} />
+                  </Pressable>
+                </View>
+              )
+            })}
+          </ScrollView>
+          <Pressable style={s.toolBtn} accessibilityRole="button" accessibilityLabel="New tab" onPress={() => { haptic('light'); send({ t: 'newTab' }) }}>
+            <Icon name="plus" size={15} color={colors.text} />
           </Pressable>
         </View>
       ) : null}
@@ -412,6 +439,15 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   toolBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface2 },
   addr: { flex: 1, height: 36, borderRadius: 18, paddingHorizontal: 14, justifyContent: 'center', backgroundColor: colors.surface2 },
   addrText: { color: colors.text2, fontSize: 13, padding: 0 },
+  tabRow: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 34, paddingRight: 12 },
+  tabScroll: { flex: 1 },
+  tabs: { alignItems: 'center', gap: 6, paddingLeft: 12, paddingRight: 4 },
+  tab: { flexDirection: 'row', alignItems: 'center', height: 32, maxWidth: 170, borderRadius: 16, paddingLeft: 12, backgroundColor: colors.surface },
+  tabOn: { backgroundColor: colors.surface2 },
+  tabText: { flexShrink: 1, height: 32, justifyContent: 'center' },
+  tabName: { color: colors.text3, fontSize: 13 },
+  tabNameOn: { color: colors.text, fontWeight: '500' },
+  tabX: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
   area: { flex: 1, overflow: 'hidden', backgroundColor: '#000' },
   zoomBox: { alignItems: 'center', justifyContent: 'center' },
   wait: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },

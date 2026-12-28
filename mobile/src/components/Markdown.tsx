@@ -121,20 +121,6 @@ function BotTag({ profile, label, size, tint }: { profile: string; label: string
   )
 }
 
-/** A bot's name written plainly in a reply ("Onyx" in a table): its logo, then the name in the words' own colour and
- *  weight. Tap opens its chat. */
-function BotName({ profile, label }: { profile: string; label: string }) {
-  const s = useStyles()
-  const bot = useGroove((st) => st.bots.find((b) => b.profile === profile))
-  if (!bot) return <Text>{label}</Text>
-  return (
-    <Text accessibilityRole="link" accessibilityLabel={`${label}, open chat`}
-      onPress={() => { useGroove.getState().openChat(profile); router.push({ pathname: '/chat/[profile]', params: { profile } }) }}>
-      <View style={s.nameLogo}><Avatar bot={bot} size={15} /></View>{'\u2009'}{label}
-    </Text>
-  )
-}
-
 /** Column widths for a table: each column as wide as its longest cell needs, within limits, so short columns stay
  *  narrow and long ones wrap instead of running off. */
 function columnWidths(rows: string[][]): number[] {
@@ -177,7 +163,7 @@ function InlineLink({ href, label, color }: { href: string; label: string; color
   const colors = useColors()
   const s = useStyles()
   if (href.startsWith('bot:')) return <BotTag profile={href.slice(4)} label={label} />
-  if (href.startsWith('botname:')) return <BotName profile={href.slice(8)} label={label} />
+  if (href.startsWith('botname:')) return <BotTag profile={href.slice(8)} label={label} /> // a name written plainly looks the same as an @tag
   const handle = handleTarget(href)
   if (handle) {
     return (
@@ -380,6 +366,5 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   tr: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
   th: { borderTopWidth: 0, backgroundColor: colors.subtle },
   td: { paddingHorizontal: 10, paddingVertical: 7, fontFamily: font.text, fontSize: 15, lineHeight: 20 },
-  nameLogo: { width: 15, height: 15, transform: [{ translateY: 2 }] },
   hr: { height: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong, marginVertical: 4 },
 }))

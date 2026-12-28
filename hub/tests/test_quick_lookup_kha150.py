@@ -17,7 +17,7 @@ LOOKUPS = ["Billigast yoghurt på willys", "Find the cheapest yoghurt in willys"
            "what's the price of the Nintendo Switch 2 at Elgiganten", "kiek kainuoja pienas Maximoje"]
 NOT_LOOKUPS = ["buy me the cheapest yoghurt at Willys", "köp billigaste yoghurten på Willys", "order milk from ICA", "find the cheapest whey protein and buy it",
                "which yoghurt is best at Willys", "should I buy yoghurt at Willys", "what is the cheapest creatine at Gymgrossisten", "how much ibuprofen can I take",
-               "what's the best cheap laptop", "find the cheapest flights to London in May", "remind me to check the price of milk at ICA",
+               "what's the best cheap laptop", "find the cheapest flights to Tokyo in May", "remind me to check the price of milk at ICA",
                "log lunch: yoghurt from Willys", "how much does knee surgery cost in Sweden", "go deep on the cheapest coffee at ICA", "pay my phone bill"]
 CHEF, BUYER = ({"profile": p, "name": n, "role": r, "job": j, "draft": False, "home": False, "models": None} for p, n, r, j in
                (("chef", "Chef", "Recipes", "food"), ("buyer", "Buyer", "Buys", "buying")))

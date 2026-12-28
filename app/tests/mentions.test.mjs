@@ -19,7 +19,7 @@ const { applyEvent, foldRelays, groupSteps, itemsFromHistory, mergeInterim, prev
 const { linkBotNames, linkBotTags, splitBotTags } = await import('../src/lib/mentions.ts')
 
 const bots = [
-  { profile: 'default', name: 'Guide' },
+  { profile: 'default', name: 'Atlas' },
   { profile: 'ghost', name: 'Ghost' },
   { profile: 'sage', name: 'Sage' },
   { profile: 'night-owl', name: 'Night-owl' },
@@ -71,4 +71,10 @@ test('plain bot names leave words, the app, tags, code and links alone', () => {
   assert.equal(linkBotNames('Ghost Bot is the app; ghost and lumen are words', names), 'Ghost Bot is the app; ghost and lumen are words')
   assert.equal(linkBotNames('`Lumen` [Lumen](https://lumen.com) C:\\Lumen\\x Lumen-like Lumens', names), '`Lumen` [Lumen](https://lumen.com) C:\\Lumen\\x Lumen-like Lumens')
   assert.equal(linkBotNames(linkBotTags('@Lumen', names), names), '[@Lumen](bot:lumen)')
+})
+
+test('Ghost Hub is the program, not the bot Ghost', () => {
+  const bots = [{ name: 'Ghost', profile: 'ghost' }]
+  assert.equal(linkBotNames('**Ghost Hub restarted.**', bots), '**Ghost Hub restarted.**')
+  assert.match(linkBotNames('I asked Ghost to look.', bots), /botname:ghost/)
 })

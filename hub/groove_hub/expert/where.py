@@ -457,7 +457,7 @@ class Where:
             if item.sold:
                 return f"{who} {say['sold'].format(', '.join(item.sold))}, {say['no_more']}."
             if item.like:
-                return f"{who} {say['none']}, {say['like'].format(item.like['name'][:80].strip(), f'[{item.like["site"]}]({item.like["url"]})')}."
+                return f"{who} {say['none']}, {say['like'].format(item.like['name'][:80].strip(), '[{}]({})'.format(item.like['site'], item.like['url']))}."
             lost = item.done and item.pages and not any(self.shops.get(u) for u in item.pages)
             return f"{who} {say['none' if item.done else 'late']}{', ' + say['unopened'] if lost else ''}."
         paid = c.get("currency") or self.money

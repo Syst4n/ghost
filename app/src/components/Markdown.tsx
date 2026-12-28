@@ -22,19 +22,6 @@ export function BotChip({ profile, label }: { profile: string; label?: string })
   )
 }
 
-/** A bot's name written plainly in a reply: its logo, then the name in the words' own colour and weight. Opens its chat. */
-function BotName({ profile, children }: { profile: string; children: ReactNode }) {
-  const bot = useGroove((s) => s.bots.find((b) => b.profile === profile))
-  const open = useGroove((s) => s.openBot)
-  if (!bot) return <>{children}</>
-  return (
-    <button type="button" className="bot-name" onClick={() => void open(profile)} aria-label={`Open ${bot.name}`}>
-      <Avatar bot={bot} size={16} rest />
-      <span>{children}</span>
-    </button>
-  )
-}
-
 /** The Save button on every picture: a small round button in its corner (always shown on a phone, on hover on the PC). */
 export function SaveImage({ file }: { file: { url: string; name: string } }) {
   return (
@@ -102,7 +89,7 @@ function textOf(node: ReactNode): string {
 const components = (): Components => ({
   a({ href = '', children }) {
     if (href.startsWith('bot:')) return <BotChip profile={href.slice(4)} label={String(children).replace(/^@/, '')} />
-    if (href.startsWith('botname:')) return <BotName profile={href.slice(8)}>{children}</BotName>
+    if (href.startsWith('botname:')) return <BotChip profile={href.slice(8)} label={textOf(children)} /> // a name written plainly looks the same as an @tag
     if (href.startsWith('handle:')) return <HandleChip href={href} />
     // Email addresses (remark-gfm links them as mailto:) are blue, with no site logo.
     if (/^mailto:/i.test(href)) return <a className="link-email" href={href}>{children}</a>

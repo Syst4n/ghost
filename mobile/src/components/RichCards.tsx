@@ -150,7 +150,7 @@ const originOf = (url?: string) => { try { return url ? new URL(url).origin : un
 
 /** One product in the ChatGPT-style row: the shop's photo on a soft square, then name, price and shop. Long-press
  *  replies to just this product (a sideways swipe scrolls the row). */
-function ProductTile({ card: given, onReply }: { card: ProductData; onReply?: (card: ProductData) => void }) {
+function ProductTile({ card: given, onReply, onPhoto }: { card: ProductData; onReply?: (card: ProductData) => void; onPhoto?: () => void }) {
   const colors = useColors()
   const s = useStyles()
   const { filled: card, loading } = useLookup(given)
@@ -160,6 +160,9 @@ function ProductTile({ card: given, onReply }: { card: ProductData; onReply?: (c
   const picture = src ? imageUrl(src) : undefined
   const store = card.store || hostOf(card.url)
   const origin = originOf(card.url)
+  const hidden = !!card.found && !picture // the text says the rest; only a photo adds something (foundItems)
+  useEffect(() => { if (!hidden) onPhoto?.() }, [hidden]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (hidden) return null
   return (
     <Pressable onPress={() => { if (card.url) { haptic('selection'); Linking.openURL(card.url).catch(() => openLink(card.url!)) } }}
       onLongPress={onReply ? () => { haptic('selection'); onReply(given) } : undefined}
@@ -186,10 +189,12 @@ function ProductTile({ card: given, onReply }: { card: ProductData; onReply?: (c
 export function ProductCarousel({ cards, onReply }: { cards: ProductData[]; onReply?: (card: ProductData) => void }) {
   const s = useStyles()
   const { width: screen } = useWindowDimensions()
+  const [photo, setPhoto] = useState(false)
+  const empty = !photo && cards.every((c) => c.found) // no row of nothing while the hub looks for the photos
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.carousel, { width: Math.min(screen - 24, 560) }]}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.carousel, { width: Math.min(screen - 24, 560) }, empty && { display: 'none' }]}
       contentContainerStyle={s.carouselRow} decelerationRate="fast" snapToInterval={TILE_W + 12} snapToAlignment="start">
-      {cards.map((c, i) => <ProductTile key={`${i}-${c.url ?? c.name}`} card={c} onReply={onReply} />)}
+      {cards.map((c, i) => <ProductTile key={`${i}-${c.url ?? c.name}`} card={c} onReply={onReply} onPhoto={() => setPhoto(true)} />)}
     </ScrollView>
   )
 }

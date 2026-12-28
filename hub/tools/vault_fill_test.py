@@ -58,6 +58,13 @@ PAGES = {
       <label>Email <input name="email" type="email" autocomplete="username"></label>
       <label>Password <input name="password" type="password" autocomplete="current-password"></label>
       <button>Sign in</button></form>""",
+    # Says "incorrect" to the first password and lets the second one in, on pages that load again (Amazon does this).
+    "/login-wrong": """<p id="m"></p><form onsubmit="event.preventDefault(); const n = +(sessionStorage.n || 0) + 1; sessionStorage.n = n;
+        location.href = n > 1 ? '/login-in' : '/login-wrong?again'">
+      <label>Email <input name="email" type="email" autocomplete="username"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+      <button>Sign in</button></form><script>if (location.search) m.textContent = 'There was a problem. Your password is incorrect'</script>""",
+    "/login-in": """<h1>Hello, Test</h1><p>Change your password in Settings.</p>""",
     # Email first, then the password on the next screen (Google and Microsoft do this).
     "/login-2step": """<form id="f" onsubmit="event.preventDefault();
         if (!document.getElementById('pw')) { const p = document.createElement('input'); p.id = 'pw'; p.type = 'password';
@@ -78,7 +85,7 @@ PAGES = {
       <input name="region" autocomplete="address-level1"><input name="zip" autocomplete="postal-code">
       <input name="country" autocomplete="country-name"></form>
       <script>window.__frame = {}; addEventListener('message', (e) => { if (e.data && e.data.card) window.__frame = e.data.card; });</script>""",
-    # Expiry month and year as <select>s with no autocomplete hint (the Example Pay case).
+    # Expiry month and year as <select>s with no autocomplete hint (the a payment page case).
     "/checkout-selects": """<form onsubmit="event.preventDefault()">
       <label>Card number <input name="cardNo" autocomplete="cc-number"></label>
       <label>Name on card <input name="holder" autocomplete="cc-name"></label>
@@ -280,6 +287,21 @@ def run() -> list[tuple[str, bool, str]]:
                              "sent": chrome.read(tab, "document.body.dataset.submitted")}))
 
             chrome.close_tabs()
+            tab = chrome.open(f"{site}/login-2step")
+            out = worker({"action": "login", "origin": site, "port": chrome.port, "identifier": TEST["email"], "password": ""})
+            got = chrome.read(tab, FIELDS) or {}
+            case("user name alone: typed and sent, and said so", out.get("submitted") and out.get("filled") == ["username"] and out.get("note")
+                 and "password" in got, json.dumps({**{k: v for k, v in out.items() if k != "origin"}, "fields": _shape(got)}))
+
+            chrome.close_tabs()
+            tab = chrome.open(f"{site}/login-wrong")
+            job = {"action": "login", "origin": site, "port": chrome.port, "id": ids["login"]}
+            first, second = worker(job), worker(job)
+            case("a refused password is noticed, and the next try that works is not called refused", first.get("refused") is True
+                 and second.get("submitted") and not second.get("refused") and chrome.read(tab, "location.pathname") == "/login-in",
+                 json.dumps({"first": first.get("refused"), "second": second, "at": chrome.read(tab, "location.href")}))
+
+            chrome.close_tabs()
             tab = chrome.open(f"{site}/login-otp")
             out = worker({"action": "login", "origin": site, "port": chrome.port, "id": ids["login_otp"]})
             got = chrome.read(tab, FIELDS) or {}
@@ -318,7 +340,7 @@ def run() -> list[tuple[str, bool, str]]:
             tab = chrome.open(f"{site}/checkout-selects")
             out = worker({"action": "fill", "id": bound.get("id"), "origin": site, "port": chrome.port})
             got = chrome.read(tab, FIELDS) or {}
-            case("expiry dropdowns with no hints (Example Pay case)", got.get("ddlMonth") == "12" and got.get("ddlYear") == "2030"
+            case("expiry dropdowns with no hints (a payment page case)", got.get("ddlMonth") == "12" and got.get("ddlYear") == "2030"
                  and got.get("cardNo") == TEST["card"]["card_number"] and got.get("cvv") == TEST["card"]["cvc"],
                  json.dumps({k: v for k, v in out.items() if k != "origin"}))
 

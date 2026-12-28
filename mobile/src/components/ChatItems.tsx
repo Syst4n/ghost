@@ -26,7 +26,7 @@ import type { WorkMode } from '@shared/lib/workMode'
 import { DocIcon } from './DocIcon'
 import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
-import { cardSnippet, splitCards, type RichCard } from '@shared/lib/cards'
+import { cardSnippet, foundItems, splitCards, type RichCard } from '@shared/lib/cards'
 import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '@shared/lib/uploadTypes'
 import { Markdown, MineText } from './Markdown'
 import { LinkCard } from './Links'
@@ -246,7 +246,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
     const split = splitChoices(item.text)
     const { body: rest, draft: found } = streamingNow ? { body: split.body, draft: null } : splitDraft(split.body)
     const rich = splitCards(rest)
-    return { options: split.options, draft: found, cards: streamingNow ? [] : rich.cards, body: streamingNow ? rich.body : withoutFileLines(rich.body) }
+    return { options: split.options, draft: found, cards: streamingNow ? [] : [...rich.cards, ...foundItems(rich.body, rich.cards)], body: streamingNow ? rich.body : withoutFileLines(rich.body) }
   }, [mine, item.text, streamingNow])
   const parts = useMemo(() => (mine ? (item.text ? [item.text] : []) : body.trim() ? splitBubbles(body) : []), [mine, item.text, body])
   // Links take the color of the bot that wrote them: the teammate's for a handoff reply.

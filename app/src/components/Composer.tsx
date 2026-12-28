@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { EditorContent, Extension, useEditor } from '@tiptap/react'
+import { useComposerLines } from '../lib/composerLines'
 import StarterKit from '@tiptap/starter-kit'
 import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -376,6 +377,7 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
   }, [])
 
   const hasContent = !empty || files.length > 0
+  const row = useComposerLines(editor)
   const current = TIERS.find((t) => t.id === tier)!
   const onFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     void addFiles(Array.from(event.target.files ?? []))
@@ -490,7 +492,7 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
               <ArrowUp size={20} strokeWidth={2.5} />
             </button>
           </motion.div>
-        ) : <div className="composer-row">
+        ) : <div ref={row} className="composer-row">
           <button className="round-btn attach-trigger" onClick={() => {
             if (!phone || isTauri()) fileInput.current?.click()
             else {

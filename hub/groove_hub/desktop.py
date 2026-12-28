@@ -47,6 +47,10 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
     user32.OpenInputDesktop.restype = wintypes.HANDLE
     user32.OpenInputDesktop.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     user32.CloseDesktop.argtypes = (wintypes.HANDLE,)
+    wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
+    wtsapi32.WTSQuerySessionInformationW.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p),
+                                                     ctypes.POINTER(wintypes.DWORD))
+    wtsapi32.WTSFreeMemory.argtypes = (ctypes.c_void_p,)
     user32.OpenClipboard.argtypes = (wintypes.HWND,)
     user32.GetClipboardData.restype = wintypes.HANDLE
     user32.GetClipboardData.argtypes = (wintypes.UINT,)
@@ -93,6 +97,22 @@ def problem() -> str:
     return unavailable()
 
 
+LOCKED = ("Your PC is locked, so Windows shows only its lock screen and takes no clicks or keys. Unlock it on the PC first, then try "
+          "again. The bot's own browser also works while the PC is locked.")
+
+
+def locked() -> bool:
+    """Windows' own answer. The lock screen with the clock and the picture is still the normal desktop for OpenInputDesktop, so
+    the viewer opened on it: no windows to see, and every tap went nowhere (Owner, 27 Dec 2026)."""
+    buf, size = ctypes.c_void_p(), wintypes.DWORD()
+    if not wtsapi32.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, ctypes.byref(buf), ctypes.byref(size)):  # this session, WTSSessionInfoEx
+        return False
+    try:  # WTSINFOEXW: level, padding, session, state, flags (0 = locked, 1 = unlocked)
+        return size.value >= 20 and ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[4] == 0
+    finally:
+        wtsapi32.WTSFreeMemory(buf)
+
+
 def unavailable() -> str:
     """Why the whole PC can't be shown right now, or "" when it can."""
     if not IS_WINDOWS:
@@ -101,6 +121,8 @@ def unavailable() -> str:
         from PIL import ImageGrab  # noqa: F401
     except ImportError:
         return "Whole-PC take-over needs Pillow in the hub's Python."
+    if locked():
+        return LOCKED
     desk = user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP: refused while locked or on a UAC prompt
     if not desk:
         return "The PC's screen is locked (or a Windows security prompt is open), so it can't be shown. Unlock it first."
@@ -172,7 +194,8 @@ def on_desktop(x: float, y: float, screen: Rect) -> tuple[float, float]:
 
 def _send(*items) -> None:
     arr = (INPUT * len(items))(*items)
-    user32.SendInput(len(items), arr, ctypes.sizeof(INPUT))
+    if user32.SendInput(len(items), arr, ctypes.sizeof(INPUT)) < len(items):
+        raise OSError(unavailable() or "Windows didn't take that tap or key. Try again.")
 
 
 def _mouse_input(flags: int, x: float = 0, y: float = 0, data: int = 0):

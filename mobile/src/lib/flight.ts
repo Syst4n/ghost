@@ -8,12 +8,24 @@ import type { SharedValue } from 'react-native-reanimated'
 import { create } from 'zustand'
 import type { Bot } from '@shared/types'
 
-export type Rect = { x: number; y: number; size: number }
+/** `face`: the picture itself, to look again where it is. */
+export type Rect = { x: number; y: number; size: number; face?: FaceRef }
 export type Flight = { key: string; bot: Bot; from: Rect }
 
-export const useFlight = create<{ flight: Flight | null; start: (f: Flight) => void; land: () => void }>((set, get) => ({
+export const useFlight = create<{ flight: Flight | null; start: (f: Flight) => void; aim: () => void; land: () => void }>((set, get) => ({
   flight: null,
   start: (flight) => set({ flight }),
+  // The place read at the tap is a few points off: a pressed row is drawn a little smaller, and the list can have moved
+  // since. The picture landed beside its row and then jumped onto it (Owner, 27 Dec 2026).
+  aim: () => {
+    const flight = get().flight
+    if (!flight?.from.face) return
+    flightRect(flight.from.face, (now) => {
+      const { from } = flight
+      if (get().flight !== flight || !now || (now.x === from.x && now.y === from.y && now.size === from.size)) return
+      set({ flight: { ...flight, from: now } })
+    })
+  },
   land: () => { if (get().flight) set({ flight: null }) },
 }))
 
@@ -29,5 +41,5 @@ export type FaceRef = RefObject<ComponentRef<typeof View> | null>
 export function flightRect(ref: FaceRef, done: (rect?: Rect) => void) {
   const view = ref.current
   if (!view) { done(); return }
-  view.measureInWindow((x, y, w) => done(Number.isFinite(x) && Number.isFinite(y) && w > 0 ? { x, y, size: w } : undefined))
+  view.measureInWindow((x, y, w) => done(Number.isFinite(x) && Number.isFinite(y) && w > 0 ? { x, y, size: w, face: ref } : undefined))
 }

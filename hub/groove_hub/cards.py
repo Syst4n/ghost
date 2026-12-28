@@ -11,6 +11,9 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
+import threading
+import time
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
@@ -52,7 +55,6 @@ def place(card: dict) -> dict:
 
 def _simple(text: str) -> str:
     """'Good News (feat. X) - Remastered' -> 'good news': for comparing titles and artists."""
-    import re
     text = re.sub(r"\s*[\(\[].*?[\)\]]", "", str(text or "").lower())
     text = re.sub(r"\s+-\s+.*$", "", text)
     return re.sub(r"[^a-z0-9؀-ۿ]+", " ", text).strip()
@@ -71,7 +73,7 @@ def _best_song(rows: list[dict], card: dict) -> dict | None:
         name, who, coll = _simple(row.get("trackName")), _simple(row.get("artistName")), _simple(row.get("collectionName"))
         raw = f"{row.get('trackName', '')} {row.get('collectionName', '')} {row.get('artistName', '')}".lower()
         # whole words only: "cover" must not throw out Eminem's "Recovery"
-        knock = __import__("re").compile(r"\b(" + "|".join(__import__("re").escape(k) for k in KNOCKOFF) + r")\b")
+        knock = re.compile(r"\b(" + "|".join(re.escape(k) for k in KNOCKOFF) + r")\b")
         if knock.search(raw) and not knock.search((card.get("title") or "").lower()):
             continue
         score = 0
@@ -100,8 +102,8 @@ def _best_song(rows: list[dict], card: dict) -> dict | None:
     return best
 
 
-REISSUE = __import__("re").compile(r"soundtrack|greatest|hits|best of|collection|curtain call|anthology|live|deluxe|"
-                                   r"edited|remaster|anniversary|edition|mixtape|compilation|now that's| - single", __import__("re").I)
+REISSUE = re.compile(r"soundtrack|greatest|hits|best of|collection|curtain call|anthology|live|deluxe|"
+                                   r"edited|remaster|anniversary|edition|mixtape|compilation|now that's| - single", re.I)
 
 
 def _year(row: dict) -> int:
@@ -210,8 +212,8 @@ def fetch_image(url: str, cache_dir) -> tuple[bytes, str] | None:
 
 
 def _geocode(query: str) -> tuple[float, float] | None:
-    """A place's coordinates from OpenStreetMap's Nominatim, trying the UAE when the name alone finds nothing."""
-    for q in (query, f"{query}, United Arab Emirates"):
+    """A place's coordinates from OpenStreetMap's Nominatim."""
+    for q in (query,):
         try:
             rows = _get("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({"q": q, "format": "jsonv2", "limit": 1}))
         except Exception:  # noqa: BLE001
@@ -275,13 +277,23 @@ PRODUCT_IMAGE = [
 ]
 
 
+# A site's own share picture says nothing about the item: one shop names "/static/img/og-image.png" on every skin's page
+# (Owner, 28 Dec 2026: a found skin came without its photo).
+SITE_PICTURE = re.compile(r"(?:^|[/_.-])(?:og|opengraph|open-graph|logo|logos|favicon|placeholder|default|share|sharing|social|banner|"
+                          r"no-?image|sprite)(?:[-_]?(?:image|img|card|preview|share|banner|default|logo))?(?:[-_]?\d+(?:x\d+)?)?"
+                          r"(?:[-_][a-z0-9]{1,12})?(?:\.\w+)?$", re.I)
+
+
+def is_site_picture(address: str) -> bool:
+    return bool(SITE_PICTURE.search(urllib.parse.urlsplit(address).path))
+
+
 def _store_photo(url: str) -> str | None:
     """The product picture on the shop's own page for this exact link. Owner saw a Doors T-shirt card showing the
     Sublime shirt (2026-12-03): the bot had reused a photo it saved for another product, so the shop's picture for
     the card's own link wins over the bot's file. Public https pages only; None when the shop blocks the fetch."""
     import gzip
     import html
-    import re
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or not parts.hostname or not _public_host(parts.hostname):
         return None
@@ -297,31 +309,42 @@ def _store_photo(url: str) -> str | None:
         return None
     page = data.decode("utf-8", "replace")
     for pattern in PRODUCT_IMAGE:
-        hit = re.search(pattern, page, re.I)
-        if hit:
+        for hit in list(re.finditer(pattern, page, re.I))[:4]:
             found = html.unescape(hit.group(1)).replace(r"\u002F", "/").replace(r"\/", "/")
-            if found.startswith("https://") and not found.lower().endswith((".svg", ".gif")):
+            if found.startswith("https://") and not found.lower().endswith((".svg", ".gif")) and not is_site_picture(found):
                 return found
     return None
 
 
-PHOTO_JS = r"""(() => {
+# NAME is the item's name, SITE the pattern of a site's own share picture. The picture whose alt text or address names the
+# item wins over a page picture that is only the biggest one.
+PHOTO_JS = r"""((NAME, SITE) => {
   const meta = (s) => { const m = document.querySelector(s); return m && (m.content || m.getAttribute('content')) || '' };
+  const site = (a) => { try { return SITE.test(new URL(a, location.href).pathname) } catch (e) { return true } };
   let u = meta('meta[property="og:image:secure_url"]') || meta('meta[property="og:image"]') || meta('meta[name="twitter:image"]');
+  if (u && site(u)) u = '';
   if (!u) for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
     try { const d = JSON.parse(s.textContent); const items = Array.isArray(d) ? d : [d];
       for (const it of items) { const im = it && (it.image || (it['@graph'] || []).map((g) => g.image).find(Boolean));
-        const v = Array.isArray(im) ? im[0] : (im && im.url) || im; if (typeof v === 'string') { u = v; break } } } catch (e) {}
+        const v = Array.isArray(im) ? im[0] : (im && im.url) || im; if (typeof v === 'string' && !site(v)) { u = v; break } } } catch (e) {}
     if (u) break }
-  if (!u) { let best = null, area = 0;
-    for (const img of document.images) { const r = img.getBoundingClientRect(); const a = img.naturalWidth * img.naturalHeight;
-      if (r.top < innerHeight * 1.5 && img.naturalWidth >= 300 && a > area) { best = img; area = a } }
+  if (!u) { let best = null, score = 0; const words = (NAME.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+    for (const img of document.images) { const r = img.getBoundingClientRect(); const a = img.naturalWidth * img.naturalHeight; const src = img.currentSrc || img.src || '';
+      if (r.top > innerHeight * 1.5 || img.naturalWidth < 100 || !src || site(src)) continue;
+      const said = (img.alt + ' ' + src).toLowerCase(); const hits = words.filter((w) => said.includes(w)).length;
+      const named = words.length > 0 && hits >= Math.min(2, words.length);
+      if (!named && img.naturalWidth < 300) continue;
+      const s = a * (named ? 100 * hits : 1); if (s > score) { best = img; score = s } }
     u = best ? (best.currentSrc || best.src) : '' }
   return u ? new URL(u, location.href).href : ''
-})()"""
+})"""
 
 
-def _browser_photo(url: str) -> str | None:
+def _photo_js(name: str) -> str:
+    return f"{PHOTO_JS}({json.dumps(name)}, /{SITE_PICTURE.pattern.replace('/', chr(92) + '/')}/i)"
+
+
+def _browser_photo(url: str, name: str = "") -> str | None:
     """The shop's product picture read through the bots' own Chrome. Zara, H&M, Noon and other shops refuse a plain
     fetch, so the bot sent a screenshot of the page as the "photo" (Owner, 4 Dec 2026: "get the photo, not a
     screenshot"). The page opens in a background tab of the shared browser, the picture address is read, the tab
@@ -349,13 +372,13 @@ def _browser_photo(url: str) -> str | None:
             while time.monotonic() < deadline:
                 time.sleep(1.0)
                 seq += 1
-                ws.send(json.dumps({"id": seq, "method": "Runtime.evaluate", "params": {"expression": PHOTO_JS, "returnByValue": True}}))
+                ws.send(json.dumps({"id": seq, "method": "Runtime.evaluate", "params": {"expression": _photo_js(name), "returnByValue": True}}))
                 while True:
                     msg = json.loads(ws.recv(timeout=5))
                     if msg.get("id") == seq:
                         break
                 found = str(((msg.get("result") or {}).get("result") or {}).get("value") or "")
-                if found.startswith("https://") and not found.lower().split("?")[0].endswith((".svg", ".gif")):
+                if found.startswith("https://") and not found.lower().split("?")[0].endswith((".svg", ".gif")) and not is_site_picture(found):
                     return found
     except Exception as exc:  # noqa: BLE001
         log.info("product photo via browser failed %s: %s", parts.hostname, exc)
@@ -366,13 +389,79 @@ def _browser_photo(url: str) -> str | None:
     return None
 
 
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
+#: Pictures of something made for the item, not of the item ("case for Sony WH-1000XM6"), unless the item is one itself.
+ADD_ONS = {"case", "cover", "sleeve", "pouch", "replacement", "compatible", "protector", "stand", "review", "vs", "unboxing", "fake"}
+
+
+def _host(url: str) -> str:
+    return (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def _is_banner(row: dict) -> bool:
+    """A picture made for sharing a link (1200x630), often with a price or a slogan written on it."""
+    try:
+        return 1.8 <= float(row.get("width") or 0) / float(row.get("height") or 0) <= 2.0
+    except (TypeError, ValueError, ZeroDivisionError):
+        return False
+
+
+def _searched_photo(name: str, url: str) -> tuple[str | None, str | None]:
+    """(the shop's own picture, another site's picture) of exactly this item, from an image search with Hermes' own search
+    library. Only the item's name is searched, and every word of it must be in the picture's title. Without the library, none."""
+    wanted = _words(name)
+    if len(wanted) < 2:
+        return None, None
+    try:
+        from ddgs import DDGS
+        rows = DDGS(timeout=8).images(name, max_results=25, safesearch="on")
+    except Exception as exc:  # noqa: BLE001 - no library, no answer or no hits: the other ways are tried
+        log.info("image search gave nothing: %s", type(exc).__name__)
+        return None, None
+    fits = []
+    for row in rows:
+        title, picture = _words(str(row.get("title") or "")), str(row.get("image") or "")
+        if picture.startswith("https://") and wanted <= title and not (title & ADD_ONS) - wanted and not is_site_picture(picture) \
+                and not urllib.parse.urlsplit(picture).path.lower().endswith((".svg", ".gif")):
+            fits.append((picture, _host(str(row.get("url") or "")), _is_banner(row)))
+    shop, plain = _host(url), [fit for fit in fits if not fit[2]]
+    fits = plain or fits  # a banner only when nothing shows just the item
+    return next((p for p, host, _ in fits if shop and host == shop), None), next((p for p, *_ in fits), None)
+
+
 def product(card: dict) -> dict:
-    out = dict(card)
-    if card.get("url"):
-        photo = _store_photo(str(card["url"])) or _browser_photo(str(card["url"]))
-        if photo:
-            out["storePhoto"] = photo
+    """The shop's own photo for the card's link, else the one on the page or at the address the bot named as `photo:`
+    (28 Dec 2026: a shop's link that opens its front page, while another site shows exactly that item)."""
+    out, name, given = dict(card), str(card.get("name") or ""), str(card.get("photo") or "")
+    pages = [str(card["url"])] if card.get("url") else []
+    if given.startswith("https://") and not re.search(r"\.(?:jpe?g|png|webp|avif)$", urllib.parse.urlsplit(given).path, re.I):
+        pages.append(given)
+    photo = next(filter(None, (_store_photo(page) for page in pages)), None)
+    if not photo:
+        of_shop, elsewhere = _searched_photo(name, str(card.get("url") or ""))
+        # The browser takes up to half a minute at a shop that blocks it, so it is the last way.
+        photo = of_shop or elsewhere or next(filter(None, (_from_browser(page, name) for page in pages)), None)
+    if photo:
+        out["storePhoto"] = photo
     return out
+
+
+_browser_turn = threading.Lock()  # a long chat full of found items must not open a tab for each at once
+_browser_missed: dict[str, float] = {}
+BROWSER_AGAIN = 3600
+
+
+def _from_browser(url: str, name: str) -> str | None:
+    with _browser_turn:
+        if time.time() - _browser_missed.get(url, 0) < BROWSER_AGAIN:
+            return None
+        photo = _browser_photo(url, name)
+        if not photo:
+            _browser_missed[url] = time.time()
+        return photo
 
 
 def found(card: dict) -> bool:
@@ -380,7 +469,7 @@ def found(card: dict) -> bool:
     a drive's time). A miss must not be kept: a Barbora card stayed photo-less for a day (2026-12-08)."""
     kind = card.get("kind")
     if kind == "product":
-        return bool(card.get("storePhoto")) or not card.get("url")
+        return bool(card.get("storePhoto")) or not (card.get("url") or card.get("photo"))
     if kind == "map":
         return card.get("lat") is not None and card.get("lng") is not None
     if kind == "music":

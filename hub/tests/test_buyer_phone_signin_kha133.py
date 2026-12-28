@@ -87,10 +87,10 @@ def test_the_card_types_the_login_and_saves_it_for_the_buyer_only(shop, monkeypa
     sent, _ = shop
     kept = []
 
-    async def add(body, bots):
+    async def save_login(_origin, _user, _password, bots):
         kept.append(bots)
-        return {"saved": bots}
-    monkeypatch.setattr(app.vault, "add", add)
+        return {"saved": bots, "failed": [], "label": "shop.test"}
+    monkeypatch.setattr(app.vault, "save_login", save_login)
     signed_out()
     status, said = answer({"id": app.SIGNINS[-1]["id"], "username": "test-user", "password": "test-pass", "save": True})
     assert status == 200 and said["ok"] and "test-pass" not in json.dumps([said, app.SIGNINS])

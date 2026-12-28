@@ -15,12 +15,12 @@ from groove_hub import abilities  # noqa: E402
 
 def test_quick_asks_get_the_small_task_line():
     for text in ("Git me photos of the following skins in cs2: Point disarry / Frontside misty",
-                 "Check amazon for me for rtx 5070", "what's the weather tomorrow?"):
+                 "Check amazon for me for rtx 4060", "what's the weather tomorrow?"):
         assert abilities.small_task_note(text, 5) == abilities.SMALL_TASK_NOTE, text
 
 
 def test_chat_errands_long_asks_and_lone_bots_dont():
-    for text in ("good morning there", "thanks a lot", "hi", "order me the rtx 5070 from amazon",
+    for text in ("good morning there", "thanks a lot", "hi", "order me the rtx 4060 from amazon",
                  "compare these three laptops for me", "word " * 40):
         assert abilities.small_task_note(text, 5) == "", text
-    assert abilities.small_task_note("Check amazon for me for rtx 5070", 1) == ""
+    assert abilities.small_task_note("Check amazon for me for rtx 4060", 1) == ""

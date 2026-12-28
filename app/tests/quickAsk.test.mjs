@@ -2,21 +2,21 @@ import { answerSoFar, botByNumber, isWorking, leadingMention, matchBots, mention
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const bots = [{ profile: 'ghost', name: 'Ghost' }, { profile: 'tempo', name: 'Tempo' }]
+const bots = [{ profile: 'ghost', name: 'Ghost' }, { profile: 'nova', name: 'Nova' }]
 
 test('the Ask box keeps the bot already picked', () => {
-  assert.equal(pickBot(bots, 'tempo', 'ghost'), 'tempo')
+  assert.equal(pickBot(bots, 'nova', 'ghost'), 'nova')
 })
 
 test('the Ask box offers the bot asked last, then the first', () => {
-  assert.equal(pickBot(bots, '', 'tempo'), 'tempo')
+  assert.equal(pickBot(bots, '', 'nova'), 'nova')
   assert.equal(pickBot(bots, 'gone', 'also-gone'), 'ghost')
-  assert.equal(pickBot([], '', 'tempo'), '')
+  assert.equal(pickBot([], '', 'nova'), '')
 })
 
 test('files go to the open chat, else the first visible bot', () => {
-  const roster = [{ profile: 'secret', hidden: true }, { profile: 'ghost' }, { profile: 'tempo' }]
-  assert.equal(fileTarget('tempo', roster), 'tempo')
+  const roster = [{ profile: 'secret', hidden: true }, { profile: 'ghost' }, { profile: 'nova' }]
+  assert.equal(fileTarget('nova', roster), 'nova')
   assert.equal(fileTarget('', roster), 'ghost')
   assert.equal(fileTarget('deleted', roster), 'ghost')
   assert.equal(fileTarget('', []), '')
@@ -108,5 +108,5 @@ test('a bot counts as working only while a turn runs', () => {
 test('KHA-129: picking a bot puts its first name in front, replacing one already there', () => {
   assert.equal(withMention('book a table', 'Chef Remy'), '@Chef book a table')
   assert.equal(withMention('@Con book a table', 'Chef Remy'), '@Chef book a table')
-  assert.equal(withMention('', 'Tempo'), '@Tempo ')
+  assert.equal(withMention('', 'Nova'), '@Nova ')
 })

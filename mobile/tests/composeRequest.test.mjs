@@ -3,15 +3,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 test('a widget request waits for that bot and is taken once', () => {
-  requestCompose('tempo', 'voice', 1000)
+  requestCompose('nova', 'voice', 1000)
   assert.equal(takeCompose('ghost', 1000), null)
-  assert.equal(takeCompose('tempo', 1500), 'voice')
-  assert.equal(takeCompose('tempo', 1600), null)
+  assert.equal(takeCompose('nova', 1500), 'voice')
+  assert.equal(takeCompose('nova', 1600), null)
 })
 
 test('an old request is dropped', () => {
-  requestCompose('tempo', 'camera', 1000)
-  assert.equal(takeCompose('tempo', 1000 + 60_000), null)
+  requestCompose('nova', 'camera', 1000)
+  assert.equal(takeCompose('nova', 1000 + 60_000), null)
 })
 
 test('the open chat hears a new request', () => {

@@ -80,39 +80,39 @@ def _transcript(folder, rows):
     db.close()
 
 
-ACK = json.dumps({"status": "queued", "to": "@ops", "process_id": "proc_abc123", "reply_delivery": "notification"})
+ACK = json.dumps({"status": "queued", "to": "@iris", "process_id": "proc_abc123", "reply_delivery": "notification"})
 ASKED = [("a", "user", "Message from Claude (@claude): roster?", None, None, "bot:d1"),
          ("a", "assistant", "", None, "tool_calls", None),
          ("a", "tool", ACK, "message_agent", None, None),
-         ("a", "assistant", "@ops is checking.", None, "stop", None),
+         ("a", "assistant", "@iris is checking.", None, "stop", None),
          ("a", "user", "an unrelated question from the owner", None, None, None),
          ("a", "assistant", "an unrelated answer", None, "stop", None)]
 WOKE = [("b", "user", "[IMPORTANT: Background process proc_abc123 completed normally (exit code 0).\nCommand: x\nOutput:\n"
-         + json.dumps({"outcome": "@ops answered.", "reply": "12 December is XP."}) + "\n]", None, None, None)]
+         + json.dumps({"outcome": "@iris answered.", "reply": "12 December is free."}) + "\n]", None, None, None)]
 
 
 def _handed_task(monkeypatch, tmp_path, rows, **task):
     _transcript(tmp_path / "coordinator", rows)
     monkeypatch.setattr(ab, "profile_home", lambda profile: tmp_path / profile)
-    monkeypatch.setattr(ab, "_receipt", lambda profile, delivery: {"status": "settled", "reply": "@ops is checking."})
+    monkeypatch.setattr(ab, "_receipt", lambda profile, delivery: {"status": "settled", "reply": "@iris is checking."})
     return {"id": "t", "agent": "claude", "target": "coordinator", "bot": "Coordinator", "delivery": "d1", "status": "queued", **task}
 
 
 def test_a_hand_off_keeps_the_task_open(monkeypatch, tmp_path):
     task = ab.refresh(_handed_task(monkeypatch, tmp_path, ASKED))
-    assert task["status"] == "handed_off" and task["handed_to"] == ["@ops"] and not ab._view(task)["done"]
-    assert task["reply"] == "@ops is checking."
+    assert task["status"] == "handed_off" and task["handed_to"] == ["@iris"] and not ab._view(task)["done"]
+    assert task["reply"] == "@iris is checking."
     # The report turn is still running: stay open.
     task = ab.refresh(_handed_task(monkeypatch, tmp_path / "2", ASKED + WOKE + [("b", "assistant", "Let me read it.", None, "tool_calls", None)]))
     assert task["status"] == "handed_off"
 
 
 def test_the_teammates_answer_comes_back_to_the_agent(monkeypatch, tmp_path):
-    rows = ASKED + WOKE + [("b", "assistant", "OPS checked: XP on 12 December.", None, "stop", None)]
+    rows = ASKED + WOKE + [("b", "assistant", "Iris checked: free on 12 December.", None, "stop", None)]
     task = ab.refresh(_handed_task(monkeypatch, tmp_path, rows))
     view = ab._view(task)
-    assert view["done"] and view["reply"] == "OPS checked: XP on 12 December." and view["first_reply"] == "@ops is checking."
-    assert view["teammate_replies"] == [{"to": "@ops", "reply": "12 December is XP."}]
+    assert view["done"] and view["reply"] == "Iris checked: free on 12 December." and view["first_reply"] == "@iris is checking."
+    assert view["teammate_replies"] == [{"to": "@iris", "reply": "12 December is free."}]
 
 
 def test_an_answer_that_never_comes_closes_the_task(monkeypatch, tmp_path):

@@ -86,6 +86,8 @@ export interface SignInCard {
   auto?: boolean
   /** kind "login" (botctl login): which fields were typed into the page, and whether the login was saved to the vault. */
   filled?: string[]; saved?: boolean
+  /** Why the login could not be saved to the Vault, when he asked for that. */
+  notSaved?: string
   /** kind "vault-add" (botctl ask-login / ask-card): what the bot needs saved. `label` is the saved item's name after. */
   want?: 'login' | 'card'
   /** Profiles whose vault did not accept this item. Contains no form values. */
@@ -96,8 +98,23 @@ export interface SignInCard {
 export const payAllowed = (card: SignInCard) =>
   `Allowed: use my card on ${card.site} for ${card.reason}. Run botctl fill-card --site ${card.site} on the checkout page (not the browser vault tool), press pay once and tell me the result.`
 /** What the bot is told after Owner fills (or skips) its sign-in card. The login itself never goes in the chat. */
-export const LOGIN_DONE = (card: SignInCard) =>
-  `I typed my login into ${card.site ?? 'the sign-in page'} for you and it was sent. Check the page and carry on. If it asks for a code sent to me, use botctl code; for anything else, send me a take-over card for that step.`
+export const LOGIN_DONE = (card: SignInCard) => card.filled && !card.filled.includes('password')
+  ? `I sent my login for ${card.site ?? 'the sign-in page'}, but only the user name was typed on the page, not the password. ${card.saved
+    ? `The login is saved in the Vault: when the page asks for the password, run botctl login --site ${card.site ?? '<site>'} and it is typed for you.`
+    : 'When the page asks for the password, ask me again with botctl login.'} If that doesn't work, send me a take-over card.`
+  : `I typed my login into ${card.site ?? 'the sign-in page'} for you and it was sent. Check the page and carry on. If it asks for a code sent to me, use botctl code; for anything else, send me a take-over card for that step.`
+/** Before sending: what is missing, or "". Saving needs both; without saving one field may be enough. */
+export const loginMissing = (user: string, pass: string, save: boolean) =>
+  !user.trim() && !pass ? 'Enter your user name and password.'
+    : save && !pass ? 'Type the password too, so it can be saved. To send only this, turn off saving.'
+      : save && !user.trim() ? 'Type the user name too, so it can be saved. To send only this, turn off saving.' : ''
+/** The answered sign-in card, in the words both apps show: what really happened on the page and with the Vault. */
+export function loginResult(card: SignInCard, site: string, name: string): { title: string; detail: string } {
+  const all = !card.filled || card.filled.includes('password')
+  const kept = card.saved ? ' Saved to your Vault for next time.' : card.notSaved ? ` Not saved to your Vault: ${card.notSaved.replace(/\.$/, '')}.` : ''
+  return all ? { title: `Login sent to ${site}`, detail: `${name} carries on.${kept}` }
+    : { title: `Only the user name was typed on ${site}`, detail: `The page did not take the password yet. ${name} looks at it now.${kept}` }
+}
 /** What the bot is told after Owner types (or skips) a code on its code card (botctl code). The code never goes in the chat. */
 export const CODE_DONE = (card: SignInCard) =>
   `I typed the code into ${card.site ?? 'the page'} for you and it was sent. Check the page and carry on.`

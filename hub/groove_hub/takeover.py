@@ -34,6 +34,7 @@ import contextlib
 import json
 import os
 import time
+from collections.abc import Callable
 import urllib.request
 from pathlib import Path
 from threading import Lock
@@ -156,6 +157,70 @@ def shared_browser_port(profile: str) -> int | None:
     return _port_for(abilities.browser_dir(profile) / "DevToolsActivePort")
 
 
+class BrowserActivity:
+    """Live tool events only. An open Chrome, a URL or a busy chat is not evidence of use."""
+
+    def __init__(self):
+        self.turns = {}  # (profile, session) -> last browser step (monotonic)
+        self.shared = {}  # browser directory -> (turn, generation); never resume a displaced viewer
+
+    def observe(self, profile: str, event: dict) -> None:
+        kind = event.get('type')
+        data = event.get('payload') if isinstance(event.get('payload'), dict) else event
+        sid = str(event.get('session_id') or data.get('session_id') or '')
+        key = (profile, sid)
+        if kind in ('message.start', 'message.complete', 'error', 'gateway.error'):
+            for turn in list(self.turns):
+                if turn == key or (not sid and turn[0] == profile):
+                    self.turns.pop(turn)
+            return
+        if kind != 'tool.start':
+            return
+        name = str(data.get('tool_name') or data.get('name') or '')
+        if not name.startswith('browser_') or name in ('browser_vault', 'browser_close'):
+            if name == 'browser_close':
+                self.turns.pop(key, None)
+            return
+        directory = abilities.browser_dir(profile)
+        previous = self.shared.get(directory)
+        if not previous or previous[0] != key or key not in self.turns:
+            self.shared[directory] = (key, object())
+        self.turns[key] = time.monotonic()
+
+    def permit(self, profile: str, shared: bool) -> Callable[[], bool]:
+        """Bind a viewer to one turn. Check again after I/O and before each frame."""
+        directory = abilities.browser_dir(profile)
+        owner = self.shared.get(directory)
+        if shared:
+            if not owner or owner[0][0] != profile:
+                return lambda: False
+            key = owner[0]
+        else:
+            key = max((k for k in self.turns if k[0] == profile), key=self.turns.__getitem__, default=None)
+        if key not in self.turns:
+            return lambda: False
+        return lambda: (not shared or self.shared.get(directory) is owner) and \
+            time.monotonic() - self.turns.get(key, float('-inf')) < WATCH_IDLE
+
+
+    def in_use_by(self, profile: str) -> str:
+        """Another bot whose live turn is on this bot's browser right now, or ""."""
+        owner = self.shared.get(abilities.browser_dir(profile))
+        if not owner or owner[0][0] == profile or time.monotonic() - self.turns.get(owner[0], float('-inf')) >= WATCH_IDLE:
+            return ""
+        return owner[0][0]
+
+
+async def chat_browser(profile: str, activity: BrowserActivity):
+    """A pinned shared directory can be discovered by BOTH port lookups."""
+    private, common = await asyncio.gather(asyncio.to_thread(browser_port, profile),
+                                           asyncio.to_thread(shared_browser_port, profile))
+    shared = bool(common and (not private or private == common))
+    current = activity.permit(profile, shared)
+    port = private or common
+    return port if not shared or current() else None, shared, current
+
+
 def browser_port(profile: str) -> int | None:
     """Find a live Chrome owned by the profile, including Hermes' fallback browser."""
     for marker in _candidates(profile):
@@ -170,11 +235,47 @@ def no_browser_reason(profile: str) -> str:
     cause is "own Chrome profile": Chrome locks a profile that is already open, so a second debug-enabled instance
     can't attach, and the bot's page opens in the Chrome Ghost Bot can't see."""
     with contextlib.suppress(Exception):
-        if abilities.browser_state(profile).get("mode") == "own":
+        if abilities.browser_state(profile).get("mode") == "chrome":
             return ("This bot is set to use your own Chrome profile, and Chrome locks a profile that is already open, "
                     "so Ghost Bot can't open it for the take-over. Close Chrome first, or switch the bot to the shared "
                     "Ghost Bot browser in its Abilities, then try again.")
     return "The bot's browser isn't open. Ask it to open the page first, then try again."
+
+
+START_PAGE = "https://www.google.com/"
+
+
+async def own_takeover(profile: str, activity: BrowserActivity, page: str = "") -> tuple[int | None, str | None, str]:
+    """(port, page id, bot in the way) for a take-over the owner opened himself. The bot has ended its turn by then, that is how
+    it hands over, and its Chrome closes when it is idle: open it again where the bot was. Only another bot at work in the
+    same browser stops it (27 Dec 2026: every card without a site was refused)."""
+    private, common = await asyncio.gather(asyncio.to_thread(browser_port, profile), asyncio.to_thread(shared_browser_port, profile))
+    port = private or common
+    if (not port or port == common) and (other := activity.in_use_by(profile)):
+        return None, None, other
+    if port:
+        found = None
+        with contextlib.suppress(Exception):
+            found = await asyncio.to_thread(pick_page, port, page)
+        if found:
+            return port, found, ""
+    try:
+        page = abilities.https_browser_url(page)
+    except ValueError:
+        page = START_PAGE
+    port, found = await asyncio.to_thread(signin_page, profile, page)
+    return port, found, ""
+
+
+def new_tab(port: int, url: str = START_PAGE) -> str:
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?{quote(url, safe='')}", method="PUT")
+    with urllib.request.urlopen(request, timeout=5) as reply:  # noqa: S310 - loopback only
+        return json.load(reply)["id"]
+
+
+def shut_tab(port: int, page_id: str) -> None:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/close/{quote(page_id, safe='')}", timeout=5):  # noqa: S310 - loopback only
+        pass
 
 
 _signin_lock = Lock()
@@ -342,6 +443,7 @@ class Session:
         self.wheeling: asyncio.Task | None = None
         self.size = (1280, 800)
         self.tasks: list[asyncio.Task] = []
+        self.tapped_at = float("-inf")
 
     async def call(self, method: str, params: dict | None = None, timeout: float = 10.0):
         self.seq += 1
@@ -557,6 +659,41 @@ class Session:
             self.window = max(low, self.window - 1)
         self.viewer_ready.set()
 
+    TAB_LOOK = 1.5  # seconds between looks at which tabs are open
+    TAB_FOLLOW = 5.0  # a tab that opens this soon after a tap is what the tap opened
+
+    async def _watch_tabs(self) -> None:
+        """Keeps the viewer's row of tabs right, and goes along to the tab his tap opened: the picture stayed on the old page,
+        so the tap looked dead (Owner, 27 Dec 2026)."""
+        seen, told = None, None
+        while True:
+            await asyncio.sleep(self.TAB_LOOK)
+            try:
+                tabs = [p for p in await asyncio.to_thread(pages, self.port) if p["ws"]]
+            except (OSError, ValueError):
+                continue
+            ids = {p["id"] for p in tabs}
+            fresh = [p for p in tabs if seen is not None and p["id"] not in seen]
+            seen = ids
+            if fresh and time.monotonic() - self.tapped_at < self.TAB_FOLLOW:
+                with contextlib.suppress(RuntimeError, asyncio.TimeoutError, OSError):
+                    await self.open_page(fresh[-1]["id"])
+            now = [(p["id"], p["title"], p["url"]) for p in tabs]
+            if now != told:
+                told = now
+                with contextlib.suppress(Exception):
+                    await self.tell(self._tabs(tabs))
+
+    async def _shut(self, page_id: str) -> None:
+        tabs = [p for p in await asyncio.to_thread(pages, self.port) if p["ws"]]
+        if not any(p["id"] == page_id for p in tabs):
+            return
+        rest = [p["id"] for p in tabs if p["id"] != page_id]
+        if page_id == self.page.get("id"):  # Chrome quits with its last tab, so there is always one left
+            await self.open_page(rest[-1] if rest else await asyncio.to_thread(new_tab, self.port))
+        await asyncio.to_thread(shut_tab, self.port, page_id)
+        await self.tell(self._tabs([p for p in await asyncio.to_thread(pages, self.port) if p["ws"] and p["id"] != page_id]))
+
     async def _renew(self) -> None:
         while True:
             hold(self.lease, owner=self.profile)
@@ -609,6 +746,8 @@ class Session:
         if t not in ("ack", "wheel") and self.wheeling and not self.wheeling.done():
             await self.wheeling  # a tap lands after the scrolling before it
         button = "right" if msg.get("button") == "right" else "left"
+        if t in ("click", "up", "key"):
+            self.tapped_at = time.monotonic()
         if t == "ack":
             self._acked(msg.get("n"))
         elif t == "done":
@@ -664,6 +803,10 @@ class Session:
                 await self.call("Page.navigate", {"url": target})
         elif t == "tab":
             await self.open_page(str(msg.get("id") or ""))
+        elif t == "newTab":
+            await self.open_page(await asyncio.to_thread(new_tab, self.port))
+        elif t == "shutTab":
+            await self._shut(str(msg.get("id") or ""))
         elif t == "closeTab":
             # Close the page the bot opened for this (Owner, 28 Nov 2026: a Close button in the browser toolbar), then
             # end the viewer. The bot's browser and its other tabs stay open.
@@ -682,6 +825,8 @@ class Session:
 
     async def start(self) -> None:
         await self.open_page(self.page_id)
+        if self.front:
+            self.tasks.append(asyncio.create_task(self._watch_tabs()))
 
     async def _act(self, msg: dict) -> bool:
         try:
@@ -757,6 +902,11 @@ class WatchSession(Session):
     the view follows the page the bot is on, a new tab included. Any number of viewers can watch at once."""
 
     front = False
+    current: Callable[[], bool] = staticmethod(lambda: True)
+
+    async def tell(self, msg: dict) -> None:
+        if self.current():
+            await super().tell(msg)
     idle_after = WATCH_IDLE
     FOLLOW = 1.5  # seconds between looks at which tabs the bot has open
 
@@ -784,6 +934,10 @@ class WatchSession(Session):
         seen = {p["id"] for p in await asyncio.to_thread(pages, self.port)}
         while True:
             await asyncio.sleep(self.FOLLOW)
+            if not self.current():
+                with contextlib.suppress(Exception):
+                    await self.viewer.close(code=4000)
+                return
             try:
                 tabs = [p for p in await asyncio.to_thread(pages, self.port) if p["ws"]]
             except OSError:
@@ -875,9 +1029,14 @@ class DesktopSession(Session):
 
     async def _grab_loop(self) -> None:
         warned = False
+        looked = float("-inf")
         while True:
             started = time.time()
             try:
+                if time.monotonic() - looked > 1:  # locked meanwhile: say so instead of showing the lock screen
+                    if why := await asyncio.to_thread(desktop.unavailable):
+                        raise RuntimeError(why)
+                    looked = time.monotonic()
                 rect = self.screens[self.screen] if self.screens else None
                 jpeg, w, h = await asyncio.to_thread(desktop.grab, rect, self.WIDTH, self.QUALITY)
                 warned = False

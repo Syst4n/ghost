@@ -26,7 +26,7 @@ export interface RouterSuggestion {
   id: string
   /** The main words on the row. */
   text: string
-  /** The small line under it ("Guide needs your OK"), if any. */
+  /** The small line under it ("Atlas needs your OK"), if any. */
   detail?: string
   /** The bot the row is about: its face goes in front. */
   profile?: string
@@ -52,7 +52,7 @@ export interface RouterHomeInput {
 }
 
 export interface RouterHome {
-  /** The big line ("Guide needs your OK", "3 bots are at work", "Who should I put to work?"). */
+  /** The big line ("Atlas needs your OK", "3 bots are at work", "Who should I put to work?"). */
   title: string
   /** The line under it, or undefined for the page's own default. */
   sub?: string

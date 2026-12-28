@@ -171,6 +171,26 @@ def test_takeover_on_the_phone_fits_the_screen_and_is_sharp_at_rest() -> None:
     _live(lambda v, port: takeover.Session(v, "t", port, phone=True, area=("402", "650")), during)
 
 
+@needs_chrome
+def test_a_tap_that_opens_a_tab_goes_along_and_tabs_open_and_close() -> None:
+    async def during(port, session, viewer):
+        first = session.page["id"]
+        tabs = lambda: [m for m in viewer.got if m["type"] == "tabs"][-1]  # noqa: E731
+        await _js(port, "document.body.innerHTML = '<a href=\"about:blank#second\" target=_blank style=\"position:fixed;inset:0\">open</a>'")
+        await asyncio.sleep(2)
+        viewer.inbox.put_nowait(json.dumps({"t": "click", "x": 0.5, "y": 0.5}))
+        await asyncio.sleep(3.5)
+        assert session.page["id"] != first and tabs()["current"] == session.page["id"] and len(tabs()["tabs"]) == 2
+        viewer.inbox.put_nowait(json.dumps({"t": "shutTab", "id": session.page["id"]}))
+        await asyncio.sleep(1.5)
+        assert session.page["id"] == first and [t["id"] for t in tabs()["tabs"]] == [first]
+        with patch.object(takeover.Session._shut.__globals__["new_tab"], "__defaults__", ("about:blank",)):
+            viewer.inbox.put_nowait(json.dumps({"t": "shutTab", "id": first}))  # the last one: a fresh tab takes its place
+            await asyncio.sleep(2)
+        assert session.page["id"] != first and len(takeover.pages(port)) == 1
+    _live(lambda v, port: takeover.Session(v, "t", port, phone=True), during)
+
+
 BOX = ("document.body.innerHTML = `<button id=out onclick=\"hit='out'\">Reject all</button><div><p>We use cookies</p>"
        "<button onclick=\"hit='yes'\">%s</button><button onclick=\"hit='no'\">%s</button></div>`; window.hit = '';"
        "delete window.__ghostCookies; ")

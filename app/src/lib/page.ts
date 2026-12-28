@@ -43,10 +43,15 @@ export const isPageApp = (name: string) => /\.page\.[jt]sx$/i.test(name)
 export const isPageFile = (name: string) => isPageApp(name) || isPageDoc(name) || /\.html?$/i.test(name)
 /** The address that draws a React page: the same file address, through /api/page/view. */
 export const pageViewUrl = (fileUrl: string) => fileUrl.replace('/api/file?', '/api/page/view?')
-/** A React page's title, read from its source (`title="November budget"`), for the card before it is opened. */
+/** A React page's title, read from its source (`<Page title="November budget">`), for the card before it is opened. Only the
+ *  page's own title counts: a `title=` further down is a tooltip or a list row, often a template (27 Dec 2026: the Money
+ *  page was called "${i.full || i.label}: ..."). undefined = the file's name is used. */
 export const pageAppTitle = (source: string) => {
-  const direct = /\btitle\s*[=:]\s*\{?\s*["'`]([^"'`\n]{1,120})["'`]/.exec(source)?.[1]?.trim()
-  if (direct) return direct
+  const own = /<Page\b[^<]*?\btitle\s*=\s*(?:\{\s*)?(["'`])((?:(?!\1)[^\n\\]|\\.){1,160})\1/.exec(source)?.[2]
+  const named = own ?? (/<Page\b[^<]*?\btitle\s*=\s*\{\s*(?:[\w$]+\.)*title\s*\}/.test(source)
+    ? /\btitle["']?\s*[=:]\s*(["'`])((?:(?!\1)[^\n\\]|\\.){1,160})\1/.exec(source)?.[2] : undefined)
+  const direct = named?.replace(/\\(.)/g, '$1').trim()
+  if (direct && !direct.includes('${')) return direct
   // Older generated lyrics pages used `<Page title={SONG.song}>` with a JSON `SONG` object above it.
   if (/<Lyrics\b/.test(source)) {
     const song = /"song"\s*:\s*"([^"\n]{1,120})"/.exec(source)?.[1]?.trim()

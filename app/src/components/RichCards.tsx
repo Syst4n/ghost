@@ -112,6 +112,7 @@ function ProductTile({ card: given, onReply }: { card: ProductData; onReply?: (c
   const picture = src ? imageUrl(src) : undefined
   const link = card.url ? webUrl(card.url) : null
   const store = card.store || link?.hostname.replace(/^www\./, '')
+  if (card.found && !picture) return null // the text says the rest; only a photo adds something (foundItems)
   return (
     <div className="product-tile">
       <button className="product-hit" onClick={() => open(card.url)} disabled={!card.url} aria-label={[card.name, card.price, store].filter(Boolean).join(', ')} title={card.note}>

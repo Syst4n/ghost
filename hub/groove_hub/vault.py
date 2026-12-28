@@ -28,6 +28,8 @@ SECRET_KEYS = re.compile(r"pass|card_number|^number$|cvc|cvv|secret|otp|totp|tok
 PUBLIC_KEYS = ("username", "identifier", "identifier_type", "email", "last4", "card_last4", "brand", "cardholder_name", "exp_month", "exp_year",
                "city", "country", "postal_code", "created_at", "updated_at", "last_used_at", "source")
 MAX_HINT, MAX_FIELD = 200, 200
+# Hermes refuses an address without a postcode, and these countries have none: shops there take 00000.
+NO_POSTCODES = re.compile(r"(?:ae|uae|(?:the )?united arab emirates|qa|qatar|hk|hong kong)", re.I)
 CALL_TIMEOUT = 30
 
 
@@ -111,6 +113,12 @@ def build(body: dict) -> tuple[str, dict]:
         params["secret"] = {f: _clean(given.get(f)) for f in fields if _clean(given.get(f))}
         if not params["secret"].get("address_line1") or not params["secret"].get("country"):
             raise VaultError("Enter at least the street and the country.")
+        if not params["secret"].get("city"):
+            raise VaultError("Enter the city.")
+        if not params["secret"].get("postal_code"):
+            if not NO_POSTCODES.fullmatch(params["secret"]["country"]):
+                raise VaultError("Enter the postcode.")
+            params["secret"]["postal_code"] = "00000"
         label = label or "Home address"
     params["label"] = label
     return kind, params
@@ -239,6 +247,17 @@ async def add(body: dict, profiles: list[str]) -> dict:
     if _clean(body.get("hint"), MAX_HINT):
         set_hint(key, body.get("hint"))  # adding a copy without a hint keeps the one already there
     return {"key": key, "label": params["label"], "kind": kind, "saved": saved, "failed": failed}
+
+
+async def save_login(origin: str, username: str, password: str, profiles: list[str]) -> dict:
+    """Save a login typed on a sign-in card. The same user on the same site takes the place of the copy that was there, or a
+    bot would go on using the old password. A copy with a 2-step key stays, because the card has no field for that key."""
+    before = await asyncio.gather(*(_list_one(p) for p in profiles), return_exceptions=True)
+    out = await add({"kind": "login", "origin": origin, "secret": {"username": username, "password": password}}, profiles)
+    old = [(p, e["id"]) for p, rows in zip(profiles, before) if p in out["saved"] and not isinstance(rows, Exception) for e in rows
+           if e["kind"] == "login" and e["origin"] == origin and e.get("username", "").casefold() == username.casefold() and not e.get("two_step")]
+    await asyncio.gather(*(link(p).call("vault.remove", {"id": i}, timeout=CALL_TIMEOUT) for p, i in old), return_exceptions=True)
+    return out
 
 
 def set_hint(key: str, hint) -> str:

@@ -3,13 +3,24 @@
  * Add a row at the top with every new version, in short plain words.
  */
 
-export const APP_VERSION = '0.4.0'
+export const APP_VERSION = '0.4.1'
 /** First stable (non-beta) release. */
 export const BETA = false
 
 export interface Release { version: string; date: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.4.1', date: '28 Dec 2026', notes: [
+      'What a bot finds comes with its photo: products, game items and other things with a price and a link.',
+      'The photo comes from the shop\'s own page, else from an image search for exactly that item. A shop\'s logo no longer counts.',
+      'Approve and Deny work again from the floating card and from notifications.',
+      'Logins: a login you type on a sign-in card is saved in the Vault, and a wrong saved password brings up a card to replace it.',
+      'Browser: only the bot using the browser shows it, and you can switch, open and close its tabs.',
+      'Controlling the PC from the phone says so when the PC is locked.',
+      'Smaller fixes: the message box stays on one line, bot names look the same everywhere, pages get their right title, addresses without a postcode can be saved.',
+    ],
+  },
   {
     version: '0.4.0', date: '25 Dec 2026', notes: [
       'Bots and routines show right away, also when a bot is busy or the computer has just started.',

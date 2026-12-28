@@ -4,7 +4,7 @@ Branch `claude/approval-card-detail` from `macbook`, draft PR into `macbook`. No
 
 ## What happened
 
-On the Mac, Owner asked Mira Vale (default profile) "Send me a picture of a tree". After three web steps the iPhone
+On the Mac, the owner asked Mira Vale (default profile) "Send me a picture of a tree". After three web steps the iPhone
 showed "Mira Vale wants to change Ghost Bot's approval settings" with no other detail.
 
 The real call (from `~/GhostHermes/state.db`, message 849, 09:05:09 Mac time; audit.db rows 54 and 56 are the same kind):

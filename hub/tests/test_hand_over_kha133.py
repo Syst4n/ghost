@@ -226,7 +226,7 @@ def test_only_a_small_thing_any_bot_can_do_may_stay():
     """KHA-145: health, buying, and what needs a bot's own files or records are never small."""
     def small(text, owner):
         return ho.may_be_small(text, {"profile": owner, "name": owner.title()})
-    assert small("what time is it in London right now", "default")
+    assert small("what time is it in Tokyo right now", "default")
     assert small("find me a picture of a red panda", "default")
     for text in ("should I take magnesium", "my knee hurts, what do I skip today", "how much ibuprofen is ok", "I feel dizzy after lifting"):
         assert not small(text, "coach"), text
@@ -242,7 +242,7 @@ def test_the_small_hint_lets_the_bot_judge_and_buying_never_does():
     default = {"profile": "default", "name": "El Faro"}
     text = ho.hint(default, False, True)
     assert "equally well" in text and "not sure" in text and "to=default" in text
-    assert ho.his_words("time in london\n\n" + text) == "time in london"
+    assert ho.his_words("time in tokyo\n\n" + text) == "time in tokyo"
     assert "equally well" not in ho.hint(default, False)
     assert "equally well" not in ho.hint({"profile": "buyer", "name": "Buyer"}, True, True)
 

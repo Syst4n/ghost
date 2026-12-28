@@ -147,10 +147,10 @@ def test_thin_scores_count_only_for_laya_not_for_the_card_examples():
 # A synthetic team with twelve bots: Laya's probabilities spread thin, and some jobs
 # carry everyday words.
 BIG = {
-    "main": ("Atlas", "Chief coordinator", "Main assistant and chief coordinator. Answer directly when no specialist is needed."),
+    "main": ("Atlas", "Main helper", "Main helper. Answers when nobody else fits."),
     "lights": ("Lumen", "Lights", "Control the smart lights: turn them on and off, colours, scenes. Check the tools are connected."),
     "shop": ("Copper", "Finance and shopping", "Own finance tracking, shopping, orders and expenses."),
-    "air": ("Desk", "Office work", "Office work, guides and the meeting plan."),
+    "air": ("Desk", "Office work", "Office work, handbooks and the meeting plan."),
     "coder": ("Onyx", "Coding", "Write and fix code for apps and scripts."),
     "tutor": ("Sage", "Tutor", "Teach and explain subjects, quizzes and study plans."),
     "calm": ("Cedar", "Mental health", "Support for stress, anxiety and mood."),
@@ -185,7 +185,7 @@ def test_clear_winner_among_many_bots_is_picked_under_the_old_cut_off():
 
 
 def test_two_close_bots_among_many_ask_instead_of_falling_back():
-    d = tr.route("what meetings are planned tomorrow", big_team(), decide=thin({"prompts": 0.32, "air": 0.23}))
+    d = tr.route("what's on the plan tomorrow", big_team(), decide=thin({"prompts": 0.32, "air": 0.23}))
     assert d["kind"] == "ask" and {o["bot"] for o in d["options"]} == {"prompts", "air"}
 
 

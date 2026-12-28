@@ -75,10 +75,10 @@ Claude Code and Codex apps and CLIs.
 ## Tested (5 Dec 2026)
 
 On the PC with the real bots, through a second hub process on port 7439 running this branch (no background loops):
-`send_task` to Trailhead with a text file, the bot read it, wrote `bridge-test-reply.md` in its workspace and
+`send_task` to NightOwl with a text file, the bot read it, wrote `bridge-test-reply.md` in its workspace and
 answered in about 19 s; `get_results` returned the reply and the file as an output; `get_file` returned its
 content; a SOUL.md path was refused; requests without a key or with a wrong key got 401. The same calls passed
-through the official MCP Python SDK client (streamable HTTP). The thread showed in Trailhead's chat on the web app
+through the official MCP Python SDK client (streamable HTTP). The thread showed in NightOwl's chat on the web app
 as "2 messages with Claude". iPhone: typechecked only.
 
 ## Hand-offs
@@ -108,8 +108,8 @@ An agent that sends with no wait and ends its turn is not woken.
 
 ## Tested (6 Dec 2026)
 
-Hand-off with the real bots through a second hub on port 7439 and the official MCP client: `send_task` to Guide
-asking it to ask OPS for one word came back in 16 s with Guide's report, OPS's answer and `handed_to`. The
-reading of transcripts was also run over the real hand-offs already in Guide's and Ghost's chats. A 70 s wait
+Hand-off with the real bots through a second hub on port 7439 and the official MCP client: `send_task` to Atlas
+asking it to ask Iris for one word came back in 16 s with Atlas's report, Iris's answer and `handed_to`. The
+reading of transcripts was also run over the real hand-offs already in two bots' chats. A 70 s wait
 over HTTP delivered progress notes at 20, 40 and 60 s and then the result (bot answer faked). Not tested: Claude
 Code's backgrounding itself (the terminal CLI on the PC was signed out), Codex, and a wait over 5 minutes.

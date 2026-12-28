@@ -247,6 +247,7 @@ button.rich-card:disabled { cursor: default; }
 /* Products in a sideways row of small tiles, like ChatGPT's shopping results: a soft square photo, then name,
    price and shop. The photo is multiplied onto the grey so a shop's white background melts into it. */
 .product-carousel-row { width: 100%; }
+.product-carousel-row:not(:has(.product-tile)) { display: none; }
 .product-carousel { position: relative; width: 720px; max-width: 100%; margin-top: 2px; }
 .product-row {
   display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 2px;
@@ -762,6 +763,14 @@ svg.look-body {
 .takeover-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; }
 .takeover-address { display: flex; align-items: center; gap: 8px; color: var(--text-2, #aaa); }
 .takeover-address .field { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: 13px; }
+.takeover-strip { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.takeover-strip-tabs { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.takeover-tab { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 90px; max-width: 200px; height: 30px; border-radius: 15px; color: var(--text-3, #888); background: var(--surface); }
+.takeover-tab.on { color: var(--text); background: var(--surface-2, #2a2a2a); }
+.takeover-tab button { height: 100%; border: 0; background: none; color: inherit; font-size: 13px; border-radius: 15px; }
+.takeover-tab button:first-child { flex: 1; min-width: 0; padding: 0 2px 0 12px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.takeover-tab button:last-child { flex: none; width: 28px; display: grid; place-items: center; }
+.takeover-tab button:hover { color: var(--text); }
 .takeover-host { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2, #aaa); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .takeover-tabs { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: 13px; }
 .takeover-screen { display: flex; justify-content: center; align-items: center; min-height: 240px; border-radius: 12px; background: light-dark(var(--surface), #0d0d0d); border: 1px solid light-dark(var(--line-strong), #2a2a2a); overflow: hidden; outline: none; }

@@ -227,6 +227,8 @@ class Engine:
         texts = self._pages(urls, need=n)
         use = [u for u in urls if u in texts][:n]
         seen.update(urls)
+        if not use:
+            return []
         self.say(f"Reading {len(use)} pages: {', '.join(dict.fromkeys(web.site(u) for u in use))}.")
         with ThreadPoolExecutor(12) as pool:
             return [f for facts in pool.map(lambda u: self.facts_from(question, pack, u, texts[u]), use) for f in facts]
@@ -335,6 +337,8 @@ class Engine:
         room = 0 if self.direct else 4  # pages the writer may still ask for
         answer = self.write(question, known, pack, facts, bot, bool(room)) if facts else "MORE: " + question
         if answer.upper().startswith("MORE:"):
+            if not facts:
+                self.say("No usable information yet. Trying another search.")
             more = [q.strip() for q in answer[5:].splitlines()[0].split("|") if q.strip()][:3]
             facts += self.gather(question, more, pack, 4, seen)
             read = len({f["url"] for f in facts})

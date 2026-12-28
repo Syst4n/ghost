@@ -4,14 +4,14 @@ import { test } from 'node:test'
 const { routerHome, routineWhen } = await import('../src/lib/routerHome.ts')
 
 const bots = [
-  { profile: 'guide', name: 'Guide', hidden: false, preview: null },
+  { profile: 'atlas', name: 'Atlas', hidden: false, preview: null },
   { profile: 'pico', name: 'Pico Bot', hidden: false, preview: 'Three hotels near Termini under €150' },
   { profile: 'lumen', name: 'Lumen', hidden: false, preview: null },
   { profile: 'gone', name: 'Gone', hidden: true, preview: null },
 ]
 const now = new Date(2026, 11, 20, 9, 30)
 const nowS = now.getTime() / 1000
-const task = (over) => ({ profile: 'guide', chatKey: 'guide~t1', key: 'k1', state: 'answered', request: 'Find skin photos', from: '',
+const task = (over) => ({ profile: 'atlas', chatKey: 'atlas~t1', key: 'k1', state: 'answered', request: 'Find skin photos', from: '',
   answer: '', ts: nowS - 60, turn: [], asks: [], pending: 0, questions: [], ...over })
 
 test('with nothing going on it greets by time of day and fills the rows with asks', () => {
@@ -27,22 +27,22 @@ test('with nothing going on it greets by time of day and fills the rows with ask
 
 test('what waits on you comes first, in the headline and the rows', () => {
   const tasks = [
-    task({ key: 'a', chatKey: 'guide~a', state: 'approval', request: 'Pay the Toll bill' }),
+    task({ key: 'a', chatKey: 'atlas~a', state: 'approval', request: 'Pay the water bill' }),
     task({ key: 'w', chatKey: 'pico~w', profile: 'pico', state: 'working', request: 'Hotels near Termini' }),
   ]
   const home = routerHome({ bots, tasks, now })
-  assert.equal(home.title, 'Guide needs your OK')
+  assert.equal(home.title, 'Atlas needs your OK')
   assert.equal(home.sub, 'Pico is on it')
-  assert.deepEqual(home.suggestions[0], { id: 'needs-a', text: 'Pay the Toll bill', tone: 'needs', profile: 'guide',
-    detail: 'Guide needs your OK', action: { kind: 'open', chatKey: 'guide~a', profile: 'guide' } })
+  assert.deepEqual(home.suggestions[0], { id: 'needs-a', text: 'Pay the water bill', tone: 'needs', profile: 'atlas',
+    detail: 'Atlas needs your OK', action: { kind: 'open', chatKey: 'atlas~a', profile: 'atlas' } })
   // A chat the page already shows as a card isn't repeated.
-  assert.equal(routerHome({ bots, tasks, now, shown: new Set(['guide~a']) }).suggestions.some((s) => s.tone === 'needs'), false)
+  assert.equal(routerHome({ bots, tasks, now, shown: new Set(['atlas~a']) }).suggestions.some((s) => s.tone === 'needs'), false)
 })
 
 test('archived, ended and hidden bots stay out; several bots at work are counted', () => {
   const tasks = [
-    task({ key: 'x', chatKey: 'guide~x', state: 'question' }),
-    task({ key: 'y', chatKey: 'guide~y', state: 'approval', done: true }),
+    task({ key: 'x', chatKey: 'atlas~x', state: 'question' }),
+    task({ key: 'y', chatKey: 'atlas~y', state: 'approval', done: true }),
     task({ key: 'z', chatKey: 'gone~z', profile: 'gone', state: 'approval' }),
     task({ key: 'w1', chatKey: 'pico~1', profile: 'pico', state: 'working' }),
     task({ key: 'w2', chatKey: 'lumen~2', profile: 'lumen', state: 'working' }),
@@ -54,7 +54,7 @@ test('archived, ended and hidden bots stay out; several bots at work are counted
 })
 
 test('fresh answers and unread replies show to read; old answers do not', () => {
-  const tasks = [task({ key: 'n', chatKey: 'guide~n', ts: nowS - 600 }), task({ key: 'o', chatKey: 'guide~o', ts: nowS - 3 * 86400 })]
+  const tasks = [task({ key: 'n', chatKey: 'atlas~n', ts: nowS - 600 }), task({ key: 'o', chatKey: 'atlas~o', ts: nowS - 3 * 86400 })]
   const home = routerHome({ bots, tasks, now, unread: { pico: true } })
   assert.equal(home.title, '2 answers are in')
   const [first, second] = home.suggestions
@@ -68,7 +68,7 @@ test('a routine due soon is a row, and the headline when nothing else is going o
   const routines = [
     { profile: 'lumen', routine: { id: 'r1', name: 'Lights off', enabled: true, next: '2026-12-20T10:15:00' } },
     { profile: 'lumen', routine: { id: 'r2', name: 'Off one', enabled: false, next: '2026-12-20T09:45:00' } },
-    { profile: 'guide', routine: { id: 'r3', name: 'Far away', enabled: true, next: '2026-12-25T09:00:00' } },
+    { profile: 'atlas', routine: { id: 'r3', name: 'Far away', enabled: true, next: '2026-12-25T09:00:00' } },
   ]
   const home = routerHome({ bots, tasks: [], now, routines })
   assert.equal(home.title, 'Next up: Lights off')

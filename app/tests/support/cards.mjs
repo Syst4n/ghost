@@ -85,10 +85,12 @@ export function cardKit(src) {
       if (id === 'zustand') return need(id)
       if (/(^|\/)lib\/store$|^\.\/store$/.test(id)) return { useGroove }
       if (/(^|\/)lib\/hub$|^\.\/hub$/.test(id)) return { hub, computerWord: () => 'Mac', isMacDesktop: () => true, pasteKeys: () => '⌘V' }
-      const base = id.startsWith('@shared/') ? join(SHARED, id.slice(8)) : id.startsWith('.') ? join(dirname(file), id) : ''
+      // forward slashes: the checks below failed on Windows, where join() gives backslashes
+      const base = (id.startsWith('@shared/') ? join(SHARED, id.slice(8)) : id.startsWith('.') ? join(dirname(file), id) : '')
       // Only the app's own logic is real; other components stay stand-ins, except the take-over window.
-      const found = base && (/\/lib\//.test(base) || /\/Takeover$/.test(base)) && [`${base}.ts`, `${base}.tsx`].find(existsSync)
-      return found && !/\/lib\/(haptics|open|links|macShell|phoneLayout)\.ts$/.test(found) ? load(found) : native('module')
+      const slashed = base.replace(/\\/g, '/')
+      const found = base && (/\/lib\//.test(slashed) || /\/Takeover$/.test(slashed)) && [`${base}.ts`, `${base}.tsx`].find(existsSync)
+      return found && !/\/lib\/(haptics|open|links|macShell|phoneLayout)\.ts$/.test(found.replace(/\\/g, '/')) ? load(found) : native('module')
     }, module, module.exports)
     return module.exports
   }
