@@ -83,7 +83,7 @@ def test_a_new_key_does_not_shrink_what_the_old_key_paid():
 
 
 def test_summary_days_add_up_and_old_spend_stays_out_of_7_days(tmp_path):
-    home = Path(os.environ["HERMES_HOME"])
+    home = tmp_path
     db = store(home / "state.db",
                [{"id": "old", "model": "k3", "billing_provider": "openrouter", "started_at": NOW - 40 * DAY,
                  "last_activity_at": NOW - 31 * DAY, "input_tokens": 1000, "estimated_cost_usd": 2.0},
@@ -106,6 +106,7 @@ def test_summary_days_add_up_and_old_spend_stays_out_of_7_days(tmp_path):
     week = usage.summary(team, 7, -240, ledger=ledger, now=NOW)
     month = usage.summary(team, 30, -240, ledger=ledger, now=NOW)
     for out in (week, month):
+        assert all(abs(sum(v["cost"] for v in d["byBot"].values()) - d["cost"]) < 1e-3 for d in out["daily"])
         assert abs(sum(d["cost"] for d in out["daily"]) - out["total"]["cost"]) < 1e-3
         assert abs(sum(m["cost"] for m in out["models"]) - out["total"]["cost"]) < 1e-3
         assert out["total"]["estimated"] and out["billed"]["source"] == "records"
@@ -132,3 +133,14 @@ def test_summary_with_openrouter_bill_matches_the_key(tmp_path):
 def test_utc_starts_are_openrouters_day_week_and_month():
     day, week, month = spend.utc_starts(NOW)
     assert NOW - day == 15 * 3600 and day - week == 2 * DAY and NOW - month == 9 * DAY + 15 * 3600  # Monday the 8th
+
+
+def test_plan_split_uses_only_codex_and_keeps_account_percentage():
+    class Readings:
+        def events(self, since):
+            return [dict(profile=p, t0=a, t1=b, tin=90, tout=10, provider=who) for p, a, b, who in [
+                ("a", 1, 3, "openai-codex"), ("b", 3, 3, "openai-codex"), ("c", 3, 3, "openrouter")]]
+    sub = {"windows": [{"label": "Session", "resetAt": 18002, "usedPercent": 9}]}
+    result = usage.plan_tokens(sub, Readings(), 4)["windows"][0]
+    assert result["botTokens"] == {"a": 50, "b": 100}
+    assert result["usedPercent"] == 9 and "botTokens" not in sub["windows"][0]

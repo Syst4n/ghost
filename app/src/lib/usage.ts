@@ -8,9 +8,9 @@ export interface UsageModel {
   bots: string[]; estimated: boolean; subscription: boolean
 }
 export interface UsageBot { profile: string; name: string; cost: number; tokens: number; sessions: number }
-export interface UsageDay { date: string; cost: number; tokens: number }
+export interface UsageDay { byBot?: Record<string, { cost: number; tokens: number }>; date: string; cost: number; tokens: number }
 /** One allowance window of a subscription plan (e.g. ChatGPT/Codex "Session" and "Weekly"). */
-export interface UsageWindow { label: string; usedPercent: number | null; resetAt: number | null; detail: string | null; scope: string }
+export interface UsageWindow { botTokens?: Record<string, number>; label: string; usedPercent: number | null; resetAt: number | null; detail: string | null; scope: string }
 export interface Subscription {
   available: boolean; provider?: string; plan?: string | null; title?: string
   windows?: UsageWindow[]; fetchedAt?: number | null; reason?: string
@@ -166,15 +166,20 @@ export function botBars(u: Usage): UsageBar[] {
 }
 
 /** One column per day; for 90 days, one per week so the columns stay readable on a phone. */
-export function dayColumns(u: Usage): { label: string; value: number; display: string }[] {
+export function dayColumns(u: Usage): { label: string; value: number; display: string; parts?: Record<string, number> }[] {
   const cost = byCost(u)
   const step = u.daily.length > 31 ? 7 : 1
-  const out: { label: string; value: number; display: string }[] = []
+  const out: { label: string; value: number; display: string; parts?: Record<string, number> }[] = []
   for (let i = 0; i < u.daily.length; i += step) {
     const chunk = u.daily.slice(i, i + step)
     const value = chunk.reduce((n, d) => n + (cost ? d.cost : d.tokens), 0)
+    const parts: Record<string, number> = {}
+    for (const d of chunk) for (const [key, amount] of Object.entries(d.byBot ?? {})) {
+      parts[key] = (parts[key] ?? 0) + (cost ? amount.cost : amount.tokens)
+    }
     const first = new Date(`${chunk[0]!.date}T12:00:00`)
     out.push({
+      ...(Object.keys(parts).length ? { parts } : {}),
       label: first.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
       value,
       display: cost ? money(value) : tokens(value),
@@ -242,4 +247,21 @@ export const planWho = (provider: string) => PLAN_WHO[provider] ?? providerName(
 export function subscriptionTitle(s: Subscription): string {
   const who = planWho(s.provider ?? '')
   return s.plan ? `${who} ${s.plan} plan` : `${who} subscription`
+}
+
+
+export function usagePalette(bots: { profile: string; name: string; color: string; avatarColor?: string | null; chatAccent?: string | null }[]) {
+  const used = new Set<string>()
+  return Object.fromEntries(bots.map((b, i) => {
+    let color = b.chatAccent || b.avatarColor || b.color || '#999999'
+    if (used.has(color.toLowerCase())) color = ['#639FF5','#E67594','#D9A336','#A47DEE','#56BC9A','#EB8153'][i % 6]!
+    used.add(color.toLowerCase())
+    return [b.profile, { name: b.name, color }]
+  }))
+}
+
+export function usageSlices(counts: Record<string, number> | undefined, palette: ReturnType<typeof usagePalette>) {
+  const rows = Object.entries(counts ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b))
+  const total = rows.reduce((n, [, amount]) => n + amount, 0)
+  return rows.map(([key, value]) => ({ key, name: palette[key]?.name ?? key, color: palette[key]?.color ?? '#999999', value, share: value / total }))
 }

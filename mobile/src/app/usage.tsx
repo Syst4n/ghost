@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SkeletonRows } from '../components/Skeleton'
 import { haptic } from '../lib/haptics'
-import { USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
+import { useGroove } from '../lib/store'
+import { usagePalette, usageSlices, tokens, money, byCost, USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
 import { Chips } from '../components/Chips'
@@ -33,6 +34,7 @@ function Bars({ bars }: { bars: UsageBar[] }) {
 /** ChatGPT/Codex subscription windows (short + weekly) as "% used" meters with reset times; real numbers only. */
 function SubscriptionUsage({ sub }: { sub: Subscription }) {
   const s = useStyles()
+  const palette = usagePalette(useGroove((state) => state.bots))
   const windows = (sub.windows ?? []).filter((w) => w.usedPercent != null)
   if (!sub.available || !windows.length) return null
   return (
@@ -42,13 +44,19 @@ function SubscriptionUsage({ sub }: { sub: Subscription }) {
         {windows.map((w) => {
           const pct = Math.max(0, Math.min(100, Math.round(w.usedPercent!)))
           const reset = resetLabel(w.resetAt)
+          const parts = usageSlices(w.botTokens, palette)
+          const total = parts.reduce((sum, part) => sum + part.value, 0)
           return (
             <View key={w.label} style={s.bar}>
               <View style={s.barHead}>
                 <Text style={s.barLabel} numberOfLines={1}>{w.label}</Text>
                 <Text style={s.barValue}>{pct}% used</Text>
               </View>
-              <View style={s.track}><View style={[s.fill, { width: `${Math.max(2, pct)}%` }]} /></View>
+              <View style={s.track}><View style={[s.fill, { width: `${pct}%` }]} /></View>
+              {total > 0 && <>
+                <View style={[s.track, { flexDirection: 'row', marginTop: 3 }]}>{parts.map((b) => <View key={b.key} style={{ backgroundColor: b.color, flex: b.share }} />)}</View>
+                <Text style={s.barDetail}>Bot mix · ~{tokens(total)} tokens{parts.map((b) => <Text key={b.key}>  <Text style={{ color: b.color }}>●</Text> {b.name} {tokens(b.value)}</Text>)}</Text>
+              </>}
               {reset ? <Text style={s.barDetail} numberOfLines={1}>{reset}</Text> : null}
             </View>
           )
@@ -86,6 +94,8 @@ export default function UsageScreen() {
       if (!usageKept(d)) hub.rest<Usage>(usagePath(d)).then((u) => keepUsage(d, u), () => undefined)
     }
   }, [ready])
+  const palette = usagePalette(useGroove((state) => state.bots))
+  const format = usage && byCost(usage) ? money : tokens
   const columns = usage ? dayColumns(usage) : []
   const top = Math.max(...columns.map((c) => c.value), 0) || 1
   const credit = usage ? creditLine(usage.openrouter) : ''
@@ -108,21 +118,27 @@ export default function UsageScreen() {
         </View>
         {usage.subscription ? <SubscriptionUsage sub={usage.subscription} /> : null}
         {(usage.subscriptions ?? []).map((sub) => <SubscriptionUsage key={sub.provider} sub={sub} />)}
-        <Label>By day</Label>
+        <Label>{`By ${days > 31 ? 'week' : 'day'} · ${byCost(usage) ? 'USD' : 'tokens'}`}</Label>
         <View style={s.box}>
           {shown ? <Text style={s.dayValue}>{shown.label} · <Text style={s.dayValueNum}>{shown.display}</Text></Text> : null}
-          <View style={s.days}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <View style={{ width: 44, justifyContent: 'space-between' }}>{[top, top / 2, 0].map((v) => <Text key={v} style={s.dayLabel}>{format(v)}</Text>)}</View>
+          <View style={[s.days, { flex: 1 }]}>
             {columns.map((c, i) => (
               <Pressable key={i} style={s.day} onPress={() => { haptic('selection'); setPicked(i) }}
                 accessibilityRole="button" accessibilityLabel={`${c.label}: ${c.display}`}>
-                <View style={s.col}><View style={[s.colFill, (picked ?? columns.length - 1) === i && s.colPicked, { height: `${c.value ? Math.max(3, (c.value / top) * 100) : 0}%` }]} /></View>
+                <View style={s.col}><View style={[s.colFill, (picked ?? columns.length - 1) === i && s.colPicked, { height: `${c.value ? Math.max(3, (c.value / top) * 100) : 0}%`, flexDirection: 'column-reverse', overflow: 'hidden' }]}>
+                  {usageSlices(c.parts, palette).map((b) => <View key={b.key} style={{ backgroundColor: b.color, flex: b.share }} />)}
+                </View></View>
               </Pressable>
             ))}
           </View>
-          <View style={s.dayLabels}>
+          </View>
+          <View style={[s.dayLabels, { marginLeft: 50 }]}>
             {columns.map((c, i) => <Text key={i} style={[s.dayLabel, !marks.has(i) && s.hidden]} numberOfLines={1}>{marks.has(i) ? c.label : ''}</Text>)}
           </View>
         </View>
+        <Text style={s.barDetail}>{usageSlices(shown?.parts, palette).map((b) => <Text key={b.key}><Text style={{ color: b.color }}>●</Text> {b.name} {format(b.value)}   </Text>)}</Text>
         {usage.models.length ? <>
           <Label>By model</Label>
           <Bars bars={modelBars(usage)} />

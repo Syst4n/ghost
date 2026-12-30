@@ -86,7 +86,7 @@ def totals(profile: str, db: Path) -> list[dict[str, Any]]:
     part of a chat's own total its per-model rows don't cover."""
     if not db.is_file():
         return []
-    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=5)
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
     try:
         con.row_factory = sqlite3.Row
         have = {r[1] for r in con.execute("PRAGMA table_info(sessions)")}
@@ -155,7 +155,7 @@ def summary(team: list[dict[str, str]], days: int = 30, tz_offset_min: int = 0, 
     points = ledger.billed(billed_key) if billed_key else []
     bill = spend.Bill(points, ledger.openrouter_events()) if points else None
 
-    daily = [{"cost": 0.0, "tokens": 0.0} for _ in range(days)]
+    daily = [{"cost": 0.0, "tokens": 0.0, "byBot": {}} for _ in range(days)]
     models: dict[str, dict[str, Any]] = {}
     bots: dict[str, dict[str, Any]] = {}
     chats: set[tuple[str, str]] = set()
@@ -177,6 +177,9 @@ def summary(team: list[dict[str, str]], days: int = 30, tz_offset_min: int = 0, 
             d = min(max(int((at - start) // 86400), 0), days - 1)
             daily[d]["cost"] += money * frac
             daily[d]["tokens"] += (tin + tout) * frac
+            part = daily[d]["byBot"].setdefault(profile, {"cost": 0.0, "tokens": 0.0})
+            part["tokens"] += (tin + tout) * frac
+            part["cost"] += money * frac
             add(money * frac, tin * frac, tout * frac)
 
     for e in ledger.events(start):
@@ -246,7 +249,7 @@ def summary(team: list[dict[str, str]], days: int = 30, tz_offset_min: int = 0, 
     days_out = []
     for i in range(days):
         day = datetime.fromtimestamp(start + i * 86400 - tz_offset_min * 60 + 43200, tz=timezone.utc).strftime("%Y-%m-%d")
-        days_out.append({"date": day, "cost": rnd(daily[i]["cost"]), "tokens": int(daily[i]["tokens"])})
+        days_out.append({"date": day, "cost": rnd(daily[i]["cost"]), "tokens": int(daily[i]["tokens"]), "byBot": daily[i]["byBot"]})
     return {
         "days": days,
         "since": start,
@@ -261,3 +264,25 @@ def summary(team: list[dict[str, str]], days: int = 30, tz_offset_min: int = 0, 
                        key=lambda b: (-b["cost"], -b["tokens"])),
         "daily": days_out,
     }
+
+
+def plan_tokens(subscription: dict, ledger: spend.Ledger, now: float) -> dict:
+    """Token mix during each reported window, independent of the account quota percentage."""
+    windows = [dict(w) for w in subscription.get("windows") or []]
+    spans = {"session": 18000, "weekly": 604800}
+    events = [e for e in ledger.events(now - 604800) if e["provider"] == "openai-codex"]
+    for w in windows:
+        seconds = spans.get(str(w.get("label")).lower())
+        end = w.get("resetAt")
+        if not seconds or not end or not end - seconds <= now < end:
+            continue
+        start = end - seconds
+        counts = {}
+        for e in events:
+            a, b = e["t0"], e["t1"]
+            frac = spend._overlap(a, b, start, now) / (b - a) if b > a else float(start <= b <= now)
+            if frac > 0:
+                key = e["profile"]
+                counts[key] = counts.get(key, 0) + (e["tin"] + e["tout"]) * frac
+        w["botTokens"] = {k: round(v) for k, v in counts.items() if v > 0}
+    return {**subscription, "windows": windows}

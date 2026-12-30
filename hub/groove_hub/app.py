@@ -2197,7 +2197,7 @@ async def _usage_payload(days: int, tz: int) -> dict:
     key_id = (_cache.get("openrouter-key-id") or (0, ""))[1]
     out = await asyncio.to_thread(usage.summary, team, days, tz, ledger=LEDGER, billed_key=key_id)
     out["openrouter"] = credit
-    out["subscription"] = subscription
+    out["subscription"] = await asyncio.to_thread(usage.plan_tokens, subscription, LEDGER, time.time()) if subscription else subscription
     with contextlib.suppress(Exception):  # Claude and Gemini plans, when signed in (old apps ignore it)
         out["subscriptions"] = await _plan_usage()
     return out
