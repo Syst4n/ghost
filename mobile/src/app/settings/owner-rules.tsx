@@ -2,10 +2,10 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, TextInput } from 'react-native'
 import { router } from 'expo-router'
-import { hub } from '../lib/hub'
-import { haptic } from '../lib/haptics'
-import { Sheet, SheetAction } from '../components/SheetHeader'
-import { useColors, themedStyles } from '../theme'
+import { hub } from '../../lib/hub'
+import { haptic } from '../../lib/haptics'
+import { Sheet, SheetAction } from '../../components/SheetHeader'
+import { useColors, themedStyles } from '../../theme'
 
 export default function OwnerRules() {
   const colors = useColors()

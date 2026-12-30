@@ -78,18 +78,9 @@ function Navigation() {
               <Stack.Screen name="edit-bot" options={{ title: 'Edit Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="bot-model" options={{ title: 'Model', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="bot-skills" options={{ title: 'Skills', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="owner-facts" options={{ title: 'About You', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="agents" options={{ title: 'Claude and Codex', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="owner-rules" options={{ title: 'Rules for Every Bot', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="approval-rules" options={{ title: 'Approval Rules', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="buyer" options={{ title: 'Buyer', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="vault" options={{ title: 'Vault', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="takeover" options={{ title: 'Browser', presentation: 'fullScreenModal', headerShown: false, gestureEnabled: false, contentStyle: { backgroundColor: colors.bg } }} />
-              <Stack.Screen name="versions" options={{ title: 'Version history', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               <Stack.Screen name="usage" options={{ title: 'Usage and costs', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="routing" options={{ title: 'Routing', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="memory" options={{ title: 'What the bots know', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
-              <Stack.Screen name="memory-page" options={{ title: 'Memory page', presentation: 'modal', headerShown: false, contentStyle: { backgroundColor: colors.sheet } }} />
               {/* The bots' own conversation is a page that slides in, like a chat (read-only), not a sheet. */}
               <Stack.Screen name="relay" options={{ title: 'Bot conversation', headerShown: false }} />
               <Stack.Screen name="ask" options={{ headerShown: false, animation: 'none' }} />

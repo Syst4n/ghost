@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { agentBot, type AgentKeys } from '@shared/lib/agents'
-import { hub } from '../lib/hub'
-import { haptic } from '../lib/haptics'
-import { Sheet } from '../components/SheetHeader'
-import { Avatar } from '../components/Avatar'
-import { Markdown } from '../components/Markdown'
-import { useColors, themedStyles } from '../theme'
+import { hub } from '../../lib/hub'
+import { haptic } from '../../lib/haptics'
+import { Sheet } from '../../components/SheetHeader'
+import { Avatar } from '../../components/Avatar'
+import { Markdown } from '../../components/Markdown'
+import { useColors, themedStyles } from '../../theme'
 
 export default function Agents() {
   const colors = useColors()

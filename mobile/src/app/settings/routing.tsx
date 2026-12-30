@@ -7,14 +7,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import type { Bot } from '@shared/types'
-import { useGroove } from '../lib/store'
-import { modelLabel, routerStats, useRouter, type RouterStats } from '../lib/router'
-import { Sheet } from '../components/SheetHeader'
-import { Card, Label, Row } from '../components/Grouped'
-import { Avatar } from '../components/Avatar'
-import { Beacon } from '../components/Beacon'
-import { CapCard, isPayPerUse, useCaps } from '../components/CapCard'
-import { themedStyles, useColors } from '../theme'
+import { useGroove } from '../../lib/store'
+import { modelLabel, routerStats, useRouter, type RouterStats } from '../../lib/router'
+import { Sheet } from '../../components/SheetHeader'
+import { Card, Label, Row } from '../../components/Grouped'
+import { Avatar } from '../../components/Avatar'
+import { Beacon } from '../../components/Beacon'
+import { CapCard, isPayPerUse, useCaps } from '../../components/CapCard'
+import { themedStyles, useColors } from '../../theme'
 
 const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` : '0%')
 
@@ -82,7 +82,7 @@ export default function Routing() {
           const job = jobOf(b.profile)
           return (
             <Row key={b.profile} left={<Avatar bot={b} size={34} />} title={b.name} subtitle={job ? `${line}\n${job}` : line}
-              onPress={() => router.push({ pathname: '/bot-model', params: { profile: b.profile } })} />
+              onPress={() => router.push({ pathname: '/settings/bot-model', params: { profile: b.profile } })} />
           )
         })}
       </Card>

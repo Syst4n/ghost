@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native'
 import { buyerFrom, orderLine, type BuyerSettingsData } from '@shared/lib/buyer'
-import { hub } from '../lib/hub'
-import { haptic } from '../lib/haptics'
-import { Sheet, SheetAction } from '../components/SheetHeader'
-import { useColors, themedStyles } from '../theme'
+import { hub } from '../../lib/hub'
+import { haptic } from '../../lib/haptics'
+import { Sheet, SheetAction } from '../../components/SheetHeader'
+import { useColors, themedStyles } from '../../theme'
 
 export default function BuyerScreen() {
   const colors = useColors()

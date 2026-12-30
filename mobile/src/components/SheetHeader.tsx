@@ -12,7 +12,7 @@
  * are page sheets too since KHA-159.
  * (Putting the list first inside a full-height form sheet left it empty on the iPhone.)
  */
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
 import { router } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
@@ -31,16 +31,20 @@ const HEAD_GUESS = SHEET_HEAD
 /** How far the header's fade reaches below the header. Content starts under it. */
 export const FADE_BELOW = 14
 
-/** The header row on its own: X on the left, centered title, optional right button. */
+/** True for a page inside a sheet (Settings' sub-pages): its header has a back arrow, not the X that closes the sheet. */
+export const SubPage = createContext(false)
+
+/** The header row on its own: X on the left (or the back arrow, see SubPage), centered title, optional right button. */
 export function SheetHeader({ title, right, left, onClose }: { title?: string; right?: ReactNode; left?: ReactNode; onClose?: () => void }) {
   const s = useStyles()
+  const back = useContext(SubPage) && !onClose
   // The title stays centered on the sheet and keeps clear of the wider side (two buttons, a Save pill...).
   const [sides, setSides] = useState({ l: size.button, r: size.button })
   const inset = size.edge + Math.max(sides.l, sides.r) + 8
   return (
     <View style={s.row} pointerEvents="box-none">
       <View style={s.side} pointerEvents="box-none" onLayout={(e) => { const w = Math.round(e.nativeEvent.layout.width); setSides((v) => (v.l === w ? v : { ...v, l: w })) }}>
-        {left ?? <GlassButton icon="xmark" label="Close" onPress={onClose ?? (() => router.back())} />}
+        {left ?? <GlassButton icon={back ? 'chevron.left' : 'xmark'} label={back ? 'Back' : 'Close'} onPress={onClose ?? (() => router.back())} />}
       </View>
       {title ? <Text style={[s.title, { left: inset, right: inset }]} numberOfLines={1} pointerEvents="none">{title}</Text> : null}
       <View style={[s.side, s.right]} pointerEvents="box-none" onLayout={(e) => { const w = Math.round(e.nativeEvent.layout.width); setSides((v) => (v.r === w ? v : { ...v, r: w })) }}>

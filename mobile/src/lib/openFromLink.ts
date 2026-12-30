@@ -10,7 +10,8 @@ import { openOnMain } from './mainScreen'
 const AFTER_DISMISS_MS = 350
 
 export function openChatFromLink(profile: string, then?: () => void): void {
-  if (router.canDismiss()) router.dismissAll()
+  // dismissAll closes only the pages inside Settings when one of them is open; this closes the Settings sheet too.
+  if (router.canDismiss()) router.dismissTo('/')
   else router.replace('/')
   if (!profile) return
   setTimeout(() => {

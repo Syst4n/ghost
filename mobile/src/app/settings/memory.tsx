@@ -2,13 +2,13 @@
  *  Read only, like the PC's list in Settings > Memory. A page opens in the file viewer. */
 import { useState } from 'react'
 import { StyleSheet, Text } from 'react-native'
-import { SkeletonRows } from '../components/Skeleton'
-import { hub } from '../lib/hub'
-import { Sheet } from '../components/SheetHeader'
-import { Card, Row } from '../components/Grouped'
+import { SkeletonRows } from '../../components/Skeleton'
+import { hub } from '../../lib/hub'
+import { Sheet } from '../../components/SheetHeader'
+import { Card, Row } from '../../components/Grouped'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback } from 'react'
-import { useColors, themedStyles } from '../theme'
+import { useColors, themedStyles } from '../../theme'
 import { pageDetail, type KnowledgePage } from '@shared/lib/knowledge'
 
 export default function Memory() {
@@ -27,7 +27,7 @@ export default function Memory() {
         <Card>
           {pages.map((p) => (
             <Row key={p.name} title={p.title} subtitle={pageDetail(p)}
-              onPress={() => router.push({ pathname: '/memory-page', params: { name: p.name, title: p.title } })} />
+              onPress={() => router.push({ pathname: '/settings/memory-page', params: { name: p.name, title: p.title } })} />
           ))}
         </Card>
       ) : <Text style={s.hint}>No pages yet. Bots add them when they learn something you may need again.</Text>}

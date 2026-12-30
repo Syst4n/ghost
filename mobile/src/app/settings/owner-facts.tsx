@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { loadAbout, saveAbout, type OwnerAbout } from '@shared/lib/ownerAbout'
-import { hub } from '../lib/hub'
-import { haptic } from '../lib/haptics'
-import { Sheet, SheetAction } from '../components/SheetHeader'
-import { PressScale } from '../components/Motion'
-import { useColors, themedStyles } from '../theme'
+import { hub } from '../../lib/hub'
+import { haptic } from '../../lib/haptics'
+import { Sheet, SheetAction } from '../../components/SheetHeader'
+import { PressScale } from '../../components/Motion'
+import { useColors, themedStyles } from '../../theme'
 
 const rest = <T,>(path: string, body?: unknown) => hub.rest<T>(path, body)
 

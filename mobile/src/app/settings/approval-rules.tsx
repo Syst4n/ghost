@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, TextInput } from 'react-native'
 import { router } from 'expo-router'
-import { hub } from '../lib/hub'
-import { haptic } from '../lib/haptics'
-import { Sheet, SheetAction } from '../components/SheetHeader'
-import { useColors, themedStyles } from '../theme'
+import { hub } from '../../lib/hub'
+import { haptic } from '../../lib/haptics'
+import { Sheet, SheetAction } from '../../components/SheetHeader'
+import { useColors, themedStyles } from '../../theme'
 
 const lines = (text: string) => text.split('\n').map((l) => l.replace(/^[-•]\s*/, '').trim()).filter(Boolean)
 

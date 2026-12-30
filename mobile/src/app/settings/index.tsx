@@ -1,41 +1,33 @@
-/**
- * Settings, laid out like ChatGPT's iPhone Settings (Owner, 8 Dec 2026): black, a card for you, then one list of
- * pages with coloured icons. Each page (General, Notifications, Privacy...) slides in over the list inside the same
- * sheet, with a back button and a swipe right to come back, and uses the same black page with grouped cards.
- * What is inside each page is what Settings already had, moved, not changed.
- */
+/** Settings' main page and its sections (settings/[section]). How they open and close: settings/_layout.tsx. */
 import { appearanceOptions } from '@shared/lib/appearance'
-import { useAppearancePreference } from '../lib/AppearanceProvider'
-import { Chips } from '../components/Chips'
+import { useAppearancePreference } from '../../lib/AppearanceProvider'
+import { Chips } from '../../components/Chips'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native'
-import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
-import { softIn, softMove, softOut, pageSpring } from '../lib/soft'
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
-import { scheduleOnRN } from 'react-native-worklets'
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import Animated from 'react-native-reanimated'
+import { softIn, softMove, softOut } from '../../lib/soft'
 import type { SFSymbol } from 'expo-symbols'
 import * as Clipboard from 'expo-clipboard'
 import Constants from 'expo-constants'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import type { Health } from '@shared/types'
-import { useGroove } from '../lib/store'
-import { hub } from '../lib/hub'
-import { haptic } from '../lib/haptics'
-import { initials } from '../lib/initials'
-import { Sheet } from '../components/SheetHeader'
-import { GlassButton } from '../components/GlassButton'
-import { Card, Label, Row } from '../components/Grouped'
-import { PressScale } from '../components/Motion'
-import { font, useColors, themedStyles } from '../theme'
-import { MODES, loadMode, pickMode, type Mode } from '../lib/permissions'
-import { LocalModels } from '../components/LocalModels'
-import { PhoneAlerts } from '../components/PhoneAlerts'
-import { Subscriptions } from '../components/Subscriptions'
-import { useUpdates, updatesOn, versionLine } from '../lib/updates'
-import { PcUpdate } from '../components/PcUpdate'
+import { useGroove } from '../../lib/store'
+import { hub } from '../../lib/hub'
+import { haptic } from '../../lib/haptics'
+import { initials } from '../../lib/initials'
+import { Sheet } from '../../components/SheetHeader'
+import { Card, Label, Row } from '../../components/Grouped'
+import { PressScale } from '../../components/Motion'
+import { font, useColors, themedStyles } from '../../theme'
+import { MODES, loadMode, pickMode, type Mode } from '../../lib/permissions'
+import { LocalModels } from '../../components/LocalModels'
+import { PhoneAlerts } from '../../components/PhoneAlerts'
+import { Subscriptions } from '../../components/Subscriptions'
+import { useUpdates, updatesOn, versionLine } from '../../lib/updates'
+import { PcUpdate } from '../../components/PcUpdate'
 import { BETA } from '@shared/lib/releases'
-import { HomeBotSetting } from '../components/HomeBotSetting'
-import ConnectApps from './connect-apps'
+import { HomeBotSetting } from '../../components/HomeBotSetting'
+import ConnectApps from '../connect-apps'
 
 const CONN_LABEL: Record<string, string> = {
   open: 'Connected', connecting: 'Connecting…', closed: 'Reconnecting…', demo: 'Demo data',
@@ -66,7 +58,6 @@ const TINT = {
 export default function Settings() {
   const colors = useColors()
   const s = useStyles()
-  const { width } = useWindowDimensions()
   const conn = useGroove((s) => s.conn)
   const userName = useGroove((s) => s.userName)
   const main = useGroove((s) => s.bots.find((b) => b.featured) ?? s.bots.find((b) => b.profile === 'default'))
@@ -86,29 +77,10 @@ export default function Settings() {
     return () => { gone = true }
   }, [live, profile])
 
-  // The open page slides over the list; `shown` stays set while it slides back out.
-  const [page, setPage] = useState<Page | null>(null)
-  const [shown, setShown] = useState<Page | null>(null)
-  const x = useSharedValue(0)
-  const openPage = (p: Page) => { setShown(p); setPage(p); x.value = withSpring(1, pageSpring()) }
-  const gone = () => setShown(null)
-  const closePage = () => { setPage(null); x.value = withSpring(0, pageSpring(), (done) => { if (done) scheduleOnRN(gone) }) }
-  // Swipe right anywhere on a page to go back to the list, as with iOS's own back swipe.
-  const back = usePanGesture({
-    activeOffsetX: 16,
-    failOffsetY: [-12, 12],
-    // Connectors has a row of chips that scrolls sideways, so there only the left edge swipes back.
-    hitSlop: shown === 'connectors' ? { left: 0, width: 32 } : undefined,
-    onUpdate: (e) => { 'worklet'; x.value = Math.max(0, Math.min(1, 1 - e.translationX / width)) },
-    onDeactivate: (e) => {
-      'worklet'
-      const close = x.value < 0.65 || e.velocityX > 500
-      x.value = withSpring(close ? 0 : 1, pageSpring(-e.velocityX / width), (done) => { if (done && close) scheduleOnRN(gone) })
-      if (close) scheduleOnRN(setPage, null)
-    },
-  })
-  const listStyle = useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(x.value, [0, 1], [0, -width * 0.28]) }] }))
-  const pageStyle = useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(x.value, [0, 1], [width, 0]) }] }))
+  const { section } = useLocalSearchParams<{ section?: Page }>()
+  const shown = section && Object.prototype.hasOwnProperty.call(TITLES, section) ? section : null
+  const openPage = (section: Page) => router.push({ pathname: '/settings/[section]', params: { section } })
+  const closePage = () => router.back()
 
   const host = health?.hostname && conn !== 'demo' ? health.hostname : null
   const current = MODES.find((m) => m.id === mode)
@@ -116,7 +88,7 @@ export default function Settings() {
 
   return (
     <View style={s.root}>
-      <Animated.View style={[StyleSheet.absoluteFill, listStyle]} pointerEvents={page ? 'none' : 'auto'}>
+      {!shown ? (
         <Sheet title="Settings" contentStyle={s.content}>
           {unpaired && (
             <View style={s.promo}>
@@ -142,9 +114,9 @@ export default function Settings() {
 
           <Card icons>
             <Row icon="gearshape" iconColor={TINT.gear} title="General" onPress={() => openPage('general')} />
-            <Row icon="arrow.triangle.branch" iconColor="#ff8a3d" title="Routing" onPress={() => router.push('/routing')} />
-            <Row icon="chart.bar.xaxis" iconColor={TINT.usage} title="Usage and Costs" onPress={() => router.push('/usage')} />
-            <Row icon="cart" iconColor="#F2B134" title="Buyer" subtitle="Money limits and orders" onPress={() => router.push('/buyer')} />
+            <Row icon="arrow.triangle.branch" iconColor="#ff8a3d" title="Routing" onPress={() => router.push('/settings/routing')} />
+            <Row icon="chart.bar.xaxis" iconColor={TINT.usage} title="Usage and Costs" onPress={() => router.push('/settings/usage')} />
+            <Row icon="cart" iconColor="#F2B134" title="Buyer" subtitle="Money limits and orders" onPress={() => router.push('/settings/buyer')} />
             <Row icon="bell" iconColor={TINT.bell} title="Notifications" onPress={() => openPage('notifications')} />
             <Row icon="puzzlepiece.extension" iconColor={TINT.plug} title="Connectors and Plugins" onPress={() => openPage('connectors')} />
             <Row icon="lock.shield" iconColor={TINT.lock} title="Privacy and Security" onPress={() => openPage('privacy')} />
@@ -157,16 +129,8 @@ export default function Settings() {
           {conn !== 'demo' && <Forget />}
           <Animated.Text layout={layout} style={s.version}>Ghost Bot {Constants.expoConfig?.version ?? ''}{BETA ? ' Beta' : ''}</Animated.Text>
         </Sheet>
-      </Animated.View>
-
-      {shown && (
-        <GestureDetector gesture={back}>
-          <Animated.View style={[StyleSheet.absoluteFill, s.page, pageStyle]}>
-            {/* A page of this sheet, not a second sheet on top of it: iOS can refuse a sheet shown over a sheet
-                that is still moving, and react-native-screens then shows no more sheets until the app is restarted. */}
-            {shown === 'connectors' ? <ConnectApps left={<GlassButton icon="chevron.left" label="Back" onPress={closePage} />} /> : (
-            <Sheet title={TITLES[shown]} contentStyle={s.content}
-              left={<GlassButton icon="chevron.left" label="Back" onPress={closePage} />}>
+      ) : shown === 'connectors' ? <ConnectApps /> : (
+            <Sheet title={TITLES[shown]} contentStyle={s.content}>
               {shown === 'account' && <AccountPage host={host} />}
               {shown === 'bots' && <BotsPage modeLabel={current?.label} modeDetail={current ? current.detail : 'Loading…'} onMode={live && mode ? chooseMode : undefined} />}
               {shown === 'general' && <GeneralPage />}
@@ -180,9 +144,6 @@ export default function Settings() {
               {shown === 'pc' && <PcPage health={health} host={host} onPaired={closePage} />}
               {shown === 'about' && <AboutPage />}
             </Sheet>
-            )}
-          </Animated.View>
-        </GestureDetector>
       )}
     </View>
   )
@@ -210,7 +171,7 @@ function AccountPage({ host }: { host: string | null }) {
       </View>
       <Card icons>
         <Row icon="pencil" iconColor={TINT.person} title="Your name" value={userName || undefined} onPress={Platform.OS === 'ios' && live ? rename : undefined} />
-        <Row icon="person.text.rectangle" iconColor={TINT.person} title="About you" subtitle="What every bot knows about you." onPress={() => router.push('/owner-facts')} />
+        <Row icon="person.text.rectangle" iconColor={TINT.person} title="About you" subtitle="What every bot knows about you." onPress={() => router.push('/settings/owner-facts')} />
         <Row icon="clock" iconColor={TINT.clock} title="Time zone" subtitle="Your bots follow this phone's time zone." value={Intl.DateTimeFormat().resolvedOptions().timeZone} chevron={false} />
       </Card>
     </>
@@ -225,10 +186,10 @@ function BotsPage({ modeLabel, modeDetail, onMode }: { modeLabel?: string; modeD
   return (
     <>
       <Card icons>
-        <Row icon="list.bullet.rectangle" iconColor={TINT.rules} title="Instructions for every bot" subtitle="Standing rules all your bots follow." onPress={() => router.push('/owner-rules')} />
-        <Row icon="book" iconColor={TINT.memory} title="Memory" subtitle="The details your bots saved for later." onPress={() => router.push('/memory')} />
+        <Row icon="list.bullet.rectangle" iconColor={TINT.rules} title="Instructions for every bot" subtitle="Standing rules all your bots follow." onPress={() => router.push('/settings/owner-rules')} />
+        <Row icon="book" iconColor={TINT.memory} title="Memory" subtitle="The details your bots saved for later." onPress={() => router.push('/settings/memory')} />
         <Row icon="hand.raised" iconColor={TINT.perms} title="Main bot permissions" subtitle={modeDetail} value={modeLabel} onPress={onMode} />
-        <Row icon="terminal" iconColor={TINT.agents} title="Claude and Codex" subtitle="Let Claude Code or Codex send tasks to your bots." onPress={() => router.push('/agents')} />
+        <Row icon="terminal" iconColor={TINT.agents} title="Claude and Codex" subtitle="Let Claude Code or Codex send tasks to your bots." onPress={() => router.push('/settings/agents')} />
       </Card>
       {hiddenBots.length > 0 && (
         <>
@@ -261,8 +222,8 @@ function PrivacyPage({ stealth, setStealth }: { stealth: { on: boolean } | null;
   return (
     <>
       <Card icons>
-        <Row icon="key" iconColor={TINT.vault} title="Vault" subtitle="Logins, cards and contact info your bots can use." onPress={() => router.push('/vault')} />
-        <Row icon="checkmark.shield" iconColor={TINT.approvals} title="Approvals" subtitle="When bots ask first, and what they may do without asking." onPress={() => router.push('/approval-rules')} />
+        <Row icon="key" iconColor={TINT.vault} title="Vault" subtitle="Logins, cards and contact info your bots can use." onPress={() => router.push('/settings/vault')} />
+        <Row icon="checkmark.shield" iconColor={TINT.approvals} title="Approvals" subtitle="When bots ask first, and what they may do without asking." onPress={() => router.push('/settings/approval-rules')} />
       </Card>
       {stealth ? (
         <>
@@ -349,7 +310,7 @@ function AboutPage() {
     <>
     <Card icons>
       <Row icon="info.circle" iconColor={TINT.info} title="Version" value={`${versionLine(Constants.expoConfig?.version ?? '')}${BETA ? ' · Beta' : ''}`} chevron={false} />
-      <Row icon="clock.arrow.circlepath" iconColor={TINT.history} title="Version history" subtitle="What each version brought" onPress={() => router.push('/versions')} />
+      <Row icon="clock.arrow.circlepath" iconColor={TINT.history} title="Version history" subtitle="What each version brought" onPress={() => router.push('/settings/versions')} />
       {update.state === 'available' ? (
         <Row icon="arrow.down.circle" iconColor={TINT.update} title={update.version ? `Version ${update.version} is ready` : 'New update available'}
           subtitle={update.fromPc ? 'Sent from your PC. Tap Update to install it and restart.' : update.notes[0] ?? 'Tap to download it from your PC and restart.'}
@@ -385,7 +346,6 @@ function Forget(): ReactNode {
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.sheet },
-  page: { backgroundColor: colors.sheet, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: -4, height: 0 } },
   content: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 48, gap: 16 },
   me: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.controlStrong, alignItems: 'center', justifyContent: 'center' },
   meText: { color: colors.text, fontFamily: font.semibold, fontSize: 13.5, fontWeight: '600' },

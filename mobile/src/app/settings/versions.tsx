@@ -3,8 +3,8 @@
 import { Image, StyleSheet, Text, View } from 'react-native'
 import Constants from 'expo-constants'
 import { APP_VERSION, BETA, RELEASES } from '@shared/lib/releases'
-import { Sheet } from '../components/SheetHeader'
-import { font, themedStyles } from '../theme'
+import { Sheet } from '../../components/SheetHeader'
+import { font, themedStyles } from '../../theme'
 
 export default function Versions() {
   const s = useStyles()
@@ -12,7 +12,7 @@ export default function Versions() {
   return (
     <Sheet title="Version history" contentStyle={s.content}>
       <View style={s.hero}>
-        <Image source={require('../../assets/icon.png')} style={s.logo} />
+        <Image source={require('../../../assets/icon.png')} style={s.logo} />
         <Text style={s.name}>Ghost Bot</Text>
         <View style={s.line}>
           <Text style={s.version}>Version {version}</Text>
