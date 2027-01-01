@@ -20,6 +20,12 @@ export function initialHidden(total: number, firstNew = -1): number {
   return hidden
 }
 
+/** On Windows a long unread stretch must not mount the entire history just to place
+ * the divider. It appears at the same row as the reader scrolls up. */
+export function windowsStart(total: number): number {
+  return Math.max(0, total - 16)
+}
+
 /** Rows to add for `screens` screens, given the rows and height on screen now. */
 export function rowsForScreens(shownRows: number, shownHeight: number, screenHeight: number, screens = ADD_SCREENS): number {
   if (shownRows <= 0 || shownHeight <= 0 || screenHeight <= 0) return MORE_ROWS

@@ -32,7 +32,7 @@ import { heldAt } from '../lib/heldAt'
 import { useSteady } from '../lib/steady'
 import { layerMove, type Layer } from '../lib/layerMove'
 import { SwipeRow } from '../components/SwipeRow'
-import { FlightX, flightRect, useFlight, type FaceRef, type Rect } from '../lib/flight'
+import { FlightX, useFlight, type FaceRef, type Rect } from '../lib/flight'
 import { Flyer } from '../components/Flyer'
 import { AnimatedAvatar, useShownMode } from '../components/WorkGlyph'
 import { PageShown } from '../lib/awake'
@@ -59,7 +59,7 @@ import { size, useColors, themedStyles } from '../theme'
  *  whole glide, so the page just appeared (KHA-159). */
 const afterDrawing = (glide: () => void) => requestAnimationFrame(() => requestAnimationFrame(glide))
 /** The longest (ms) a tapped chat may take to draw before it slides in anyway. */
-const CHAT_WAIT = 200
+const CHAT_WAIT = 80
 /** How far the main screen gives way when the thread list comes in. */
 const ASIDE = 28
 
@@ -101,7 +101,7 @@ const Row = memo(function Row({ bot }: { bot: Bot }) {
     <SwipeRow pill={{ icon: unread ? 'checkmark.circle.fill' : 'envelope.badge.fill', onPress: mark }} onDrag={() => { swiped.current = Date.now() }}
       actions={[{ label: bot.featured ? 'Unpin' : 'Pin', icon: bot.featured ? 'pin.slash' : 'pin', color: '#48484a', onPress: () => pinBot(bot) },
         { label: 'Hide', icon: 'eye.slash', color: '#f0605d', onPress: () => hideBot(bot) }]}>
-    <PressScale onPress={() => { if (Date.now() - swiped.current > 400) flightRect(face, (r) => open(bot.profile, r)) }} style={s.row}
+    <PressScale onPress={() => { if (Date.now() - swiped.current > 400) open(bot.profile) }} style={s.row}
       onLongPress={(e) => { if (Date.now() - swiped.current > 400) { haptic('hold'); heldAt(e, setHeld) } }} delayLongPress={380} accessibilityRole="button" accessibilityLabel={bot.name}
       accessibilityActions={[{ name: 'mark', label: unread ? 'Mark as read' : 'Mark as unread' }]} onAccessibilityAction={mark}>
       <Grounded profile={bot.profile} viewRef={face}><AnimatedAvatar bot={bot} size={52} mode={mode} /></Grounded>
@@ -305,11 +305,9 @@ export default function Main() {
   }
   const showLayer = (next: Layer, from: 1 | -1 = 1, rect?: Rect) => {
     const search = next.kind === 'search'
-    const bot = rect && next.kind === 'chat' ? useGroove.getState().bots.find((b) => b.profile === next.profile) : undefined
-    // The bot's picture leaves its place in the list and glides to the top of its chat (KHA-161).
+    // Keep the roster and header avatars stationary, including on an interrupted back swipe.
     const move = layerMove(layer, next, closing.current)
-    if (move === 'enter' && bot && rect && next.kind === 'chat') useFlight.getState().start({ key: next.profile, bot, from: rect })
-    else if (move !== 'return') endFlight()
+    endFlight()
     closing.current = false
     leaving.value = false
     layerKind.current = next.kind
@@ -558,7 +556,7 @@ function PinnedBot({ bot, size: big, ...rest }: { bot: Bot; size: number } & Omi
   const mode = useShownMode(useGroove((st) => workMode(st.chats[bot.profile])))
   const face: FaceRef = useRef(null)
   return (
-    <PressScale {...rest} onPress={() => flightRect(face, (r) => open(bot.profile, r))}>
+    <PressScale {...rest} onPress={() => open(bot.profile)}>
       <View>
         <Grounded profile={bot.profile} viewRef={face}><AnimatedAvatar bot={bot} size={big} mode={mode} dots={false} /></Grounded>
         <View style={[s.star, big < 100 && s.starSmall]}><Icon name="star.fill" size={big < 100 ? 10 : 12} color="#fff" /></View>

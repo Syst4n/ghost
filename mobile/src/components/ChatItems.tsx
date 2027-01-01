@@ -27,7 +27,7 @@ import { DocIcon } from './DocIcon'
 import { PageCard, ProductCarousel, RichCards } from './RichCards'
 import { isPageFile } from '@shared/lib/page'
 import { cardSnippet, foundItems, splitCards, type RichCard } from '@shared/lib/cards'
-import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '@shared/lib/uploadTypes'
+import { subscribeUploadTypes, uploadSize, uploadType, uploadTypesVersion } from '@shared/lib/uploadTypes'
 import { Markdown, MineText } from './Markdown'
 import { LinkCard } from './Links'
 import { openFile, saveFile } from './openFile'
@@ -275,6 +275,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
   const key = useMemo(() => messageKey(mine ? 'user' : 'assistant', item.text), [mine, item.text])
   const reactions = useGroove((st) => st.reactions[profile]?.[key])
   const [held, setHeld] = useState<string | null>(null)
+  const [heldFile, setHeldFile] = useState<{ url: string; name: string; mime?: string }>()
   // A long reply shows as several bubbles: Reply and swipe quote the bubble you touched, not all of them.
   const touched = useRef<string | null>(null)
   const reply = (part?: string | null) => {
@@ -307,9 +308,9 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
             const more = i === shown.length - 1 ? pictures.length - shown.length : 0
             return (
               <Pressable key={i} onPress={() => openFile({ ...pic, mime: 'image/*', list: pictures.map((p) => p.url), at: i })}
-                onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(item.text || '\u{1F4F7} Photo') }} delayLongPress={320}
+                onLongPress={() => { haptic('hold'); freezeChat(true); setHeldFile({ url: pic.url, name: pic.name || 'picture.jpg', mime: 'image/*' }); setHeld(item.text || '\u{1F4F7} Photo') }} delayLongPress={320}
                 accessibilityRole="imagebutton" accessibilityLabel={more ? `Open photo and ${more} more` : 'Open photo'}>
-                <Image source={{ uri: pic.url }} style={[s.pic, pictures.length === 1 ? s.picOne : pictures.length === 2 && s.picTwo]} contentFit="cover" transition={150} cachePolicy="memory-disk" recyclingKey={pic.url} />
+                <Image source={{ uri: pic.url }} style={[s.pic, pictures.length === 1 ? s.picOne : pictures.length === 2 && s.picTwo]} contentFit="cover" transition={0} cachePolicy="memory-disk" recyclingKey={pic.url} />
                 {more > 0 && <View style={s.picMore}><Text style={s.picMoreText}>+{more}</Text></View>}
                 {!more && (
                   <Pressable onPress={() => { haptic('selection'); void saveFile({ url: pic.url, name: pic.name || 'picture.jpg' }) }} hitSlop={6}
@@ -331,12 +332,12 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
       {docs.filter((f) => !isPageFile(f.name)).map((f) => (
         <SwipeToReply key={f.key} inline mine={mine} onReply={() => { haptic('selection'); reply(`\u{1F4CE} ${f.name}`) }}>
         <View style={[s.fileRow, mine && s.fileRowMine]}>
-          <Pressable onPress={() => openFile(f)} onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(item.text || `\u{1F4CE} ${f.name}`) }} delayLongPress={320}
+          <Pressable onPress={() => openFile(f)} onLongPress={() => { haptic('hold'); freezeChat(true); setHeldFile(f); setHeld(item.text || `\u{1F4CE} ${f.name}`) }} delayLongPress={320}
             style={({ pressed }) => [s.file, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
             <View style={[s.fileIcon, s.fileIconPdf]}><DocIcon name={f.name} mime={uploadType(f.url) ?? f.mime} size={32} /></View>
             <View style={s.fileText}>
               <Text style={s.fileName} numberOfLines={1}>{f.name}</Text>
-              <FileSub url={f.url} text={fileSubtitle(f.name, uploadType(f.url) ?? f.mime, f.size)} />
+              <FileSub url={f.url} text={fileSubtitle(f.name, uploadType(f.url) ?? f.mime, f.size || uploadSize(f.url))} />
             </View>
           </Pressable>
           <Pressable onPress={() => { haptic('selection'); void saveFile(f) }} hitSlop={8} style={({ pressed }) => [s.fileDl, pressed && s.pressed]}
@@ -376,7 +377,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
         if (card) return <SwipeToReply key={i} inline mine={mine} onReply={swipe}><LinkCard {...card} color={link} /></SwipeToReply>
         return (
         <SwipeToReply key={i} inline mine={mine} onReply={swipe}>
-        <Pressable onPressIn={() => { touched.current = part }} onLongPress={() => { haptic('hold'); freezeChat(true); setHeld(part) }} delayLongPress={320}
+        <Pressable onPressIn={() => { touched.current = part }} onLongPress={() => { haptic('hold'); freezeChat(true); setHeldFile(undefined); setHeld(part) }} delayLongPress={320}
           style={({ pressed }) => [s.bubble, mine ? [s.mine, { backgroundColor: accent.bubble }] : s.theirs, mine && item.pending && s.pending, pressed && s.pressed]}>
           <Clamp max={mine ? CLAMP.mine : CLAMP.theirs} fade={mine ? accent.bubble : colors.bubbleTop} text={part}>
             {mine ? <MineText text={part} style={s.mineText} color={accent.onBubble} /> : <Markdown text={part} linkColor={link} selectable={false} />}
@@ -420,7 +421,7 @@ export const Bubble = memo(function Bubble({ item, bot, enter }: { item: UserIte
       )}
       {mine && item.kind === 'user' && item.steered ? <Text style={s.steer}>Added to the answer in progress</Text> : null}
       {held !== null && (
-        <MessageMenu open onClose={() => setHeld(null)} preview={held} text={item.text} mine={mine} info={msgInfo}
+        <MessageMenu open onClose={() => setHeld(null)} preview={held} text={item.text} file={heldFile} mine={mine} info={msgInfo}
           bubbleColor={mine ? accent.bubble : colors.bubbleTop} requestId={item.id}
           mineReactions={(reactions ?? []).filter((r) => r.actor === 'user').map((r) => r.emoji)}
           onReact={(emoji) => void useGroove.getState().react(profile, key, emoji, plain(item.text).slice(0, 140))}
@@ -723,13 +724,13 @@ export function StatusLine({ text, mode = 'thinking', todos, profile, quiet }: {
   // The bot itself acts it out at the top of the chat, once (KHA-157), so here it is only the word.
   return (
     <Animated.View entering={softIn} style={s.status}>
-      {quiet && !note ? null : <WorkIndicator mode={mode} note={note} />}
+      {quiet && !note ? null : <View style={quiet && s.statusClear}><WorkIndicator mode={mode} note={note} /></View>}
       {profile ? <WatchChip profile={profile} /> : null}
       {(todos?.length ?? 0) > 2 && todos?.map((t, i) => {
         const done = /complete|done/.test(t.status)
         const active = /progress|active/.test(t.status)
         return (
-          <View key={i} style={s.step}>
+          <View key={i} style={[s.step, quiet && !note && !i && s.statusClear]}>
             <View style={[s.stepMark, done && s.stepDone, active && s.stepActive]}>{done && <Icon name="checkmark" size={9} color={colors.bg} />}</View>
             <Text style={[s.stepText, done && { color: colors.text4 }]}>{t.text}</Text>
           </View>
@@ -856,6 +857,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   error: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', paddingHorizontal: 4 },
   errorText: { color: colors.danger, fontSize: 14, flexShrink: 1 },
   status: { alignSelf: 'flex-start', gap: 6 },
+  // Under an answer the row itself keeps no distance (gapBetween), so what it does show brings its own.
+  statusClear: { marginTop: 12 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 },
   stepMark: { width: 14, height: 14, borderRadius: 7, borderWidth: 1.5, borderColor: colors.text4, alignItems: 'center', justifyContent: 'center' },
   stepDone: { backgroundColor: colors.text3, borderColor: colors.text3 },

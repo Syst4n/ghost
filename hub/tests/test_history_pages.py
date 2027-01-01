@@ -52,3 +52,25 @@ def test_older_reads_hermes_when_the_chat_is_not_in_memory():
 
     page = asyncio.run(history_pages.older("p", {"session_id": "fresh", "before": 10, "keep": 3}, fetch))
     assert page == {"messages": rows[5:10], "older": 5}
+
+
+def test_preview_is_small_and_only_for_the_main_chat(tmp_path):
+    import sqlite3
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        db.executescript("""
+          CREATE TABLE sessions(id, title, started_at);
+          INSERT INTO sessions VALUES (1,'Bot Chat',1), (2,'Thread',2);
+          CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id, role, content, timestamp, display_kind, tool_calls);
+        """)
+        db.executemany("INSERT INTO messages VALUES(NULL,1,'user',?,1,NULL,NULL)", [(str(i),) for i in range(10)])
+        db.executescript("""
+          INSERT INTO messages VALUES(NULL,1,'assistant','private',1,'hidden',NULL),
+           (NULL,1,'user','Message from A (@a): quiet',1,'relay',NULL),
+           (NULL,1,'assistant','worker reply',1,NULL,NULL),
+           (NULL,2,'user','other',1,NULL,NULL),(NULL,1,'tool','tool',1,NULL,NULL);
+        """)
+    assert [r['content'] for r in history_pages.preview(tmp_path)] == list('456789')
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        db.executemany("INSERT INTO messages VALUES(NULL,1,'user',?,?,NULL,NULL)",
+                       [("again\n\n[Groove memory: saved lines here]", ts) for ts in (2, 2, 3)])
+    assert [(r['content'].split('\n\n[Groove ')[0], r['timestamp']) for r in history_pages.preview(tmp_path)[-2:]] == [('again', 2), ('again', 3)]

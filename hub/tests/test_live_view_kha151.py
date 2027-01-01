@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import shutil
+import contextlib
 import struct
 import sys
 import tempfile
@@ -119,9 +121,19 @@ async def _js(port: int, expression: str):
         await cdp.close()
 
 
+@contextlib.contextmanager
+def _folder():
+    """A folder for Chrome that may stay behind: on Windows Chrome still holds its files for a moment after it closes."""
+    tmp = tempfile.mkdtemp()
+    try:
+        yield tmp
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _live(make, during):
     """A real hidden Chrome with one session on it; `during(port, session, viewer)` runs while it streams."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with _folder() as tmp:
         proc, port = _chrome(str(Path(tmp) / "chrome"))
         try:
             async def go():

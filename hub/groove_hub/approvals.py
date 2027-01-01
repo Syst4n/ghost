@@ -22,13 +22,14 @@ from typing import Any, Awaitable, Callable
 log = logging.getLogger("groove.approvals")
 
 CHOICES = ("once", "deny")
+WIDE = ("session", "always")  # only for a question of our guard that says what a wider yes covers (guard.covers)
 LOCAL_CHOICES = ("once", "deny", "change")  # the hub's own asks (the Buyer's pay card) can also say "change"
 KEEP_S = 24 * 3600  # a request nobody answered or withdrew in a day is dropped from the list
 DETAIL_MAX = 600
 GUARD_TEXT = re.compile(r'^Ghost Bot: \S+ wants to (?P<action>.+?)\.(?: Your rule: "(?P<rule>.*)"\.)?$', re.S)
 # Since 13 Dec 2026 the guard's question has more lines after the first: "Step: <what will run, in plain words>.",
 # "For: <Owner's message the bot is working on>" and "Command: <the exact command>".
-GUARD_LINE = re.compile(r"^(?P<key>Step|For|Command): ?(?P<value>.*)$")
+GUARD_LINE = re.compile(r"^(?P<key>Step|For|Covers|Command): ?(?P<value>.*)$")
 SYNTHETIC = re.compile(r"^<(?P<tool>[^>]+)> \(plugin approval rule\)$")  # Hermes' label, not the real step
 MATCHED = re.compile(r'\s*\(matched "(?P<word>[^"]*)"\)')
 KINDS = (("buy", re.compile(r"\b(pay|order|buy|purchase|checkout)\b", re.I)),
@@ -43,7 +44,7 @@ def describe(description: str, command: str) -> dict:
     command = (command or "").strip()
     if SYNTHETIC.match(command):
         command = ""
-    extra = {"Step": "", "For": "", "Command": ""}
+    extra = {"Step": "", "For": "", "Covers": "", "Command": ""}
     if description.startswith("Ghost Bot: ") and "\n" in description:
         head, _, rest = description.partition("\n")
         key = ""
@@ -71,17 +72,19 @@ def describe(description: str, command: str) -> dict:
     kind = next((name for name, pattern in KINDS if pattern.search(action)), "other")
     if detail and len(detail) > DETAIL_MAX:
         detail = detail[:DETAIL_MAX - 1].rstrip() + "…"
-    return {"action": action, "detail": detail, "rule": rule, "kind": kind, "step": step[:300], "why": why[:200]}
+    return {"action": action, "detail": detail, "rule": rule, "kind": kind, "step": step[:300], "why": why[:200],
+            "covers": extra["Covers"].strip()[:200]}
 
 
 class Approvals:
     """The waiting approval requests of every bot, keyed by the hub's own random id."""
 
     def __init__(self, hub, link: Callable[[str], Any], alert: Callable[[str, dict], Awaitable[None]],
-                 audit: Callable[..., None]) -> None:
+                 audit: Callable[..., None], grant: Callable[[str, str, str], None] | None = None) -> None:
         self.hub = hub        # fan-out to app sockets (hermes.HUB)
         self.link = link      # profile -> GatewayLink (its reply() answers Hermes)
         self.alert = alert    # async (profile, entry): Owner's notification for a new request
+        self.grant = grant    # (profile, covers, "chat" | "always"): keeps a wider yes (guard.add_grant)
         self.audit = audit    # guard.audit(profile, kind, decision, summary, tool)
         self.pending: dict[str, dict] = {}
         self._waiting: dict[str, asyncio.Future] = {}  # the hub's own asks: id -> the answer it waits for
@@ -121,6 +124,7 @@ class Approvals:
             "id": secrets.token_urlsafe(16), "profile": profile, "requestId": request_id,
             "sessionId": str(params.get("session_id") or ""), "tool": str(params.get("tool_name") or "")[:80],
             "ts": time.time(), **describe(str(params.get("description") or ""), str(params.get("command") or "")),
+            "fromGuard": str(params.get("description") or "").startswith("Ghost Bot: "),
         }
         self.pending[entry["id"]] = entry
         self._spawn(self._announce(profile, entry))
@@ -158,6 +162,7 @@ class Approvals:
             # The chat already draws this prompt as its own card: the in-chat copy is left out there.
             "inChat": True,
             "ts": time.time(), **describe(str(payload.get("description") or ""), command),
+            "fromGuard": str(payload.get("description") or "").startswith("Ghost Bot: "),
         }
         self.pending[entry["id"]] = entry
         self._spawn(self._announce(profile, entry))
@@ -167,6 +172,33 @@ class Approvals:
         floating card and the phone's card close here."""
         status = "denied" if choice == "deny" else "approved"
         self._close(profile, lambda e: bool(prompt_id) and e.get("promptId") == prompt_id, status)
+
+    def narrow(self, profile: str, prompt_id: str, choice: str) -> str:
+        """An answer from the chat's own card. A wider yes to our guard is kept by the hub, where Settings shows it and can take
+        it back, and Hermes gets "once". Hermes' own checks keep Hermes' own memory."""
+        entry = next((e for e in self.pending.values() if e["profile"] == profile and e.get("promptId") == prompt_id and prompt_id), None)
+        if choice not in WIDE:
+            return choice
+        if entry is None:
+            return "once"  # not known here (the hub just restarted): never more than this one step
+        if not entry.get("fromGuard"):
+            return choice
+        self._widen(entry, choice)
+        return "once"
+
+    def _widen(self, entry: dict, choice: str) -> None:
+        if not entry.get("covers") or not self.grant:
+            return
+        self.grant(entry["profile"], entry["covers"], "always" if choice == "always" else "chat")
+        for other in [e for e in self.pending.values() if e is not entry and e["profile"] == entry["profile"] and e.get("covers") == entry["covers"]]:
+            self._spawn(self._also(other["id"]))
+
+    async def _also(self, approval_id: str) -> None:
+        """Another card the same yes covers."""
+        try:
+            await self.answer(approval_id, "once")
+        except Exception as exc:  # noqa: BLE001 - answered meanwhile, or the card stays
+            log.info("approvals: a covered card stayed: %s", exc)
 
     async def resync(self, profile: str) -> None:
         """Read the asks still waiting in this bot's live sessions (after a hub restart or a reconnect), so their
@@ -208,7 +240,10 @@ class Approvals:
             return True
         self.pending.pop(entry["id"], None)
         choice = str(frame["result"].get("choice") or "deny")
-        self._spawn(self.hub.send({"type": "approval-done", "id": entry["id"], "profile": profile,
+        if choice in WIDE and entry.get("fromGuard"):
+            self._widen(entry, choice)
+            frame["result"]["choice"] = "once"
+        self._spawn(self.hub.send({"type": "approval-done", "id": entry["id"], "profile": entry["profile"],
                                    "status": "denied" if choice == "deny" else "approved"}))
         return False
 
@@ -219,11 +254,12 @@ class Approvals:
 
     async def answer(self, approval_id: str, choice: str, extra: dict | None = None) -> dict:
         held = self.pending.get(str(approval_id or ""))
-        if choice not in (LOCAL_CHOICES if held and held.get("local") else CHOICES):
+        if choice not in (LOCAL_CHOICES if held and held.get("local") else CHOICES + WIDE if held and held.get("covers") else CHOICES):
             raise ValueError("Choose once or deny.")
         entry = self.pending.pop(str(approval_id or ""), None)
         if entry is None:
             raise LookupError("This request is no longer waiting: it was answered, withdrawn or timed out.")
+        wide, choice = (choice, "once") if choice in WIDE else ("", choice)
         try:
             if entry.get("local"):
                 future = self._waiting.get(entry["id"])
@@ -243,6 +279,8 @@ class Approvals:
         except Exception:
             self.pending[entry["id"]] = entry  # not delivered: the card stays so Owner can try again
             raise
+        if wide:
+            self._widen(entry, wide)
         status = {"deny": "denied", "change": "changed"}.get(choice, "approved")
         self.audit(entry["profile"], "answer", f"{status} by user", entry["action"][:200], entry["tool"] or "approval card")
         await self.hub.send({"type": "approval-done", "id": entry["id"], "profile": entry["profile"], "status": status})

@@ -6,6 +6,7 @@
  */
 import { hub, isTauri } from './hub'
 import { avatarSvg } from '../components/Avatar'
+import { latestOnly } from './latestOnly'
 import type { Bot } from '../types'
 
 export type PushSupport = 'ready' | 'needs-https' | 'needs-home-screen' | 'native-app' | 'unsupported'
@@ -89,8 +90,9 @@ async function toPng(src: string, svg: boolean): Promise<Blob | null> {
   return await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
 }
 
-/** Windows and Mac notifications show the bot's picture: hand the hub a PNG of each one (only on the desktop app). */
-export async function syncNotificationIcons(bots: Bot[]) {
+/** Windows and Mac notifications show the bot's picture: hand the hub a PNG of each one (only on the desktop app).
+ *  One pass at a time: each roster refresh started another before the first had finished, and all sent the same pictures. */
+export const syncNotificationIcons = latestOnly(async (bots: Bot[]) => {
   await hub.located
   if (!isTauri() || hub.demo) return
   const jobs: [string, string, boolean][] = [['app', '/icon-256.png', false]]
@@ -114,4 +116,4 @@ export async function syncNotificationIcons(bots: Bot[]) {
       /* a picture that cannot load keeps the app icon */
     }
   }
-}
+})

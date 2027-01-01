@@ -7,6 +7,7 @@
 import { Button, Host, Image, Text as SwiftText } from '@expo/ui/swift-ui'
 import { buttonBorderShape, buttonStyle, controlSize, font, frame, glassEffect, labelStyle } from '@expo/ui/swift-ui/modifiers'
 import { isLiquidGlassAvailable } from 'expo-glass-effect'
+import { trace } from '../lib/chatTrace'
 import { haptic } from '../lib/haptics'
 import { size as sizes, useColors } from '../theme'
 import type { GlassButtonProps } from './GlassButton.types'
@@ -16,6 +17,7 @@ const glass = isLiquidGlassAvailable()
 export function GlassButton({ onPress, label, size = sizes.button, icon, text }: GlassButtonProps) {
   const colors = useColors()
   const press = () => {
+    trace('press', undefined, undefined, undefined, icon ?? 'text')
     haptic('selection')
     onPress()
   }

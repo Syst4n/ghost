@@ -265,10 +265,14 @@ function savedWidth(): number | null {
 
 /** Drag the sidebar's right edge to resize it (PC). Double-click puts it back. */
 function ResizeEdge() {
+  const finish = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => finish.current?.(), [])
   const start = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     event.preventDefault()
+    finish.current?.()
     const edge = event.currentTarget
+    const pointer = event.pointerId
     const sidebar = edge.parentElement!
     const left = sidebar.getBoundingClientRect().left
     edge.setPointerCapture(event.pointerId)
@@ -277,10 +281,16 @@ function ResizeEdge() {
     let frame = 0
     // One width change per frame, however fast the pointer reports.
     const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return
       width = Math.round(Math.min(MAX_W, Math.max(MIN_W, e.clientX - left)))
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; applyWidth(sidebar, width) })
     }
-    const up = () => {
+    const up = (e?: PointerEvent) => {
+      if (e && e.pointerId !== pointer) return
+      finish.current = null
+      window.removeEventListener('blur', blur)
+      edge.removeEventListener('lostpointercapture', up)
+      if (edge.hasPointerCapture(pointer)) edge.releasePointerCapture(pointer)
       edge.removeEventListener('pointermove', move)
       edge.removeEventListener('pointerup', up)
       edge.removeEventListener('pointercancel', up)
@@ -289,6 +299,11 @@ function ResizeEdge() {
       document.documentElement.classList.remove('resizing-sidebar')
       try { if (width) localStorage.setItem(WIDTH_KEY, String(width)) } catch { /* not saved */ }
     }
+    // Windows can take capture or deactivate the WebView without delivering pointerup.
+    const blur = () => up()
+    finish.current = up
+    window.addEventListener('blur', blur)
+    edge.addEventListener('lostpointercapture', up)
     edge.addEventListener('pointermove', move)
     edge.addEventListener('pointerup', up)
     edge.addEventListener('pointercancel', up)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Globe } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 
 interface StealthView { on: boolean; hidden?: boolean }
 
@@ -11,11 +12,11 @@ interface StealthView { on: boolean; hidden?: boolean }
  * (KHA-114). Written into every bot's own Hermes config. */
 export function BrowserStealth() {
   const say = useGroove((s) => s.say)
-  const [on, setOn] = useState<boolean | null>(null)
+  const [on, setOn] = useState<boolean | null>(() => keptRead<StealthView>('/api/browser-stealth')?.on ?? null)
   const [hidden, setHidden] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    hub.rest<StealthView>('/api/browser-stealth').then((v) => { setOn(v.on); setHidden(!!v.hidden) }).catch(() => setOn(false))
+    read<StealthView>('/api/browser-stealth').then((v) => { setOn(v.on); setHidden(!!v.hidden) }).catch(() => setOn(false))
   }, [])
   const toggle = async () => {
     const next = !on

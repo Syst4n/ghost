@@ -17,6 +17,21 @@ registerHooks({
 
 const { taskSection, ownChatListed, wantsThread, threadTaskOf, groupTasks } = await import('../src/lib/tasks.ts')
 const { groupSteps, isDeleted, deletedKeys } = await import('../src/lib/chat.ts')
+const { nextPrompt, predict } = await import('../src/lib/nextMessage.ts')
+
+test('prediction takes only the fresh turn and selected model, then ignores late results', async () => {
+  const bot = { profile: 'one', models: { mode: 'single' }, model: { model: 'default', provider: 'p' } }
+  const chat = { sentAt: 10, status: 'idle', turnModel: { model: 'picked', provider: 'p' },
+    items: [{ kind: 'user', text: 'question' }, { kind: 'tool', text: 'hidden' }, { kind: 'assistant', text: 'result' }] }
+  assert.deepEqual(nextPrompt(chat, bot), { profile: 'one', model: 'picked', provider: 'p', question: 'question', answer: 'result' })
+  assert.equal(nextPrompt({ ...chat, foreignTurn: true }, bot), undefined)
+  assert.equal(nextPrompt({ ...chat, sentAt: undefined }, bot), undefined)
+  const later = { ...chat, sentAt: 20 }
+  let got
+  predict(chat, bot, async () => ({ text: 'More?' }), update => { got = update(later) })
+  await Promise.resolve()
+  assert.equal(got, later)
+})
 
 test('answered work and ended threads go to Done; asks stay in Needs you', () => {
   assert.equal(taskSection('answered'), 'done')

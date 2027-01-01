@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { useGroove } from '../lib/store'
 import { hub } from '../lib/hub'
 import { downloadFile, nameFromUrl } from '../lib/files'
+import { copyTag } from '../lib/copyFile'
 import { Avatar } from './Avatar'
 import { LinkCard } from './Cards'
 import { handleTarget, linkBotNames, linkBotTags, linkHandles, splitBotTags, type Network } from '../lib/mentions'
@@ -35,7 +36,7 @@ export function ChatImage({ src, alt }: { src: string; alt: string }) {
   const url = /^(https?:|data:image\/|blob:)/i.test(src) ? src : hub.localFile(src)
   if (!url) return null
   return (
-    <span className="image-save-wrap">
+    <span className="image-save-wrap" {...copyTag({ url, name: nameFromUrl(url), mime: 'image/*' })}>
       <button type="button" className="chat-image" aria-label={`Open image${alt ? `: ${alt}` : ''}`}
         onClick={() => window.dispatchEvent(new CustomEvent('groove:lightbox', { detail: url }))}>
         <img className="md-img" src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" />

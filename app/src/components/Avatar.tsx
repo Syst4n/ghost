@@ -7,9 +7,10 @@ export { isLight, SHAPES, COLORS }
 
 export function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 'avatar' | 'name'>; size?: number; rest?: boolean }) {
   // Pointer tracking (see useLookAt) moves the eyes and tilts the body through CSS variables
-  // --lx/--ly set on an ancestor, so a hover never re-renders React.
+  // --lx/--ly set on an ancestor, so a hover never re-renders React. A photo doesn't follow the mouse (Owner, 1 Jan 2027):
+  // it only has the working states' moves (work.css).
   if (bot.avatar) {
-    return <img className="avatar-img look-body" src={hub.media(bot.avatar)} width={size} height={size} alt="" draggable={false} />
+    return <img className="avatar-img" src={hub.media(bot.avatar)} width={size} height={size} alt="" draggable={false} />
   }
   const d = PATHS[bot.shape] ?? PATHS.pebble
   const eye = eyeColor(bot.color)
@@ -41,7 +42,8 @@ export function Avatar({ bot, size = 44 }: { bot: Pick<Bot, 'color' | 'shape' | 
  * avatar's card: its edges are the far ends of the look (see gaze), up to `reach` pixels away.
  */
 export function lookAt(el: HTMLElement, event: { clientX: number; clientY: number }, reach = 160) {
-  const target = el.querySelector('.look-body') ?? el
+  const target = el.querySelector('.look-body')
+  if (!target) return
   const { lx, ly } = gaze(target.getBoundingClientRect(), el.getBoundingClientRect(), event.clientX, event.clientY, reach)
   el.style.setProperty('--lx', lx.toFixed(3))
   el.style.setProperty('--ly', ly.toFixed(3))
@@ -154,9 +156,11 @@ export function followPointerInChat(): () => void {
     looking = new Set()
   }
   window.addEventListener('pointermove', move, { passive: true })
+  window.addEventListener('blur', away)
   document.documentElement.addEventListener('pointerleave', away)
   return () => {
     window.removeEventListener('pointermove', move)
+    window.removeEventListener('blur', away)
     document.documentElement.removeEventListener('pointerleave', away)
     cancelAnimationFrame(frame)
   }

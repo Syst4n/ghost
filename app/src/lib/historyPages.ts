@@ -10,14 +10,28 @@ type Call = (method: string, params: Record<string, unknown>, timeoutS?: number)
 type Steps = (since: number) => Promise<{ ts: number; text: string }[]>
 
 /** `session.resume` for the newest part of the chat. A hub from before paging passes `tail` on to Hermes, which
- *  may refuse it: then the whole chat is read as before. */
-export async function resumeTail(call: Call, sessionId: string, rawRows?: number): Promise<any> {
+ *  may refuse it: then the whole chat is read as before. `older`: how many stored rows come before the chat on screen.
+ *  The answer then starts at that same row. The margin for new rows used to add older ones instead, some 60 with each
+ *  reload and two reloads per answer, and the chat lost its place (Owner's iPhone, 30 Dec 2026). */
+export async function resumeTail(call: Call, sessionId: string, rawRows?: number, older?: number): Promise<any> {
   try {
-    return await call('session.resume', { session_id: sessionId, tail: tailFor(rawRows) }, 60)
+    return fromRow(await call('session.resume', { session_id: sessionId, tail: tailFor(rawRows) }, 60), older)
   } catch (e) {
     if (!/invalid|param|unexpected|argument|unknown/i.test(String((e as Error)?.message ?? ''))) throw e
     return await call('session.resume', { session_id: sessionId }, 60)
   }
+}
+
+/** Keep the start of the loaded page on refresh and reconnect. A replacement session
+ * has its own row positions, even when it belongs to the same bot. */
+export function resumeChatPage(call: Call, sessionId: string, previous?: Pick<ChatState, 'storedId' | 'rawRows' | 'older'>) {
+  const page = previous?.storedId === sessionId ? previous : undefined
+  return resumeTail(call, sessionId, page?.rawRows, page?.older)
+}
+
+function fromRow(snap: any, older?: number): any {
+  const extra = older && typeof snap?.older === 'number' && Array.isArray(snap.messages) ? older - snap.older : 0
+  return extra > 0 && extra < snap.messages.length ? { ...snap, messages: snap.messages.slice(extra), older } : snap
 }
 
 /** What a resume answer says about paging, for the chat state. */

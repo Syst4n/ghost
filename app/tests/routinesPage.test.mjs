@@ -88,3 +88,17 @@ test('an older list never undoes a change that came after it was asked for', asy
   await loading
   assert.deepEqual(state.data.routines.map((r) => [r.profile, r.enabled]), [['faro', false], ['recall', true]])
 })
+
+test('the X takes a failure away at once and tells the hub', async () => {
+  let state
+  const asked = []
+  const bad = row({ problem: { at: '2026-12-25T06:00:00+02:00', text: 'The usage limit was reached.', missed: false } })
+  const rest = (path, body) => { asked.push([path, body]); return Promise.resolve({ routines: [row()] }) }
+  state = p.routinesState(rest, (patch) => { state = { ...state, ...patch } }, () => state)
+  state.data = { routines: [bad], failed: [], offset: HOME_ZONE, models: [], own: {} }
+  assert.equal(p.failedCount(state.data), 1)
+  const going = state.dismiss(bad)
+  assert.equal(p.failedCount(state.data), 0)
+  await going
+  assert.deepEqual(asked, [['/api/routines/dismiss', { profile: 'faro', id: 'a' }]])
+})

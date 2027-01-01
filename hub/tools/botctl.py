@@ -11,6 +11,8 @@ bot's "Edit other bots" ability to Allow.
     botctl.py set-role <bot> "<short role>"
     botctl.py set-model <bot> <provider> <model>
     botctl.py set-name <bot> "<display name>"
+    botctl.py set-permission <bot> acting ask|allow|block     (sending, posting, deleting; Owner confirms with one tap)
+    botctl.py set-permission <bot> computer ask|risky|allow   (commands and computer steps)
     botctl.py create "<name>" "<short role>" "<what the bot is for: its full persona and jobs>"
     botctl.py facts
     botctl.py remember "<one short fact about Owner>"
@@ -116,6 +118,8 @@ def main(argv: list[str]) -> int:
         body.update(target=rest[0], role=rest[1], value=" ".join(rest[2:]))
     elif command in ("set-job", "set-role", "set-name") and len(rest) >= 2:
         body.update(target=rest[0], value=" ".join(rest[1:]))
+    elif command == "set-permission" and len(rest) == 3:
+        body.update(target=rest[0], role=rest[1], value=rest[2])
     elif command == "set-model" and len(rest) == 3:
         body.update(target=rest[0], provider=rest[1], model=rest[2])
     else:

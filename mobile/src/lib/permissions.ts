@@ -1,36 +1,23 @@
-/** How much a bot may do on the PC before asking (Hermes approvals mode), shared by Settings and the bot profile. */
-import { ActionSheetIOS, Alert, Platform } from 'react-native'
-import { hub } from './hub'
-import { haptic } from './haptics'
+/** What a bot may do before asking, picked from iOS's own action sheet. The words are shared with the PC (@shared/lib/permissions). */
+import { ActionSheetIOS, Platform } from 'react-native'
+import { ACTING, COMPUTER, actingPatch, type Acting, type ComputerMode } from '@shared/lib/permissions'
 
-export type Mode = 'manual' | 'smart' | 'off'
-export const MODES: { id: Mode; label: string; detail: string }[] = [
-  { id: 'manual', label: 'Ask every time', detail: 'Asks before every action on your PC' },
-  { id: 'smart', label: 'Auto-review', detail: 'Asks only before risky actions' },
-  { id: 'off', label: 'Never ask', detail: 'Acts on its own' },
-]
+export const actingLabel = (v: Acting) => ACTING.find((a) => a.value === v)?.label ?? v
+export const computerLabel = (v: ComputerMode) => COMPUTER.find((c) => c.value === v)?.label ?? v
 
-export async function loadMode(profile: string): Promise<Mode | null> {
-  const d = await hub.rest<{ approvals?: { mode: Mode } }>(`/api/abilities?profile=${encodeURIComponent(profile)}`)
-  return d.approvals?.mode ?? null
+function pick<T extends string>(title: string, options: { value: T; label: string; hint: string }[], now: T, done: (v: T) => void) {
+  if (Platform.OS !== 'ios') {
+    done(options[(options.findIndex((o) => o.value === now) + 1) % options.length]!.value)
+    return
+  }
+  ActionSheetIOS.showActionSheetWithOptions({
+    title, message: options.map((o) => `${o.label}: ${o.hint}`).join('\n\n'),
+    options: [...options.map((o) => `${o.label}${o.value === now ? '  ✓' : ''}`), 'Cancel'],
+    cancelButtonIndex: options.length,
+  }, (i) => { const next = options[i]; if (next && next.value !== now) done(next.value) })
 }
 
-/** Show the choices; saves on pick and reports the new mode (or the old one back if saving failed). */
-export function pickMode(profile: string, botName: string, current: Mode | null, onChange: (m: Mode) => void) {
-  const save = (m: Mode) => {
-    onChange(m)
-    hub.rest('/api/abilities', { profile, approvals: m }).then(() => haptic('success')).catch((e: Error) => {
-      if (current) onChange(current)
-      Alert.alert('Not saved', e.message)
-    })
-  }
-  if (Platform.OS === 'ios') {
-    ActionSheetIOS.showActionSheetWithOptions({
-      title: `When ${botName} uses your PC`,
-      options: [...MODES.map((m) => `${m.label}${m.id === current ? '  ✓' : ''}`), 'Cancel'],
-      cancelButtonIndex: MODES.length,
-    }, (i) => { if (i < MODES.length) save(MODES[i]!.id) })
-  } else {
-    save(MODES[(MODES.findIndex((m) => m.id === current) + 1) % MODES.length]!.id)
-  }
-}
+export const pickActing = (bot: string, now: Acting, save: (patch: Record<string, unknown>) => void) =>
+  pick(`${bot}: sending, buying and deleting`, ACTING, now, (v) => save(actingPatch(v, now)))
+export const pickComputer = (bot: string, now: ComputerMode, save: (patch: Record<string, unknown>) => void) =>
+  pick(`${bot}: commands and computer steps`, COMPUTER, now, (v) => save({ approvals: v }))

@@ -10,6 +10,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useGroove } from '../lib/store'
 import { startExtensions } from '../lib/extensions'
 import { sheetShown, startPerfLog, touchWatch } from '../lib/perfLog'
+import { TRACING } from '../lib/chatTrace'
+import { TraceWatch, tracedTouches } from '../components/TraceWatch'
+import { SelfTest } from '../components/SelfTest'
+import { SELF_TEST } from '../lib/selfTest'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { ApprovalTray } from '../components/ApprovalTray'
 import { GhostLogo } from '../components/GhostLogo'
@@ -58,7 +62,7 @@ function Navigation() {
     </View>
   )
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }} {...touchWatch}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }} {...(TRACING ? tracedTouches : touchWatch)}>
       <SafeAreaProvider>
         <KeyboardProvider>
           <ThemeProvider value={theme}>
@@ -96,6 +100,8 @@ function Navigation() {
             <ApprovalTray />
             <UpdateBanner />
             <SheetWatch />
+            {TRACING && <TraceWatch />}
+            {SELF_TEST ? <SelfTest /> : null}
           </ThemeProvider>
         </KeyboardProvider>
       </SafeAreaProvider>

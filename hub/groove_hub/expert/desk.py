@@ -60,7 +60,8 @@ class Desk:
                  complete: Callable[..., str], tell: Callable[[str, str], Awaitable[None]],
                  step: Callable[[str, str, str], Awaitable[None]], orders: Callable[[], list[dict]],
                  may_write: Callable[[str], bool] = lambda _p: True, used_up: Callable[[], Awaitable[float | None]] | None = None, root: Path = shown.ROOT_DIR,
-                 change_fact: Callable[[str, str, str], Awaitable[bool]] | None = None) -> None:
+                 change_fact: Callable[[str, str, str], Awaitable[bool]] | None = None, stand_in: Callable[[str], Awaitable[dict | None]] | None = None) -> None:
+        self.stand_in = stand_in
         self.state, self.knowledge, self.home, self.owner, self.facts = state, knowledge, home, owner, facts
         self.add_fact, self.team, self.complete, self.tell, self.step = add_fact, team, complete, tell, step
         self.orders, self.may_write, self.store = orders, may_write, Store(root)
@@ -143,7 +144,8 @@ class Desk:
         """The model that does the research while ChatGPT usage is used up, or takes over when it runs out halfway."""
         if self.used_up is None or profile in backup_model.NEVER:
             return None
-        return {**backup_model.MODEL, "now": bool(await self.used_up())}
+        model = await self.stand_in(profile) if self.stand_in else backup_model.MODEL
+        return {**model, "now": bool(await self.used_up())} if model else None
 
     def _forget(self, key: tuple, task: asyncio.Task) -> None:
         """A good answer stays two minutes for a bot that had to ask again; a failed run may be started anew at once."""

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
-import { usagePalette, usageSlices, tokens, money, byCost, USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '../lib/usage'
+import { usagePalette, usageSlices, tokens, money, byCost, USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, planBar, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '../lib/usage'
 
 /** The ChatGPT/Codex subscription windows (short + weekly) as "% used" meters with their reset time. Shown only
  *  when the hub has real numbers; otherwise nothing (never a made-up figure). */
@@ -16,26 +16,19 @@ function SubscriptionUsage({ sub }: { sub: Subscription }) {
       <h3 className="usage-h">{subscriptionTitle(sub)}</h3>
       <div className="usage-bars">
         {windows.map((w) => {
-          const pct = Math.max(0, Math.min(100, Math.round(w.usedPercent!)))
           const reset = resetLabel(w.resetAt)
-          const parts = usageSlices(w.botTokens, palette)
-          const total = parts.reduce((sum, part) => sum + part.value, 0)
+          const bar = planBar(w, palette)
           return (
             <div key={w.label} className="usage-bar">
               <div className="usage-bar-head">
-                <span className="usage-bar-label">{w.label}</span>
-                <span className="usage-bar-value">{pct}% used</span>
+                <span className="usage-bar-label">{w.label}{reset ? <small>{reset}</small> : null}</span>
+                <span className="usage-bar-value">{bar.percent}% used</span>
               </div>
-              <div className="usage-track"><div className="usage-fill" style={{ width: `${pct}%` }} /></div>
-              {total > 0 && <>
-                <div style={{ display: 'flex', height: 6, marginTop: 3, borderRadius: 4, overflow: 'hidden' }}>
-                  {parts.map((b) => <span key={b.key} title={b.name} style={{ background: b.color, flex: b.share }} />)}
-                </div>
-                <div className="usage-bar-detail">Bot mix · ~{tokens(total)} tokens
-                  {parts.map((b) => <span key={b.key} style={{ display: 'inline-block', marginLeft: 10 }}><span style={{ color: b.color }}>●</span> {b.name} {tokens(b.value)}</span>)}
-                </div>
-              </>}
-              {reset ? <div className="usage-bar-detail">{reset}</div> : null}
+              <div className="usage-track plan">
+                {bar.parts.length ? bar.parts.map((p) => <span key={p.key} title={`${p.name}: ${p.text}${p.text.endsWith('%') ? ' of the plan' : ' tokens'}`} style={{ background: p.color, width: `${p.width}%` }} />)
+                  : <span style={{ background: 'var(--text-2)', width: `${bar.percent}%` }} />}
+              </div>
+              {bar.parts.length > 0 && <div className="usage-who">{bar.parts.map((p) => <span key={p.key}><i style={{ background: p.color }} /> {p.name} {p.text}</span>)}</div>}
             </div>
           )
         })}

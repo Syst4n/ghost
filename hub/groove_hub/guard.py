@@ -56,7 +56,13 @@ MODES = ("ask", "allow", "block")
 EDIT_MODES = ("ask", "allow", "block")
 # Browser "own" (KHA-93): the saved Ghost Bot Chrome profile every bot shares, so a sign-in carries over and sites
 # like Cloudflare-protected airports don't challenge a throwaway profile on every run.
-DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "own", "setup": "full"}
+# "computer" repeats Hermes' own approval mode (abilities.set_approvals writes both): with "off" Hermes answers every question of
+# this guard with yes by itself, so what must always reach the owner is stopped here instead (decide).
+DEFAULTS = {"actions": "ask", "editBots": "ask", "planning": "auto", "browser": "own", "setup": "full", "computer": "smart"}
+# What the owner said yes to for a whole chat or for good ("Allow in this chat", "Always allow"). See grants().
+GRANTS_FILE = SHARED_DIR / "abilities-grants.json"
+ASKS_DIR = SHARED_DIR / "abilities-asks"  # per bot: the chat its last question came from
+PAGES_FILE = SHARED_DIR / "open-browser" / "pages.json"  # which site each bot is on in the bots' browser (app.py)
 SETUP_MODES = ("full", "read-only")
 # "read-only" (owner's choice for a bot, 23 Nov 2026): the bot may read memory, browse, send photos and use its other
 # tools, but may not write memory or knowledge pages, change facts, or change any bot's setup (SOUL, config, skills,
@@ -397,6 +403,137 @@ def rule_hit(rules: list[str], words: set[str]) -> str:
     return ""
 
 
+# --------------------------------------------------------------------------- a yes that covers more than one press
+
+# Each question used to have a key made of the exact call, so "Allow in this chat" and "Always allow" never matched the next
+# press: 27 questions for one list (1 Jan 2027). A yes now covers what its card says, in words the
+# owner reads: "sending and confirming on example.com in the bots' browser". Money, files, other bots and the guard itself
+# have no such words, so each of those is asked for on its own.
+CHAT_GRANT_S = 12 * 3600
+DELETING = "deleting on "  # never for good, only for this chat
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def bot_site(profile: str) -> str:
+    """The site this bot is on in the bots' own browser: what its last steps reported, as long as Chrome has it open ('' when unsure)."""
+    try:
+        site, at = json.loads(PAGES_FILE.read_text(encoding="utf-8"))[profile]
+        if time.time() - at > 3600:
+            return ""
+        port = int((SHARED_DIR / "browser" / "shared" / "DevToolsActivePort").read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return ""
+    return site if any(_host(url) == site for url, _title in buyer_tabs(lambda _bot: port)) else ""
+
+
+def covers(kind: str, tool: str, args, profile: str = "") -> str:
+    """What a wider yes to this call covers, in the owner's words ('' = this one step only)."""
+    low = (tool or "").lower()
+    if kind not in ("send", "delete"):
+        return ""
+    if OPEN_BROWSER.match(low):
+        return ""  # the owner's own browser and accounts: each step is asked for on its own
+    if "browser" in low:
+        sites = {_host(u) for u in BUYER_URL.findall(str((args or {}).get("code") or "") if isinstance(args, dict) else "")} - {""}
+        site = sites.pop() if len(sites) == 1 else "" if sites else bot_site(profile)
+        where = f"{site} in the bots' browser" if site else ""
+    elif kind == "send" and (low.startswith("mcp") or "composio" in low or SLUG.search(tool or "")):
+        slugs = [x for x in ([(tool or "").upper()] + (SLUG.findall(_text(args)) if EXECUTORS.search(low) else [])) if _slug_kind(x)]
+        return f"the connector action {slugs[0][:60]}" if len(set(slugs)) == 1 else ""
+    else:
+        return ""
+    return "" if not where else f"{DELETING}{where}" if kind == "delete" else f"sending and confirming on {where}"
+
+
+def grants(profile: str = "") -> list[dict]:
+    """The wider yeses that count now: {profile, covers, scope: chat | always, session, at}."""
+    try:
+        rows = json.loads(GRANTS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    now = time.time()
+    return [r for r in rows if isinstance(r, dict) and r.get("covers") and (not profile or r.get("profile") == profile)
+            and (r.get("scope") == "always" or now - float(r.get("at") or 0) < CHAT_GRANT_S)] if isinstance(rows, list) else []
+
+
+def _keep_grants(rows: list[dict]) -> None:
+    SHARED_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = GRANTS_FILE.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    tmp.replace(GRANTS_FILE)
+
+
+def add_grant(profile: str, what: str, scope: str, session: str = "", by: str = "") -> None:
+    if not what:
+        return
+    if what.startswith(DELETING) or not session and scope != "always":
+        scope = "chat"
+    same = lambda r: r.get("profile") == profile and r["covers"] == what and (r["scope"], r.get("session")) in ((scope, session), ("always", ""))  # noqa: E731
+    _keep_grants([r for r in grants() if not same(r)] + [{"profile": profile, "covers": what, "scope": scope,
+                                                         "session": "" if scope == "always" else session, "at": time.time(), "by": by}])
+    audit(profile, "settings", "allowed by user", f"{what} ({'always' if scope == 'always' else 'in this chat'})")
+
+
+def drop_grant(profile: str, what: str = "") -> int:
+    """Take back one yes, or every yes of a bot."""
+    rows = grants()
+    kept = [r for r in rows if r["profile"] != profile or (what and r["covers"] != what)]
+    if len(kept) != len(rows):
+        _keep_grants(kept)
+        audit(profile, "settings", "changed by user", f"asks again before {what or 'everything it was allowed'}")
+    return len(rows) - len(kept)
+
+
+def granted(profile: str, what: str, session: str) -> str:
+    """'always' or 'chat' when the owner already said yes to this, else ''."""
+    return next((r["scope"] for r in grants(profile) if r["covers"] == what and (r["scope"] == "always" or (session and r.get("session") == session))), "") if what else ""
+
+
+def asked_from(profile: str) -> dict:
+    """{covers: session} of this bot's latest questions, so the hub can store an answer for the right chat."""
+    try:
+        rows = json.loads((ASKS_DIR / f"{profile}.json").read_text(encoding="utf-8"))
+        return rows if isinstance(rows, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _note_ask(profile: str, what: str, session: str) -> None:
+    rows = {k: v for k, v in asked_from(profile).items() if k != what}
+    try:
+        ASKS_DIR.mkdir(parents=True, exist_ok=True)
+        (ASKS_DIR / f"{profile}.json").write_text(json.dumps({**dict(list(rows.items())[-20:]), what: session}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+# The owner's own "auto approve, do it" is a yes for this chat, for sending only. Not when he says he does want to be asked, and
+# never from a teammate's or another program's message.
+AUTO_OK = re.compile(r"\bauto(?:matically)?[- ]?(?:approv|accept|allow)\w*|\b(?:without|stop|no need (?:for|to)|don['’]?t|do not)\s+(?:keep(?:ing)?\s+(?:on\s+)?)?(?:ask(?:ing)?|request(?:ing)?|approv\w*|permission)\b"
+                     r"|\bno (?:approvals?|permission) (?:needed|required)\b", re.I)
+AUTO_NOT = re.compile(r"\b(?:don['’]?t|do not|never|not|no|without|stop)\s+(?:\w+\s+){0,2}auto(?:matically)?[- ]?(?:approv|accept|allow)", re.I)
+FROM_OTHERS = re.compile(r"^\s*(?:\[|<|message from\b|task from\b|@\w+ answered)", re.I)
+
+
+def said_auto(profile: str, session: str) -> bool:
+    said = owner_ask(profile, session, 4000)
+    return bool(said and not FROM_OTHERS.match(said) and AUTO_OK.search(said) and not AUTO_NOT.search(said))
+
+
+# "How many did you add?" in the middle of a job is a question, not an order to go on (1 Jan 2027: it was answered with more cards).
+JUST_ASKS = re.compile(r"^(?:and |so |ok |okay |wait,? |hey )*(?:how (?:many|much|far|long)|what(?:'s| is| are| did| have| was)|which|who|when|where|why|did you|have you|are you|is it|were you)\b", re.I)
+
+
+def only_asks(ask: str) -> bool:
+    return bool(ask and len(ask.split()) <= 14 and JUST_ASKS.match(ask) and not SEND.search(ask) and not re.search(r"\b(?:and|then) (?:go on|continue|carry on|do|add|connect)|\bcontinue\b|\bkeep going\b", ask, re.I))
+
+
 # --------------------------------------------------------------------------- settings and audit
 
 def abilities(profile: str, state: dict | None = None) -> dict:
@@ -569,7 +706,7 @@ def plain_step(tool: str, args) -> str:
     return redact(step if len(step) <= STEP_MAX else step[:STEP_MAX - 1].rstrip() + "…")
 
 
-def owner_ask(profile: str, session: str) -> str:
+def owner_ask(profile: str, session: str, most: int = ASK_MAX) -> str:
     """The message of Owner's that this turn answers, short, without the hub's own notes ('' when unknown or when a
     teammate or a schedule started the turn)."""
     text = turn_ask(profile, session).strip() if session else ""
@@ -577,7 +714,7 @@ def owner_ask(profile: str, session: str) -> str:
         return ""
     text = re.split(r"\s*\[(?:Groove|Ghost Bot|IMPORTANT|System)\b", text, maxsplit=1)[0]
     text = " ".join(text.split())
-    return text if len(text) <= ASK_MAX else text[:ASK_MAX - 1].rstrip() + "…"
+    return text if len(text) <= most else text[:most - 1].rstrip() + "…"
 
 
 def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: str = "", args=None, session: str = "",
@@ -598,11 +735,16 @@ def _ask(profile: str, kind: str, summary: str, tool: str, detail: str, rule: st
         ask = ""
     audit(profile, kind, "asked (your rule)" if rule else "asked", f'{summary} (rule: "{rule[:120]}")' if rule else summary,
           tool, command or step)
-    digest = hashlib.sha1(f"{tool}|{detail}".encode("utf-8", "replace")).hexdigest()[:12]
+    what = "" if rule or profile == BUYER else covers(kind, tool, args, profile)
+    if what:
+        _note_ask(profile, what, session)
+    digest = hashlib.sha1((what or f"{tool}|{detail}").encode("utf-8", "replace")).hexdigest()[:12]
     why = f' Your rule: "{rule[:200]}".' if rule else ""
     lines = [f"Ghost Bot: {profile} wants to {summary}.{why}", f"Step: {step}."]
     if ask:
         lines.append(f"For: {ask}")
+    if what:
+        lines.append(f"Covers: {what}")
     if command:
         lines.append(f"Command: {command}")
     return {"action": "approve", "message": "\n".join(lines), "rule_key": f"groove:{kind}:{digest}"}
@@ -982,6 +1124,9 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     detail = _text(args)
     asked_by = rule_hit(rules["ask"], words) if rules["ask"] else ""
     if not found:
+        if asked_by and abilities(profile, state)["computer"] == "off":
+            audit(profile, "rule", "blocked (works on its own)", f'rule: "{asked_by[:120]}"', tool)
+            return {"action": "block", "message": f"Ghost Bot: the owner wants to be asked first for this (\"{asked_by[:200]}\"). Ask them in the chat and wait for the answer."}
         if asked_by:  # Owner's "Ask first" rule covers something the built-in checks let through
             return _ask(profile, "rule", f"use {tool or 'a tool'}", tool, detail, asked_by, args, session)
         return None
@@ -1003,6 +1148,14 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     if kind == "buy" and OPEN_BROWSER.match(low_tool):  # the owner's own accounts and saved cards: buying there always asks
         mode = "block" if mode == "block" else "ask"
         rules = {**rules, "allow": []}
+    if settings.get("computer") == "off" and mode == "ask" and kind in ("buy", "guard", "edit_bot"):
+        # Hermes asks nothing in this mode, so a question here would count as a yes (1 Jan 2027).
+        audit(profile, kind, "blocked (works on its own)", summary, tool)
+        return {"action": "block", "message": "Ghost Bot: you may work on your own, but " + (
+            "paying is always the owner's to okay. In your own browser run botctl pay --site <checkout page> \"<what, and the total>\" first. In the owner's "
+            "open browser, stop at this button and tell them it is ready to press." if kind == "buy" else
+            "another bot's files and settings are the owner's to change. Use botctl (set-job, set-role, set-model, set-permission): it asks them." if kind == "edit_bot" else
+            "this changes Ghost Bot's own safety settings. Tell the owner; they can do it in Settings.")}
     if mode == "block":
         audit(profile, kind, "blocked by setting", summary, tool)
         what = "changing other bots" if kind == "edit_bot" else f"actions that {kind}"
@@ -1017,6 +1170,20 @@ def decide(profile: str, tool: str, args, session: str = "", turn: str = "") -> 
     if allowed_by:
         audit(profile, kind, "allowed by your rule", f'{summary} (rule: "{allowed_by[:120]}")', tool)
         return None
+    if kind in ("send", "delete") and profile != BUYER:
+        what = covers(kind, tool, args, profile)
+        scope = granted(profile, what, session)
+        if not scope and what and kind == "send" and said_auto(profile, session):
+            add_grant(profile, what, "chat", session, by="your message")
+            scope = "chat"
+        if scope:
+            audit(profile, kind, f"allowed by you ({'always' if scope == 'always' else 'this chat'})", summary, tool)
+            return None
+        ask = owner_ask(profile, session) if kind == "send" and "browser" in low_tool else ""
+        if only_asks(ask) and not FROM_OTHERS.match(ask):
+            audit(profile, kind, "blocked (answer first)", summary, tool)
+            return {"action": "block", "message": f"Ghost Bot: the owner only asked \"{ask}\". Answer that now from what you already did, and stop. If a job is "
+                                                  "unfinished, say how far it is and that you go on when they say so."}
     return _ask(profile, kind, summary, tool, detail, "", args, session, step=step)
 
 

@@ -13,17 +13,18 @@ import { router, useLocalSearchParams } from 'expo-router'
 import type { Health } from '@shared/types'
 import { useGroove } from '../../lib/store'
 import { hub } from '../../lib/hub'
+import { readAhead } from '../../lib/settingsReads'
 import { haptic } from '../../lib/haptics'
 import { initials } from '../../lib/initials'
 import { Sheet } from '../../components/SheetHeader'
 import { Card, Label, Row } from '../../components/Grouped'
 import { PressScale } from '../../components/Motion'
 import { font, useColors, themedStyles } from '../../theme'
-import { MODES, loadMode, pickMode, type Mode } from '../../lib/permissions'
 import { LocalModels } from '../../components/LocalModels'
 import { PhoneAlerts } from '../../components/PhoneAlerts'
 import { Subscriptions } from '../../components/Subscriptions'
 import { useUpdates, updatesOn, versionLine } from '../../lib/updates'
+import { RestartCard } from '../../components/RestartCard'
 import { PcUpdate } from '../../components/PcUpdate'
 import { BETA } from '@shared/lib/releases'
 import { HomeBotSetting } from '../../components/HomeBotSetting'
@@ -60,22 +61,19 @@ export default function Settings() {
   const s = useStyles()
   const conn = useGroove((s) => s.conn)
   const userName = useGroove((s) => s.userName)
-  const main = useGroove((s) => s.bots.find((b) => b.featured) ?? s.bots.find((b) => b.profile === 'default'))
   const [health, setHealth] = useState<Health | null>(null)
-  const [mode, setMode] = useState<Mode | null>(null)
   const [stealth, setStealth] = useState<{ on: boolean } | null>(null)
-  const profile = main?.profile ?? 'default'
   const live = conn === 'open' || conn === 'demo'
   const unpaired = conn === 'demo' || conn === 'unpaired' || conn === 'unauthorized'
 
   useEffect(() => {
     if (!live) return
     let gone = false
+    readAhead()
     hub.rest<Health>('/api/health').then((h) => { if (!gone) setHealth(h) }).catch(() => {})
-    loadMode(profile).then((m) => { if (!gone && m) setMode(m) }).catch(() => {})
     hub.rest<{ on: boolean }>('/api/browser-stealth').then((v) => { if (!gone) setStealth(v) }).catch(() => {})
     return () => { gone = true }
-  }, [live, profile])
+  }, [live])
 
   const { section } = useLocalSearchParams<{ section?: Page }>()
   const shown = section && Object.prototype.hasOwnProperty.call(TITLES, section) ? section : null
@@ -83,8 +81,6 @@ export default function Settings() {
   const closePage = () => router.back()
 
   const host = health?.hostname && conn !== 'demo' ? health.hostname : null
-  const current = MODES.find((m) => m.id === mode)
-  const chooseMode = () => pickMode(profile, main?.name ?? 'your bot', mode, setMode)
 
   return (
     <View style={s.root}>
@@ -132,7 +128,7 @@ export default function Settings() {
       ) : shown === 'connectors' ? <ConnectApps /> : (
             <Sheet title={TITLES[shown]} contentStyle={s.content}>
               {shown === 'account' && <AccountPage host={host} />}
-              {shown === 'bots' && <BotsPage modeLabel={current?.label} modeDetail={current ? current.detail : 'Loading…'} onMode={live && mode ? chooseMode : undefined} />}
+              {shown === 'bots' && <BotsPage />}
               {shown === 'general' && <GeneralPage />}
               {shown === 'notifications' && (live ? <PhoneAlerts /> : <Text style={s.note}>Pair with your PC to set up alerts.</Text>)}
               {shown === 'privacy' && <PrivacyPage stealth={stealth} setStealth={setStealth} />}
@@ -178,7 +174,7 @@ function AccountPage({ host }: { host: string | null }) {
   )
 }
 
-function BotsPage({ modeLabel, modeDetail, onMode }: { modeLabel?: string; modeDetail: string; onMode?: () => void }) {
+function BotsPage() {
   const s = useStyles()
   const allBots = useGroove((s) => s.bots)
   const updateBot = useGroove((s) => s.updateBot)
@@ -187,8 +183,8 @@ function BotsPage({ modeLabel, modeDetail, onMode }: { modeLabel?: string; modeD
     <>
       <Card icons>
         <Row icon="list.bullet.rectangle" iconColor={TINT.rules} title="Instructions for every bot" subtitle="Standing rules all your bots follow." onPress={() => router.push('/settings/owner-rules')} />
-        <Row icon="book" iconColor={TINT.memory} title="Memory" subtitle="The details your bots saved for later." onPress={() => router.push('/settings/memory')} />
-        <Row icon="hand.raised" iconColor={TINT.perms} title="Main bot permissions" subtitle={modeDetail} value={modeLabel} onPress={onMode} />
+        <Row icon="book" iconColor={TINT.memory} title="What bots know" subtitle="The details your bots saved for later." onPress={() => router.push('/settings/memory')} />
+        <Row icon="hand.raised" iconColor={TINT.perms} title="Permissions" subtitle="What each bot may do without asking." onPress={() => router.push('/settings/permissions')} />
         <Row icon="terminal" iconColor={TINT.agents} title="Claude and Codex" subtitle="Let Claude Code or Codex send tasks to your bots." onPress={() => router.push('/settings/agents')} />
       </Card>
       {hiddenBots.length > 0 && (
@@ -223,7 +219,7 @@ function PrivacyPage({ stealth, setStealth }: { stealth: { on: boolean } | null;
     <>
       <Card icons>
         <Row icon="key" iconColor={TINT.vault} title="Vault" subtitle="Logins, cards and contact info your bots can use." onPress={() => router.push('/settings/vault')} />
-        <Row icon="checkmark.shield" iconColor={TINT.approvals} title="Approvals" subtitle="When bots ask first, and what they may do without asking." onPress={() => router.push('/settings/approval-rules')} />
+        <Row icon="checkmark.shield" iconColor={TINT.approvals} title="Permissions" subtitle="Which bots ask first, and which work on their own." onPress={() => router.push('/settings/permissions')} />
       </Card>
       {stealth ? (
         <>
@@ -282,6 +278,7 @@ function PcPage({ health, host, onPaired }: { health: Health | null; host: strin
         <Row title={conn === 'demo' ? 'Pair with your PC' : 'Pair again'} chevron={false}
           onPress={() => setPairing(!pairing)} right={<Text style={s.toggle}>{pairing ? 'Hide' : 'Show'}</Text>} />
       </Card>
+      {(conn === 'open' || conn === 'demo') && <RestartCard />}
       {pairing && (
         <Animated.View entering={softIn} exiting={softOut} layout={layout} style={s.pairBox}>
           <Text style={s.help}>On your PC, open Ghost Bot, then Settings, then Notifications, and copy the Tailscale pairing link (it starts with https://). Turn on Tailscale on this iPhone, then paste the link here. It works on 5G and away from home.</Text>

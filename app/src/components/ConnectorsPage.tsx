@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ExternalLink, Loader2, Plug, Plus, Search, Trash2, Wrench, X } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, Loader2, Plus, Search, Trash2, Wrench, X } from 'lucide-react'
 import { hub, isTauri, computerWord } from '../lib/hub'
 import { openExternal } from '../lib/open'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
+import { logoPath, logoSite, whoLine, type WhoHas } from '../lib/connectors'
 import { Avatar } from './Avatar'
 import { PageShell } from './Pages'
 import { ConnectorSetup, type Setup } from './ConnectorSetup'
@@ -15,44 +17,60 @@ function Switch({ on, busy, onChange, label }: { on: boolean; busy?: boolean; on
   return <button className={`switch${busy ? ' busy' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => !busy && onChange(!on)} />
 }
 
-type WhoHas = { name: string; bots: { profile: string; signedIn: boolean }[] }
-
-/** Grok Bot's model, said once at the top: what all bots share, and which bot has which connector. */
-function SharedSummary({ onPick }: { onPick: (profile: string) => void }) {
+/** Every connector and plugin once, with the bots that use it. Open one to switch it off for some of them (Owner, 1 Jan 2027). */
+function SharedSummary({ onChanged }: { onChanged: (profile: string) => void }) {
   const bots = useGroove((s) => s.bots)
-  const [rows, setRows] = useState<WhoHas[] | null>(null)
-  useEffect(() => {
-    let live = true
-    hub.rest<{ connectors?: WhoHas[] }>('/api/connectors/overview').then((d) => live && setRows(d.connectors ?? []), () => live && setRows([]))
-    return () => { live = false }
-  }, [])
+  const say = useGroove((s) => s.say)
+  const [rows, setRows] = useState<WhoHas[] | null>(() => keptRead<{ connectors?: WhoHas[] }>('/api/connectors/overview')?.connectors ?? null)
+  const [open, setOpen] = useState('')
+  const [busy, setBusy] = useState('')
+  const load = () => read<{ connectors?: WhoHas[] }>('/api/connectors/overview').then((d) => setRows(d.connectors ?? []), () => setRows([]))
+  useEffect(() => { void load() }, [])
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? p
+  const turn = async (row: WhoHas, profile: string, on: boolean) => {
+    const key = `${row.kind}:${row.name}:${profile}`
+    const mark = (v: boolean) => setRows((all) => all?.map((r) => (r.name === row.name && r.kind === row.kind ? { ...r, bots: r.bots.map((b) => (b.profile === profile ? { ...b, on: v } : b)) } : r)) ?? null)
+    setBusy(key)
+    mark(on)
+    try {
+      const r = row.kind === 'plugin' ? await hub.rest<{ restart?: boolean }>('/api/connectors/plugin', { profile, name: row.name, action: on ? 'enable' : 'disable' })
+        : await hub.rest<{ restart?: boolean }>('/api/connectors/toggle', { profile, kind: 'mcp', name: row.name, enabled: on })
+      say(`${row.name} ${on ? 'on' : 'off'} for ${nameOf(profile)}${r.restart ? '. It counts after a restart of the bots\u2019 engine (Settings, This ' + computerWord() + ').' : '. It counts from the next message.'}`)
+      onChanged(profile)
+    } catch (e) { mark(!on); say((e as Error).message) } finally { setBusy('') }
+  }
+  if (!rows?.length) return null
   return (
-    <section className="conn-shared">
-      <p className="conn-shared-line">
-        <strong>Shared by every bot:</strong> this {computerWord()}, its installed tools, browser sign-ins and skills.{' '}
-        <strong>Connectors are per bot:</strong> each bot only uses the ones added for it.
-      </p>
-      {rows && rows.length > 0 && (
-        <ul className="conn-who">
-          {rows.map((c) => (
-            <li key={c.name}>
-              <span className="conn-who-name">{c.name}</span>
-              <span className="conn-who-bots">
+    <section className="page-section conn-team">
+      <h2>Who uses what</h2>
+      <div className="card card-list">
+        {rows.map((c) => {
+          const id = `${c.kind}:${c.name}`
+          const site = logoSite(c.name, c.site)
+          const faces = c.bots.filter((w) => w.on !== false).map((w) => bots.find((b) => b.profile === w.profile)).filter((b) => b !== undefined)
+          return (
+            <div key={id}>
+              <button type="button" className="conn-row conn-team-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}>
+                <Logo src={site && !hub.demo ? hub.media(logoPath(site)) : null} name={c.name} />
+                <span className="conn-text"><span className="conn-name">{c.name}{c.kind === 'plugin' && <span className="conn-tag">plugin</span>}</span><span className="conn-desc">{whoLine(c, nameOf)}</span></span>
+                <span className="conn-faces" aria-hidden>{faces.slice(0, 5).map((b) => <Avatar key={b.profile} bot={b} size={22} />)}</span>
+                <ChevronDown size={16} className={open === id ? 'open' : ''} />
+              </button>
+              {open === id && <div className="conn-team-bots">
                 {c.bots.map((w) => {
                   const b = bots.find((x) => x.profile === w.profile)
-                  if (!b) return null
-                  return (
-                    <button key={w.profile} className={`conn-who-bot${w.signedIn ? '' : ' off'}`} onClick={() => onPick(w.profile)}
-                      aria-label={`${b.name}${w.signedIn ? '' : ', needs sign-in'}`}>
-                      <Avatar bot={b} size={20} />
-                    </button>
+                  return b && (
+                    <div key={w.profile}>
+                      <Avatar bot={b} size={26} /><span>{b.name}{!w.signedIn && w.on !== false && <small className="conn-warn">Needs sign-in</small>}</span>
+                      <Switch on={w.on !== false} busy={busy === `${id}:${w.profile}`} label={`${c.name} for ${b.name}`} onChange={(v) => !busy && void turn(c, w.profile, v)} />
+                    </div>
                   )
                 })}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+              </div>}
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }
@@ -61,6 +79,11 @@ function Logo({ src, name }: { src?: string | null; name: string }) {
   const [broken, setBroken] = useState(false)
   if (!src || broken) return <span className="conn-logo fallback">{name.slice(0, 1).toUpperCase()}</span>
   return <img className="conn-logo" src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
+}
+/** The logo of a connector or plugin known by its name, else its first letter. */
+function NamedLogo({ name }: { name: string }) {
+  const site = logoSite(name)
+  return <Logo src={site && !hub.demo ? hub.media(logoPath(site)) : null} name={name} />
 }
 
 /** Connectors and plugins for one bot: hosted services (shared by all bots), MCP servers and tool groups
@@ -220,7 +243,7 @@ export function ConnectorsPage({ card = false, inSettings = false }: { card?: bo
         </div>
       }
     >
-      <SharedSummary onPick={setProfile} />
+      <SharedSummary onChanged={(p) => { if (p === profileRef.current) void load() }} />
       <div className="bot-picker">
         {bots.filter((b) => !b.hidden).map((b) => (
           <button key={b.profile} className={`bot-pick${profile === b.profile ? ' on' : ''}`} onClick={() => setProfile(b.profile)}>
@@ -264,7 +287,7 @@ export function ConnectorsPage({ card = false, inSettings = false }: { card?: bo
             <div className="conn-list card hide-empty">
               {data.connectors.filter((c) => match(c.name, c.transport)).map((c) => (
                 <div key={c.name} className="conn-row">
-                  <span className="conn-logo fallback"><Plug size={14} /></span>
+                  <NamedLogo name={c.name} />
                   <div className="conn-text">
                     <div className="conn-name">{c.name}</div>
                     <div className="conn-desc">{c.oauth && !c.signedIn ? <span className="conn-warn">Needs sign-in · no tools yet</span> : c.transport}</div>
@@ -284,7 +307,7 @@ export function ConnectorsPage({ card = false, inSettings = false }: { card?: bo
             <div className="conn-list card hide-empty">
               {data.plugins.filter((pl) => pl.enabled && pl.user).map((pl) => (
                 <div key={pl.name} className="conn-row">
-                  <span className="conn-logo fallback">{pl.name.slice(0, 1).toUpperCase()}</span>
+                  <NamedLogo name={pl.name} />
                   <div className="conn-text">
                     <div className="conn-name">{pl.name}</div>
                     <div className="conn-desc">{pl.description}</div>
@@ -323,7 +346,7 @@ export function ConnectorsPage({ card = false, inSettings = false }: { card?: bo
               const b = busy[`plugin:${pl.name}`]
               return (
                 <div key={pl.name} className="conn-row">
-                  <span className="conn-logo fallback">{pl.name.slice(0, 1).toUpperCase()}</span>
+                  <NamedLogo name={pl.name} />
                   <div className="conn-text">
                     <div className="conn-name">
                       {pl.name} {pl.user && <span className="conn-tag">yours</span>}
@@ -400,7 +423,7 @@ export function ConnectorsPage({ card = false, inSettings = false }: { card?: bo
               const b = busy[`cat:${c.name}`]
               return (
                 <div key={c.name} className="tile">
-                  <span className="conn-logo fallback">{c.name.slice(0, 1).toUpperCase()}</span>
+                  <NamedLogo name={c.name} />
                   <div className="tile-text">
                     <div className="tile-title">{c.name}</div>
                     <div className="tile-desc">{c.description}</div>

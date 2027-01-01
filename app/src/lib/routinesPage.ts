@@ -231,6 +231,8 @@ export interface RoutinesState {
   load: () => Promise<void>
   toggle: (r: RoutineRow, enabled: boolean) => Promise<void>
   run: (r: RoutineRow) => Promise<void>
+  /** The X beside a failure: seen, take it away. */
+  dismiss: (r: RoutineRow) => Promise<void>
   /** Throws with words for the owner. */
   save: (body: Record<string, unknown>) => Promise<void>
   remove: (r: { id: string; profile: string }) => Promise<void>
@@ -284,6 +286,7 @@ export function routinesState(rest: Rest, set: (patch: Partial<RoutinesState>) =
     }, live),
     toggle: (r, enabled) => quick(() => { mark(r, { enabled }); return change('/api/routines/toggle', { profile: r.profile, id: r.id, enabled }) }),
     run: (r) => quick(() => { mark(r, { running: true }); return change('/api/routines/run', { profile: r.profile, id: r.id }) }),
+    dismiss: (r) => quick(() => { mark(r, { problem: null }); return change('/api/routines/dismiss', { profile: r.profile, id: r.id }) }),
     save: async (body) => {
       await change('/api/routines/save', body)
       if (body.to) await get().load()

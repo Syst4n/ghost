@@ -30,7 +30,7 @@ def make(alert=None):
 def test_describe_guard_question_reads_plainly():
     said = approvals.describe(GUARD_ASK, "page.click('Send')")
     assert said == {"action": "send or post in the browser", "detail": "page.click('Send')", "rule": "", "kind": "send",
-                    "step": "", "why": ""}
+                    "step": "", "why": "", "covers": ""}
 
 
 def test_describe_reads_the_guards_step_reason_and_command():

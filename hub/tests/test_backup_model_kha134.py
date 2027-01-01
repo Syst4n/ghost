@@ -31,3 +31,17 @@ def test_a_fresh_reading_is_waited_for_only_near_the_limit():
 def test_backup_answers_say_so():
     assert "Backup" in b.line(2000.0) and "Backup answer" in b.note(2000.0) and b.RESEARCH_LINE.startswith("*Backup answer")
     assert b.USED_UP.search("Error 429: usage_limit_reached") and not b.USED_UP.search("Request timed out")
+
+
+def test_each_bot_can_have_its_own_backup_or_none():
+    """1 Jan 2027: picked in the bot's model panel."""
+    assert b.chosen(None) == b.chosen({"mode": "single"}) == b.MODEL
+    assert b.chosen({"backup": {"provider": "anthropic", "model": "claude-sonnet-5-6"}}) == {"provider": "anthropic", "model": "claude-sonnet-5-6"}
+    assert b.chosen({"backup": {"provider": "none", "model": ""}}) is None
+    assert b.check({}) == {} and b.check({"provider": "none"}) == {"provider": "none", "model": ""}
+    for bad in ({"provider": "openrouter"}, {"provider": b.PRIMARY, "model": "gpt-6.2-sol"}):
+        try:
+            b.check(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)

@@ -1,6 +1,7 @@
 /** Where a file opens on the iPhone: the in-app viewer when it can show it, else the in-app Safari sheet. */
 import { Alert, Platform, Share, TurboModuleRegistry } from 'react-native'
 import { File, Paths } from 'expo-file-system'
+import * as Clipboard from 'expo-clipboard'
 import { router } from 'expo-router'
 import { hub } from '../lib/hub'
 import { extOf, fileKind } from '@shared/lib/files'
@@ -38,6 +39,22 @@ export async function saveFile(file: { url: string; name: string }) {
     await Share.share({ url: local, title: name })
   } catch (e) {
     Alert.alert('Could not download', (e as Error).message)
+  }
+}
+
+/** Copy a picture to the iPhone's clipboard. Other files go to the share sheet, whose own Copy takes the file: the app's
+ *  clipboard library only takes text and pictures. True when it was copied here. */
+export async function copyFile(file: { url: string; name: string; mime?: string }): Promise<boolean> {
+  if (fileKind(file.name, file.mime) !== 'image' || (hub.demo && !/^(https?|file):/i.test(file.url))) {
+    await saveFile(file)
+    return false
+  }
+  const local = /^https?:/i.test(file.url) ? await File.downloadFileAsync(file.url, new File(Paths.cache, `copy-${Date.now()}`)) : new File(file.url)
+  try {
+    await Clipboard.setImageAsync(await local.base64())
+    return true
+  } finally {
+    if (/^https?:/i.test(file.url)) local.delete()
   }
 }
 

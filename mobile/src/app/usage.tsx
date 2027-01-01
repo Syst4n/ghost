@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { SkeletonRows } from '../components/Skeleton'
 import { haptic } from '../lib/haptics'
 import { useGroove } from '../lib/store'
-import { usagePalette, usageSlices, tokens, money, byCost, USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
+import { usagePalette, usageSlices, tokens, money, byCost, USAGE_RANGES, botBars, creditLine, dayColumns, modelBars, resetLabel, subscriptionTitle, usageHeadline, usageKept, planBar, usageNote, keepUsage, usagePath, type Subscription, type Usage, type UsageBar } from '@shared/lib/usage'
 import { hub } from '../lib/hub'
 import { Sheet } from '../components/SheetHeader'
 import { Chips } from '../components/Chips'
@@ -42,22 +42,20 @@ function SubscriptionUsage({ sub }: { sub: Subscription }) {
       <Label>{subscriptionTitle(sub)}</Label>
       <View style={s.box}>
         {windows.map((w) => {
-          const pct = Math.max(0, Math.min(100, Math.round(w.usedPercent!)))
           const reset = resetLabel(w.resetAt)
-          const parts = usageSlices(w.botTokens, palette)
-          const total = parts.reduce((sum, part) => sum + part.value, 0)
+          const bar = planBar(w, palette)
           return (
             <View key={w.label} style={s.bar}>
               <View style={s.barHead}>
-                <Text style={s.barLabel} numberOfLines={1}>{w.label}</Text>
-                <Text style={s.barValue}>{pct}% used</Text>
+                <Text style={s.barLabel} numberOfLines={1}>{w.label}{reset ? <Text style={s.barDetail}>  {reset}</Text> : null}</Text>
+                <Text style={s.barValue}>{bar.percent}% used</Text>
               </View>
-              <View style={s.track}><View style={[s.fill, { width: `${pct}%` }]} /></View>
-              {total > 0 && <>
-                <View style={[s.track, { flexDirection: 'row', marginTop: 3 }]}>{parts.map((b) => <View key={b.key} style={{ backgroundColor: b.color, flex: b.share }} />)}</View>
-                <Text style={s.barDetail}>Bot mix · ~{tokens(total)} tokens{parts.map((b) => <Text key={b.key}>  <Text style={{ color: b.color }}>●</Text> {b.name} {tokens(b.value)}</Text>)}</Text>
-              </>}
-              {reset ? <Text style={s.barDetail} numberOfLines={1}>{reset}</Text> : null}
+              <View style={[s.track, s.planTrack]}>
+                {bar.parts.length ? bar.parts.map((p) => <View key={p.key} style={{ backgroundColor: p.color, width: `${p.width}%` }} />) : <View style={[s.fill, { width: `${bar.percent}%` }]} />}
+              </View>
+              {bar.parts.length > 0 && <View style={s.who}>{bar.parts.map((p) => (
+                <View key={p.key} style={s.whoItem}><View style={[s.whoDot, { backgroundColor: p.color }]} /><Text style={s.whoText}>{p.name} {p.text}</Text></View>
+              ))}</View>}
             </View>
           )
         })}
@@ -172,6 +170,11 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   barHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   barLabel: { flex: 1, color: colors.text, fontFamily: font.text, fontSize: 16 },
   barValue: { color: colors.text, fontFamily: font.semibold, fontSize: 16, fontVariant: ['tabular-nums'] },
+  planTrack: { flexDirection: 'row', height: 12, borderRadius: 6, backgroundColor: colors.scheme === 'dark' ? '#48484c' : '#e2e2e6' },
+  who: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 7 },
+  whoItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  whoDot: { width: 9, height: 9, borderRadius: 5, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.text3 },
+  whoText: { color: colors.text3, fontSize: 13 },
   track: { height: 6, borderRadius: 6, backgroundColor: colors.control, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 6, backgroundColor: colors.text2 },
   barDetail: { color: colors.text4, fontFamily: font.text, fontSize: 12.5 },

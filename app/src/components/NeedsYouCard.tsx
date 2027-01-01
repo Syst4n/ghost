@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvalsLive'
-import { approvalHeadline, approvalReason, type PendingApproval } from '../lib/approvals'
+import { approvalHeadline, approvalReason, coversLine, widerChoices, type ApprovalChoice, type PendingApproval } from '../lib/approvals'
 import { actionChoices, choiceAt, choiceLetter, permissionLabel } from '../lib/tasks'
 import { choiceText } from '../lib/choiceText'
 import { askStep, stepLabel } from '../lib/askSteps'
@@ -123,12 +123,13 @@ function ActionBody({ item, name }: { item: PendingApproval; name: string }) {
   const busy = useApprovals((s) => s.busy[item.id])
   const decide = useApprovals((s) => s.decide)
   const [open, setOpen] = useState(false)
-  const options: Option[] = actionChoices(item.kind).map((c) => ({ key: c.choice, label: busy === c.choice ? '…' : c.label, deny: c.choice === 'deny' }))
+  const options: Option[] = actionChoices(item.kind, widerChoices(item.covers)).map((c) => ({ key: c.choice, label: busy === c.choice ? '…' : c.label, deny: c.choice === 'deny' }))
   return (
     <div className="needs-item">
       <div className="needs-title">{approvalHeadline(name, item)}</div>
       {approvalReason(item).map((line) => <div key={line} className="needs-detail selectable">{line}</div>)}
       {item.rule && <div className="needs-detail">Your rule: “{item.rule}”</div>}
+      {item.covers && <div className="needs-detail">{coversLine(item.covers)}</div>}
       {item.detail && (
         <>
           <button type="button" className="needs-show" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -137,7 +138,7 @@ function ActionBody({ item, name }: { item: PendingApproval; name: string }) {
           {open && <pre className="needs-code selectable">{item.detail}</pre>}
         </>
       )}
-      <Letters options={options} picked={new Set()} onPick={(key) => { if (!busy) void decide(item.id, key as 'once' | 'deny') }} />
+      <Letters options={options} picked={new Set()} onPick={(key) => { if (!busy) void decide(item.id, key as ApprovalChoice) }} />
     </div>
   )
 }

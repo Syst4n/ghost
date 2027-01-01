@@ -3,13 +3,17 @@ import { appearance } from '../lib/webAppearance'
 import { appearanceOptions, preferenceOf } from '../lib/appearance'
 import { HomeBotSetting } from './HomeBotSetting'
 import { ConnectorsPage } from './ConnectorsPage'
-import { loadAbout, saveAbout, type OwnerAbout } from '../lib/ownerAbout'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { ArrowLeft, Activity, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Puzzle, Route, Search, Settings, Shield, ShoppingCart, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Activity, Bell, BarChart3, Check, ChevronRight, Cloud, Cpu, Info, Monitor, Plus, Puzzle, Route, Search, Settings, Shield, ShieldCheck, ShoppingCart, SlidersHorizontal, Sparkles, Trash2, User, Wrench, X } from 'lucide-react'
 import { Dialog } from './NewBotDialog'
 import type { Skill } from '../types'
 import { hub, isHostedHubPage, isTauri, isWindowsDesktop, computerWord } from '../lib/hub'
+import { keepRead, keptRead, read, readAhead } from '../lib/settingsReads'
+import { groupSkills, skillCount, skillOn, skillTitle } from '../lib/skills'
+import { AboutYou } from './AboutYou'
+import { LineList } from './LineList'
+import { RULE_IDEAS } from '../lib/knowledge'
 import { useGroove } from '../lib/store'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { Avatar } from './Avatar'
@@ -19,6 +23,8 @@ import { MemoryKeeperSettings } from './MemoryKeeper'
 import { BrowserStealth } from './BrowserStealth'
 import { OpenBrowsers } from './OpenBrowsers'
 import { UsageSettings } from './UsageSettings'
+import { RestartCard } from './RestartCard'
+import { PermissionsSettings } from './Permissions'
 import { BuyerSettings } from './BuyerSettings'
 import { Subscriptions, useSubscriptions } from './Subscriptions'
 import { keysToShow } from '../lib/plans'
@@ -83,18 +89,18 @@ export function SkillsPage() {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<Skill | null>(null)
   useEffect(() => void useGroove.getState().loadSkills(profile), [profile])
-  const groups = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    const list = (skills ?? []).filter((s) => !term || `${s.name} ${s.description} ${s.category}`.toLowerCase().includes(term))
-    const by = new Map<string, typeof list>()
-    for (const s of list) {
-      const key = s.source === 'external' ? 'Your skills' : s.source === 'bot' ? `Only ${bot?.name ?? 'this bot'}` : s.category || 'Built in'
-      by.set(key, [...(by.get(key) ?? []), s])
-    }
-    return [...by.entries()]
-  }, [skills, q, bot?.name])
+  const groups = useMemo(() => groupSkills(skills ?? [], bot?.name ?? 'This bot', q), [skills, q, bot?.name])
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState('')
+  const turn = async (key: string, names: string[], on: boolean) => {
+    setBusy(key)
+    try {
+      const r = await hub.rest<{ skills: Skill[] }>('/api/skills/toggle', { profile, names, on })
+      useGroove.setState((st) => ({ skills: { ...st.skills, [profile]: r.skills } }))
+    } catch (e) { useGroove.getState().say((e as Error).message) } finally { setBusy('') }
+  }
   return (
-    <PageShell title="Skills" sub="Shared instructions every bot can use. Each skill is a SKILL.md folder."
+    <PageShell title="Skills" sub="Step-by-step instructions a bot follows for a kind of job. Turn off what a bot doesn't need: it answers with less to read."
       tools={
         <div className="page-search">
           <Search size={15} />
@@ -109,7 +115,7 @@ export function SkillsPage() {
       <BotPicker value={profile} onChange={setProfile} />
       <div className="page-actions">
         <button className="pill-btn sm" onClick={() => askBot(bot, 'Create a new skill that ')}>
-          <Sparkles size={14} /> New skill in chat
+          <Sparkles size={14} /> Teach {bot?.name ?? 'this bot'} a skill
         </button>
         <button className="pill-btn sm" onClick={() => askBot(bot, 'Install the skill from this link: ')}>
           Install from a link
@@ -117,27 +123,34 @@ export function SkillsPage() {
       </div>
       {!skills && <div className="empty-note">Loading skills…</div>}
       {skills && !groups.length && <div className="empty-note">No skills match.</div>}
-      {groups.map(([name, list]) => (
-        <section key={name} className="page-section">
-          <h2>
-            {name} <span>{list.length}</span>
-          </h2>
-          <div className="tile-grid">
-            {list.map((s) => (
-              <button key={s.path || s.name} type="button" className="tile" onClick={() => setOpen(s)}>
-                <div className="tile-ico">
-                  <Sparkles size={15} />
-                </div>
-                <div className="tile-text">
-                  <div className="tile-title">{s.name}</div>
-                  <div className="tile-desc">{s.description || 'No description'}</div>
-                </div>
-                <ChevronRight size={15} className="tile-chev" />
+      {groups.map((g) => {
+        // What the bot learned is open; what came with Hermes is folded until you look for something.
+        const shut = folded[g.id] ?? (!g.own && !q.trim())
+        const anyOn = g.skills.some(skillOn)
+        return (
+          <section key={g.id} className="page-section skill-group">
+            <div className="skill-group-head">
+              <button type="button" aria-expanded={!shut} onClick={() => setFolded((f) => ({ ...f, [g.id]: !shut }))}>
+                <ChevronRight size={16} className={shut ? '' : 'open'} /><strong>{g.title}</strong><small>{skillCount(g.skills)}</small>
               </button>
-            ))}
-          </div>
-        </section>
-      ))}
+              {!g.own && <button type="button" className={`switch${busy === g.id ? ' busy' : ''}`} role="switch" aria-checked={anyOn} aria-label={`All of ${g.title}`} disabled={!!busy}
+                onClick={() => void turn(g.id, g.skills.map((s) => s.name), !anyOn)} />}
+            </div>
+            {!shut && <>
+              {g.note && <p className="page-note-line">{g.note}</p>}
+              <div className="card card-list skill-list">
+                {g.skills.map((s) => (
+                  <div key={s.path || s.name} className={`skill-row${skillOn(s) ? '' : ' off'}`}>
+                    <button type="button" onClick={() => setOpen(s)}><strong>{skillTitle(s.name)}</strong><small>{s.description || 'No description'}</small></button>
+                    <button type="button" className={`switch${busy === s.name ? ' busy' : ''}`} role="switch" aria-checked={skillOn(s)} aria-label={`${skillTitle(s.name)} for ${bot?.name ?? 'this bot'}`} disabled={!!busy}
+                      onClick={() => void turn(s.name, [s.name], !skillOn(s))} />
+                  </div>
+                ))}
+              </div>
+            </>}
+          </section>
+        )
+      })}
       {open && <SkillDialog profile={profile} skill={open} onClose={() => setOpen(null)}
         onChanged={() => { setOpen(null); void useGroove.getState().loadSkills(profile) }} />}
     </PageShell>
@@ -206,11 +219,12 @@ function SkillDialog({ profile, skill, onClose, onChanged }: {
 function SharedList({ path, field, label, hint, placeholder, noun }: {
   path: string; field: 'rules' | 'facts'; label: string; hint: string; placeholder: string; noun: string
 }) {
-  const [text, setText] = useState<string | null>(null)
-  const [saved, setSaved] = useState('')
+  const first = keptRead<Record<string, string[]>>(path)?.[field]?.join('\n')
+  const [text, setText] = useState<string | null>(first ?? null)
+  const [saved, setSaved] = useState(first ?? '')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    hub.rest<Record<string, string[]>>(path).then((r) => { const t = (r[field] ?? []).join('\n'); setText(t); setSaved(t) }).catch(() => setText(''))
+    read<Record<string, string[]>>(path).then((r) => { const t = (r[field] ?? []).join('\n'); setText((now) => (now === null || now === first ? t : now)); setSaved(t) }).catch(() => setText((now) => now ?? ''))
   }, [path, field])
   const save = async () => {
     if (text === null) return
@@ -219,6 +233,7 @@ function SharedList({ path, field, label, hint, placeholder, noun }: {
       const items = text.split('\n').map((l) => l.replace(/^[-•]\s*/, '').trim()).filter(Boolean)
       const r = await hub.rest<Record<string, string[]>>(path, { [field]: items })
       const t = (r[field] ?? items).join('\n')
+      keepRead(path, r[field] ? r : { [field]: items })
       setSaved(t)
       setText(t)
     } catch (e) {
@@ -237,54 +252,6 @@ function SharedList({ path, field, label, hint, placeholder, noun }: {
   )
 }
 
-/** About you: your own words and the facts your bots saved, in one box (lib/ownerAbout.ts). It is saved on your PC
- *  and every bot reads it. Each user loads their own; nothing about anyone is built into the app. */
-function AboutYou() {
-  const [about, setAbout] = useState<OwnerAbout | null>(null)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const rest = <T,>(path: string, body?: unknown) => hub.rest<T>(path, body)
-  // Nothing is editable until both halves are read, so a failed read can't be saved over them.
-  const load = () => {
-    setError('')
-    loadAbout(rest).then((a) => { setAbout(a); setText(a.text) }, (e: Error) => setError(e.message))
-  }
-  useEffect(load, [])
-  const save = async () => {
-    if (!about) return
-    setBusy(true)
-    try {
-      const next = await saveAbout(rest, text, about.facts)
-      setAbout(next)
-      setText(next.text)
-      useGroove.getState().say('Saved. Every bot reads it from now on.')
-    } catch (e) {
-      useGroove.getState().say(`Not saved: ${(e as Error).message}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="owner-rules">
-      <div className="tile-desc">
-        Who you are, your work, your family, how you like to be spoken to, your projects and routines. You can paste a
-        profile another assistant made for you. It stays on this {computerWord()}, every bot reads it, and a bot can add a
-        line when you tell it about yourself.
-      </div>
-      <textarea className="field" rows={14} aria-label="About you" value={text} disabled={!about}
-        maxLength={about ? Math.max(about.max, about.text.length) : undefined} onChange={(e) => setText(e.target.value)}
-        placeholder={'I work from home.\nI have a dog called Milo.\nLead with the answer.'} />
-      <div className="owner-profile-foot">
-        <button className="pill-btn" disabled={busy || !about || text === about.text} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
-        {about && <small className="tile-desc">{text.length.toLocaleString()} / {about.max.toLocaleString()} characters</small>}
-        {error && <small className="tile-desc">{error}</small>}
-        {error && !about && <button className="pill-btn" onClick={load}>Try again</button>}
-      </div>
-    </div>
-  )
-}
-
 /** Owner's approval rules for every bot. The guard checks them on each action: a rule matches when the action
  *  contains all of its words. Ask first always wins. */
 const AskRules = () => (
@@ -299,19 +266,45 @@ const AllowRules = () => (
     placeholder={'send message discord\ndelete file workspace'} />
 )
 
-const OwnerRules = () => (
-  <SharedList path="/api/owner-rules" field="rules" noun="Rules" label="Rules for every bot"
-    hint="How the bots should behave, one rule per line: language, tone, times, what to avoid. Facts about you go in About you."
-    placeholder={'Keep answers short.\nDon\u2019t remind me about work after 10 pm.'} />
-)
+/** How every bot should behave, a line each, with a few ideas to add by a click. */
+function OwnerRules() {
+  const was = keptRead<{ rules: string[] }>('/api/owner-rules')?.rules
+  const [saved, setSaved] = useState<string[] | null>(was ?? null)
+  const [lines, setLines] = useState<string[]>(was ?? [])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    read<{ rules: string[] }>('/api/owner-rules').then((r) => { setSaved(r.rules ?? []); if (!was) setLines(r.rules ?? []) }, () => {})
+  }, [])
+  const save = async () => {
+    setBusy(true)
+    try {
+      const rules = lines.map((l) => l.trim()).filter(Boolean)
+      const r = await hub.rest<{ rules: string[] }>('/api/owner-rules', { rules })
+      keepRead('/api/owner-rules', { rules: r.rules ?? rules })
+      setSaved(r.rules ?? rules)
+      setLines(r.rules ?? rules)
+      useGroove.getState().say('Saved. Every bot follows it from its next message.')
+    } catch (e) { useGroove.getState().say(`Not saved: ${(e as Error).message}`) } finally { setBusy(false) }
+  }
+  const ideas = RULE_IDEAS.filter((r) => !lines.includes(r))
+  const changed = !!saved && lines.join('\n') !== saved.join('\n')
+  return (
+    <div className="about-you">
+      <p className="page-note-line">How all bots talk and work: language, tone, times, what to avoid. One thing per line. A single bot's job is on its own page; facts about you are in About you.</p>
+      <LineList lines={lines} onChange={setLines} label="Instructions for every bot" placeholder="Keep answers short." disabled={busy || !saved} />
+      {saved && ideas.length > 0 && <div className="rule-ideas"><span>Ideas</span>{ideas.map((r) => <button key={r} type="button" onClick={() => setLines([...lines, r])}><Plus size={13} /> {r}</button>)}</div>}
+      {changed && <div className="save-bar on"><span>Not saved yet</span><button className="pill-btn" disabled={busy} onClick={() => setLines(saved!)}>Undo</button><button className="pill-btn primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button></div>}
+    </div>
+  )
+}
 
 /** A provider's API key, typed here and never in a chat. The hub hands it to every bot's Hermes and never shows it again. */
 function ProviderKey({ slug }: { slug: string }) {
-  const [info, setInfo] = useState<ProviderKeyInfo | null>(null)
+  const [info, setInfo] = useState<ProviderKeyInfo | null>(() => keptRead<ProviderKeyInfo>(`/api/providers/key?slug=${slug}`) ?? null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const load = () => hub.rest<ProviderKeyInfo>(`/api/providers/key?slug=${slug}`).then(setInfo).catch(() => setInfo(null))
+  const load = () => read<ProviderKeyInfo>(`/api/providers/key?slug=${slug}`).then(setInfo).catch(() => setInfo(null))
   useEffect(() => { if (!hub.demo) void load() }, [slug])
   const name = info?.name ?? 'OpenRouter'
   const save = async (drop: boolean) => {
@@ -365,11 +358,11 @@ interface LocalModelRow { name: string; sizeVram: number; size: number; expiresA
 /** Local models in GPU memory: who is using them, when they free the GPU, and a button to free it now. */
 function LocalModels() {
   const bots = useGroove((s) => s.bots)
-  const [rows, setRows] = useState<LocalModelRow[] | null>(null)
+  const [rows, setRows] = useState<LocalModelRow[] | null>(() => keptRead<{ loaded: LocalModelRow[] }>('/api/local-models')?.loaded ?? null)
   const [hold, setHold] = useState('30m')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const load = () => hub.rest<{ loaded: LocalModelRow[]; hold: string }>('/api/local-models')
+  const load = () => read<{ loaded: LocalModelRow[]; hold: string }>('/api/local-models')
     .then((r) => { setRows(r.loaded ?? []); setHold(r.hold || '30m') }).catch(() => setRows([]))
   useEffect(() => { void load(); const t = setInterval(load, 15000); return () => clearInterval(t) }, [])
   const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? p
@@ -423,9 +416,9 @@ const RUNAWAY_FIELDS: { key: 'maxMinutes' | 'idleMinutes' | 'repeat' | 'maxTools
 
 /** The hub's runaway guard: stops a reply that is stuck or looping, so no model burns the GPU or money on a glitch. */
 function RunawayGuard() {
-  const [view, setView] = useState<Runaway | null>(null)
+  const [view, setView] = useState<Runaway | null>(() => keptRead<Runaway>('/api/runaway') ?? null)
   const bots = useGroove((s) => s.bots)
-  const load = () => hub.rest<Runaway>('/api/runaway').then(setView).catch(() => setView(null))
+  const load = () => read<Runaway>('/api/runaway').then(setView).catch(() => setView(null))
   useEffect(() => { void load() }, [])
   const save = (changes: Partial<Runaway['settings']>) => hub.rest<Runaway>('/api/runaway', changes).then(setView).catch(() => undefined)
   const name = (profile: string) => bots.find((b) => b.profile === profile)?.name ?? profile
@@ -509,11 +502,14 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'buyer', label: 'Buyer', icon: <ShoppingCart size={16} />, sections: ['buyer'] },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, sections: ['notifications'] },
   { id: 'connectors', label: 'Connectors and Plugins', icon: <Puzzle size={16} /> },
-  { id: 'privacy', label: 'Privacy and Security', icon: <Shield size={16} />, sections: ['vault', 'approvals', 'browser'] },
+  { id: 'permissions', label: 'Permissions', icon: <ShieldCheck size={16} />, sections: ['permissions', 'approvals'] },
+  { id: 'privacy', label: 'Privacy and Security', icon: <Shield size={16} />, sections: ['vault', 'browser'] },
   { id: 'models', label: 'Models and API Keys', icon: <Cpu size={16} />, sections: ['models', 'local-models'] },
   { id: 'computer', get label() { return `This ${computerWord()}` }, icon: <Monitor size={16} />, sections: ['computer'] },
   { id: 'updates', label: 'About Ghost Bot', icon: <Info size={16} />, sections: ['updates'] },
 ]
+/** Sections named like their page: the page's own title is enough. */
+const SAME_TITLE = new Set(['notifications', 'usage', 'vault', 'routing', 'router-dashboard', 'computer', 'models'])
 /** The group that holds a section, for links that name a section (Settings opened at Usage, say). */
 const groupOf = (section?: string) => SETTINGS_GROUPS.find((g) => g.id === section || g.sections?.includes(section ?? ''))
 
@@ -556,7 +552,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
   /** The sections on screen now: the open group's. Everything else in Settings stays hidden (and unloaded). */
   const shown = new Set(openGroup?.sections ?? [])
   // A group's sections show in the group's order (the iPhone's), whatever their order in the code below.
-  const sec = (id: string) => ({ className: 'page-section', 'data-settings-section': id, 'data-shown': shown.has(id) || undefined,
+  const sec = (id: string) => ({ className: 'page-section', 'data-settings-section': id, 'data-shown': shown.has(id) || undefined, 'data-same-title': SAME_TITLE.has(id) || undefined,
     style: shown.has(id) ? { order: openGroup!.sections!.indexOf(id) } : undefined })
   const sheetContent = useRef<HTMLDivElement>(null)
   usePhoneBackDismiss(embedded && Boolean(section), () => setSection(''))
@@ -575,6 +571,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
   useEffect(() => {
     void useGroove.getState().loadHealth()
     void useGroove.getState().loadModels()
+    readAhead()
   }, [])
 
   const [archiving, setArchiving] = useState(false)
@@ -704,8 +701,13 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
         <OwnerRules />
       </section>
 
+      <section {...sec('permissions')}>
+        <h2>What each bot may do without asking</h2>
+        {shown.has('permissions') && <PermissionsSettings />}
+      </section>
+
       <section {...sec('approvals')}>
-        <h2>Approvals</h2>
+        <h2>Your own rules for every bot</h2>
         <AskRules />
         <AllowRules />
       </section>
@@ -716,7 +718,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
       </section>
 
       <section {...sec('memory')}>
-        <h2>Memory</h2>
+        <h2>What bots know</h2>
         {shown.has('memory') && <MemoryKeeperSettings />}
       </section>
 
@@ -731,6 +733,7 @@ export function SettingsPage({ embedded = false, desk = false, initialSection }:
           {health?.servers.llamacpp && <Stat label="llama.cpp" value={health.servers.llamacpp.up ? `${health.servers.llamacpp.models?.join(', ')}` : 'Not running on :8080'} ok={health.servers.llamacpp.up} />}
         </div>
         {hasMacSettings() && <MacSettings />}
+        {shown.has('computer') && <RestartCard />}
         <RunawayGuard />
       </section>
 

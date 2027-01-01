@@ -105,10 +105,20 @@ def problem(job: dict) -> dict | None:
         if not (seen and ran and ran > seen and job.get("last_status") in FINE):
             return {"at": at or job.get("last_run_at"), "text": plain_error(status, str(last.get("error") or job.get("last_error") or "")),
                     "missed": status == "missed"}
-    if job.get("last_status") not in FINE:
+    ended = _time(last.get("finished_at")) if status == "completed" else None
+    ran = _time(job.get("last_run_at"))
+    if job.get("last_status") not in FINE and not (ended and ran and ended > ran and job["last_status"] != "delivery_failed"):
         return {"at": job.get("last_run_at"), "missed": False,
                 "text": plain_error(str(job["last_status"]), str(job.get("last_error") or job.get("last_delivery_error") or ""))}
     return None
+
+
+NOTICE = re.compile(r"^\W{0,4}Cron '.+' (?:failed|did not run)\b")  # what Hermes writes into the chat; the Routines page says it better
+
+
+def problem_key(found: dict) -> str:
+    """Which failure this is, so that "I saw it" counts for this one and not for the next."""
+    return str(found.get("at") or found.get("text") or "")
 
 
 def details(job: dict) -> dict:

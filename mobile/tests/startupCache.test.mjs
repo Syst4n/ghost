@@ -138,6 +138,15 @@ test("the PC's messages replace the cached copy: no doubled bubbles, nothing sta
   assert.deepEqual(merged.map((i) => i.id), ['c-u1', 'c-a1', 'f-a2'])
 })
 
+test('an unchanged question and answer both survive repeated startup restores', () => {
+  const fresh = [user('u', 'same question'), reply('a', 'same answer')]
+  let cached = structuredClone(fresh)
+  for (let i = 0; i < 3; i++) {
+    cached = replaceCached(cached, new Set(cached.map(row => row.id)), fresh, reconcile)
+    assert.deepEqual(cached, fresh)
+  }
+})
+
 test('a message sent while the copy was on screen stays until the PC has it', () => {
   const cached = [reply('c-a1', 'earlier answer', { ts: 50 })]
   const sent = user('u-new', 'are you there?', { pending: true, ts: Date.now() / 1000 })

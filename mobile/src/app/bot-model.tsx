@@ -3,7 +3,7 @@
  * for specialists (so routines and teammates use it too), and in the default bot's Bot Chat for the default bot.
  */
 import { memo, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import type { ModelPolicy, ModelRef, ModelTier, RouteMode } from '@shared/types'
 import { useGroove } from '../lib/store'
@@ -13,8 +13,8 @@ import { Card, Label, Row } from '../components/Grouped'
 import { Chips } from '../components/Chips'
 import { Icon } from '../components/Icon'
 import { useColors, themedStyles } from '../theme'
-import { THINKING_LEVELS, thinkingLevel } from '@shared/lib/thinking'
-import { modelPrice } from '@shared/lib/models'
+import { USUAL_BACKUP, backupLine, modelPrice, prettyModel } from '@shared/lib/models'
+import { ThinkingSlider } from '../components/ThinkingSlider'
 import { groupOpen, toggleGroup } from '@shared/lib/modelGroups'
 import { seesPictures } from '@shared/lib/vision'
 import { rememberModel } from '../lib/recentModels'
@@ -46,10 +46,11 @@ export default function BotModel() {
   const providers = useGroove((s) => s.models)
   const setModels = useGroove((s) => s.setModels)
   const setThinking = useGroove((s) => s.setThinking)
+  const setQuick = useGroove((s) => s.setQuick)
   const [loading, setLoading] = useState(!providers.length)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState('')
-  const [slot, setSlot] = useState<'fast' | 'deep'>('fast')
+  const [slot, setSlot] = useState<'fast' | 'deep' | 'backup'>('fast')
   const [filter, setFilter] = useState('')
   const [, redraw] = useState(0)
   const [caps, setCaps] = useCaps()
@@ -67,10 +68,10 @@ export default function BotModel() {
 
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return providers
+    return providers.filter((p) => slot !== 'backup' || p.slug !== 'openai-codex')
       .map((p) => ({ ...p, models: p.models.filter((m) => !q || m.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)).slice(0, 200) }))
       .filter((p) => p.models.length)
-  }, [providers, filter])
+  }, [providers, filter, slot])
 
   if (!bot) return <Sheet title="Model" />
   const current: ModelRef = { provider: bot.model?.provider, model: bot.model?.model }
@@ -78,15 +79,16 @@ export default function BotModel() {
   const fast = policy.fast ?? current
   const deep = policy.deep ?? current
   const routed = policy.mode !== 'single'
-  const value = routed && slot === 'deep' ? deep : fast
+  const value = slot === 'backup' ? policy.backup ?? USUAL_BACKUP : routed && slot === 'deep' ? deep : fast
   const thinkingTiers: (ModelTier | undefined)[] = routed ? ['fast', 'deep'] : [undefined]
   const priceOf = (ref: ModelRef) => modelPrice(providers.find((p) => p.slug === ref.provider), ref.model)
 
   const apply = async (next: ModelPolicy, key: string) => {
+    if (saving) return
     setSaving(key)
     setError('')
     try {
-      await setModels(bot.profile, next)
+      await setModels(bot.profile, { backup: policy.backup, ...next })
       const picked = next.mode === 'deep' ? next.deep : next.fast
       if (picked) rememberModel(picked)
       haptic('success')
@@ -98,28 +100,20 @@ export default function BotModel() {
   }
   const pick = (ref: ModelRef) => {
     const key = `${ref.provider}/${ref.model}`
+    if (slot === 'backup') return apply({ ...policy, fast, deep, backup: ref }, key)
     if (!routed) return apply({ mode: 'single', fast: ref, deep: ref }, key)
     return apply(slot === 'deep' ? { ...policy, fast, deep: ref } : { ...policy, fast: ref, deep }, key)
   }
 
   return (
     <Sheet title="Model" contentStyle={s.content}>
-      {/* What the bot runs on now, first (Owner, 2026-11-21: "show the current model"); a model that isn't in the
-          lists below (the default bot's own llama.cpp model) still shows here. */}
+      {/* What the bot runs on now and how hard it thinks, first (Owner's reference picture, 1 Jan 2027). */}
+      {thinkingTiers.map((tier) => (
+        <ThinkingSlider key={tier ?? 'one'} bot={bot} tier={tier} model={tier === 'deep' ? deep : tier === 'fast' ? fast : current}
+          onLevel={(next) => { setError(''); void setThinking(bot.profile, next, tier).catch((e) => setError('Thinking not changed: ' + (e as Error).message)) }} />
+      ))}
       <View style={s.section}>
-        <Label>{routed ? 'Current models' : 'Current model'}</Label>
-        <Card>
-          {routed ? [
-            <Row key="fast" title={fast.model || 'Not set'} subtitle={`Fast · ${providerName(fast.provider)}`} chevron={false}
-              left={<Icon name="hare" size={16} color={colors.text2} />} />,
-            <Row key="deep" title={deep.model || 'Not set'} subtitle={`Deep · ${providerName(deep.provider)}`} chevron={false}
-              left={<Icon name="brain" size={16} color={colors.text2} />} />,
-          ] : <Row title={current.model || 'Not set'} subtitle={[providerName(current.provider), priceOf(current)].filter(Boolean).join(' · ')} chevron={false}
-              left={<Icon name="cpu" size={16} color={colors.text2} />} right={<Icon name="checkmark" size={15} color={colors.text} />} />}
-        </Card>
-      </View>
-      <View style={s.section}>
-        <Label>How it picks</Label>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Label>How it picks</Label>{MODES.some((m) => m.id === saving) && <ActivityIndicator size="small" />}</View>
         <Chips items={MODES} value={policy.mode} style={s.chips}
           onChange={(mode) => mode !== policy.mode && fast.model && void apply({ mode, fast, deep: mode === 'single' ? fast : deep }, mode)} />
         <Text style={s.hint}>
@@ -129,34 +123,29 @@ export default function BotModel() {
             : 'Saved in the bot’s own settings, so its routines and teammates use it too.'}
         </Text>
       </View>
-      {thinkingTiers.map((tier) => {
-        const level = thinkingLevel(bot, tier)
-        const label = tier === 'fast' ? 'Fast thinking' : tier === 'deep' ? 'Deep thinking' : 'Thinking'
-        return (
-          <View key={label} style={s.section}>
-            <Label>{label}</Label>
-            <Chips items={THINKING_LEVELS} value={level ?? ''} style={s.chips}
-              onChange={(next) => {
-                if (saving || next === level && (!tier || bot.tierThinking?.[tier])) return
-                setError('')
-                setSaving(label)
-                void setThinking(bot.profile, next, tier)
-                  .then(() => haptic('success'))
-                  .catch((e) => setError('Thinking not changed: ' + (e as Error).message))
-                  .finally(() => setSaving(''))
-              }} />
-            <Text style={s.hint}>{THINKING_LEVELS.find((t) => t.id === level)?.hint ?? "The model's own default."}</Text>
-          </View>
-        )
-      })}
+      <Card>
+        <Row title="Faster answers" subtitle="Only for models that have it. Uses more of your plan." chevron={false}
+          right={<Switch value={!!bot.quick} accessibilityLabel="Faster answers" onValueChange={(on) => void setQuick(bot.profile, on).catch((e) => setError('Faster answers not changed: ' + (e as Error).message))} />} />
+      </Card>
+      {/* Who answers while the ChatGPT plan is used up (Owner, 1 Jan 2027). */}
+      <View style={s.section}>
+        <Label>Backup model</Label>
+        <Card>
+          <Row title={backupLine(policy.backup)} subtitle="Answers while your ChatGPT plan is used up, and only then" chevron={false}
+            left={<Icon name="arrow.triangle.2.circlepath" size={16} color={colors.text2} />} />
+          <Row title="Choose another" onPress={() => { haptic('selection'); setSlot('backup') }} />
+          {policy.backup ? <Row title="Use the usual one" chevron={false} onPress={() => void apply({ ...policy, fast, deep, backup: null }, 'backup')} /> : null}
+          {policy.backup?.provider !== 'none' ? <Row title="No backup" chevron={false} onPress={() => void apply({ ...policy, fast, deep, backup: { provider: 'none', model: '' } }, 'backup')} /> : null}
+        </Card>
+      </View>
       {/* Dollar cap for pay-per-use models only (KHA-124). */}
       <View style={s.section}>
         <CapCard bot={bot} caps={caps} onCaps={setCaps} />
       </View>
       <View style={s.section}>
-        <Label>{routed ? 'Change a model' : 'Change model'}</Label>
-        {routed && (
-          <Chips items={[{ id: 'fast', label: `Fast · ${fast.model || 'choose'}` }, { id: 'deep', label: `Deep · ${deep.model || 'choose'}` }]}
+        <Label>Change a model</Label>
+        {(
+          <Chips items={[...(routed ? [{ id: 'fast' as const, label: `Fast · ${prettyModel(fast.model)}` }, { id: 'deep' as const, label: `Deep · ${prettyModel(deep.model)}` }] : [{ id: 'fast' as const, label: prettyModel(fast.model) }]), { id: 'backup' as const, label: `Backup · ${policy.backup?.provider === 'none' ? 'none' : prettyModel(policy.backup?.model || USUAL_BACKUP.model)}` }]}
             value={slot} onChange={setSlot} style={s.chips} />
         )}
       </View>
@@ -198,7 +187,7 @@ const ModelRow = memo(function ModelRow({ provider, model, on, saving, onPick }:
 }) {
   const colors = useColors()
   return (
-    <Row title={model} subtitle={[modelPrice(provider, model), seesPictures(provider.slug, model, provider.vision) && 'Sees pictures'].filter(Boolean).join(' · ') || undefined}
+    <Row title={prettyModel(model)} subtitle={[modelPrice(provider, model), seesPictures(provider.slug, model, provider.vision) && 'Sees pictures'].filter(Boolean).join(' · ') || undefined}
       chevron={false} onPress={() => !on && onPick({ provider: provider.slug, model })}
       right={saving ? <ActivityIndicator size="small" color={colors.text3} /> : on ? <Icon name="checkmark" size={15} color={colors.text} /> : null} />
   )

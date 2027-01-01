@@ -133,6 +133,25 @@
   background: var(--text);
   color: var(--on-primary);
 }
+.approval-btn.wider {
+  height: 34px;
+  font-size: var(--fs-md, 14px);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.approval-btn.wider:only-child,
+.approval-btn.wider:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.approval-btn.wider:hover:not(:disabled) {
+  background: var(--surface-3, var(--surface-2));
+}
+.approval-covers {
+  margin-top: 8px;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-3);
+}
 .approval-btn.approve:hover:not(:disabled) {
   opacity: 0.9;
 }

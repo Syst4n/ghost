@@ -139,3 +139,14 @@ test('the bot\'s progress lines go inside one steps row, the answer stays a bubb
   assert.deepEqual(rows[0].tools.map((t) => t.name === '__note' ? t.label : t.id), ['I’ll check.', 'one', 'I found the manual.', 'two'])
   assert.equal(rows[1], final)
 })
+
+test('a refresh that brings nothing new keeps the same message objects, so nothing is drawn again', () => {
+  const rows = [user('Hi', 100), ...send('nova', 'Look this up', 101, 'd1'), assistant('Done.', 120)]
+  const shown = itemsFromHistory(rows)
+  const again = reconcile(shown, itemsFromHistory(rows))
+  assert.equal(again.length, shown.length)
+  again.forEach((item, i) => assert.equal(item, shown[i]))
+  const edited = reconcile(shown, itemsFromHistory([user('Hi', 100), ...send('nova', 'Look this up', 101, 'd1'), assistant('Done.', 125)]))
+  assert.notEqual(edited.at(-1), shown.at(-1))
+  assert.equal(edited.at(-1).id, shown.at(-1).id)
+})

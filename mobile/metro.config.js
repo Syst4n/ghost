@@ -6,6 +6,13 @@ const { getDefaultConfig } = require('expo/metro-config')
 const config = getDefaultConfig(__dirname)
 const shared = path.resolve(__dirname, '../app/src')
 config.watchFolders = [...(config.watchFolders ?? []), shared]
-// The shared files import no packages; if one ever does, it resolves from this app's node_modules.
 config.resolver.nodeModulesPaths = [path.resolve(__dirname, 'node_modules')]
+// A package a shared file imports (zustand) always comes from this app. Looked up from the file's own folder it can be
+// found in app/node_modules, and with it a second React: the app then closes as soon as it opens (30 Dec 2026).
+const here = path.join(__dirname, 'package.json')
+config.resolver.resolveRequest = (context, name, platform) => {
+  const fromShared = context.originModulePath.startsWith(shared + path.sep)
+  const isPackage = !name.startsWith('.') && !path.isAbsolute(name)
+  return context.resolveRequest(fromShared && isPackage ? { ...context, originModulePath: here } : context, name, platform)
+}
 module.exports = config

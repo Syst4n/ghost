@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { ACTING, COMPUTER, actingPatch, permissionsFrom } from '../lib/permissions'
 import { Dropdown } from './Dropdown'
+import { GrantList } from './Permissions'
 
 interface Abilities {
   settings: { actions: string; editBots: string; planning: string }
@@ -10,9 +12,7 @@ interface Abilities {
   approvals?: { mode: 'manual' | 'smart' | 'off' }
 }
 
-const modes = { ask: 'Ask Every Time', allow: 'Allow', block: 'Block' }
 const browserModes = { own: 'Ghost Bot browser (all bots share sign-ins)', chrome: 'Use my Chrome profile', fresh: 'Temporary browser' }
-const computerModes = { manual: 'Ask Every Time', smart: 'Ask for Risky Steps', off: 'Work on Its Own' }
 const opts = (map: Record<string, string>) => Object.entries(map).map(([value, label]) => ({ value, label }))
 
 /** One setting: the label and its explanation on the left, the control on its own line on narrow screens. */
@@ -74,15 +74,18 @@ export function BotAbilities({ profile }: { profile: string }) {
   if (!abilities) return <p className="phone-caption" role="status">{error || 'Loading abilities…'}</p>
 
   const { settings, browser, guard } = abilities
-  const computer = abilities.approvals?.mode ?? 'smart'
+  const mine = permissionsFrom(abilities)!
+  const acting = ACTING.find((a) => a.value === mine.acting)!
+  const computer = COMPUTER.find((c) => c.value === mine.computer)!
   return (
     <div className="bot-abilities">
       <div className="card ability-card">
-        <Setting label="Computer control" hint={profile === 'default'
-          ? 'Also applies to this bot on Discord and Telegram.'
-          : computer === 'off' ? 'Uses the computer and runs commands without asking. Blocked commands stay blocked.'
-          : computer === 'smart' ? 'Routine steps run on their own; risky ones ask you first.' : 'Asks you before each computer or command step.'}>
-          <Dropdown label="Computer control" disabled={busy} value={computer} options={opts(computerModes)} onChange={(v) => void update({ approvals: v })} />
+        <Setting label="Sending, buying and deleting" hint={acting.hint}>
+          <Dropdown label="Sending, buying and deleting" disabled={busy} value={mine.acting} options={ACTING} onChange={(v) => void update(actingPatch(v, mine.acting))} />
+        </Setting>
+        <GrantList grants={mine.grants} busy={busy} onDrop={(covers) => void update({ dropGrant: covers })} />
+        <Setting label="Commands and computer steps" hint={profile === 'default' ? `${computer.hint} Also on Discord and Telegram.` : computer.hint}>
+          <Dropdown label="Commands and computer steps" disabled={busy} value={mine.computer} options={COMPUTER} onChange={(v) => void update({ approvals: v })} />
         </Setting>
         <Setting label="Browser" hint={browser.mode === 'own' ? 'Sign in once here and every bot is signed in. Close the window when you finish.' : undefined}>
           <Dropdown label="Browser" disabled={busy} value={browser.mode} options={opts(browserModes)} onChange={(v) => void update({ browser: v })} />
@@ -97,14 +100,6 @@ export function BotAbilities({ profile }: { profile: string }) {
         <Setting label="Planning" hint="Shows a short plan before multi-step work.">
           <Dropdown label="Planning" disabled={busy} value={settings.planning} options={opts({ auto: 'Automatic', always: 'Always', off: 'Off' })} onChange={(v) => void update({ settings: { planning: v } })} />
         </Setting>
-        <Setting label="Action guard" hint="Checks sending, buying and deleting before they run.">
-          <button className="switch" role="switch" aria-label="Action guard" aria-checked={guard.installed} disabled={busy} onClick={() => void update({ guard: !guard.installed })} />
-        </Setting>
-        {guard.installed && (
-          <Setting label="Sending, buying, deleting">
-            <Dropdown label="Sending, buying, deleting" disabled={busy} value={settings.actions} options={opts(modes)} onChange={(v) => void update({ settings: { actions: v } })} />
-          </Setting>
-        )}
         <Setting label="Editing bots" hint="Requests to change a bot’s job, role or model.">
           <Dropdown label="Editing bots" disabled={busy} value={settings.editBots} options={opts({ ask: 'Ask Every Time', allow: 'Allow (set up the team itself)', block: 'Block requests' })} onChange={(v) => void update({ settings: { editBots: v } })} />
         </Setting>
@@ -118,11 +113,17 @@ interface EditRequest {
   id: string
   actor: string
   target: string
-  command: 'set-model' | 'set-job' | 'set-role' | 'set-name' | 'create'
+  command: 'set-permission' | 'set-model' | 'set-job' | 'set-role' | 'set-name' | 'create'
   role?: string
   value?: string
   provider?: string
   model?: string
+}
+
+/** "Sending, buying and deleting: Allow": a permission another bot asks you to change. */
+function permissionChange(what = '', level = ''): string {
+  if (what === 'acting') return `Sending, buying and deleting: ${ACTING.find((a) => a.value === level)?.label ?? level}`
+  return `Commands and computer steps: ${COMPUTER.find((c) => c.value === ({ ask: 'manual', risky: 'smart', allow: 'off' } as Record<string, string>)[level])?.label ?? level}`
 }
 
 export function BotEditApproval() {
@@ -147,7 +148,7 @@ export function BotEditApproval() {
   const edit = items[0]
   if (!edit) return null
   const name = (profile: string) => bots.find((b) => b.profile === profile)?.name ?? profile
-  const title = { 'set-job': 'job', 'set-role': 'role', 'set-model': 'model', 'set-name': 'name', create: '' }[edit.command]
+  const title = { 'set-job': 'job', 'set-role': 'role', 'set-model': 'model', 'set-name': 'name', 'set-permission': 'permissions', create: '' }[edit.command]
 
   async function decide(choice: 'approve' | 'deny') {
     setBusy(true)
@@ -167,7 +168,7 @@ export function BotEditApproval() {
       <strong>{edit.command === 'create'
         ? `${name(edit.actor)} wants to add a new bot: ${edit.target} (${edit.role ?? ''})`
         : `${name(edit.actor)} requests a change to ${name(edit.target)}’s ${title}`}</strong>
-      <p className="selectable">{edit.command === 'set-model' ? `${edit.provider} · ${edit.model}` : edit.value}</p>
+      <p className="selectable">{edit.command === 'set-model' ? `${edit.provider} · ${edit.model}` : edit.command === 'set-permission' ? permissionChange(edit.role, edit.value) : edit.value}</p>
       <div className="dialog-foot">
         <button className="pill-btn" disabled={busy} onClick={() => void decide('deny')}>Decline</button>
         <button className="pill-btn primary" disabled={busy} onClick={() => void decide('approve')}>Approve change</button>

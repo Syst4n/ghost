@@ -289,7 +289,7 @@ export const ThreadList = memo(function ThreadList({ onOpen, onClose }: { onOpen
       if (g.section === 'done') {
         for (const day of DAY_ORDER) {
           const list = g.tasks.filter((t) => dayOf(t.ts) === day)
-          if (list.length) out.push({ id: `day-${day}`, label: day, tasks: list, fold: day === 'Earlier' })
+          if (list.length) out.push({ id: `day-${day}`, label: day, tasks: list, fold: true })
         }
       } else {
         out.push({ id: g.section, label: g.section === 'archived' ? 'Archived' : SECTION_LABEL[g.section as TaskSection], tasks: g.tasks,
@@ -298,7 +298,7 @@ export const ThreadList = memo(function ThreadList({ onOpen, onClose }: { onOpen
     }
     return withPins(out, pins)
   }, [groups, pins])
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set(['day-Today', 'day-Yesterday', 'day-This week']))
   const toggle = (id: string) => {
     haptic('selection')
     setUnfolded((v) => { const next = new Set(v); if (next.has(id)) next.delete(id); else next.add(id); return next })

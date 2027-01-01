@@ -85,6 +85,30 @@ def test_a_failed_run_says_why_until_one_works(world):
     assert call(app.routines_view, profile="default")["routines"][0]["problem"] is None
 
 
+def test_the_x_clears_this_failure_and_not_the_next(world):
+    r = make()
+    problem = lambda: call(app.routines_view, profile="default")["routines"][0]["problem"]  # noqa: E731
+    ran("default", r["id"], ok=False, error="429 rate limit")
+    assert problem()
+    out = call(app.routines_dismiss, {"profile": "default", "id": r["id"]})
+    assert out["routines"][0]["problem"] is None and problem() is None
+    time.sleep(0.01)
+    ran("default", r["id"], ok=False, error="429 rate limit")
+    assert problem()["text"] == "The usage limit was reached."
+    assert call(app.routines_dismiss, {"profile": "default", "id": "gone"})["status"] == 200
+
+
+def test_a_failed_routine_is_not_the_chats_last_message():
+    notice = "\u26a0\ufe0f Cron 'Check open orders' failed: the usage limit was reached. Run log: `hermes cron runs 3acb`."
+    app.LAST_SEEN.pop("scout", None)
+    app.remember_reply("scout", "Your parcel is on its way.", announce=False)
+    app.remember_reply("scout", notice, announce=False)
+    assert app.LAST_SEEN["scout"]["preview"] == "Your parcel is on its way."
+    assert app._own_reply([{"role": "assistant", "content": "Hi"}, {"role": "assistant", "content": notice}])["content"] == "Hi"
+    assert app._latest_preview({"preview": notice, "last_active": 5}, {}, {}) == {"preview": None, "lastActive": 5}
+    app.LAST_SEEN.pop("scout", None)
+
+
 def test_a_missed_run_shows_with_its_planned_time(world):
     r = make()
     from cron import executions

@@ -215,6 +215,19 @@ export function threadTaskOf(thread: TaskThreadInfo, chat: ChatState | undefined
  *  task (`whole`) runs from its first message, since the whole thread is one task. */
 export function taskOf(chat: ChatState | undefined, pending = 0, whole = false): BotTask | null {
   if (!chat) return null
+  // Chat snapshots are immutable. A different bot's progress must not rescan this transcript.
+  const cache = whole ? threadResults : chatResults
+  const saved = cache.get(chat)
+  if (saved && saved.pending === pending) return saved.task
+  const task = inspectTask(chat, pending, whole)
+  if (task?.state !== 'working') cache.set(chat, { pending, task })
+  return task
+}
+
+type Inspection = { pending: number; task: BotTask | null }
+const threadResults = new WeakMap<ChatState, Inspection>()
+const chatResults = new WeakMap<ChatState, Inspection>()
+function inspectTask(chat: ChatState, pending: number, whole: boolean): BotTask | null {
   const items = chat.items
   const start = whole ? items.findIndex((it) => it.kind === 'user' || isTeammateRequest(it)) : requestIndex(items)
   const asks = items.filter((i): i is ApprovalItem => i.kind === 'approval' && i.status === 'open')
@@ -390,8 +403,8 @@ export function permissionLabel(choice: string): string {
  * The answers to a hub "Needs your OK" (an email to send, a payment, a delete), worded for what it does
  * (Owner, 9 Dec 2026: "if it's an email waiting for approval to be sent then it should be smart enough to know").
  */
-export function actionChoices(kind: 'send' | 'buy' | 'delete' | 'other'): { choice: 'once' | 'deny'; label: string }[] {
+export function actionChoices(kind: 'send' | 'buy' | 'delete' | 'other', wider: ('session' | 'always')[] = []): { choice: 'once' | 'session' | 'always' | 'deny'; label: string }[] {
   const yes = kind === 'send' ? 'Send it' : kind === 'buy' ? 'Pay' : kind === 'delete' ? 'Delete it' : 'Approve'
   const no = kind === 'send' ? "Don't send" : kind === 'buy' ? "Don't pay" : kind === 'delete' ? 'Keep it' : 'Deny'
-  return [{ choice: 'once', label: yes }, { choice: 'deny', label: no }]
+  return [{ choice: 'once', label: yes }, ...wider.map((choice) => ({ choice, label: permissionLabel(choice) })), { choice: 'deny', label: no }]
 }

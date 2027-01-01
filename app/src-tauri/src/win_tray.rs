@@ -7,6 +7,7 @@
 //! scheduled task starts it at sign-in whether or not the app opens.
 
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Deserialize;
@@ -35,6 +36,13 @@ pub struct TrayBot {
 
 /// The bots the menu was last built with: it is rebuilt only when something it shows changes.
 static BOTS: Mutex<Vec<TrayBot>> = Mutex::new(Vec::new());
+
+/// Whether Windows opens the app at sign-in, as last read. The menu shows this copy: reading it runs reg.exe twice, and
+/// the menu is rebuilt on the window's own thread each time a bot starts, finishes or gets read. The window (and every
+/// click and mouse move in it) stood still meanwhile, for seconds on a busy PC (Owner, 29 Dec 2026: "Not Responding").
+static STARTUP: AtomicBool = AtomicBool::new(false);
+/// The tooltip the icon has, so Explorer is only asked to change it when the words change.
+static TIP: Mutex<String> = Mutex::new(String::new());
 
 fn item(app: &AppHandle, action: &str, text: &str) -> tauri::Result<MenuItem<Wry>> {
     // Windows reads a single & as "underline the next letter".
@@ -76,7 +84,7 @@ fn menu(app: &AppHandle, bots: &[TrayBot]) -> tauri::Result<Menu<Wry>> {
     }
     menu.item(
         &CheckMenuItemBuilder::with_id(format!("{MENU_PREFIX}startup"), "Start with Windows")
-            .checked(starts_with_windows())
+            .checked(STARTUP.load(Ordering::Relaxed))
             .build(app)?,
     )
     .item(&item(app, "quit", "Quit Ghost Bot")?)
@@ -89,15 +97,20 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu(app, &[])?)
         .show_menu_on_left_click(false) // left click opens the window, right click the menu, as Windows apps do
         .on_menu_event(on_menu_event)
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
                 crate::show_main(tray.app_handle());
             }
+            // About to open the menu: Task Manager may have changed "Start with Windows" since the last look.
+            TrayIconEvent::Enter { .. } => read_startup(tray.app_handle()),
+            _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    tray.build(app).map(|_| ())
+    tray.build(app)?;
+    read_startup(app);
+    Ok(())
 }
 
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
@@ -107,8 +120,12 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         // The Ask box opens over the app in front; the main window stays where it is.
         "quick-ask" => crate::quick_ask::open(app, ""),
         "startup" => {
-            let _ = set_starts_with_windows(!starts_with_windows());
-            refresh(app); // the tick follows what Windows now has, also when the change failed
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = set_starts_with_windows(!starts_with_windows());
+                STARTUP.store(starts_with_windows(), Ordering::Relaxed);
+                refresh(&app); // the tick follows what Windows now has, also when the change failed
+            });
         }
         "open" => crate::show_main(app),
         _ => {
@@ -118,13 +135,34 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+/// Look up "Start with Windows" away from the window's thread; the menu is rebuilt only when it changed.
+fn read_startup(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let now = starts_with_windows();
+        if STARTUP.swap(now, Ordering::Relaxed) != now {
+            refresh(&app);
+        }
+    });
+}
+
+/// Rebuild the menu in one go on the window's thread, where Windows wants it. Nothing in draw() may wait.
 fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || draw(&handle));
+}
+
+fn draw(app: &AppHandle) {
     let bots = BOTS.lock().map(|b| b.clone()).unwrap_or_default();
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
     if let Ok(menu) = menu(app, &bots) {
         let _ = tray.set_menu(Some(menu));
     }
-    let _ = tray.set_tooltip(Some(tooltip(&bots)));
+    let tip = tooltip(&bots);
+    let changed = TIP.lock().map(|mut last| std::mem::replace(&mut *last, tip.clone()) != tip).unwrap_or(true);
+    if changed {
+        let _ = tray.set_tooltip(Some(tip));
+    }
 }
 
 /// From the page, whenever a bot's name, work or unread state changes.
@@ -206,16 +244,18 @@ fn set_starts_with_windows(on: bool) -> Result<(), String> {
 }
 
 /// Settings > This PC.
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread: it runs reg.exe
 pub fn windows_startup() -> bool {
     starts_with_windows()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_windows_startup(app: AppHandle, on: bool) -> Result<bool, String> {
     set_starts_with_windows(on)?;
+    let now = starts_with_windows();
+    STARTUP.store(now, Ordering::Relaxed);
     refresh(&app);
-    Ok(starts_with_windows())
+    Ok(now)
 }
 
 #[cfg(test)]

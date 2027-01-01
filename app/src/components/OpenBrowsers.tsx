@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AppWindow } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 
 interface OpenBrowser {
   id: string
@@ -25,14 +26,14 @@ function describe(b: OpenBrowser): string {
  * What bots may use, and for how long, is chosen in that browser, never here. */
 export function OpenBrowsers() {
   const say = useGroove((s) => s.say)
-  const [rows, setRows] = useState<OpenBrowser[] | null>(null)
+  const [rows, setRows] = useState<OpenBrowser[] | null>(() => keptRead<{ browsers: OpenBrowser[] }>('/api/browsers')?.browsers ?? null)
   const [busy, setBusy] = useState('')
   useEffect(() => {
     let gone = false
     let timer = 0
     // The next look waits for the last answer, so a slow hub never gets a pile of them.
     const load = async () => {
-      await hub.rest<{ browsers: OpenBrowser[] }>('/api/browsers').then((v) => { if (!gone) setRows(v.browsers) }, () => {})
+      await read<{ browsers: OpenBrowser[] }>('/api/browsers').then((v) => { if (!gone) setRows(v.browsers) }, () => {})
       if (!gone) timer = window.setTimeout(load, 3000)
     }
     void load()

@@ -20,6 +20,8 @@ import { useColors, themedStyles } from '../theme'
 import { Icon } from './Icon'
 import { Glass } from './Glass'
 import { freezeChat, thawChat } from '../lib/chatFreeze'
+import { copyFile, saveFile } from './openFile'
+import { fileKind } from '@shared/lib/files'
 
 /** Eleven reactions and a button for any other emoji: two rows of six, like the reference card. */
 export const REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '🔥', '👀', '🙏', '😢', '💯']
@@ -27,7 +29,7 @@ export const REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '�
 type Row = { id: string; label: string; icon: SFSymbol; danger?: boolean }
 
 export function MessageMenu({
-  open, onClose, text, mine, requestId, mineReactions, info,
+  open, onClose, text, file, mine, requestId, mineReactions, info,
   onReact, onReply, onUnread, onAgain, profile, msgKey,
 }: {
   open: boolean
@@ -36,6 +38,8 @@ export function MessageMenu({
   preview?: string
   /** The whole message, for Copy and Select Text. */
   text: string
+  /** The file or picture that was held: Copy and Share take it, not the words above it. */
+  file?: { url: string; name: string; mime?: string }
   mine: boolean
   /** The real model + thinking line (assistant messages only), shown small at the foot of the sheet. */
   info?: string
@@ -118,7 +122,8 @@ export function MessageMenu({
   const groups: Row[][] = [
     [{ id: 'reply', label: 'Reply', icon: 'arrowshape.turn.up.left' }, ...(onAgain ? [{ id: 'again', label: 'Try again', icon: 'arrow.clockwise' as SFSymbol }] : []), ...(mine ? [] : [{ id: 'unread', label: 'Mark as unread', icon: 'message.badge' as SFSymbol }])],
     // No Copy Request ID: a developer item (KHA-62).
-    [{ id: 'copy', label: 'Copy', icon: 'doc.on.doc' }, { id: 'select', label: 'Select Text', icon: 'character.cursor.ibeam' },
+    [...(file ? [{ id: 'copy-file', label: fileKind(file.name, file.mime) === 'image' ? 'Copy Photo' : 'Copy File', icon: 'doc.on.doc' as SFSymbol }] : []),
+      ...(!file || text.trim() ? [{ id: 'copy', label: file ? 'Copy Text' : 'Copy', icon: (file ? 'text.alignleft' : 'doc.on.doc') as SFSymbol }, { id: 'select', label: 'Select Text', icon: 'character.cursor.ibeam' as SFSymbol }] : []),
       { id: 'share', label: 'Share', icon: 'square.and.arrow.up' }],
     [...(mine ? [] : [{ id: 'report', label: 'Report', icon: 'flag' as SFSymbol, danger: true }]),
       { id: 'delete', label: 'Delete', icon: 'trash' as SFSymbol, danger: true }],
@@ -129,6 +134,8 @@ export function MessageMenu({
     else if (id === 'unread') { close(); onUnread() }
     else if (id === 'again') { close(); thawChat(); onAgain?.() }
     // Over the open sheet: iOS can't show its share sheet while this one is leaving.
+    else if (id === 'copy-file' && file) void copyFile(file).then((done) => { if (done) { haptic('success'); close() } }).catch((e: Error) => Alert.alert('Not copied', e.message))
+    else if (id === 'share' && file) void saveFile(file)
     else if (id === 'share') void Share.share({ message: text }).then((r) => { if (r.action === Share.sharedAction) close() }).catch((e: Error) => Alert.alert('Not shared', e.message))
     else if (id === 'copy') copy(text)
     else if (id === 'select') setSelecting(true)

@@ -1498,6 +1498,20 @@
 .composer-input p {
   margin: 0;
 }
+.composer-editor[data-next] { position: relative; }
+.composer-editor[data-next] .composer-input p.is-editor-empty:first-child::before { display: none; }
+.composer-editor[data-next]::after {
+  content: attr(data-next);
+  position: absolute;
+  inset: 3px 4px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-chat);
+  color: var(--text-4);
+  pointer-events: none;
+}
 .composer-input p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: var(--text-4);
@@ -4831,7 +4845,7 @@ button.card-face:hover { transform: translateY(-2px); }
   place-items: center;
   width: 84px;
   height: 84px;
-  margin-bottom: 6px;
+  margin: 0 auto 6px;
   border-radius: 50%;
   background: light-dark(var(--surface), #161616);
   border: 1px solid var(--bubble-border);

@@ -221,3 +221,12 @@
   border-radius: 50%; color: var(--text-3); }
 /* Always shown, as on the phone (Owner, 10 Dec 2026: "where is the x? on the phone it exists but not mac"). */
 .task-row-skip:hover, .task-row-skip:focus-visible { background: var(--row-hover); color: var(--text); }
+
+.thread-fold { display: inline-flex; gap: 5px; align-items: center; color: inherit; font: inherit; padding: 5px 0; }
+.task-thread-inner > .spinner { margin: auto; }
+@media (min-width: 721px) {
+  html.windows .tasks-page .sky { filter: none; background: radial-gradient(closest-side, #ff622647, transparent); }
+  html.windows .tasks-page .sky i { display: none; }
+  html.windows .tasks-page .sky-wrap .hello { animation: none; }
+  html.windows .tasks-page .task-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+}

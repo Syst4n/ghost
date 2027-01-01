@@ -8,7 +8,7 @@ import type { HermesEvent } from './hub'
 import type { AssistantItem, Attachment, ChatState, ComputerItem, Item, MetaItem, RelayDelivery, ReplyRef, ToolItem, UserItem } from '../types'
 import { baseName, fileKind, mimeOf, uploadRef, withoutFileLines } from './files'
 import { standaloneLink } from './links'
-import { approvalCommand, approvalStep } from './approvals'
+import { approvalCommand, approvalChoices, approvalStep } from './approvals'
 import { asLiveLine, deltaText, firstSentence, keepReasoning, readsAsWords, reasoningHeading } from './liveLine'
 
 let counter = 0
@@ -84,7 +84,8 @@ const HERMES_IMAGE_NOTE = /(?:^|\n)\[Image attached(?: at)?: ([^\n\]]+)\]/g
 const HERMES_IMAGE_STANDIN = /(?:^|\n)\[screenshot(?: detail=[^\]\n]*)?\]/g
 const HERMES_IMAGE_QUESTION = 'What do you see in this image?'
 
-const FILE_REF = /(?:^|\s)@file:(\S+)/g
+// Hermes puts a path with spaces in quotes (format_reference_value): @file:`uploads/…-Untitled document.docx`
+const FILE_REF = /(?:^|\s)@file:(?:`([^`\n]+)`|"([^"\n]+)"|'([^'\n]+)'|(\S+))/g
 
 /** Split a sent message back into its header lines (reply, reactions, attachments) and the body. */
 export function parseUserText(raw: string): { text: string; reply?: ReplyRef; images: string[]; files: Attachment[] } {
@@ -129,8 +130,8 @@ export function parseUserText(raw: string): { text: string; reply?: ReplyRef; im
     .replace(/(?:^|\n\n)\[Groove memory: saved lines[\s\S]*?\](?=\s*(?:\n\n|$))/g, '')
     .replace(/(?:^|\n\n)\[Groove [A-Za-z ]{2,40}: [^\n]*\]/g, '')
     // files the user attached come back as "@file:<stored path>"; show them as cards, not as text
-    .replace(FILE_REF, (whole, ref: string) => {
-      const stored = uploadRef(ref)
+    .replace(FILE_REF, (whole, a?: string, b?: string, c?: string, bare?: string) => {
+      const stored = uploadRef(a ?? b ?? c ?? bare ?? '')
       if (!stored) return whole
       if (!files.some((f) => f.id === stored.id)) files.push(stored)
       return ''
@@ -474,21 +475,86 @@ function signature(it: Item): string {
   return `${it.kind}:${(any.text ?? '').trim()}:${any.image ?? ''}:${any.from ?? ''}`
 }
 
+const sameItem = (a: Item, b: Item) => {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => {
+    const x = (a as any)[key], y = (b as any)[key]
+    return x === y || (typeof x === 'object' && typeof y === 'object' && JSON.stringify(x) === JSON.stringify(y))
+  })
+}
+
+/** Which message on screen each message of a fresh load is. The same words said more than once ("ok") go by time: in
+ *  plain order an older one that came in above took the id of a newer one, and the chat lost its place (30 Dec 2026). */
+function sameMessages(current: Item[], fresh: Item[]): Map<Item, Item> {
+  const groups = new Map<string, { old: Item[]; now: Item[] }>()
+  const group = (it: Item) => {
+    const key = signature(it)
+    let g = groups.get(key)
+    if (!g) groups.set(key, g = { old: [], now: [] })
+    return g
+  }
+  for (const it of current) group(it).old.push(it)
+  for (const it of fresh) group(it).now.push(it)
+  const out = new Map<Item, Item>()
+  for (const { old, now } of groups.values()) {
+    if (!old.length || !now.length) continue
+    if (old.length === 1 && now.length === 1) { out.set(now[0]!, old[0]!); continue }
+    // Match exact timestamps in occurrence order before sorting the remaining candidates.
+    // Large histories often have thousands of identical step labels or short replies.
+    const byTime = new Map<number, Item[]>()
+    for (let i = old.length - 1; i >= 0; i--) {
+      const o = old[i]
+      if (o.ts === undefined) continue
+      const pool = byTime.get(o.ts)
+      if (pool) pool.push(o)
+      else byTime.set(o.ts, [o])
+    }
+    const taken = new Set<Item>()
+    for (const n of now) {
+      const o = n.ts === undefined ? undefined : byTime.get(n.ts)?.pop()
+      if (o) { out.set(n, o); taken.add(o) }
+    }
+    if (taken.size === Math.min(old.length, now.length)) continue
+    const apart = (a: Item, b: Item) => (a.ts === undefined || b.ts === undefined ? Infinity : Math.abs(a.ts - b.ts))
+    const timed = old.filter((o) => !taken.has(o) && o.ts !== undefined)
+    const pairs = now.filter((n) => !out.has(n) && n.ts !== undefined)
+      .flatMap((n) => timed.map((o) => ({ n, o, d: apart(n, o) })))
+    pairs.sort((a, b) => a.d - b.d)
+    for (const { n, o } of pairs) {
+      if (out.has(n) || taken.has(o)) continue
+      out.set(n, o)
+      taken.add(o)
+    }
+    // All remaining pairs lack a time on at least one side. Preserve their original order.
+    const remaining = old.filter((o) => !taken.has(o))
+    let i = 0
+    for (const n of now) if (!out.has(n) && i < remaining.length) out.set(n, remaining[i++])
+  }
+  return out
+}
+
+const sameFiles = (a?: Attachment[], b?: Attachment[]) => !!a && a.length === b?.length && a.every((f, i) => f.id === b[i]!.id && f.name === b[i]!.name)
+
 /** Merge a fresh history load into what is on screen: reuse ids of matching items (no flicker) and
  *  keep the user's own just-sent messages that the PC has not stored yet (they never vanish). */
-export function reconcile(current: Item[], fresh: Item[]): Item[] {
-  const pool = new Map<string, Item[]>()
-  for (const it of current) {
-    const key = signature(it)
-    pool.set(key, [...(pool.get(key) ?? []), it])
-  }
-  const used = new Set<Item>()
+export function reconcile(current: Item[], fresh: Item[], keepUnmatchedLive = true): Item[] {
+  // A focus refresh usually has identical rows. Keep the array too, so the transcript
+  // can reuse its grouping and page index. Avoid pairing every repeated line with every copy.
+  if (current.length === fresh.length && current.every((it, i) => it === fresh[i] || sameItem(it, fresh[i]))) return current
+  const matches = sameMessages(current, fresh)
+  const used = new Set(matches.values())
   const merged = fresh.map((it) => {
-    const match = pool.get(signature(it))?.find((old) => !used.has(old))
+    const match = matches.get(it)
     if (!match) return it
-    used.add(match)
-    return { ...it, id: match.id } as Item
+    // Unchanged: keep the very same object, so its message is not drawn again. The open chat is read again each time
+    // the window comes back to the front, and that redrew every message (Owner, 29 Dec 2026: lag on Windows).
+    const next = { ...it, id: match.id } as Item
+    // The stored message only names its files; the card on screen also knows their size and type.
+    if (next.kind === 'user' && match.kind === 'user' && sameFiles(next.attachments, match.attachments)) next.attachments = match.attachments
+    return sameItem(match, next) ? match : next
   })
+  // A startup snapshot supplies stable ids only. Its unconfirmed rows are not live sends.
+  if (!keepUnmatchedLive) return merged
   const now = Date.now() / 1000
   for (const it of current) {
     // A teammate's answer that arrived live stays until the PC's transcript has it (a reload in between, after
@@ -512,7 +578,7 @@ export function reconcile(current: Item[], fresh: Item[]): Item[] {
     ))
     merged.splice(after < 0 ? merged.length : after, 0, it)
   }
-  return merged
+  return merged.length === current.length && merged.every((it, i) => it === current[i]) ? current : merged
 }
 
 function pushToolStart(items: Item[], tools: Map<string, ToolItem | ComputerItem>, callId: string, name: string, args: any, ts?: number) {
@@ -740,6 +806,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
       // A turn this client did not start (a teammate's message, a routine, a finished delivery):
       // reload history when it completes so the inbound message shows in order.
       next.foreignTurn = chat.status !== 'sending'
+      next.nextMessage = undefined
       next.todos = undefined
       next.status = 'thinking'
       next.thinking = true
@@ -870,7 +937,7 @@ export function applyEvent(chat: ChatState, ev: HermesEvent): ChatState {
         detail: isApproval ? approvalStep(p.command, p.description) : '',
         ...(isApproval && approvalCommand(p.command, p.description) !== approvalStep(p.command, p.description)
           ? { command: approvalCommand(p.command, p.description) || undefined } : {}),
-        choices: Array.isArray(p.choices) ? p.choices.map(String) : isApproval ? ['once', 'always', 'deny'] : [],
+        choices: isApproval ? approvalChoices(p.choices, p.description) : Array.isArray(p.choices) ? p.choices.map(String) : [],
         multi: Boolean(p.multi_select),
         status: 'open',
       })
@@ -984,6 +1051,9 @@ export function plain(text: string): string {
     .trim()
 }
 
+/** What Hermes writes into the chat when a routine failed. The Routines page says it, until the routine works again or you clear it. */
+const ROUTINE_FAILED = /^\W{0,4}Cron '.+' (?:failed|did not run)\b/
+
 export function previewDetailsOf(chat: ChatState | undefined): { text: string; ts?: number } | null {
   if (!chat) return null
   if (chat.status === 'thinking' || chat.status === 'streaming' || chat.status === 'sending') return null
@@ -993,6 +1063,7 @@ export function previewDetailsOf(chat: ChatState | undefined): { text: string; t
     if (it.kind === 'assistant' && it.streaming) continue
     if (it.kind === 'assistant' || it.kind === 'user' || it.kind === 'incoming') {
       const t = plain(it.text)
+      if (it.kind !== 'user' && ROUTINE_FAILED.test(t)) continue
       if (t) return { text: t, ts: it.ts }
       if (it.kind === 'user' && (it.attachments?.length || it.images?.length)) return { text: 'Sent an attachment', ts: it.ts }
     }

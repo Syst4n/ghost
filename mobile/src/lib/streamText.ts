@@ -35,7 +35,22 @@ export function tidyPartial(text: string): string {
   if ((line.match(/`/g) ?? []).length % 2) line += '`'
   else if ((line.match(/\*\*/g) ?? []).length % 2) line = /\*\*\s*$/.test(line) ? line.replace(/\*\*\s*$/, '') : `${line.replace(/\*$/, '').trimEnd()}**`
   out = out.slice(0, start) + line
-  return out
+  return tidyTable(out)
+}
+
+/** A table being written: its header waits for the divider under it, and a row half way through is closed, so it draws
+ *  inside the table instead of as words with pipes under it (Owner, 25 Dec 2026). */
+function tidyTable(text: string): string {
+  const lines = text.split('\n')
+  let last = lines.length - 1
+  if (last > 0 && !lines[last]) last--
+  const row = /^\s*\|/
+  if (!row.test(lines[last]!)) return text
+  let head = last
+  while (head > 0 && row.test(lines[head - 1]!)) head--
+  if (head === last || !/^\s*\|\s*:?-{2,}/.test(lines[head + 1]!)) return head ? `${lines.slice(0, head).join('\n')}\n` : ''
+  if (last > head + 1 && !/\|\s*$/.test(lines[last]!)) lines[last] += ' |'
+  return lines.join('\n')
 }
 
 /** A reply that means "say nothing" is hidden; while it is being written, its first letters are held back too. */

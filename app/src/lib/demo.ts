@@ -134,6 +134,7 @@ const DEMO_CARD = {
 }
 
 export class DemoBackend {
+  private skillsOff = new Set<string>()
   /** Changes one demo routine, as the hub does. */
   private routine(what: string, body: any) {
     const rows = (ROUTINES[body.profile] ??= [])
@@ -141,6 +142,7 @@ export class DemoBackend {
     const row = rows[at]
     if (what === 'toggle' && row) row.enabled = body.enabled
     if (what === 'delete' && row) rows.splice(at, 1)
+    if (what === 'dismiss' && row) row.problem = null
     if (what === 'run' && row) {
       row.running = true
       setTimeout(() => Object.assign(row, { running: false, problem: null, lastRun: inHours(0) }), 6000)
@@ -163,6 +165,19 @@ export class DemoBackend {
   private running: Record<string, boolean> = {}
   private resetProfiles = new Set<string>()
   private approvals = 'smart'
+  private perms: Record<string, { actions: string; guard: boolean; computer: string; grants: { covers: string; scope: string; at: number; by: string }[] }> = {}
+  /** A bot's permissions as /api/abilities answers them. */
+  private permission(profile: string, body?: any) {
+    const i = this.bots.findIndex((b) => b.profile === profile)
+    const p = this.perms[profile] ??= { actions: i === 2 ? 'allow' : 'ask', guard: true, computer: i === 1 ? 'off' : 'smart',
+      grants: i === 1 ? [{ covers: 'sending and confirming on example.com in the bots\' browser', scope: 'always', at: 1, by: 'the card' }] : [] }
+    if (body?.approvals) p.computer = body.approvals
+    if (typeof body?.guard === 'boolean') p.guard = body.guard
+    if (body?.settings?.actions) p.actions = body.settings.actions
+    if (typeof body?.dropGrant === 'string') p.grants = p.grants.filter((g) => g.covers !== body.dropGrant)
+    return { profile, settings: { actions: p.actions, editBots: 'ask', planning: 'auto' }, browser: { mode: 'own', ours: true },
+      guard: { installed: p.guard }, computer: p.computer, approvals: { mode: p.computer }, grants: p.grants }
+  }
   /** Demo bot cards: an Add to your Vault card in the first bot's chat, so the preview shows it. */
   private signins: any[] = [{ id: 'demo-ask', kind: 'vault-add', want: 'login', profile: 'maestro', slug: '', url: '', site: 'https://www.netflix.com',
     reason: 'To check what is new on your watch list', at: Date.now() - 60_000 }]
@@ -323,9 +338,14 @@ export class DemoBackend {
           folder: 'C:\\Users\\you\\AppData\\Local\\hermes\\knowledge',
           pages: [
             { name: 'index.md', title: 'What the bots know (index)', lines: 3, updated: Date.now() / 1000 - 600, path: 'C:\\knowledge\\index.md' },
+            ...[['work.md', 'Work', 6], ['projects.md', 'Projects', 7], ['home.md', 'Home', 6], ['shopping.md', 'Shopping', 7], ['preferences.md', 'Preferences', 12], ['bot-team.md', 'Bot team', 20],
+              ['bot-ghost.md', 'What Ghost has learned', 12], ['bot-scout.md', 'What Scout has learned', 3], ['family.md', 'Family', 0]].map(([name, title, lines], i) => ({
+              name: String(name), title: String(title), lines: Number(lines), updated: Date.now() / 1000 - 90000 * (i + 1), path: `C:\\knowledge\\${name}` })),
             { name: 'travel.md', title: 'Travel', lines: 4, updated: Date.now() / 1000 - 3600, path: 'C:\\knowledge\\travel.md' },
           ],
         }
+      case '/api/knowledge/page':
+        return { ok: true, name: 'travel.md', text: '# Travel\n- 2026-12-27: The passport expires on 7 March 2028. (from: Sam in chat)\n' }
       case '/api/memory':
         return {
           enabled: body?.enabled ?? true, model: body?.model || 'bot', chosen: body?.model ?? '', models: ['qwen2.5:3b'], suggested: 'bot',
@@ -352,11 +372,11 @@ export class DemoBackend {
         return { ok: true, items: this.vault.map((v) => ({ ...v })), bots: all, unreachable: [] }
       }
       case '/api/owner-facts':
-        return { facts: ['Their name is Sam.', 'They work from home.'], max: 40 }
+        return { facts: body?.facts ?? ['Their name is Sam.', 'They work from home.', 'They live in Leeds. Their time zone is Europe/London.', 'They live in Leeds, in the time zone Europe/London.'], max: 40 }
       case '/api/owner-profile':
-        return { text: String(body?.text ?? ''), max: 40000 }
+        return { text: String(body?.text ?? '# Sam\'s profile\n\n## About me\n- Call me Sam.\n- I am left-handed.\n\n## How to talk to me\n- Lead with the answer.\n\n## Projects\n- A small music player for Windows.'), max: 40000 }
       case '/api/owner-rules':
-        return { rules: ['Use this computer\'s local time for dates, times and reminders.', 'Write in simple, plain English.'] }
+        return { rules: body?.rules ?? ['Use this computer\'s local time for dates, times and reminders.', 'Write in simple, plain English.'] }
       case '/api/code-update':
       case '/api/code-update/download':
       case '/api/code-update/apply':
@@ -383,8 +403,8 @@ export class DemoBackend {
       case '/api/models':
         return {
           providers: [
-            { slug: 'ollama', name: 'Ollama (this PC)', authenticated: true, kind: 'local', models: ['qwen2.5:3b', 'qwen-hauhau-9b', 'gemma4:12b'] },
-            { slug: 'openai-codex', name: 'ChatGPT (Codex subscription)', authenticated: true, kind: 'cloud', models: ['gpt-5.5', 'gpt-5.5-codex', 'gpt-5.5-mini'] },
+            { slug: 'ollama', name: 'Ollama (this PC)', authenticated: true, kind: 'local', models: ['qwen2.5:3b', 'qwen-hauhau-9b', 'gemma4:12b'], extraHigh: [] },
+            { slug: 'openai-codex', name: 'ChatGPT (Codex subscription)', authenticated: true, kind: 'cloud', models: ['gpt-5.5', 'gpt-5.5-codex', 'gpt-5.5-mini'], extraHigh: ['gpt-5.5', 'gpt-5.5-codex'] },
             { slug: 'openrouter', name: 'OpenRouter', authenticated: false, kind: 'cloud', models: [] },
           ],
         }
@@ -394,8 +414,8 @@ export class DemoBackend {
         const subscription = {
           available: true, provider: 'openai-codex', plan: 'Plus', title: 'ChatGPT Plus', fetchedAt: now,
           windows: [
-            { label: 'Session', usedPercent: 38, resetAt: now + 2.4 * 3600, detail: null, scope: 'session' },
-            { label: 'Weekly', usedPercent: 81, resetAt: now + 3.2 * 86400, detail: null, scope: 'weekly' },
+            { label: 'Session', usedPercent: 38, botTokens: { maestro: 210000, echo: 90000, atlas: 60000 }, otherTokens: 160000, resetAt: now + 2.4 * 3600, detail: null, scope: 'session' },
+            { label: 'Weekly', usedPercent: 81, botTokens: { maestro: 1900000, echo: 700000, atlas: 400000, scout: 90000 }, otherTokens: 2300000, resetAt: now + 3.2 * 86400, detail: null, scope: 'weekly' },
           ],
         }
         // One set of made-up days, so the meter, every range and the key agree as they do with a real hub.
@@ -500,6 +520,7 @@ export class DemoBackend {
           own: Object.fromEntries(this.bots.map((b) => [b.profile, 'gpt-6-luna'])) }
       case '/api/routines/toggle':
       case '/api/routines/run':
+      case '/api/routines/dismiss':
       case '/api/routines/delete':
       case '/api/routines/save':
         return this.routine(path.split('/').pop()!, body)
@@ -507,6 +528,9 @@ export class DemoBackend {
         await new Promise((r) => setTimeout(r, 900))
         return { routine: { name: 'Fight video ideas', prompt: 'Look at this week’s fights and what people talk about, then give me 5 video ideas, each with a hook and why it could work.',
           when: '0 17 * * 5', profile: 'riff', why: 'Riff already writes your hooks.', same: null, model: null } }
+      case '/api/skills/toggle':
+        for (const n of body.names) this.skillsOff[body.on ? 'delete' : 'add'](n)
+        return this.rest(`/api/skills?profile=${body.profile}`)
       case '/api/skills':
         return {
           skills: [
@@ -515,12 +539,14 @@ export class DemoBackend {
             { name: 'bag-calculator', description: 'Work out baggage allowance and excess fees.', source: 'external', category: 'work', path: '' },
             { name: 'routines', description: 'Create, pause and edit scheduled jobs.', source: 'shared', category: 'core', path: '' },
             { name: 'web-research', description: 'Search, read and cite sources.', source: 'shared', category: 'core', path: '' },
-          ],
+            { name: 'docx', description: 'Read and write Word documents.', source: 'bot', builtin: true, category: 'productivity', path: '' },
+            { name: 'arxiv', description: 'Find papers.', source: 'bot', builtin: true, category: 'research', path: '' },
+          ].map((s) => ({ ...s, on: !this.skillsOff.has(s.name) })),
         }
       case '/api/connectors/overview':
         return { connectors: [
-          { name: 'composio', bots: [{ profile: 'maestro', signedIn: true }, { profile: 'scout', signedIn: false }] },
-          { name: 'gmail', bots: [{ profile: 'maestro', signedIn: true }] },
+          { name: 'composio', kind: 'mcp', bots: [{ profile: 'maestro', signedIn: true, on: true }, { profile: 'scout', signedIn: false, on: true }, { profile: 'echo', signedIn: true, on: false }] },
+          { name: 'gmail', kind: 'plugin', bots: [{ profile: 'maestro', signedIn: true, on: true }] },
         ] }
       case '/api/connectors':
         return {
@@ -545,7 +571,12 @@ export class DemoBackend {
       }
       case '/api/abilities':
         if (body?.approvals) this.approvals = body.approvals
-        return { profile: body?.profile ?? q.get('profile') ?? 'default', approvals: { mode: this.approvals } }
+        return this.permission(body?.profile ?? q.get('profile') ?? 'default', body)
+      case '/api/restart':
+        if (body?.what) return { what: body.what, state: 'waiting', message: `Waiting for ${this.bots[1]?.name ?? 'a bot'} to finish`, started: 1 }
+        return { started: 1, ...(body?.cancel ? { state: 'done', message: 'Not restarted.' } : {}) }
+      case '/api/permissions':
+        return { bots: this.bots.map((b) => this.permission(b.profile)) }
       case '/api/library':
         return { items: DEMO_FILES[q.get('profile') ?? ''] ?? [] }
       case '/api/unfurl':
@@ -579,6 +610,11 @@ export class DemoBackend {
         }
         this.emit({ type: 'roster' })
         return { ok: true, models: body.models }
+      }
+      case '/api/bots/quick': {
+        const b = this.bots.find((x) => x.profile === body.profile)
+        if (b) b.quick = body.on
+        return { ok: true, quick: body.on }
       }
       case '/api/bots/thinking': {
         const b = this.bots.find((x) => x.profile === body.profile)
@@ -630,6 +666,7 @@ export class DemoBackend {
         return { ok: true, user: body }
       case '/api/workflows':
         return { workflows: [], runs: {}, live: [] }
+      case '/api/chat/next': return { text: 'Can you show me an example?' }
       case '/api/chat/send':
         if (/\b(build|plan|design|create)\b/i.test(String(body.text ?? '')) && !/@/.test(String(body.text ?? ''))) void this.workflow(body)
         else void this.reply(body)
@@ -649,6 +686,7 @@ export class DemoBackend {
         const cut = typeof params.tail === 'number' && rows.length > params.tail ? turnStart(rows, rows.length - params.tail) : 0
         return { session_id: `demo-${profile}`, messages: rows.slice(cut), older: cut, execution_generation: 1, revision: 1 }
       }
+      case 'hub.history.preview': return { messages: (HISTORY[profile] ?? []).slice(-6) }
       case 'hub.history.older': {
         const rows = HISTORY[profile] ?? []
         const before = Math.min(Number(params.before) || 0, rows.length)

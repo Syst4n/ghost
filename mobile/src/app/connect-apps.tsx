@@ -5,14 +5,17 @@
  * servers on the main bot, which can be switched on and off.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { Pressable, ActivityIndicator, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import Animated, { ReduceMotion } from 'react-native-reanimated'
 import { softIn, softMove, softOut } from '../lib/soft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import type { ConnectorsData } from '@shared/types'
+import { logoPath, logoSite, whoLine, type WhoHas } from '@shared/lib/connectors'
+import { Avatar } from '../components/Avatar'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 import { hub } from '../lib/hub'
 import { haptic } from '../lib/haptics'
 import { Chips } from '../components/Chips'
@@ -48,6 +51,64 @@ function ConnectButton({ state, onPress }: { state: 'connect' | 'connected' | 'b
         <Text style={[s.btnText, state === 'connected' && s.btnTextDone]}>{state === 'connected' ? 'Connected' : 'Connect'}</Text>
       )}
     </PressScale>
+  )
+}
+
+/** Every connector and plugin with the bots that use it; open one to switch it off for some of them (as on the PC). */
+function WhoUses({ query }: { query: string }) {
+  const colors = useColors()
+  const s = useStyles()
+  const bots = useGroove((st) => st.bots)
+  const [rows, setRows] = useState<WhoHas[]>(() => keptRead<{ connectors?: WhoHas[] }>('/api/connectors/overview')?.connectors ?? [])
+  const [open, setOpen] = useState('')
+  const [error, setError] = useState('')
+  const load = useCallback(() => read<{ connectors?: WhoHas[] }>('/api/connectors/overview').then((d) => setRows(d.connectors ?? []), () => {}), [])
+  useEffect(() => { void load() }, [load])
+  const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? p
+  const turn = (row: WhoHas, profile: string, on: boolean) => {
+    haptic('selection')
+    setError('')
+    setRows((all) => all.map((r) => (r.name === row.name && r.kind === row.kind ? { ...r, bots: r.bots.map((b) => (b.profile === profile ? { ...b, on } : b)) } : r)))
+    const done = row.kind === 'plugin' ? hub.rest('/api/connectors/plugin', { profile, name: row.name, action: on ? 'enable' : 'disable' })
+      : hub.rest('/api/connectors/toggle', { profile, kind: 'mcp', name: row.name, enabled: on })
+    done.catch((e) => { setError((e as Error).message); void load() })
+  }
+  const shown = rows.filter((r) => !query || r.name.toLowerCase().includes(query))
+  if (!shown.length) return null
+  return (
+    <>
+      <Text style={s.group}>Who uses what</Text>
+      {!!error && <Text style={s.error}>{error}</Text>}
+      {shown.map((r) => {
+        const id = `${r.kind}:${r.name}`
+        const site = logoSite(r.name, r.site)
+        return (
+          <View key={id}>
+            <Pressable style={s.row} accessibilityRole="button" accessibilityState={{ expanded: open === id }} onPress={() => { haptic('selection'); setOpen(open === id ? '' : id) }}>
+              <Logo src={site ? hub.media(logoPath(site)) : null} name={r.name} />
+              <View style={s.rowBody}>
+                <Text style={s.name} numberOfLines={1}>{r.name}</Text>
+                <Text style={s.desc} numberOfLines={2}>{whoLine(r, nameOf)}</Text>
+              </View>
+              <Icon name={open === id ? 'chevron.up' : 'chevron.down'} size={14} color={colors.text3} />
+            </Pressable>
+            {open === id && r.bots.map((w) => {
+              const b = bots.find((x) => x.profile === w.profile)
+              return b && (
+                <View key={w.profile} style={[s.row, s.whoRow]}>
+                  <Avatar bot={b} size={28} />
+                  <View style={s.rowBody}>
+                    <Text style={s.name}>{b.name}</Text>
+                    {!w.signedIn && w.on !== false ? <Text style={[s.desc, { color: colors.warn }]}>Needs sign-in on the PC</Text> : null}
+                  </View>
+                  <Switch value={w.on !== false} accessibilityLabel={`${r.name} for ${b.name}`} onValueChange={(v) => turn(r, w.profile, v)} />
+                </View>
+              )
+            })}
+          </View>
+        )
+      })}
+    </>
   )
 }
 
@@ -205,6 +266,7 @@ export default function ConnectApps() {
         {!!data?.hostedError && <Text style={s.error}>{data.hostedError}</Text>}
         {!data && !error && <ActivityIndicator style={{ marginTop: 40 }} color={colors.text3} />}
 
+        {(filter === 'all' || filter === 'pc') && <WhoUses query={q} />}
         {suggested.length > 0 && <Text style={s.group}>{filter === 'all' ? 'For you' : 'Available'}</Text>}
         {suggested.map(appRow)}
         {linked.length > 0 && <Text style={s.group}>Connected · {connectedCount}</Text>}
@@ -215,7 +277,7 @@ export default function ConnectApps() {
             <Text style={s.group}>On your PC · {main?.name ?? 'main bot'}</Text>
             {pcServers.map((c) => (
               <View key={c.name} style={s.row}>
-                <Logo name={c.name} />
+                <Logo src={logoSite(c.name) ? hub.media(logoPath(logoSite(c.name)!)) : null} name={c.name} />
                 <View style={s.rowBody}>
                   <Text style={s.name} numberOfLines={1}>{c.name}</Text>
                   <Text style={[s.desc, c.oauth && !c.signedIn && { color: colors.warn }]} numberOfLines={1}>
@@ -240,6 +302,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   countText: { color: colors.text, fontSize: 15, fontWeight: '500' },
   group: { color: colors.text, fontSize: 17, fontWeight: '600', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10, minHeight: 66 },
+  whoRow: { paddingLeft: 74, minHeight: 50, paddingVertical: 5 },
   rowBody: { flex: 1, gap: 2 },
   logo: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   logoText: { color: '#fff', fontSize: 18, fontWeight: '700' },

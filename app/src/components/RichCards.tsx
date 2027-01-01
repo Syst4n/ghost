@@ -144,9 +144,10 @@ export function ProductCarousel({ cards, onReply }: { cards: ProductData[]; onRe
     setEdges((last) => last.atStart === atStart && last.atEnd === atEnd ? last : { atStart, atEnd })
   }, [])
   useLayoutEffect(() => {
-    measure()
     const el = row.current
-    if (!el || typeof ResizeObserver === 'undefined') return
+    // The observer reports once right away, after layout and before paint. Measuring here as well made the browser lay
+    // out the whole chat an extra time for each row of cards.
+    if (!el || typeof ResizeObserver === 'undefined') { measure(); return }
     const watch = new ResizeObserver(measure)
     watch.observe(el)
     return () => watch.disconnect()

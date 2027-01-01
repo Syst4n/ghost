@@ -16,7 +16,9 @@ export function StreamedText({ id, text, ended, linkColor, box, onDone }: { id: 
   const still = useReducedMotion()
   const [first] = useState(() => progress.get(id) ?? (text.length > REPLAY_MAX ? text.length : 0))
   // The last few positions, oldest first: the letters between them are the ones still fading in.
-  const [marks, setMarks] = useLayoutState<number[]>(() => FADE_STEPS.map(() => first).concat(first))
+  // The first letters are there from the first frame: an empty answer took the place of "Thinking" for a moment, and
+  // the chat dropped by 34 points and came back up (Owner's iPhone, 30 Dec 2026).
+  const [marks, setMarks] = useLayoutState<number[]>(() => FADE_STEPS.map(() => first).concat(first || safeCut(text, nextShown(0, text.length, ended))))
   const now = useRef({ text, ended })
   now.current = { text, ended }
   const settled = marks[0] === text.length

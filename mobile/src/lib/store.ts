@@ -8,12 +8,14 @@ import { create } from 'zustand'
 import { AppState } from 'react-native'
 import { whenIdle } from './idle'
 import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from '@shared/lib/historyPages'
+import { predict } from '@shared/lib/nextMessage'
 import { applyEvent, canSteer, liveLineOf, endLiveBubble, humanError, deletedKeys, type DeletedKeys, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, previewOf, reconcile, restorePrompts, steerTurn, uid } from '@shared/lib/chat'
 import { createLibraryLoader } from '@shared/lib/library'
 import { warmProfiles } from '@shared/lib/startup'
 import { homeBot } from '@shared/lib/home'
 import { Image } from 'expo-image'
-import type { Attachment, Bot, ChatState, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef } from '@shared/types'
+import { thinkingSaver } from '@shared/lib/thinking'
+import type { Attachment, Bot, ChatState, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef, ThinkingLevel } from '@shared/types'
 import { hub, HubError, type ConnState, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from '@shared/lib/secure'
 import { useApprovals } from './approvals'
@@ -23,8 +25,9 @@ import { eventChatKey, singleLoads } from '@shared/lib/chatSync'
 import { mergeWords } from './streamText'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { keepSame } from './taskCache'
+import { hands } from './selfTest'
 import { steadyLoad } from '@shared/lib/lastKnown'
-import { buildSnapshot, createStartupCache, hydrateChats, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
+import { buildSnapshot, createStartupCache, hydrateChats, previewAhead, replaceCached, snapshotKeys, type StartupSnapshot } from './startupCache'
 
 type QueuedMessage = { text: string; item: Item; attachments?: Attachment[]; reply?: ReplyRef; tier?: 'fast' | 'deep' }
 const queued = new Map<string, QueuedMessage[]>()
@@ -92,12 +95,15 @@ interface State {
   loadModels: () => Promise<void>
   /** Which model a bot uses. The PC saves it in the bot's own config straight away. */
   setModels: (profile: string, models: ModelPolicy) => Promise<void>
-  setThinking: (profile: string, level: string, tier?: ModelTier) => Promise<string>
+  setThinking: (profile: string, level: ThinkingLevel, tier?: ModelTier) => Promise<string>
+  setQuick: (profile: string, on: boolean) => Promise<void>
 }
 
 export const emptyChat = (profile: string): ChatState => ({ profile, loaded: false, status: 'idle', items: [], thinking: false, deliveries: {} })
 
 let started = false
+/** The last model change of each bot that is on its way to the PC. */
+const modelSaves = new Map<string, Promise<unknown>>()
 
 /** The startup snapshot (lib/startupCache, KHA-55): what Home showed last, drawn at once on the next start. */
 const startupCache = createStartupCache({
@@ -263,7 +269,9 @@ export const useGroove = create<State>()((set, get) => ({
     // `profile` is a chat key: a thread's ("mira~id") opens that thread; unread marks and the Library are the bot's.
     set({ open: profile, ...(isThreadKey(profile) ? {} : { unread: { ...get().unread, [profile]: false } }) })
     void loadLibrary(profileOf(profile)).catch(() => {})
-    void loadChat(profile)
+    const state = get()
+    const stale = !isThreadKey(profile) && previewAhead(state.chats[profile], state.bots.find(b => b.profile === profile))
+    void loadChat(profile, stale)
   },
 
   closeChat: (profile) => {
@@ -380,21 +388,31 @@ export const useGroove = create<State>()((set, get) => ({
     set({ models: res.providers ?? [] })
   },
 
-  setThinking: async (profile, level, tier) => {
-    const saved = await hub.rest<{ note: string; level: import('@shared/types').ThinkingLevel }>('/api/bots/thinking', { profile, level, tier })
-    set((state) => ({ bots: state.bots.map((b) => b.profile !== profile ? b : tier
-      ? { ...b, tierThinking: { ...b.tierThinking, [tier]: saved.level } }
-      : { ...b, thinking: saved.level }) }))
-    return saved.note
+  setQuick: async (profile, on) => {
+    const mark = (quick: boolean) => set((state) => ({ bots: state.bots.map((b) => (b.profile === profile ? { ...b, quick } : b)) }))
+    mark(on)
+    try { await hub.rest('/api/bots/quick', { profile, on }) } catch (e) { mark(!on); throw e }
   },
+
+  setThinking: thinkingSaver(
+    (profile, change) => set((s) => ({ bots: s.bots.map((b) => (b.profile === profile ? change(b) : b)) })),
+    (profile) => get().bots.find((b) => b.profile === profile),
+    (profile, level, tier) => hub.rest('/api/bots/thinking', { profile, level, tier }),
+  ),
   setModels: async (profile, models) => {
     const before = get().bots
     const primary = (models.mode === 'deep' ? models.deep : models.fast) ?? models.fast
     set({ bots: before.map((b) => (b.profile === profile ? { ...b, models, model: { ...b.model, ...(primary ?? {}) } } : b)) })
     try {
-      await hub.rest('/api/bots/models', { profile, models })
+      // One after another: two quick presses (Fast, then Deep) must not arrive the other way round.
+      const before = modelSaves.get(profile)
+      const save = (before ?? Promise.resolve()).catch(() => {}).then(() => hub.rest('/api/bots/models', { profile, models }))
+      modelSaves.set(profile, save)
+      await save
     } catch (e) {
-      set({ bots: before })
+      const old = before.find((b) => b.profile === profile)
+      if (old) set((s) => ({ bots: s.bots.map((b) => b.profile === profile && b.models === models
+        ? { ...b, models: old.models, model: old.model } : b) }))
       throw e
     }
   },
@@ -460,11 +478,20 @@ async function fetchSession(profile: string, threadSession: string | undefined, 
   if (cachedIds[profile] && !hub.isOpen) return
   if (!existing?.items.length) patch(profile, (c) => ({ ...c, status: 'opening' }))
   try {
+    // A read-only first paint. Sending still waits for the authoritative session.
+    if (own && !existing?.items.length) {
+      void hub.call(bot, 'hub.history.preview', {}, 3).then((page) => {
+        const chat = useGroove.getState().chats[profile]
+        if (chat?.status !== 'opening' || chat.items.length || !page?.messages?.length) return
+        const items = itemsFromHistory(page.messages)
+        patch(profile, (c) => ({ ...c, items }))
+      }).catch(() => { /* older hub */ })
+    }
     let stored: string | undefined = threadSession
     if (!stored) stored = (await hub.call(bot, 'session.list', { title: 'Bot Chat', include_hidden: true }, 30))?.sessions?.[0]?.id
     if (!stored) stored = (await hub.call(bot, 'session.create', { title: 'Bot Chat', hidden: true, follow_profile_config: true }, 60))?.stored_session_id
     // Only the newest turns come from the PC; older pages load as the reader scrolls up (lib/historyPages).
-    const snap = await resumeTail((m, p, t) => hub.call(bot, m, p, t), stored!, existing?.loaded ? existing.rawRows : undefined)
+    const snap = await resumeTail((m, p, t) => hub.call(bot, m, p, t), stored!, existing?.loaded ? existing.rawRows : undefined, existing?.loaded ? existing.older : undefined)
     const history = itemsFromHistory(snap?.messages ?? [])
     const first = history.find((item) => item.ts !== undefined)?.ts
     // A thread asks for its own step lines; the bot's chat gets every one but its threads' (hub interim_view).
@@ -572,13 +599,13 @@ async function sendBatch(profile: string, batch: QueuedMessage[]) {
   }
   const text = batch.map((m) => m.text).filter(Boolean).join('\n\n')
   const files = batch.flatMap((m) => m.attachments ?? []).map((a) => a.id)
-  patch(profile, (c) => ({ ...c, status: 'sending', thinking: true, activity: 'Thinking', banner: undefined, sentAt: Date.now(), firstTokenMs: undefined }))
+  patch(profile, (c) => ({ ...c, status: 'sending', turnModel: undefined, nextMessage: undefined, thinking: true, activity: 'Thinking', banner: undefined, sentAt: Date.now(), firstTokenMs: undefined }))
   try {
-    const res = await hub.rest<{ tier: 'fast' | 'deep' | null; sessionId: string; thinking?: string; waitingFor?: string[] }>('/api/chat/send', {
+    const res = await hub.rest<{ tier: 'fast' | 'deep' | null; sessionId: string; model?: { provider: string; model: string }; thinking?: string; waitingFor?: string[] }>('/api/chat/send', {
       profile: profileOf(profile), sessionId: chat.sessionId, text, messages: batch.length > 1 ? batch.map((m) => m.text).filter(Boolean) : undefined, attachments: files,
       replyTo: batch.find((m) => m.reply)?.reply, tier: batch.find((m) => m.tier)?.tier,
     })
-    patch(profile, (c) => ({ ...c, tier: res.tier, sessionId: res.sessionId || c.sessionId, turnThinking: res.thinking,
+    patch(profile, (c) => ({ ...c, tier: res.tier, turnModel: res.model, sessionId: res.sessionId || c.sessionId, turnThinking: res.thinking,
       ...(res.waitingFor?.length ? { activity: `Waiting for the GPU (${res.waitingFor.join(', ')} is answering)` } : {}) }))
   } catch (e) {
     patch(profile, (c) => ({
@@ -666,6 +693,7 @@ function handleMessage(msg: HubMessage) {
     // The newest message in a bot's chat, sent by the hub as it happens, for the chat list row.
     const st = useGroove.getState()
     if (st.bots.some((b) => b.profile === msg.profile && (b.lastActive ?? 0) <= msg.lastActive)) {
+      if (st.open === msg.profile && previewAhead(st.chats[msg.profile], msg)) scheduleRefresh(msg.profile, 250)
       useGroove.setState({ bots: st.bots.map((b) => (b.profile === msg.profile ? { ...b, preview: msg.preview, lastActive: msg.lastActive } : b)) })
     }
     return
@@ -755,6 +783,8 @@ function handleMessage(msg: HubMessage) {
   if (ev.type === 'message.complete') {
     scheduleSend(profile)
     checkSteers(profile)
+    if (s.open === profile && AppState.currentState === 'active') predict(after, s.bots.find(b => b.profile === profile),
+      body => hub.rest('/api/chat/next', body), update => patch(profile, update))
     const text = previewOf(after)
     if (text) useGroove.setState({ bots: useGroove.getState().bots.map((b) => (b.profile === profile ? { ...b, preview: text.slice(0, 120), lastActive: Date.now() / 1000 } : b)) })
     patch(profile, (c) => ({ ...c, foreignTurn: false }))
@@ -825,6 +855,7 @@ function showSnapshot(snapshot: StartupSnapshot) {
 function saveSnapshot() {
   startupCache.schedule((previous) => {
     if (hub.demo) return null
+    if (hands.playing) return previous // the self-test's made-up messages (test builds)
     const s = useGroove.getState()
     // Before any bot list is known there is nothing worth keeping (and an empty copy would only replace a good one).
     if (!s.bots.length) return null

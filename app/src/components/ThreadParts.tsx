@@ -39,7 +39,7 @@ export async function newThreadWith(profile: string) {
 function useThreadTask(profile: string, thread: Thread) {
   const key = threadKey(profile, thread.id)
   const chat = useGroove((s) => s.chats[key])
-  useEffect(() => { if (!useGroove.getState().chats[key]) warmThreads([key]) }, [key])
+  useEffect(() => { if (!thread.done && !thread.archived && !useGroove.getState().chats[key]) warmThreads([key]) }, [key, thread.done, thread.archived])
   return { key, chat, task: threadTaskOf({ key, title: thread.title, created: thread.created, done: thread.done }, chat) }
 }
 

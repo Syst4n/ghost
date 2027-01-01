@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import catalog, spend
+from . import catalog, plan_samples, spend
 from .config import profile_home
 
 # Mutable on purpose: subscriptions.py adds "anthropic" while Claude runs on a Pro/Max sign-in without an API key.
@@ -266,23 +266,36 @@ def summary(team: list[dict[str, str]], days: int = 30, tz_offset_min: int = 0, 
     }
 
 
-def plan_tokens(subscription: dict, ledger: spend.Ledger, now: float) -> dict:
-    """Token mix during each reported window, independent of the account quota percentage."""
+def plan_tokens(subscription: dict, ledger: spend.Ledger, now: float, others=None, samples=None, quick=None) -> dict:
+    """Token mix during each reported window, independent of the account quota percentage. others(start, end): what Codex itself used.
+    samples(): earlier readings of the percentage, for what was used outside (`outsidePercent`, plan_samples.py); quick: `others` without looking for new files."""
     windows = [dict(w) for w in subscription.get("windows") or []]
     spans = {"session": 18000, "weekly": 604800}
     events = [e for e in ledger.events(now - 604800) if e["provider"] == "openai-codex"]
+
+    def bots(start: float, until: float) -> dict[str, float]:
+        counts: dict[str, float] = {}
+        for e in events:
+            a, b = e["t0"], e["t1"]
+            frac = spend._overlap(a, b, start, until) / (b - a) if b > a else float(start <= b <= until)
+            if frac > 0:
+                counts[e["profile"]] = counts.get(e["profile"], 0) + (e["tin"] + e["tout"]) * frac
+        return counts
+
     for w in windows:
         seconds = spans.get(str(w.get("label")).lower())
         end = w.get("resetAt")
         if not seconds or not end or not end - seconds <= now < end:
             continue
         start = end - seconds
-        counts = {}
-        for e in events:
-            a, b = e["t0"], e["t1"]
-            frac = spend._overlap(a, b, start, now) / (b - a) if b > a else float(start <= b <= now)
-            if frac > 0:
-                key = e["profile"]
-                counts[key] = counts.get(key, 0) + (e["tin"] + e["tout"]) * frac
+        counts = bots(start, now)
         w["botTokens"] = {k: round(v) for k, v in counts.items() if v > 0}
+        if others and (rest := others(start, now)) > 0:
+            w["otherTokens"] = round(rest)
+        if samples and isinstance(w.get("usedPercent"), (int, float)):
+            rows = samples()
+            # Only the times the percentage went up are asked for, so a busy week stays quick.
+            here = lambda a, b: sum(bots(a, b).values()) + ((quick or others)(a, b) if others else 0)  # noqa: E731
+            if (share := plan_samples.outside(rows, seconds, end, w["usedPercent"], now, here)) >= 0.5:
+                w["outsidePercent"] = round(share, 1)
     return {**subscription, "windows": windows}

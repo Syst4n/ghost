@@ -73,18 +73,24 @@ function RoutineLine({ r, open, onEdit }: { r: RoutineRow; open: boolean; onEdit
   const run = useRoutines((s) => s.run)
   const toggle = useRoutines((s) => s.toggle)
   const name = bot?.name ?? r.profile
+  const dismiss = useRoutines((s) => s.dismiss)
   const note = noteOf(r, name)
+  const bad = needsLook(r)
   return (
     <div className={`routines-row${open ? ' open' : ''}${r.enabled ? '' : ' off'}`}>
+      <div className="routines-left">
       <button className="routines-main" onClick={onEdit} aria-label={`Edit ${r.name}`}>
         {bot && <Avatar bot={bot} size={38} rest />}
         <span className="routines-text">
           <span className="routines-name">{r.name}</span>
           <span className="routines-sub">{name} · {sayWhen(ownWhen(r).when)}</span>
-          <span className={`routines-note ${note.tone}`}>{note.text}</span>
+          {!bad && <span className={`routines-note ${note.tone}`}>{note.text}</span>}
         </span>
       </button>
-      <button className={`pill-btn routines-run${needsLook(r) ? ' primary' : ''}`} disabled={r.running} onClick={() => void run(r)} aria-label={`Run ${r.name} now`}>
+      {bad && <div className="routines-failed"><span className="routines-note bad">{note.text}</span>
+        <button className="icon-btn" onClick={() => void dismiss(r)} title="Clear this error" aria-label={`Clear the error of ${r.name}`}><X size={14} /></button></div>}
+      </div>
+      <button className={`pill-btn routines-run${bad ? ' primary' : ''}`} disabled={r.running} onClick={() => void run(r)} aria-label={`Run ${r.name} now`}>
         {r.running ? 'Running…' : <><Play size={13} fill="currentColor" aria-hidden="true" />Run now</>}
       </button>
       <button className="switch" role="switch" aria-checked={r.enabled} aria-label={`${r.name} on or off`} onClick={() => void toggle(r, !r.enabled)} />

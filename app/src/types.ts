@@ -8,12 +8,14 @@ export interface ModelRef {
 
 export type RouteMode = 'single' | 'auto' | 'fast' | 'deep'
 export type ModelTier = 'fast' | 'deep'
-export type ThinkingLevel = 'auto' | 'off' | 'low' | 'medium' | 'high'
+export type ThinkingLevel = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh'
 
 export interface ModelPolicy {
   mode: RouteMode
   fast?: ModelRef
   deep?: ModelRef
+  /** Answers while the ChatGPT plan is used up. Missing = the usual one, provider 'none' = no backup. */
+  backup?: ModelRef | null
 }
 
 export interface Bot {
@@ -39,6 +41,8 @@ export interface Bot {
   /** How hard the bot thinks: off | low | medium | high, or '' for the model's own default. */
   thinking?: string
   tierThinking?: Partial<Record<ModelTier, ThinkingLevel>>
+  /** Faster answers (Hermes' fast mode), the lightning in the model panel. */
+  quick?: boolean
   preview: string | null
   lastActive: number | null
 }
@@ -52,6 +56,8 @@ export interface ModelProvider {
   /** Which models see pictures, from the models.dev catalog (cloud sources; unknown models are left out). */
   vision?: Record<string, boolean>
   prices?: Record<string, { input: number; output: number }>
+  /** The models that have the Extra High thinking level. Missing from an older hub. */
+  extraHigh?: string[]
 }
 
 export interface Attachment {
@@ -181,6 +187,8 @@ export type Item = UserItem | AssistantItem | IncomingItem | MetaItem | ToolItem
 export type ChatStatus = 'idle' | 'opening' | 'sending' | 'thinking' | 'streaming' | 'stopping'
 
 export interface ChatState {
+  turnModel?: ModelRef
+  nextMessage?: string
   profile: string
   storedId?: string
   sessionId?: string
@@ -247,6 +255,10 @@ export interface Skill {
   source: 'shared' | 'bot' | 'external'
   category: string
   path: string
+  /** Came with Hermes (not learned or added). */
+  builtin?: boolean
+  /** Off = the bot isn't told about it; its files stay. Missing = on. */
+  on?: boolean
 }
 
 export interface Connector {

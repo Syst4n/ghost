@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 import { modelLabel, routerStats, useRouter, type RouterStats } from '../lib/teamRouter'
 import type { Bot } from '../types'
 import { Avatar } from './Avatar'
@@ -98,11 +99,11 @@ export function RouterSettings() {
   const bots = allBots.filter((b) => !b.hidden)
   const say = useGroove((s) => s.say)
   const [name, setName] = useState(settings.name)
-  const [caps, setCaps] = useState<Caps>({ caps: {}, spentToday: {} })
+  const [caps, setCaps] = useState<Caps>(() => keptRead<Caps>('/api/team/caps') ?? { caps: {}, spentToday: {} })
   const [open, setOpen] = useState<string | null>(null)
   useEffect(() => { void load(); refreshTeam() }, [load])
   useEffect(() => setName(settings.name), [settings.name])
-  useEffect(() => { if (!hub.demo) void hub.rest<Caps>('/api/team/caps').then(setCaps).catch(() => {}) }, [])
+  useEffect(() => { if (!hub.demo) void read<Caps>('/api/team/caps').then(setCaps).catch(() => {}) }, [])
   const change = (patch: Parameters<typeof save>[0]) => save(patch).catch((e: Error) => say(`Not saved: ${e.message}`))
   const setCap = async (profile: string, value: string) => {
     const dollars = value.trim() ? Number(value.replace('$', '')) : null

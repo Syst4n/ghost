@@ -1,7 +1,8 @@
 /**
  * "Needs your OK": every bot's action waiting for Owner (send, post, pay, buy, delete). In that bot's chat the card
  * sits at the end of the conversation; on every other screen of the PC and web app it floats top right. One tap
- * answers: Approve lets it run this once, Deny stops it. "Always allow" lives in Approval rules.
+ * answers: once, for the whole chat, or always. The card says what a wider answer covers (guard.covers);
+ * Settings > Permissions lists them and takes them back.
  */
 import { useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -10,7 +11,8 @@ import { Avatar } from './Avatar'
 import { PayCard } from './PayCard'
 import { useGroove } from '../lib/store'
 import { useApprovals } from '../lib/approvalsLive'
-import { approvalAge, approvalBadge, approvalHeadline, approvalReason, type PendingApproval } from '../lib/approvals'
+import { permissionLabel } from '../lib/tasks'
+import { approvalAge, approvalBadge, approvalHeadline, approvalReason, coversLine, widerChoices, type PendingApproval } from '../lib/approvals'
 
 const SHOWN = 3
 const SWIPE_AWAY_PX = 90
@@ -115,9 +117,15 @@ export function ApprovalCardView({ item, floating = false }: { item: PendingAppr
           <X size={15} /> {busy === 'deny' ? 'Denying…' : 'Deny'}
         </button>
         <button className="approval-btn approve" disabled={Boolean(busy)} onClick={() => void decide(item.id, 'once')}>
-          <Check size={15} /> {busy === 'once' ? 'Approving…' : 'Approve'}
+          <Check size={15} /> {busy === 'once' ? 'Allowing…' : 'Allow once'}
         </button>
+        {widerChoices(item.covers).map((c) => (
+          <button key={c} className="approval-btn wider" disabled={Boolean(busy)} onClick={() => void decide(item.id, c)}>
+            {busy === c ? 'Allowing…' : permissionLabel(c)}
+          </button>
+        ))}
       </div>
+      {item.covers && <div className="approval-covers">{coversLine(item.covers)}</div>}
     </div>
   )
 }

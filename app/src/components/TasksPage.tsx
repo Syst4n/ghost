@@ -43,7 +43,7 @@ export function useTasks(): BotTask[] {
   // Thread chats load in the background, so their state and questions show here and on the badge.
   useEffect(() => {
     const { chats: known } = useGroove.getState()
-    warmThreads(bots.flatMap((b) => (threads[b.profile] ?? []).filter((t) => !t.archived).map((t) => ({ key: threadKey(b.profile, t.id), created: t.created })))
+    warmThreads(bots.flatMap((b) => (threads[b.profile] ?? []).filter((t) => !t.archived && !t.done).map((t) => ({ key: threadKey(b.profile, t.id), created: t.created })))
       .filter(({ key }) => !known[key]).sort((a, b) => b.created - a.created).map(({ key }) => key))
   }, [bots, threads])
   return useMemo(() => bots.filter((b) => !b.hidden).flatMap((b) => {
@@ -484,6 +484,7 @@ export function TasksPage() {
     setOpenKey(to)
     void loadChat(to)
   }), [openKey])
+  useEffect(() => { if (openKey) void loadChat(openKey) }, [openKey])
   const current = openKey ? tasks.find((t) => t.chatKey === openKey) : undefined
   const toggleArchive = (task: BotTask) => {
     if (task.chatKey === task.profile) return toggleLocal(task.key)
@@ -499,10 +500,22 @@ export function TasksPage() {
   }, [current])
   const empty = !groups.length
   const set = useGroove((s) => s.set)
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(['done', 'archived']))
+  const fold = (key: string) => setClosed((old) => {
+    const next = new Set(old)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
   const list = groups.map((g) => (
     <section key={g.section} className="tasks-group" aria-label={SECTION_LABEL[g.section]}>
-      <h3 className="tasks-group-title">{SECTION_LABEL[g.section]} <span>{g.tasks.length}</span></h3>
-      {g.tasks.map((t) => (
+      <h3 className="tasks-group-title">
+        <button type="button" className="thread-fold" aria-expanded={!!q || !closed.has(g.section)} disabled={!!q} onClick={() => fold(g.section)}>
+          {SECTION_LABEL[g.section]} <span>{g.tasks.length}</span>
+          {!q && (closed.has(g.section) ? <ChevronRight size={14} /> : <ChevronDown size={14} />)}
+        </button>
+      </h3>
+      {(q || !closed.has(g.section)) && g.tasks.map((t) => (
         <TaskRow key={t.key} task={t} bot={bots.find((b) => b.profile === t.profile)}
           open={t.chatKey === current?.chatKey && !t.key.startsWith('held-')} archived={g.section === 'archived'}
           onOpen={() => { if (!t.key.startsWith('held-')) { setOpenKey(t.chatKey); void loadChat(t.chatKey) } }}

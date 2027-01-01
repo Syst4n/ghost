@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Copy } from 'lucide-react'
 import { hub, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 import { copyText } from '../lib/nativeActions'
 import { agentBot, type AgentKeys } from '../lib/agents'
 import { Avatar } from './Avatar'
@@ -11,13 +12,13 @@ import { ask } from '../lib/ask'
 /** Settings > Bots > Claude and Codex: connect an outside agent to the bots (the hub's MCP bridge), and the bots
  *  setup briefing it reads. Each agent gets its own key; the hub token is never shown here. */
 export function AgentBridgeSettings() {
-  const [data, setData] = useState<AgentKeys | null>(null)
+  const [data, setData] = useState<AgentKeys | null>(() => keptRead<AgentKeys>('/api/agents/keys') ?? null)
   const [briefing, setBriefing] = useState('')
   const [showBriefing, setShowBriefing] = useState(false)
   const [busy, setBusy] = useState('')
   const [setup, setSetup] = useState<Record<string, boolean>>({})
   const say = useGroove((s) => s.say)
-  const load = () => hub.rest<AgentKeys>('/api/agents/keys').then(setData).catch((e: Error) => say(`Couldn't load agents: ${e.message}`))
+  const load = () => read<AgentKeys>('/api/agents/keys').then(setData).catch((e: Error) => say(`Couldn't load agents: ${e.message}`))
   useEffect(() => { void load() }, [])
   const change = async (agent: string, remove = false) => {
     if (remove && !await ask(`Disconnect ${agent === 'codex' ? 'Codex' : 'Claude'}? Its key stops working at once.`, { confirm: 'Disconnect', danger: true })) return

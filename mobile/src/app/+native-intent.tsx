@@ -5,8 +5,11 @@
  */
 import { receiveShare } from '../lib/extensions'
 import { openWhenReady } from '../lib/mainScreen'
+import { SELF_TEST, askSelfTest } from '../lib/selfTest'
 
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
+  // Test builds only: the self-test once more. The link means nothing in a normal build.
+  if (SELF_TEST && /(?:^|\/)chat-test(?:$|[/?#])/.test(path)) { askSelfTest(); return '/' }
   // A share sent to a bot opens its chat directly. On a cold start Home isn't up yet: it opens the chat when it is.
   const shared = receiveShare(path)
   if (shared) {

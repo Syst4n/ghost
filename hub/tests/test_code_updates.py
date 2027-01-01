@@ -128,6 +128,59 @@ def test_build_env_and_command_suit_the_tauri_cli():
 # ---------------------------------------------------------------- 0.3.6: Download, then Install and rebuild
 
 
+def test_a_new_file_that_is_already_here_does_not_stop_the_update():
+    """31 Dec 2026: an agent left its handoff in the checkout, the same file came with the update, and git refused."""
+    owner, friend = setup()
+    publish(owner, "handoff.md", "same words\n", "Handoff")
+    (friend / "handoff.md").write_bytes(b"same words\r\n" if sys.platform == "win32" else b"same words\n")
+    assert cu.download()["ok"], cu.STATUS
+    result = cu.apply()
+    assert result["ok"], result
+    assert (friend / "handoff.md").read_text() == "same words\n"
+    assert "handoff.md" not in git(friend, "status", "--porcelain") and result["notes"] == []
+    assert not cu.check(False)["available"]
+
+
+def test_my_own_file_with_the_name_of_a_new_one_is_kept_aside():
+    owner, friend = setup()
+    publish(owner, "plan.md", "the owner's plan\n", "Plan")
+    (friend / "plan.md").write_text("my own plan\n")
+    (friend / "notes.txt").write_text("one\ntwo\nthree\nmine\n")
+    result = cu.apply()
+    assert result["ok"], result
+    assert (friend / "plan.md").read_text() == "the owner's plan\n"
+    assert "mine" in (friend / "notes.txt").read_text()
+    kept = list((cu.STATE_DIR / "update-set-aside").rglob("plan.md"))
+    assert [k.read_text() for k in kept] == ["my own plan\n"]
+    assert any("plan.md" in note and str(kept[0].parent) in note for note in result["notes"]), result
+
+
+def test_files_set_aside_come_back_when_the_update_fails():
+    owner, friend = setup()
+    publish(owner, "draft.md", "new\n", "Draft")
+    (friend / "draft.md").write_text("my draft\n")
+    before = git(friend, "rev-parse", "HEAD")
+    with patch.object(cu.compileall, "compile_dir", return_value=False):
+        result = cu.apply()
+    assert not result["ok"] and git(friend, "rev-parse", "HEAD") == before
+    assert (friend / "draft.md").read_text() == "my draft\n"
+
+
+def test_a_merge_that_fails_says_why():
+    owner, friend = setup()
+    publish(owner, "hub/groove_hub/a.py", "X = 2\n", "Hub fix")
+    real = cu._git
+
+    def locked(*args, **kw):
+        if args[0] == "merge" and "--ff-only" in args:
+            raise RuntimeError("git merge: fatal: Unable to create 'index.lock': File exists.")
+        return real(*args, **kw)
+
+    with patch.object(cu, "_git", locked):
+        result = cu.apply()
+    assert not result["ok"] and "index.lock" in result["error"] and "same lines" not in result["error"], result
+
+
 def test_download_checks_without_touching_the_checkout():
     owner, friend = setup()
     publish(owner, "hub/groove_hub/__init__.py", 'HUB_VERSION = "9.9.9"\n', "Release 9.9.9")

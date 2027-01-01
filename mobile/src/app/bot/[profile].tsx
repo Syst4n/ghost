@@ -14,7 +14,7 @@ import type { LibraryItem, Routine } from '@shared/types'
 import { useGroove } from '../../lib/store'
 import { hub } from '../../lib/hub'
 import { haptic } from '../../lib/haptics'
-import { MODES, loadMode, pickMode, type Mode } from '../../lib/permissions'
+import { permissionSummary, permissionsFrom } from '@shared/lib/permissions'
 import { Avatar } from '../../components/Avatar'
 import { Card, Label, Row } from '../../components/Grouped'
 import { GlassButton } from '../../components/GlassButton'
@@ -33,7 +33,7 @@ export default function BotProfile() {
   const status = useGroove((s) => s.chats[profile]?.status ?? 'idle')
   const [files, setFiles] = useState<number | null>(null)
   const [routines, setRoutines] = useState<Routine[] | null>(null)
-  const [mode, setMode] = useState<Mode | null>(null)
+  const [may, setMay] = useState('')
   const [muted, setMuted] = useState<Record<string, boolean> | null>(null)
   // Phone alerts switched off in Settings: this bot's switch can't do anything yet, so it says so (KHA-62).
   const [alertsOff, setAlertsOff] = useState(false)
@@ -44,7 +44,7 @@ export default function BotProfile() {
     const q = encodeURIComponent(profile)
     hub.rest<{ items?: LibraryItem[] }>(`/api/library?profile=${q}`).then((d) => { if (!gone) setFiles(d.items?.length ?? 0) }).catch(() => {})
     hub.rest<{ routines?: Routine[] }>(`/api/routines?profile=${q}`).then((d) => { if (!gone) setRoutines(d.routines ?? []) }).catch(() => {})
-    loadMode(profile).then((m) => { if (!gone) setMode(m) }).catch(() => {})
+    hub.rest(`/api/abilities?profile=${encodeURIComponent(profile)}`).then((raw) => { const p = permissionsFrom(raw); if (!gone && p) setMay(permissionSummary(p).text) }).catch(() => {})
     hub.rest<{ muted?: Record<string, boolean>; ntfy?: { enabled?: boolean } }>('/api/notify').then((d) => {
       if (!gone) { setMuted(d.muted ?? {}); setAlertsOff(!d.ntfy?.enabled) }
     }).catch(() => {})
@@ -95,8 +95,8 @@ export default function BotProfile() {
             onPress={() => router.push({ pathname: '/bot-model', params: { profile } })} />
           <Row icon="clock" iconColor="#ff9f2e" title="Routines" value={routines ? (routines.length ? `${on} on` : 'None') : undefined}
             onPress={() => router.push({ pathname: '/routines', params: { profile } })} />
-          <Row icon="hand.raised" iconColor="#f2c94c" title="Permissions" value={MODES.find((m) => m.id === mode)?.label}
-            onPress={mode ? () => pickMode(profile, bot.name, mode, setMode) : undefined} />
+          <Row icon="hand.raised" iconColor="#f2c94c" title="Permissions" value={may || undefined}
+            onPress={() => router.push({ pathname: '/settings/permissions', params: { profile } })} />
           <Row icon="puzzlepiece.extension" iconColor="#22c3b6" title="Connect apps" onPress={() => router.push('/connect-apps')} />
         </Card>
 

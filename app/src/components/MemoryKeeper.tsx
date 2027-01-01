@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Brain, ChevronRight, FileText } from 'lucide-react'
-import { openFile } from './FileCard'
-import { pageDetail, type KnowledgePage } from '../lib/knowledge'
+import { Trash2 } from 'lucide-react'
+import { Dialog } from './NewBotDialog'
+import { ask } from '../lib/ask'
+import { groupPages, pageDetail, type KnowledgePage } from '../lib/knowledge'
 import { hub } from '../lib/hub'
+import { keptRead, read } from '../lib/settingsReads'
 
 export interface MemoryView {
   enabled: boolean
@@ -14,54 +16,62 @@ export interface MemoryView {
   ran?: { saved?: string[]; skipped?: string; error?: string; bot?: string } | null
 }
 
-/** What the bots know: the shared knowledge pages, newest first. A page opens in the file viewer (read only). */
-export function KnowledgePages() {
-  const [pages, setPages] = useState<KnowledgePage[] | null>(null)
-  useEffect(() => { hub.rest<{ pages: KnowledgePage[] }>('/api/knowledge').then((d) => setPages(d.pages)).catch(() => setPages([])) }, [])
-  if (!pages) return null
+/** One page, a line at a time: fix or delete a line, or the whole page (the iPhone has had this since 24 Nov 2026). */
+function PageEditor({ page, onClose }: { page: KnowledgePage; onClose: (changed: boolean) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    hub.rest<{ text: string }>(`/api/knowledge/page?name=${encodeURIComponent(page.name)}`).then((r) => { setText(r.text); setSaved(r.text) }, (e: Error) => setError(e.message))
+  }, [page.name])
+  const send = async (body: object) => {
+    setBusy(true)
+    try { await hub.rest('/api/knowledge/page', { name: page.name, ...body }); onClose(true) } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
   return (
-    <>
-      <h3 className="notify-label">What the bots know</h3>
-      {pages.length ? (
-        <div className="card card-list knowledge-pages">
-          {pages.map((p) => (
-            <button key={p.name} type="button" className="knowledge-page"
-              onClick={() => openFile({ name: p.name, url: hub.localFile(p.path), mime: 'text/markdown' })}>
-              <FileText size={16} />
-              <span className="knowledge-page-text">
-                <strong>{p.title}</strong>
-                <small>{pageDetail(p)}</small>
-              </span>
-              <ChevronRight size={16} />
-            </button>
-          ))}
+    <Dialog title={page.title} onClose={() => onClose(false)} wide>
+      <div className="skill-editor">
+        <div className="tile-desc">{pageDetail(page)}. What you delete here is gone for every bot.</div>
+        {error && <div className="form-error">{error}</div>}
+        {text === null ? !error && <div className="empty-note">Loading…</div> : <textarea className="field know-text" rows={16} value={text} aria-label={page.title} onChange={(e) => setText(e.target.value)} />}
+        <div className="dialog-foot skill-foot">
+          <button type="button" className="pill-btn sm danger" disabled={busy || text === null}
+            onClick={() => void ask(`Delete the page “${page.title}”? Every line on it is removed from the bots' memory.`, { confirm: 'Delete', danger: true }).then((yes) => { if (yes) void send({ delete: true }) })}><Trash2 size={14} /> Delete page</button>
+          <div className="skill-foot-right">
+            <button type="button" className="pill-btn" onClick={() => onClose(false)}>Close</button>
+            <button type="button" className="pill-btn primary" disabled={busy || text === null || text === saved} onClick={() => void send({ text })}>{busy ? 'Saving…' : 'Save'}</button>
+          </div>
         </div>
-      ) : <div className="tile-desc">No pages yet. Bots add them when they learn something you may need again.</div>}
-    </>
+      </div>
+    </Dialog>
   )
 }
 
-/** Settings > Memory: what the bots saved. There is no keeper switch any more (Owner, 7 Dec 2026: "if it's unnecessary
- *  remove it"): bots write a detail to the shared pages in the same reply when Owner asks them to remember it, the
- *  hub hands each bot the saved lines that match a message, and lines past their date move to the archive daily.
- *  The old keeper only re-read chats 8 minutes later for "Save to shared memory:" lines the bot had already saved. */
+/** Settings > Customize Bots: what the bots saved, in groups. Bots write a detail to the shared pages in the same reply when Owner asks them to
+ *  remember it, the hub hands each bot the saved lines that match a message, and lines past their date move to the archive daily. */
 export function MemoryKeeperSettings() {
-  const [folder, setFolder] = useState('')
-  useEffect(() => { hub.rest<Pick<MemoryView, 'folder'>>('/api/memory').then((v) => setFolder(v.folder ?? '')).catch(() => {}) }, [])
+  const [pages, setPages] = useState<KnowledgePage[] | null>(() => keptRead<{ pages: KnowledgePage[] }>('/api/knowledge')?.pages ?? null)
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState<KnowledgePage | null>(null)
+  const load = () => read<{ pages: KnowledgePage[] }>('/api/knowledge').then((d) => setPages(d.pages), () => setPages((now) => now ?? []))
+  useEffect(() => { void load() }, [])
+  const groups = groupPages(pages ?? [], q)
   return (
     <div className="memory-keeper">
-      <div className="notify-device card">
-        <Brain size={18} />
-        <div className="notify-device-text">
-          <strong>How bots remember</strong>
-          <small>
-            Tell any bot to remember something and it saves your exact words to the shared pages in the same reply.
-            Every bot reads them before it answers, and details tied to a date move to the archive once that date has passed.
-          </small>
-        </div>
-      </div>
-      <KnowledgePages />
-      {folder && <div className="tile-desc">Pages are in {folder}.</div>}
+      <p className="page-note-line">Tell any bot to remember something and it lands on one of these pages. Details tied to a date leave by themselves once it has passed. Click a page to fix or delete a line.</p>
+      <input className="field" type="search" placeholder="Find a page" aria-label="Find a page" value={q} onChange={(e) => setQ(e.target.value)} />
+      {pages && !groups.length && <div className="tile-desc">{q ? 'No page with that name.' : 'No pages yet. Bots add them when they learn something you may need again.'}</div>}
+      {groups.map((g) => (
+        <section key={g.id} className="know-group">
+          <h3>{g.title}</h3>
+          <p className="page-note-line">{g.note}</p>
+          <div className="know-grid">
+            {g.pages.map((p) => <button key={p.name} type="button" className="card know-page" onClick={() => setOpen(p)}><strong>{p.title}</strong><small>{g.id === 'empty' ? 'Nothing yet' : pageDetail(p)}</small></button>)}
+          </div>
+        </section>
+      ))}
+      {open && <PageEditor page={open} onClose={(changed) => { setOpen(null); if (changed) void load() }} />}
     </div>
   )
 }

@@ -7,7 +7,7 @@ import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
 import Suggestion, { type SuggestionOptions } from '@tiptap/suggestion'
 import { PluginKey } from '@tiptap/pm/state'
-import { ArrowUp, AudioLines, Camera, ChevronDown, ChevronLeft, Clock, Cpu, FileText, FolderOpen, Image, Mic, Plus, Puzzle, Sparkles, Square, X, Zap, Brain, Wand2 } from 'lucide-react'
+import { ArrowUp, AudioLines, Camera, ChevronDown, ChevronLeft, Clock, Cpu, FileText, FolderOpen, Image, Mic, Plus, Puzzle, Sparkles, Square, X } from 'lucide-react'
 import { ModelPicker } from './ModelPicker'
 import { shortModel } from '../lib/models'
 import { hub, isTauri, computerWord } from '../lib/hub'
@@ -51,13 +51,6 @@ function mentionIcon(type?: string) {
   return <FileText size={15} />
 }
 
-type Tier = 'auto' | 'fast' | 'deep'
-const TIERS: { id: Tier; label: string; hint: string; icon: typeof Zap }[] = [
-  { id: 'auto', label: 'Auto', hint: 'Picks fast or deep per message', icon: Wand2 },
-  { id: 'fast', label: 'Fast', hint: 'Quick answers on the fast model', icon: Zap },
-  { id: 'deep', label: 'Deep', hint: 'Reasoning on the frontier model', icon: Brain },
-]
-
 export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string }) {
   const profile = bot.profile
   // Messages, replies and drafts belong to the open chat: the bot's own or one of its task threads.
@@ -72,8 +65,6 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
   const [files, setFiles] = useState<Attachment[]>([])
   const [uploading, setUploading] = useState(0)
   const [empty, setEmpty] = useState(true)
-  const [tier, setTier] = useState<Tier>('auto')
-  const [tierOpen, setTierOpen] = useState(false)
   const [modelOpen, setModelOpen] = useState(false)
   const modelWrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -90,7 +81,6 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
     }
   }, [modelOpen])
   const [attachOpen, setAttachOpen] = useState(false)
-  usePhoneBackDismiss(tierOpen, () => setTierOpen(false))
   usePhoneBackDismiss(modelOpen, () => setModelOpen(false))
   useEffect(() => { if (modelOpen && !useGroove.getState().models.length) void useGroove.getState().loadModels().catch(() => {}) }, [modelOpen])
   usePhoneBackDismiss(attachOpen, () => setAttachOpen(false))
@@ -103,7 +93,6 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
   const photoInput = useRef<HTMLInputElement>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const busy = status === 'thinking' || status === 'streaming' || status === 'sending' || status === 'stopping'
-  const routed = bot.models?.mode && bot.models.mode !== 'single'
 
   const picker = (): Promise<Picker> => {
     if (hub.demo) return Promise.resolve(emptyPicker)
@@ -269,7 +258,8 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
   }, [profile, addFiles])
 
   const submit = useCallback(() => {
-    if (!editor) return
+    // On Windows the list shows the next bot a moment before its chat does (ChatView): never send to the one before.
+    if (!editor || useGroove.getState().active !== profile) return
     const text = editor.getText({ blockSeparator: '\n' }).trim()
     if (!text && !files.length) return
     if (!files.length && /^\/(activity|signin)$/i.test(text)) {
@@ -291,10 +281,10 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
       return
     }
     phoneHaptic('light')
-    void send(key, text, { tier: tier === 'auto' ? undefined : tier, attachments: files })
+    void send(key, text, { attachments: files })
     editor.commands.clearContent(true)
     setFiles([])
-  }, [editor, files, busy, send, key, tier, say, bot.name, reply])
+  }, [editor, files, busy, send, key, say, bot.name, reply])
   submitRef.current = submit
 
   useEffect(() => {
@@ -339,6 +329,7 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
     return () => window.removeEventListener('keydown', onKey)
   }, [editor])
 
+  const [startingMic, setStartingMic] = useState<'dictate' | 'record'>('dictate')
   const voice = useVoiceRecording(profile, async (blob, sendNow) => {
     const { text } = await hub.transcribe(blob)
     if (!editor || editor.isDestroyed) return
@@ -369,16 +360,21 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
     const el = wrap.current
     const body = el?.parentElement
     if (!el || !body) return
-    const apply = () => body.style.setProperty('--composer-live', `${Math.ceil(el.getBoundingClientRect().height)}px`)
-    apply()
+    // Set only when it changes: it restyles and lays out the whole chat, and most chats' boxes are equally high.
+    const apply = () => {
+      const height = `${Math.ceil(el.getBoundingClientRect().height)}px`
+      if (body.style.getPropertyValue('--composer-live') !== height) body.style.setProperty('--composer-live', height)
+    }
+    if (!body.style.getPropertyValue('--composer-live')) apply()
     const ro = new ResizeObserver(apply)
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
+  const prediction = useGroove(s => s.chats[key]?.nextMessage)
+  const hint = !busy && empty && !reply && !files.length && !uploading ? prediction : undefined
   const hasContent = !empty || files.length > 0
   const row = useComposerLines(editor)
-  const current = TIERS.find((t) => t.id === tier)!
   const onFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     void addFiles(Array.from(event.target.files ?? []))
     event.target.value = ''
@@ -389,7 +385,13 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
   }
 
   return (
-    <div ref={wrap} className="composer-wrap" onKeyDown={(event) => {
+    <div ref={wrap} className="composer-wrap" onKeyDownCapture={event => {
+      if (hint && editor?.isEmpty && editor.isFocused && event.key === 'Tab' && !event.shiftKey && !event.nativeEvent.isComposing) {
+        event.preventDefault()
+        event.stopPropagation()
+        editor.commands.insertContent({ type: 'text', text: hint })
+      }
+    }} onKeyDown={(event) => {
       if (attachOpen && event.key === 'Escape') setAttachOpen(false)
     }}>
       {phone && attachOpen && <>
@@ -496,7 +498,6 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
           <button className="round-btn attach-trigger" onClick={() => {
             if (!phone || isTauri()) fileInput.current?.click()
             else {
-              setTierOpen(false)
               setAttachOpen(!attachOpen)
             }
           }} aria-label="Attach a photo or file" aria-expanded={phone && !isTauri() ? attachOpen : undefined}>
@@ -507,37 +508,10 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
             <input ref={photoInput} type="file" accept="image/*,video/*" multiple hidden onChange={onFiles} />
             <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} />
           </>}
-          <EditorContent editor={editor} className="composer-editor scroll" />
-          {routed && (
-            <div className="tier-wrap">
-              <button className="tier-btn" onClick={() => setTierOpen(!tierOpen)} aria-expanded={tierOpen} aria-label="Model for this message">
-                <current.icon size={13} />
-                <span>{current.label}</span>
-                <ChevronDown size={12} />
-              </button>
-              <AnimatePresence>
-                {tierOpen && (
-                  <motion.div className="menu tier-menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.06 }}>
-                    {TIERS.map((t) => (
-                      <button key={t.id} className={`menu-item tall${t.id === tier ? ' on' : ''}`} onClick={() => (setTier(t.id), setTierOpen(false))}>
-                        <t.icon size={15} />
-                        <span className="menu-col">
-                          <span className="menu-main">{t.label}</span>
-                          <span className="menu-sub">
-                            {t.id === 'fast' ? bot.models.fast?.model : t.id === 'deep' ? bot.models.deep?.model : t.hint}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              {tierOpen && <div className="menu-scrim" onClick={() => setTierOpen(false)} />}
-            </div>
-          )}
+          <EditorContent editor={editor} className="composer-editor scroll" data-next={hint ? hint + "    ⇥ Tab" : undefined} />
           {/* Quick model switch: the same choices as the bot's page, a tap away (Owner, 2026-11-20). */}
           <div ref={modelWrap} className="tier-wrap">
-            <button className="tier-btn model-btn" onClick={() => { setTierOpen(false); setModelOpen(!modelOpen) }} aria-expanded={modelOpen}
+            <button className="tier-btn model-btn" onClick={() => setModelOpen(!modelOpen)} aria-expanded={modelOpen}
               aria-label={`Model: ${bot.model?.model || 'not set'}`}>
               <Cpu size={13} />
               <span className="model-btn-name">{shortModel(bot.model?.model)}</span>
@@ -553,8 +527,8 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
           </div>
           {/* Dictation stays beside Send once you type: the words go after what is in the box (KHA-139, Owner, 21 Dec 2026).
               On a phone's width an empty box has its one mic where Send goes. */}
-          {(!phone || hasContent) && <button className="round-btn mic" onClick={() => void voice.start()} disabled={voice.status === 'starting'} aria-label="Dictate">
-            {voice.status === 'starting' ? <span className="spinner sm" /> : <Mic size={18} strokeWidth={2.1} />}
+          {(!phone || hasContent) && <button className="round-btn mic" onClick={() => { setStartingMic('dictate'); void voice.start() }} disabled={voice.status === 'starting'} aria-label="Dictate">
+            {voice.status === 'starting' && startingMic === 'dictate' ? <span className="spinner sm" /> : <Mic size={18} strokeWidth={2.1} />}
           </button>}
           <AnimatePresence mode="popLayout" initial={false}>
             {busy && !hasContent ? (
@@ -566,8 +540,8 @@ export function Composer({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: s
                 <ArrowUp size={17} strokeWidth={2.6} />
               </motion.button>
             ) : (
-              <motion.button key="voice" className={`round-btn ${phone ? 'mic phone-mic' : 'accent'}`} onClick={() => void voice.start()} disabled={voice.status === 'starting'} aria-label={phone ? 'Dictate' : 'Record a message'} initial={false}>
-                {voice.status === 'starting' ? <span className="spinner sm" /> : phone ? <Mic size={20} strokeWidth={1.8} /> : <AudioLines size={16} strokeWidth={2.4} />}
+              <motion.button key="voice" className={`round-btn ${phone ? 'mic phone-mic' : 'accent'}`} onClick={() => { setStartingMic('record'); void voice.start() }} disabled={voice.status === 'starting'} aria-label={phone ? 'Dictate' : 'Record a message'} initial={false}>
+                {voice.status === 'starting' && startingMic === 'record' ? <span className="spinner sm" /> : phone ? <Mic size={20} strokeWidth={1.8} /> : <AudioLines size={16} strokeWidth={2.4} />}
               </motion.button>
             )}
           </AnimatePresence>

@@ -34,3 +34,26 @@ def test_a_summary_row_with_tool_calls_keeps_the_calls():
 def test_normal_messages_are_untouched():
     rows = [{"role": "user", "text": "what is a context summary?"}, {"role": "tool", "content": None}]
     assert visible_messages(rows) == rows
+
+
+def test_repeated_question_survives_resume_even_when_both_have_notes():
+    def ask(ts, note):
+        return {"role": "user", "content": f"what time is it?\n\n[Groove memory: saved lines {note}]", "timestamp": ts}
+
+    rows = [ask(100, "old"), {"role": "assistant", "content": "Earlier"},
+            ask(2600, "new"), {"role": "assistant", "content": "Later"}]
+    assert [r["content"].split("\n\n[Groove ")[0] for r in visible_messages(rows)] == ["what time is it?", "Earlier", "what time is it?", "Later"]
+    assert visible_messages(rows)[-2:] == visible_messages(rows[-2:])
+
+
+def test_a_compacted_copy_keeps_the_original_timestamp():
+    original = {"role": "user", "content": "check again", "timestamp": 100}
+    copy = {**original, "content": SUMMARY + "\n\ncheck again"}
+    assert visible_messages([original, copy, {**copy, "timestamp": 200}]) == [original, {**original, "timestamp": 200}]
+
+
+def test_missing_timestamps_or_hidden_rows_do_not_suppress_the_owner():
+    row = {"role": "user", "text": "yes\n\n[Groove memory: saved lines here]"}
+    assert [r["text"].split("\n\n[Groove ")[0] for r in visible_messages([row, row])] == ["yes", "yes"]
+    stamped = {**row, "timestamp": 100}
+    assert len(visible_messages([{**stamped, "display_kind": "hidden"}, stamped])) == 2

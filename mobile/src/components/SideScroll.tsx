@@ -30,7 +30,7 @@ export function SideScroll({ style, children, paging, bar, onScroll }: {
     transform: [{ translateX: wide ? Math.min(1, Math.max(0, x.value / (content - box))) * (box - thumb) : 0 }],
   }))
   const row = (
-    <ScrollView horizontal style={style} showsHorizontalScrollIndicator={false} pagingEnabled={paging}
+    <ScrollView horizontal style={[s.row, style]} showsHorizontalScrollIndicator={false} pagingEnabled={paging}
       directionalLockEnabled scrollEnabled={wide} enabled={wide} block={wide && block.length ? block : undefined}
       onLayout={(e) => setBox(e.nativeEvent.layout.width)} onContentSizeChange={(w) => setContent(w)}
       onScroll={(e) => { x.value = e.nativeEvent.contentOffset.x; onScroll?.(e) }} scrollEventThrottle={16}>
@@ -51,6 +51,9 @@ export function SideScroll({ style, children, paging, bar, onScroll }: {
 }
 
 const s = StyleSheet.create({
+  // Only as tall as what is in it. A scroll view grows into free height by default, and inside a chat bubble that
+  // made the bubble far taller than its words, with the empty part under them (Owner, 25 Dec 2026).
+  row: { flexGrow: 0 },
   track: { height: 3, borderRadius: 1.5, marginTop: 4, overflow: 'hidden' },
   thumb: { height: 3, borderRadius: 1.5 },
 })

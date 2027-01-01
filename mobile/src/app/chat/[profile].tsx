@@ -18,6 +18,10 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { softIn, softOut, softPop, softShrink, softTiming } from '../../lib/soft'
 import { chatFrozen } from '../../lib/chatFreeze'
+import { useFollow } from '../../lib/follow'
+import { createGlide } from '../../lib/glide'
+import { TRACING, trace } from '../../lib/chatTrace'
+import { SELF_TEST, hands } from '../../lib/selfTest'
 import { foldRelays, groupSteps, isDeleted, isSilent, messageKey, type DeletedKeys } from '@shared/lib/chat'
 import { visitRows } from '@shared/lib/home'
 import { onMoved } from '@shared/lib/moved'
@@ -50,13 +54,13 @@ import { Icon } from '../../components/Icon'
 import { Glass } from '../../components/Glass'
 import { GlassButton } from '../../components/GlassButton'
 import { GlassMenu } from '../../components/GlassMenu'
-import { DockBackdrop } from '../../components/TabBar'
+import { composerEdge } from '../../lib/composerEdge'
 import { SkeletonChat } from '../../components/Skeleton'
 import { FlightX, HERO_AVATAR, HERO_TOP, useFlight } from '../../lib/flight'
 import { haptic } from '../../lib/haptics'
 import { useHubDown } from '../../lib/hubDown'
 import { size, useColors, themedStyles } from '../../theme'
-import { firstRow, isAnswering, gapBetween, roomBelow, withWork, type WorkRow } from '../../lib/workRows'
+import { standsAtEnd, firstRow, isAnswering, gapBetween, justSent, keptStart, olderStart, withWork, type WorkRow } from '../../lib/workRows'
 import { maySilence } from '../../lib/streamText'
 import { confirmDeleteThread, endThread, isThreadKey, profileOf, reopenThread, threadIdOf, threadOf, useThreads } from '../../lib/threads'
 
@@ -117,19 +121,25 @@ function ChatScroll(props: ScrollViewProps & { ref?: Ref<any> }) {
   const insets = useSafeAreaInsets()
   const lift = useContext(LiftContext)
   const boxRoom = useContext(BoxRoomContext)
-  const askRoom = useContext(AskRoomContext)
+  // The list's own ref, and the one that follows an answer (lib/follow).
+  const attach = useContext(FollowContext)
+  const own = props.ref
+  const both = useCallback((view: any) => {
+    if (typeof own === 'function') own(view)
+    else if (own) own.current = view
+    attach?.(view)
+  }, [own, attach])
   if (Platform.OS === 'web') return <ScrollView {...props} />
   // The message box's height is room under the messages (a scroll inset), not padding of the list's content: a
   // change of the content's padding made the list lay every row out again, and doing that while the keyboard came
   // or went (holding a message, swiping to reply, sending) left rows drawn over each other (Owner, 21 Dec 2026).
   // While the hold menu is up the keyboard handling is frozen, so the chat stays still behind it (lib/chatFreeze).
-  return <KeyboardChatScrollView {...props} keyboardLiftBehavior="whenAtEnd" offset={Math.max(0, insets.bottom - 8) + lift}
-    extraContentPadding={boxRoom ?? undefined} blankSpace={askRoom ?? undefined} freeze={chatFrozen} />
+  return <KeyboardChatScrollView {...props} ref={both} keyboardLiftBehavior="whenAtEnd" offset={Math.max(0, insets.bottom - 8) + lift}
+    extraContentPadding={boxRoom ?? undefined} freeze={chatFrozen} />
 }
 const LiftContext = createContext(0)
 const BoxRoomContext = createContext<SharedValue<number> | null>(null)
-/** The empty room under your newest question, so it can sit at the top while its answer is written (KHA-157). */
-const AskRoomContext = createContext<SharedValue<number> | null>(null)
+const FollowContext = createContext<((view: any) => void) | null>(null)
 
 /** The composer's last height, so a chat opens with the right space under the messages instead of correcting it
  *  (and scrolling) a moment later. */
@@ -139,15 +149,12 @@ const DISMISS_PULL = 6
 /** An opening chat shows once nothing moved for this many frames, or after at most this many. */
 const STILL_FRAMES = 3
 const MAX_SETTLE_FRAMES = 24
-/** A question this new (seconds) was sent just now, not loaded with the chat. */
-const JUST_SENT_S = 20
-/** Spare room under the chat while the bot works: more than its first line and step take together. */
-const SPARE_ROOM = 220
-/** How far the chat may run under the message box while the bot's first line is about to fold away. */
-const FOLD_ROOM = 140
 /** The blur behind the bot at the top: how far down each layer reaches (parts of the header), and its strength. */
 const HEAD_BLUR = [0.96, 0.84, 0.7]
 const HEAD_BLUR_STEP = 9
+/** This close to the oldest loaded message, the page before it is fetched from the PC. It takes about 2 s, and a fast
+ *  flick goes 13 screens a second: at 8 screens the top was there 0.6 s later (Owner's iPhone, 30 Dec 2026). */
+const FETCH_SCREENS = 24
 /** How far Home is pulled down past its top before letting go shows the older messages. */
 const PULL_OLDER = 64
 
@@ -162,12 +169,14 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const chat = useGroove((s) => s.chats[chatKey])
   const hubDown = useHubDown()
   const insets = useSafeAreaInsets()
+  const screenH = useWindowDimensions().height
   // The bot at the top is bigger now, with its name under it (KHA-120), all of it under the safe area (KHA-121).
   const heroTop = insets.top + HERO_TOP
   const header = heroTop + heroHeight(!!thread) + 10
   const buttonTop = heroTop + (HERO_AVATAR - size.button) / 2
   const shade = heroTop + HERO_AVATAR + HERO_GAP
   const lift = home?.lift ?? dock?.lift ?? 0
+  const edge = composerEdge(insets.bottom, lift)
   const rideUp = Math.max(0, insets.bottom - 8) + lift
   const since = home ? home.since : null
   const homeActive = home?.active ?? true
@@ -178,14 +187,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const [pull, setPull] = useState<0 | 1 | 2>(0)
   const [composerH, setComposerHeight] = useState(lastComposerHeight)
   const boxRoom = useSharedValue(lastComposerHeight)
-  const askRoom = useSharedValue(0)
-  // Set once you send something here: from then on your newest question sits at the top of the chat.
-  const asked = useRef(false)
   const keyboard = useReanimatedKeyboardAnimation()
-  // While the bot works there is a little spare room under that: when its first line folds away the chat gets shorter,
-  // and without it iOS let the question slide down for a moment. `toEnd` then stops at the question, not at the end.
-  const working = useRef(false)
-  const askAt = useRef<number | null>(null)
   const setComposerH = useCallback((h: number) => { lastComposerHeight = h; boxRoom.value = h; setComposerHeight(h) }, [boxRoom])
   // The list stays hidden until it has drawn its newest rows at the bottom, so opening a chat doesn't show the
   // list measuring itself (it went up, then down again: Owner, 8 Dec 2026). A fallback shows it regardless.
@@ -197,16 +199,21 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     let was = -1
     let still = 0
     const settleIn = (tries: number) => requestAnimationFrame(() => {
-      toEnd(false)
-      const now = lastContentH.current + boxRoom.value
-      still = now === was ? still + 1 : 0
+      // Standing still at the end, by the phone's own word: asking again each frame made it flip between two places,
+      // in one of 16 openings while the chat was already fading in (30 Dec 2026).
+      const p = lastPos.current
+      const atEnd = Platform.OS === 'web' || standsAtEnd({ content: lastContentH.current, room: boxRoom.value + lift, window: screenH, y: p.y, inset: p.inset, screen: p.screen })
+      if (!atEnd || Platform.OS === 'web') toEnd(false, 'opening')
+      const now = lastContentH.current + boxRoom.value + moves.current * 1e7
+      still = now === was && atEnd ? still + 1 : 0
       was = now
       if (still < STILL_FRAMES && tries > 0) { settleIn(tries - 1); return }
       setDrawn(true)
     })
+    toEnd(false, 'opening')
     settleIn(MAX_SETTLE_FRAMES)
     if (!find) stickRef.current(1500, false)
-  }, [find])
+  }, [find, lift, screenH])
   const shownList = useSharedValue(0)
   const drawnRef = useRef(false)
   const ready = useRef(dock?.onReady)
@@ -214,6 +221,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   useEffect(() => {
     drawnRef.current = drawn
     if (!drawn) return
+    trace('shown')
     shownList.value = withTiming(1, softTiming(260))
     ready.current?.()
   }, [drawn, shownList])
@@ -223,10 +231,68 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   // Where the finger started, to close the keyboard as soon as you pull the chat down to read.
   const dragFrom = useRef<number | null>(null)
   const list = useRef<FlashListRef<Row>>(null)
-  const toEnd = useCallback((animated: boolean) => {
-    if (askAt.current !== null) list.current?.scrollToOffset({ offset: askAt.current, animated })
-    else list.current?.scrollToEnd({ animated })
-  }, [])
+  // How far the newest message is from its place above the box, by the last scroll event and the height since then.
+  const lastPos = useRef({ y: 0, screen: 0, inset: 0, height: 0 })
+  const moves = useRef(0)
+  const quietUntil = useRef(0)
+  const leftToEnd = useRef(() => lastContentH.current + lastPos.current.inset - lastPos.current.screen - lastPos.current.y).current
+  const glide = useRef(createGlide({
+    left: leftToEnd,
+    start: (why) => {
+      if (following()) return false
+      trace('end', 1, undefined, undefined, why)
+      // Close by, the scroll view goes there itself. From far up FlashList is needed: it draws the last rows, puts the
+      // list two screens before them and scrolls. But it aims at the last row without the room for the box and the
+      // keyboard, stopped there and then went on (Owner, 30 Dec 2026: "one extra stop"), so as soon as the list is two
+      // screens away (its first "still", see settle) the scroll view takes over and goes all the way.
+      far.current = false
+      if (Platform.OS === 'web') void list.current?.scrollToEnd({ animated: true })
+      // A position older than the list's height says nothing. At the newest message iOS knows where the end is; from
+      // anywhere else that move could start at the very top, over rows nobody has measured yet.
+      else if (Math.abs(lastContentH.current - lastPos.current.height) > lastPos.current.screen / 2 ? atBottom.current : leftToEnd() < lastPos.current.screen * 2) nativeEnd()
+      else {
+        far.current = true
+        farFrom.current = lastPos.current.y
+        void list.current?.scrollToIndex({ index: Math.max(0, shownCount.current - 1), animated: true }).then(() => { if (far.current) takeOver() })
+      }
+    },
+  })).current
+  // While the bot works the chat follows its words in one move (lib/chase), not in a new scroll for each line.
+  const working = useRef(false)
+  const chase = useFollow({
+    from: () => lastPos.current.y,
+    end: () => lastContentH.current + lastPos.current.inset - lastPos.current.screen,
+    move: (y) => list.current?.scrollToOffset({ offset: y, animated: false }),
+    free: () => !touching.current && !holding.current && !chatFrozen.value,
+    // Words that came in just as it stopped: on it goes. Where it stands is newer than the last scroll event told.
+    onRest: (y) => {
+      lastPos.current = { ...lastPos.current, y }
+      if (atBottom.current && leftToEnd() >= 1 && !touching.current && !holding.current) toEnd(true, 'rest')
+      else settle()
+    },
+  })
+  const following = useRef(() => {
+    if (chase.running()) { chase.aim(); return true }
+    if (!working.current || leftToEnd() > lastPos.current.screen * 2) return false
+    if (leftToEnd() >= 1) { trace('end', 2); chase.go() }
+    return true
+  }).current
+  const nativeEnd = useRef(() => {
+    (list.current?.getNativeScrollRef() as { scrollToEnd?: (o: { animated: boolean }) => void } | null | undefined)?.scrollToEnd?.({ animated: true })
+  }).current
+  const far = useRef(false)
+  const farFrom = useRef(0)
+  const shownCount = useRef(0)
+  const takeOver = useRef(() => { far.current = false; glide.under(); nativeEnd() }).current
+  useEffect(() => () => glide.stop(), [glide])
+  const toEnd = useCallback((animated: boolean, why?: string) => {
+    if (animated) { if (glide.moving() || !following()) glide.to(why); return }
+    far.current = false
+    chase.stop()
+    glide.stop()
+    trace('end', 0, undefined, undefined, why)
+    void list.current?.scrollToEnd({ animated: false })
+  }, [glide, chase, following])
   const asksOpen = useGroove((st) => st.asks.filter((a) => a.profile === profile && a.status === 'open').length)
   const approvalsHere = useApprovals((st) => st.list.filter((a) => a.profile === profile).length)
   // When the composer grows (a photo in the tray, a longer message), keep the last message in view above it, but
@@ -237,7 +303,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     if (composerH > lastComposerH.current + 1 && atBottom.current && !touching.current && !chatFrozen.value) {
       // While the chat is still opening this happens at once, not as a visible scroll.
       const animated = mounted.current
-      requestAnimationFrame(() => toEnd(animated))
+      requestAnimationFrame(() => toEnd(animated, 'box'))
     }
     lastComposerH.current = composerH
   }, [composerH])
@@ -259,7 +325,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     const follow = () => {
       if (Date.now() > stickUntil.current || touching.current || holding.current || chatFrozen.value) return
       atBottom.current = true
-      toEnd(animated)
+      toEnd(animated, 'stick')
     }
     requestAnimationFrame(follow)
     for (const t of [140, 360, 700, 1200, Math.max(1300, ms - 100)]) if (t < ms) setTimeout(follow, t)
@@ -290,6 +356,8 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const signins = useSignIns(profile)
   const deleted = useGroove((st) => st.deleted[profile])
   const busy = chat?.status === 'sending' || chat?.status === 'thinking' || chat?.status === 'streaming'
+  working.current = busy
+  const waiting = !hubDown && chat?.status === 'idle' && justSent(chat.items)
   // The thinking dots are the last row (not a list footer) so the list scrolls them into view.
   // The bot's own chat shows each of its threads where it began, as a card you open (KHA-85; the Mac and PC did
   // already). On Home only threads from this visit, or still open, so old ones don't pile up at the top.
@@ -300,14 +368,14 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     const shown = placeSignIns(rowsFor(items, deleted, !!chat && chat.status !== 'idle' && chat.status !== 'opening'), cards, profile, chatKey, (key) => !!threadOf(key))
     const threads = (botThreads ?? []).filter((t) => !t.archived && (since === null || t.created >= since || !t.done))
     const withThreads = threads.length ? placeThreads<Row>(shown, threads) as Row[] : shown
-    const worked = withWork<Row>(withThreads, busy)
+    const worked = withWork<Row>(withThreads, busy, items)
     // While the answer itself is being written, its words say enough: no status line under it.
     const last = worked[worked.length - 1]
     // A step line says what the bot is doing, so the status word under it would only repeat it.
     // Words that are coming in say it too.
     const quiet = (last?.kind === 'assistant' && !!last.streaming) || last?.kind === 'tools' && !!(last as WorkRow).live && (last as WorkRow).tools.some((t) => t.name !== '__note')
-    return busy && !isAnswering(last) ? [...worked, { kind: 'status' as const, id: '~status', quiet }] : worked
-  }, [chat?.items, chat?.status, busy, deleted, signins, profile, chatKey, since, botThreads])
+    return (busy || waiting) && !isAnswering(last) ? [...worked, { kind: 'status' as const, id: '~status', quiet }] : worked
+  }, [chat?.items, chat?.status, busy, waiting, deleted, signins, profile, chatKey, since, botThreads])
   // The newest message that holds each page path; earlier cards for the same page are dropped (C1).
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()
@@ -322,7 +390,14 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   // (atBottom and touching are declared near the top so the composer effect can read them.)
   // Show more / Show less: hold the message still (see ClampAnchor); the chat doesn't follow the bottom meanwhile.
   const holding = useRef(false)
+  const dragging = useRef(false)
   const settle = useCallback(() => {
+    // Each step of the follow counts as a finished scroll to iOS, and one can be told late, with your finger back on.
+    if (dragging.current || chase.running()) return
+    trace('still')
+    // (Not the "still" of a flick that was just stopped: the list has not left its place then.)
+    if (far.current && lastPos.current.y !== farFrom.current) { takeOver(); return }
+    glide.still()
     touching.current = false
     // Rows waiting while the list moved (see loadOlder) go in now that it is still.
     requestAnimationFrame(() => loadOlderRef.current(lastPos.current.y, lastPos.current.screen))
@@ -333,60 +408,43 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   // never updated that note again. The next change to the list (older messages going in above you, a reply arriving,
   // the reply quote making the box taller) then scrolled you to the bottom by itself (Owner, 8 Dec 2026, reported
   // again after 0.3.2 and 0.3.3).
-  const shownRef = useRef<Row[]>([])
-  const listH = useRef(0)
-  const makeRoom = useCallback(() => {
-    if (!asked.current || !listH.current) return
-    const index = shownRef.current.findLastIndex((r) => r.kind === 'user')
-    const at = index < 0 ? undefined : list.current?.getLayout(index)
-    if (!at) { askRoom.value = 0; askAt.current = null; return }
-    const room = roomBelow({ screen: listH.current, content: lastContentH.current, y: at.y + (list.current?.getFirstItemOffset() ?? 0), height: at.height, top: header + 12 })
-    const usual = boxRoom.value + Math.max(0, Math.abs(keyboard.height.value) - rideUp)
-    // The answer has begun but the bot's first line hasn't folded away yet: hold still for that moment, since the chat
-    // is about to get shorter (following it down and back up made the question jump).
-    const last = shownRef.current.findLast((r) => r.kind !== 'status')
-    const folding = last?.kind === 'assistant' && !!last.streaming && shownRef.current.some((r) => r.kind === 'tools' && !!(r as WorkRow).live)
-    const spare = working.current && room > usual - (folding ? FOLD_ROOM : 0) ? SPARE_ROOM : 0
-    askAt.current = spare ? lastContentH.current + room - listH.current : null
-    askRoom.value = room + spare
-  }, [askRoom, boxRoom, header, keyboard, rideUp])
   const onContentSize = useCallback((_w: number, h: number) => {
     const grew = h > lastContentH.current + 1
     lastContentH.current = h
-    makeRoom()
+    trace('content', h)
+    if (chase.running()) chase.aim()
+    // Older rows went in above: nothing new to follow, and where the chat stands is not known yet.
+    if (Date.now() < quietUntil.current) return
     if (touching.current || holding.current || chatFrozen.value) return
     if (Date.now() < stickUntil.current) {
       atBottom.current = true
       // Once you see the chat, late rows (a refresh from the PC) move it softly instead of in one jump.
-      const softly = drawnRef.current && !asked.current
-      requestAnimationFrame(() => toEnd(softly))
+      const softly = drawnRef.current
+      requestAnimationFrame(() => toEnd(softly, 'content-stick'))
       return
     }
     if (!grew || !mounted.current || !atBottom.current) return
     requestAnimationFrame(() => {
-      if (atBottom.current && !touching.current && !holding.current && !chatFrozen.value) toEnd(true)
+      if (atBottom.current && !touching.current && !holding.current && !chatFrozen.value) toEnd(true, 'content')
     })
-  }, [makeRoom])
-  // The spare room goes a moment after the answer is done, once the chat has settled.
-  useEffect(() => {
-    if (busy) { working.current = true; makeRoom(); return }
-    const t = setTimeout(() => { working.current = false; makeRoom() }, 1200)
-    return () => clearTimeout(t)
-  }, [busy, makeRoom])
+  }, [])
   // A reply or step that arrives whole: FlashList can report the new size before it has laid the row out, so the
   // scroll above lands short. While you are at the newest message, follow again once the row is in (Owner, 19 Dec
   // 2026: "make sure new messages auto-scroll on the phone too").
   const lastRowKey = rows.length ? `${rows.length}:${rows[rows.length - 1]!.id}` : ''
   useEffect(() => {
     if (!lastRowKey || !mounted.current || !atBottom.current || touching.current || holding.current) return
-    const follow = () => { if (atBottom.current && !touching.current && !holding.current && !chatFrozen.value) toEnd(true) }
+    const follow = () => { if (atBottom.current && !touching.current && !holding.current && !chatFrozen.value) toEnd(true, 'row') }
     const frame = requestAnimationFrame(follow)
     const late = setTimeout(follow, 260)
     return () => { cancelAnimationFrame(frame); clearTimeout(late) }
   }, [lastRowKey, chat?.status])
+  useEffect(() => trace('rows', rows.length, undefined, undefined, rows[rows.length - 1]?.kind), [lastRowKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => trace('open'), [chatKey])
   const keepInPlace = useCallback<KeepInPlace>((view, open, toggle) => {
     view.measureInWindow((_x, y0, _w, h0) => {
       holding.current = true
+      chase.stop()
       toggle()
       const settle = (tries: number) => requestAnimationFrame(() => view.measureInWindow((_x1, y1, _w1, h1) => {
         const delta = open ? y1 - y0 : (y1 + h1) - (y0 + h0)
@@ -419,16 +477,13 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
     prevUserId.current = lastUserId
     seededUser.current = true
     if (!sent) return
+    trace('send')
     // Your message ends at the bottom, wherever you were: before, the box shrinking back, the reply quote going and
     // the thinking row arriving together could leave the chat short of your message (Owner, 21 Dec 2026).
     atBottom.current = true
-    // Only a question you just sent goes to the top; a chat that is only catching up opens at its end.
-    const when = rowsRef.current.find((r) => r.id === lastUserId) as { ts?: number } | undefined
-    if (when && Date.now() / 1000 - (when.ts ?? 0) < JUST_SENT_S) asked.current = true
-    makeRoom()
     setUnseen(0)
     stickToBottom(1600, true)
-  }, [lastUserId, stickToBottom, makeRoom])
+  }, [lastUserId, stickToBottom])
   // Back in the app: if you were at the newest message when you left, you are there again once the chat has
   // caught up with the PC (the reload moved you somewhere up before: Owner, 21 Dec 2026). If you were reading
   // further up, the list keeps that message where it was.
@@ -444,13 +499,20 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   // FlashList keeps the message you are reading in place when rows go in above it.
   // The first drawn row is kept by its id, not its position: an older page from the PC or a refresh adds rows
   // at the top, and a position would then point at another row (undefined: not set yet, null: all drawn).
-  const screenH = useWindowDimensions().height
   const [fromId, setFromId] = useState<string | null | undefined>(undefined)
   useEffect(() => setFromId(undefined), [profile])
-  const fromAt = fromId ? rows.findIndex((r) => r.id === fromId) : -1
-  const start = Math.min(fromId === undefined || (fromId && fromAt < 0) ? firstRow(rows, screenH) : fromId === null ? 0 : fromAt, rows.length)
-  const hidden = fromId === undefined ? null : start
-  const setHidden = useCallback((n: number) => setFromId(n <= 0 ? null : rowsRef.current[n]?.id ?? null), [])
+  // Rows from the PC never go in by themselves, also when the first one is gone or joined another (keptStart): only
+  // loadOlder below brings them in, while nothing moves.
+  const drawnRows = useRef<Row[]>([])
+  const fromAt = fromId ? keptStart(rows, fromId, drawnRows.current) : -1
+  // Every loaded message is in the list from the first frame, before the chat shows; the list draws only the ones near
+  // the screen. Adding them just after it showed made each chat race down from far up (Owner, 30 Dec 2026). Only a chat
+  // already showing its few preview rows keeps to those: there the rest would go in while you look.
+  const previewed = useRef(false)
+  if (drawn && !chat?.loaded) previewed.current = true
+  const start = fromAt >= 0 ? fromAt : previewed.current ? firstRow(rows, screenH) : 0
+  const hidden = fromId ? start : null
+  const setHidden = useCallback((n: number) => setFromId(rowsRef.current[Math.max(0, n)]?.id ?? null), [])
   useEffect(() => {
     if (hidden === null && chat?.loaded && rows.length) setHidden(start)
   }, [hidden, chat?.loaded, rows.length, start, setHidden])
@@ -465,58 +527,83 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
   const olderOnPC = chat?.older ?? 0
   const fetchingOlder = Boolean(chat?.loadingOlder)
   const shownRows = useMemo(() => (start ? rows.slice(start) : rows), [rows, start])
-  shownRef.current = shownRows
+  shownCount.current = shownRows.length
+  useEffect(() => { drawnRows.current = shownRows }, [shownRows])
+  useEffect(() => trace('inlist', shownRows.length, start), [shownRows.length, start])
   // Only your own scrolling loads more: while the list opens it passes the top on its way to the newest
   // message, and FlashList's start callback then added every older row at once.
   const dragged = useRef(false)
   const adding = useRef(false)
   useEffect(() => { dragged.current = false }, [profile])
-  useEffect(() => { adding.current = false }, [start, firstRowId, fetchingOlder])
   // Older rows go in only once the list is still: putting them in above you while a fast flick is still gliding
   // moved the list under your finger and dropped you somewhere else in the chat (Owner, 4 Dec). The last position
   // is kept so the add runs as soon as the glide ends.
-  const lastPos = useRef({ y: 0, screen: 0 })
-  // A fast scroll up used to land on the oldest drawn messages and then jump (Owner, 8 Dec 2026: "it should load
-  // while remaining on the exact same screen and only the scrollbar change"). The list only draws what is on
-  // screen anyway, so every message already on the phone goes into it as soon as the chat is still after opening:
-  // there is no edge to hit, and the scroll bar shows the whole loaded chat. Only a page from the PC is added at
-  // the top, and it waits until the list is still, all at once, while FlashList keeps the message you read in place.
+  // (lastPos is declared near the top, where the scrolling to the end reads it.)
   const loadOlder = useCallback((offsetY: number, screen: number) => {
-    lastPos.current = { y: offsetY, screen }
     if (!dragged.current || adding.current || hidden === null || screen <= 0) return
-    if (touching.current) return
-    if (start > 0) {
-      adding.current = true
-      setHidden(0)
+    // The page before the loaded ones is fetched well ahead and while the list still moves: it stays out of the list
+    // (keptStart) until that stands still. Before, a fast flick reached the top and waited there (30 Dec 2026).
+    if (start === 0 && offsetY < FETCH_SCREENS * screen && olderOnPC && !fetchingOlder && since === null) {
+      void loadOlderHistory(chatKey)
       return
     }
-    if (offsetY > AHEAD_SCREENS * screen) return
-    // Everything loaded is drawn: ask the PC for the page before it (a small loader shows at the top). The page
-    // stays out of the list (kept by the current first row) until the list is still. Home's fresh view stops at
-    // this visit's messages.
-    if (!olderOnPC || fetchingOlder || since !== null) return
-    adding.current = true
-    setFromId(rowsRef.current[0]?.id ?? null)
-    void loadOlderHistory(chatKey)
+    if (touching.current || offsetY < 0 || offsetY > AHEAD_SCREENS * screen) return
+    if (glide.moving() || chase.running() || far.current || holding.current || chatFrozen.value) return
+    // The list grew and has not said where it stands since: the position is an old one.
+    if (lastContentH.current - lastPos.current.height > screen / 2) return
+    if (start > 0) {
+      adding.current = true
+      quietUntil.current = Date.now() + 300
+      setHidden(olderStart(rowsRef.current, start, screen))
+      return
+    }
   }, [hidden, start, setHidden, olderOnPC, fetchingOlder, chatKey, since])
+  /** A finger came down on the messages and moves them: the chat goes nowhere by itself any more. */
+  const grab = useRef((y: number) => {
+    trace('drag')
+    far.current = false
+    glide.stop()
+    chase.stop()
+    dragging.current = true
+    dragged.current = true
+    touching.current = true
+    stickUntil.current = 0
+    dragFrom.current = y
+  }).current
+  // The self-test's finger (lib/selfTest); in a normal build this does nothing.
+  useEffect(() => {
+    if (!SELF_TEST) return
+    const mine = {
+      key: chatKey,
+      grab: () => grab(lastPos.current.y),
+      flick: async (points: number) => {
+        const view = list.current?.getNativeScrollRef() as { scrollTo?: (o: { y: number; animated: boolean }) => void } | null | undefined
+        // Rows that went in above moved the chat down, and iOS has not told where it stands since.
+        const at = lastPos.current.y + (dragging.current ? Math.max(0, lastContentH.current - lastPos.current.height) : 0)
+        // Held for 130 ms, 100 points with the finger, then let go.
+        for (let i = 1; i <= 8; i++) {
+          view?.scrollTo?.({ y: Math.max(0, at + Math.sign(points) * 12.5 * i), animated: false })
+          await new Promise((done) => setTimeout(done, 16))
+        }
+        view?.scrollTo?.({ y: Math.max(0, lastPos.current.y + points), animated: true })
+        dragging.current = false
+        dragFrom.current = null
+      },
+      arrow: () => toEnd(true),
+    }
+    hands.chat = mine
+    return () => { if (hands.chat === mine) hands.chat = null }
+  }, [chatKey, grab, toEnd])
   const loadOlderRef = useRef(loadOlder)
   loadOlderRef.current = loadOlder
-  // Rows still left out (the opening window, or a page that just came from the PC) go in once nothing moves.
+  // Rows went in or a page came from the PC: once that is done, see if more are needed.
   useEffect(() => {
-    if (!drawn || hidden === null || start <= 0) return
-    const t = setTimeout(() => {
-      if (touching.current) return
-      adding.current = true
-      setHidden(0)
-    }, 600)
+    if (!drawn || !dragged.current || fetchingOlder) return
+    const t = setTimeout(() => { adding.current = false; loadOlderRef.current(lastPos.current.y, lastPos.current.screen) }, 400)
     return () => clearTimeout(t)
-  }, [drawn, hidden, start, setHidden])
-  // Scrolling up jumped and flickered (Owner, 8 Dec 2026): rows above the screen were drawn and measured only as
-  // they came into view, and each one's real height moved the rows under your finger while the list corrected it.
-  // The list now draws (and measures) three screens ahead, so the rows added at the top when the list stops are
-  // measured while it is still. It also gets the same objects every render, so a state change mid-scroll (the
-  // "new message" pill, follow) doesn't make it lay itself out again.
-  const drawAhead = Math.round(screenH * 3)
+  }, [drawn, fetchingOlder, start, firstRowId])
+  // The same from the first frame on: drawing more once the chat shows measures rows above and moves everything.
+  const drawAhead = Math.round(screenH * 1.5)
   // On the phone the box's room is a scroll inset (see ChatScroll); the web preview has no inset, so it pads.
   const padForBox = Platform.OS === 'web' ? composerH : 0
   const listPad = useMemo(() => ({ paddingTop: header + 8, paddingBottom: padForBox + lift + 16, paddingHorizontal: size.edge + 4 }), [header, padForBox, lift])
@@ -659,7 +746,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         <ChatKey.Provider value={chatKey}>
         <LiftContext.Provider value={lift}>
         <BoxRoomContext.Provider value={boxRoom}>
-        <AskRoomContext.Provider value={askRoom}>
+        <FollowContext.Provider value={chase.attach}>
         <RevealTimes>
         <LatestPages.Provider value={latestPages}>
         <ClampAnchor.Provider value={keepInPlace}>
@@ -670,15 +757,16 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           ref={list}
           data={shownRows}
           onLoad={showList}
-          onLayout={(e) => { listH.current = e.nativeEvent.layout.height; makeRoom() }}
-          onScrollBeginDrag={(e) => { dragged.current = true; touching.current = true; stickUntil.current = 0; dragFrom.current = e.nativeEvent.contentOffset.y }}
+          onScrollBeginDrag={(e) => grab(e.nativeEvent.contentOffset.y)}
           onScrollEndDrag={(e) => {
             dragFrom.current = null
+            dragging.current = false
             if (pull) setPull(0)
             if (olderExists && e.nativeEvent.contentOffset.y < -PULL_OLDER) { haptic('success'); pullOlder?.() }
             // no glide after the finger lifts: the scroll is over now; otherwise wait for the glide to end
             const v = e.nativeEvent.velocity?.y ?? 0
-            if (Math.abs(v) < 0.05) settle()
+            // Pulled past the top it still springs back, and rows going in meanwhile showed.
+            if (Math.abs(v) < 0.05 && e.nativeEvent.contentOffset.y >= 0) settle()
           }}
           onMomentumScrollEnd={settle}
           keyExtractor={(r) => r.id}
@@ -687,6 +775,9 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           renderScrollComponent={ChatScroll}
           onScroll={(e) => {
             const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+            if (Math.abs(contentOffset.y - lastPos.current.y) > 1) moves.current++
+            lastPos.current = { y: contentOffset.y, screen: layoutMeasurement.height, inset: e.nativeEvent.contentInset?.bottom ?? 0, height: contentSize.height }
+            trace('scroll', contentOffset.y, contentSize.height, e.nativeEvent.contentInset?.bottom)
             // Pulling the chat down to read closes the keyboard right away, with the keyboard's own animation
             // (Owner, 8 Dec 2026: it sometimes stayed up, and the interactive drag glitched the chat).
             if (dragFrom.current !== null && contentOffset.y < dragFrom.current - DISMISS_PULL) {
@@ -704,7 +795,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
             if (far !== away) setAway(far)
             loadOlder(contentOffset.y, layoutMeasurement.height)
           }}
-          scrollEventThrottle={48}
+          scrollEventThrottle={TRACING ? 8 : 48}
           onContentSizeChange={onContentSize}
           maintainVisibleContentPosition={FROM_BOTTOM}
           drawDistance={drawAhead}
@@ -732,7 +823,7 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
         </ClampAnchor.Provider>
         </LatestPages.Provider>
         </RevealTimes>
-        </AskRoomContext.Provider>
+        </FollowContext.Provider>
         </BoxRoomContext.Provider>
         </LiftContext.Provider>
         </ChatKey.Provider>
@@ -770,13 +861,11 @@ export function ChatView({ profile: chatKey, home, dock, find }: { profile: stri
           <Text style={s.noticeText}>{notice}</Text>
         </View>
       )}
-      {/* Over the pages, the dock and the message box share one black glass background up to the box (Owner,
-          8 Dec 2026). The box's own padding under the field is inside composerH, so this ends at the field's top. */}
-      {lift > 0 && <DockBackdrop height={lift + composerH - 8} />}
       {finding ? (
         <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
+          <View pointerEvents="none" style={[s.dock, edge.backdrop, { backgroundColor: colors.bg }]} />
           <Animated.View entering={softIn} exiting={softOut}
-            style={[s.findRow, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => setComposerH(e.nativeEvent.layout.height)}>
+            style={[s.findRow, { paddingBottom: edge.paddingBottom }]} onLayout={(e) => setComposerH(e.nativeEvent.layout.height)}>
             <Glass style={s.findField} interactive>
               <Icon name="magnifyingglass" size={16} color={colors.text2} />
               <TextInput style={s.findInput} value={query} onChangeText={(t) => { setQuery(t); setHit(0) }} autoFocus={findTyping} placeholder="Find in Chat"

@@ -303,14 +303,24 @@ html.tauri.mac, html.tauri.mac body { background: transparent; }
     top: clamp(8px, anchor(top), 100vh - 110px);
     max-width: calc(100vw - anchor(right) - 18px);
   }
+  /* Gone as soon as the pointer leaves the pin, without waiting for the app to draw. */
+  html.tauri.windows .featured-wrap:not(:hover) > .featured-card { display: none; }
 }
 
-/* Only photos need clipping. Keep mascot motion, badges and effects outside the circle. */
-html.tauri.windows .bot-anim > .avatar-img {
+/* Only photos need clipping. Keep mascot motion, badges and effects outside the circle. Everywhere since 1 Jan 2027: in the
+   browser version photos were square, because `overflow: visible` (work.css) also switches off an image's round corners. */
+.bot-anim > .avatar-img {
   overflow: clip;
   border-radius: 50%;
   outline: 1px solid var(--line);
   outline-offset: -1px;
+}
+
+/* Windows app: messages off screen are neither laid out nor painted, which halves the work of a chat switch. Only once
+   their real height is known (data-measured, set by ChatView); the margin keeps what sticks out of a message visible. */
+@media (min-width: 721px) {
+  html.tauri.windows .transcript-inner > * { contain-intrinsic-size: auto 90px; }
+  html.tauri.windows .transcript-inner[data-measured] > * { content-visibility: auto; overflow-clip-margin: 60px; }
 }
 
 /* Windows 11 app: Mica behind the window (src-tauri/src/win_glass.rs). Like the Mac, the page column and the bots
@@ -325,4 +335,23 @@ html.tauri.windows .bot-anim > .avatar-img {
     border-right-color: color-mix(in srgb, var(--line) 55%, transparent);
   }
   html.win-glass:not([data-theme='light']) .stage { background: var(--bg); }
+}
+
+/* The floating composer is outside the four retained, same-size Windows transcripts. */
+@media (min-width: 721px) {
+  html.windows .chat-body { position: relative; }
+  .chat-slot { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .chat-slot[inert] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+  .chat-slot[inert] * { animation-play-state: paused !important; }
+  .chat-slot .transcript { animation: none; }
+  html.windows .head-center .bot-title.bot-hero:is(:hover, :focus-visible) { background: transparent; }
+  html.windows .head-center .bot-title.bot-hero { transition: none; transform: none; }
+  html.windows .bot-hero .head-avatar { filter: none; }
+  html.windows .bot-hero .bot-title-name { backdrop-filter: none; box-shadow: none; transition: none; }
+  html.windows .bot-hero:hover .bot-title-name { background: var(--surface-2); border-color: var(--text-4); }
+}
+
+@media (min-width: 721px) {
+  .composer .voice-desk { min-height: 43px; padding: 6px 8px; }
+  .composer .voice-pill { height: 30px; }
 }

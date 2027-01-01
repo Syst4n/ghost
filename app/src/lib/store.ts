@@ -2,7 +2,8 @@ import { ChatReads, latestReply } from './chatReads'
 import { create } from 'zustand'
 import { hub, HubError, isTauri, type ConnState, type HermesEvent, type HubMessage } from './hub'
 import { secureAsk, secureReply, type SecureAsk, type SignInCard, upsertSignIn } from './secure'
-import { applyOlderPage, pagingOf, resumeTail, withOlderPage } from './historyPages'
+import { applyOlderPage, pagingOf, resumeChatPage, withOlderPage } from './historyPages'
+import { predict } from './nextMessage'
 import { applyEvent, canSteer, liveLineOf, endLiveBubble, humanError, deletedKeys, type DeletedKeys, itemsFromHistory, lostSteers, withoutDeliveredSteers, mergeInterim, messageKey, plain, previewOf, reconcile, restorePrompts, steerTurn, uid } from './chat'
 import { createLibraryLoader } from './library'
 import { warmProfiles } from './startup'
@@ -14,8 +15,9 @@ import { isThreadKey, profileOf, threadOf, useThreads } from './threads'
 import { movedKeys, tellMoved } from './moved'
 import { eventChatKey, singleLoads } from './chatSync'
 import { packRoster, ROSTER_KEY, steadyLoad, unpackRoster } from './lastKnown'
+import { thinkingSaver } from './thinking'
 import type {
-  Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef,
+  Attachment, Bot, ChatState, ConnectorsData, Health, Item, LibraryItem, ModelPolicy, ModelProvider, ModelTier, Reaction, ReplyRef, ThinkingLevel,
   Routine, Skill,
 } from '../types'
 
@@ -104,7 +106,8 @@ interface State {
   loadLibrary: (profile: string, refresh?: boolean) => Promise<LibraryItem[]>
   updateBot: (profile: string, meta: Partial<Bot>, description?: string) => Promise<void>
   setModels: (profile: string, models: ModelPolicy) => Promise<void>
-  setThinking: (profile: string, level: string, tier?: ModelTier) => Promise<string>
+  setThinking: (profile: string, level: ThinkingLevel, tier?: ModelTier) => Promise<string>
+  setQuick: (profile: string, on: boolean) => Promise<void>
   createBot: (input: Record<string, unknown>) => Promise<string>
   say: (text: string) => void
   notify: (profile: string, text: string, thread?: { key: string; title: string }) => void
@@ -389,14 +392,14 @@ export const useGroove = create<State>((set, get) => ({
       reply: reply ? { name: reply.name, snippet: reply.snippet } : undefined,
       attachments: files.length ? files : undefined,
     }
-    patch(profile, (c) => ({ ...c, items: batch ? c.items : [...c.items, item], status: 'sending', thinking: true, activity: 'Thinking', banner: undefined, sentAt: Date.now(), firstTokenMs: undefined }))
+    patch(profile, (c) => ({ ...c, items: batch ? c.items : [...c.items, item], status: 'sending', turnModel: undefined, nextMessage: undefined, thinking: true, activity: 'Thinking', banner: undefined, sentAt: Date.now(), firstTokenMs: undefined }))
     get().set({ replyTo: { ...get().replyTo, [profile]: undefined }, drafts: { ...get().drafts, [profile]: '' } })
     try {
       const res = await hub.rest<{ tier: 'fast' | 'deep' | null; sessionId: string; model?: { provider: string; model: string }; thinking?: string; waitingFor?: string[] }>('/api/chat/send', {
         profile: profileOf(profile), sessionId: chat.sessionId, text: trimmed, tier: opts.tier, messages: batch && batch.length > 1 ? batch.map((message) => message.text) : undefined,
         attachments: files.map((f) => f.id), replyTo: reply ? { name: reply.name, snippet: reply.snippet } : undefined,
       })
-      patch(profile, (c) => ({ ...c, tier: res.tier, sessionId: res.sessionId || c.sessionId, turnThinking: res.thinking,
+      patch(profile, (c) => ({ ...c, tier: res.tier, turnModel: res.model, sessionId: res.sessionId || c.sessionId, turnThinking: res.thinking,
         ...(res.waitingFor?.length ? { activity: `Waiting for the GPU (${res.waitingFor.join(', ')} is answering)` } : {}) }))
     } catch (e) {
       patch(profile, (c) => ({
@@ -547,18 +550,24 @@ export const useGroove = create<State>((set, get) => ({
     try {
       await hub.rest('/api/bots/models', { profile, models })
     } catch (e) {
-      set({ bots: before })
+      const old = before.find((b) => b.profile === profile)
+      if (old) set((s) => ({ bots: s.bots.map((b) => b.profile === profile && b.models === models
+        ? { ...b, models: old.models, model: old.model } : b) }))
       throw e
     }
   },
 
-  setThinking: async (profile, level, tier) => {
-    const saved = await hub.rest<{ note: string; level: import('../types').ThinkingLevel }>('/api/bots/thinking', { profile, level, tier })
-    set((state) => ({ bots: state.bots.map((b) => b.profile !== profile ? b : tier
-      ? { ...b, tierThinking: { ...b.tierThinking, [tier]: saved.level } }
-      : { ...b, thinking: saved.level }) }))
-    return saved.note
+  setQuick: async (profile, on) => {
+    const mark = (quick: boolean) => set((state) => ({ bots: state.bots.map((b) => (b.profile === profile ? { ...b, quick } : b)) }))
+    mark(on)
+    try { await hub.rest('/api/bots/quick', { profile, on }) } catch (e) { mark(!on); throw e }
   },
+
+  setThinking: thinkingSaver(
+    (profile, change) => set((s) => ({ bots: s.bots.map((b) => (b.profile === profile ? change(b) : b)) })),
+    (profile) => get().bots.find((b) => b.profile === profile),
+    (profile, level, tier) => hub.rest('/api/bots/thinking', { profile, level, tier }),
+  ),
 
   createBot: async (input) => {
     const res = await hub.rest<{ profile: string; warning?: string }>('/api/bots/new', input)
@@ -616,11 +625,20 @@ async function fetchSession(key: string, profile: string, threadSession: string 
   // A quiet refresh keeps the transcript on screen; only a first load shows the spinner.
   if (!existing?.items.length) patch(key, (c) => ({ ...c, status: 'opening' }))
   try {
+    // A read-only first paint. Sending still waits for the authoritative session.
+    if (own && !existing?.items.length) {
+      void hub.call(profile, 'hub.history.preview', {}, 3).then((page) => {
+        const chat = useGroove.getState().chats[key]
+        if (chat?.status !== 'opening' || chat.items.length || !page?.messages?.length) return
+        const items = itemsFromHistory(page.messages)
+        patch(key, (c) => ({ ...c, items }))
+      }).catch(() => { /* older hub */ })
+    }
     let stored: string | undefined = threadSession
     if (!stored) stored = (await hub.call(profile, 'session.list', { title: 'Bot Chat', include_hidden: true }, 30))?.sessions?.[0]?.id
     if (!stored) stored = (await hub.call(profile, 'session.create', { title: 'Bot Chat', hidden: true, follow_profile_config: true }, 60))?.stored_session_id
     // Only the newest turns come from the PC; older pages load as the reader scrolls up (lib/historyPages).
-    const snap = await resumeTail((m, p, t) => hub.call(profile, m, p, t), stored!, existing?.loaded ? existing.rawRows : undefined)
+    const snap = await resumeChatPage((m, p, t) => hub.call(profile, m, p, t), stored!, existing)
     const history = itemsFromHistory(snap?.messages ?? [])
     const first = history.find((item) => item.ts !== undefined)?.ts
     // A thread asks for its own step lines; the bot's chat gets every one but its threads' (hub interim_view).
@@ -855,6 +873,8 @@ function handleMessage(msg: HubMessage) {
     void s.loadRoutines(profile)
     scheduleSend(profile)
     checkSteers(profile)
+    if (visible) predict(after, s.bots.find(b => b.profile === profile),
+      body => hub.rest('/api/chat/next', body), update => patch(profile, update))
     const text = previewOf(after)
     if (text) useGroove.setState({ bots: useGroove.getState().bots.map((b) => (b.profile === profile ? { ...b, preview: text.slice(0, 120), lastActive: Date.now() / 1000 } : b)) })
     // A turn this device started is already complete from its live events, so the transcript stays as it is.
@@ -937,7 +957,8 @@ function warmChats(): Promise<unknown> {
   warmDue = false
   const work = async () => {
     const active = useGroove.getState().active
-    const profiles = useGroove.getState().bots.map((bot) => bot.profile)
+    const profiles = [...useGroove.getState().bots].sort((a,b) => Number(!!b.featured) - Number(!!a.featured) ||
+      (b.lastActive ?? 0) - (a.lastActive ?? 0)).map((bot) => bot.profile)
     const ordered = active ? [active, ...profiles.filter((p) => p !== active)] : profiles
     const libraries = warmProfiles(ordered, loadLibrary)
     void warmProfiles(ordered, useGroove.getState().loadRoutines)

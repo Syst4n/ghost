@@ -79,7 +79,7 @@ export function MacSettings() {
     : 'Not set up. In the Ghost Bot folder run scripts/mac/install-hub-agent.sh, so the hub runs at login.'
 
   return (
-    <div className="local-models">
+    <div className="local-models ask-card">
       <div className="local-models-head">
         <div>
           <div className="tile-title">Ask from anywhere</div>
@@ -95,39 +95,34 @@ export function MacSettings() {
           disabled={busy || !ask} onClick={() => ask && void saveAsk({ ...ask, enabled: !ask.enabled })} />
       </div>
       {ask?.enabled && (
-        <div className="form-row">
-          <span className="label">Shortcut</span>
-          <span className="tile-desc">
-            <input className="field" value={draft} aria-label="Ask shortcut" disabled={busy} spellCheck={false}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') void saveAsk({ ...ask, shortcut: draft }) }} />{' '}
-            <button className="pill-btn" disabled={busy || draft === ask.shortcut} onClick={() => void saveAsk({ ...ask, shortcut: draft })}>Save</button>
-            {' '}{shortcutLabel(ask.shortcut, windows)} · for example {windows ? 'Alt+Space or Ctrl+Shift+G' : 'Option+Space or Cmd+Shift+G'}
-          </span>
-        </div>
-      )}
-      {ask?.enabled && (
-        <div className="form-row">
-          <span className="label">Default bot</span>
-          <span className="tile-desc">
-            <select className="field" value={ask.defaultBot} aria-label="Default bot for the Ask box" disabled={busy}
-              onChange={(e) => void saveAsk({ ...ask, defaultBot: e.target.value })}>
-              <option value="">The bot you asked last</option>
-              {bots.map((bot) => <option key={bot.profile} value={bot.profile}>{bot.name}</option>)}
-              {ask.defaultBot && !bots.some((bot) => bot.profile === ask.defaultBot) && (
-                <option value={ask.defaultBot}>{ask.defaultBot} (gone, the box uses the last bot)</option>
-              )}
-            </select>{' '}
-            The box opens on this bot each time. You can still pick another in the box.
-          </span>
-        </div>
-      )}
-      {ask?.enabled && (
-        <div className="form-row">
-          <span className="label">Answers in the box</span>
-          <button className="switch" role="switch" aria-checked={ask.answerInBox ?? false} aria-label="Show answers in the box"
-            disabled={busy} onClick={() => void saveAsk({ ...ask, answerInBox: !ask.answerInBox })} />
-          <span className="tile-desc">Off: the answer comes as a notification.</span>
+        <div className="ask-rows">
+          <div className="ask-row">
+            <span className="ask-words"><span className="label">Shortcut</span><small>For example {windows ? 'Alt+Space or Ctrl+Shift+G' : 'Option+Space or Cmd+Shift+G'}.</small></span>
+            <span className="ask-field">
+              <input className="field" value={draft} aria-label="Ask shortcut" disabled={busy} spellCheck={false}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void saveAsk({ ...ask, shortcut: draft }) }} />
+              {draft !== ask.shortcut && <button className="pill-btn" disabled={busy} onClick={() => void saveAsk({ ...ask, shortcut: draft })}>Save</button>}
+            </span>
+          </div>
+          <div className="ask-row">
+            <span className="ask-words"><span className="label">Default bot</span><small>The box opens on this bot. You can still pick another one there.</small></span>
+            <span className="ask-field">
+              <select className="field" value={ask.defaultBot} aria-label="Default bot for the Ask box" disabled={busy}
+                onChange={(e) => void saveAsk({ ...ask, defaultBot: e.target.value })}>
+                <option value="">The bot you asked last</option>
+                {bots.map((bot) => <option key={bot.profile} value={bot.profile}>{bot.name}</option>)}
+                {ask.defaultBot && !bots.some((bot) => bot.profile === ask.defaultBot) && (
+                  <option value={ask.defaultBot}>{ask.defaultBot} (gone, the box uses the last bot)</option>
+                )}
+              </select>
+            </span>
+          </div>
+          <div className="ask-row">
+            <span className="ask-words"><span className="label">Answers in the box</span><small>Off: the answer comes as a notification.</small></span>
+            <button className="switch" role="switch" aria-checked={ask.answerInBox ?? false} aria-label="Show answers in the box"
+              disabled={busy} onClick={() => void saveAsk({ ...ask, answerInBox: !ask.answerInBox })} />
+          </div>
         </div>
       )}
       {windows && (

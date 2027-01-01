@@ -3,6 +3,8 @@
 import type { KeyCheck } from './providerKey'
 import { computerWord } from './hub'
 
+export * from './planBar'
+
 export interface UsageModel {
   model: string; name: string; provider: string; cost: number; input: number; output: number; sessions: number
   bots: string[]; estimated: boolean; subscription: boolean
@@ -10,7 +12,7 @@ export interface UsageModel {
 export interface UsageBot { profile: string; name: string; cost: number; tokens: number; sessions: number }
 export interface UsageDay { byBot?: Record<string, { cost: number; tokens: number }>; date: string; cost: number; tokens: number }
 /** One allowance window of a subscription plan (e.g. ChatGPT/Codex "Session" and "Weekly"). */
-export interface UsageWindow { botTokens?: Record<string, number>; label: string; usedPercent: number | null; resetAt: number | null; detail: string | null; scope: string }
+export interface UsageWindow { botTokens?: Record<string, number>; otherTokens?: number; outsidePercent?: number; label: string; usedPercent: number | null; resetAt: number | null; detail: string | null; scope: string }
 export interface Subscription {
   available: boolean; provider?: string; plan?: string | null; title?: string
   windows?: UsageWindow[]; fetchedAt?: number | null; reason?: string
@@ -250,18 +252,4 @@ export function subscriptionTitle(s: Subscription): string {
 }
 
 
-export function usagePalette(bots: { profile: string; name: string; color: string; avatarColor?: string | null; chatAccent?: string | null }[]) {
-  const used = new Set<string>()
-  return Object.fromEntries(bots.map((b, i) => {
-    let color = b.chatAccent || b.avatarColor || b.color || '#999999'
-    if (used.has(color.toLowerCase())) color = ['#639FF5','#E67594','#D9A336','#A47DEE','#56BC9A','#EB8153'][i % 6]!
-    used.add(color.toLowerCase())
-    return [b.profile, { name: b.name, color }]
-  }))
-}
 
-export function usageSlices(counts: Record<string, number> | undefined, palette: ReturnType<typeof usagePalette>) {
-  const rows = Object.entries(counts ?? {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b))
-  const total = rows.reduce((n, [, amount]) => n + amount, 0)
-  return rows.map(([key, value]) => ({ key, name: palette[key]?.name ?? key, color: palette[key]?.color ?? '#999999', value, share: value / total }))
-}

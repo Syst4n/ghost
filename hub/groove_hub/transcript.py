@@ -46,13 +46,17 @@ def visible_messages(rows: list) -> list:
             out.append(row)
             continue
         shown = without_summary(text)
+        # Compaction can copy a message to a new row with its original timestamp.
+        # Stripping notes also changes ordinary questions, including ones asked again days later.
+        stamp = row.get("timestamp")
+        identity = (row.get("role"), row.get("display_kind") or "", stamp, shown.strip())
         if shown != text:
-            # A message carried along with a summary is often still in the history as itself: show it once.
-            if shown and (row.get("role"), shown) in seen:
+            if shown and identity in seen:
                 shown = ""
             if not shown and not row.get("tool_calls"):
                 continue
             row = {**row, key: shown}
-        seen.add((row.get("role"), shown.strip()))
+        if shown and stamp is not None:
+            seen.add(identity)
         out.append(row)
     return out

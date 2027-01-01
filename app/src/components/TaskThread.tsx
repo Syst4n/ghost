@@ -84,6 +84,7 @@ function Transcript({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bot
   // Stays on the newest message as it grows or arrives, like the bot's own chat, unless Owner scrolled up to read
   // (Owner, 19 Dec 2026: "i need to scroll down to see it"). A reply arrives whole, so the row count can stay the
   // same while the page grows: the inner box's size is what's watched.
+  const [limit, setLimit] = useState(18)
   const stick = useRef(true)
   const lastTop = useRef(0)
   const inner = useRef<HTMLDivElement>(null)
@@ -121,7 +122,10 @@ function Transcript({ task, bot, bots, onMoved }: { task: BotTask; bot: Bot; bot
     <div className="task-thread scroll" ref={scroller} onScroll={onScroll}>
       <div className="transcript-inner task-thread-inner" ref={inner}>
         {task.ts && <div className="task-day">{dayLine(task.ts)}</div>}
-        {rows.map((it, index) => {
+        {chat?.status === 'opening' && <span className="spinner sm" role="status" aria-label="Loading thread" />}
+        {rows.length > limit && <button className="thread-fold" onClick={() => { stick.current = false; setLimit((n) => n + 20) }}>Earlier messages</button>}
+        {rows.slice(-limit).map((it, offset) => {
+          const index = Math.max(0, rows.length - limit) + offset
           let row: React.ReactNode = null
           switch (it.kind) {
             case 'user':

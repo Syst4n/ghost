@@ -125,6 +125,21 @@ def vision_map(provider: str, models: list[str]) -> dict[str, bool]:
     return out
 
 
+def extra_high(provider: str, models: list[str]) -> list[str]:
+    """The models that have the "xhigh" thinking level, for the last stop of the apps' slider (Owner, 1 Jan 2027). Hermes' names for the
+    long-context copies ("gpt-6-sol-900k") aren't in the catalog. A ChatGPT plan model the catalog doesn't know yet counts as having it."""
+    out = []
+    for m in models:
+        options = (info(provider, re.sub(r"-\d+k$", "", m)) or {}).get("reasoning_options")
+        if not isinstance(options, list):
+            has = provider == "openai-codex"
+        else:
+            has = any("xhigh" in (o.get("values") or []) for o in options if isinstance(o, dict))
+        if has:
+            out.append(m)
+    return out
+
+
 def openrouter_extras(have: list[str]) -> list[str]:
     """Catalog OpenRouter models matching OPENROUTER_EXTRA that Hermes' list doesn't have yet."""
     known = set(have)

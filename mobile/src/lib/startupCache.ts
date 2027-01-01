@@ -9,6 +9,19 @@
  */
 import type { Bot, ChatState, Item } from '@shared/types'
 
+/** Match the chat list's one-second tolerance. A tool timestamp alone is not a visible reply. */
+export function previewAhead(chat?: ChatState, bot?: Pick<Bot, 'preview' | 'lastActive'>): boolean {
+  if (!chat?.loaded || chat.status !== 'idle' || !bot?.preview || !bot.lastActive) return false
+  for (let i = chat.items.length - 1; i >= 0; i--) {
+    const it = chat.items[i]!
+    if (it.kind === 'assistant' && (it.interim || it.streaming)) continue
+    if (it.kind === 'assistant' || it.kind === 'user' || it.kind === 'incoming') {
+      return (it.ts ?? 0) < bot.lastActive - 1
+    }
+  }
+  return true
+}
+
 /** A new shape gets a new key (and VERSION): an older copy is then simply never read again. */
 export const STARTUP_CACHE_KEY = 'ghost.startup.v1'
 const VERSION = 1
@@ -190,11 +203,12 @@ export function hydrateChats(
  * instead of being drawn again. Messages added since the copy was shown (one you just sent) are merged as usual.
  * `reconcile` is the shared chat merge (app/src/lib/chat.ts), handed in to keep this file free of it.
  */
-export function replaceCached(current: Item[], cachedIds: Set<string>, fresh: Item[], reconcile: (current: Item[], fresh: Item[]) => Item[]): Item[] {
+export function replaceCached(current: Item[], cachedIds: Set<string>, fresh: Item[], reconcile: (current: Item[], fresh: Item[], keepUnmatchedLive?: boolean) => Item[]): Item[] {
   const cached = current.filter((item) => cachedIds.has(item.id))
   const live = current.filter((item) => !cachedIds.has(item.id))
-  const kept = new Set<Item>(cached)
-  const adopted = reconcile(cached, fresh).filter((item) => !kept.has(item))
+  // An unchanged fresh row can be the exact cached object. Filtering by reference
+  // would erase it, including the last question and answer after an app update.
+  const adopted = reconcile(cached, fresh, false)
   return reconcile(live, adopted)
 }
 

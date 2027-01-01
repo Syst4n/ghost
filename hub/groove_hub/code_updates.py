@@ -19,6 +19,8 @@ What an update touches, and what it never touches:
 - Local edits are kept: they are stashed, the new code is merged, and they are put back. If they can't be put back
   cleanly (the same lines changed on both sides), the checkout goes back to exactly how it was and the update
   stops with the files named. Nothing is lost either way.
+- A file git doesn't track that has the name of a new one is set aside first (GrooveBot/update-set-aside): dropped
+  when both are the same, kept there and named when it is the owner's own, put back when the update fails.
 - The new hub code must compile before anything restarts; otherwise the checkout goes back.
 
 After the code: the web app is rebuilt when app/ changed; on a Mac the desktop app is rebuilt and installed in
@@ -339,6 +341,51 @@ def view(build: str = "", app: str = "") -> dict:
             "platform": sys.platform, "window": window(build, app) if (build or app) else None}
 
 
+def _in_the_way(until: str) -> list[str]:
+    """Files here that git doesn't track but the new code adds: git refuses to merge over them (31 Dec 2026: an
+    agent's handoff was already in the folder when the same file came with the update)."""
+    new = _git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", f"HEAD...{until}", check=False).split("\0")
+    tracked = set(_git("ls-files", "-z", "--", *[f":(literal){f}" for f in new if f], check=False).split("\0")) if any(new) else set()
+    return [f for f in new if f and f not in tracked and (ROOT / f).is_file()]
+
+
+def _set_aside(until: str) -> tuple[Path | None, list[str], list[str]]:
+    """Move those files out of the way, into the hub's data folder. Returns (folder, moved, the ones that differ
+    from the file the update brings, which are the owner's own work and stay in that folder)."""
+    names = _in_the_way(until)
+    if not names:
+        return None, [], []
+    own = [f for f in names if _git("hash-object", f"--path={f}", "--", f, check=False) != _git("rev-parse", f"{until}:{f}", check=False)]
+    folder = STATE_DIR / "update-set-aside" / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1_000_000:06d}"
+    moved: list[str] = []
+    try:
+        for name in names:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(ROOT / name, folder / name)
+            moved.append(name)
+    except OSError as exc:
+        _put_back(folder, moved)
+        raise RuntimeError(f"{name} is open in another program, so nothing was changed. Close it and try again. ({exc})") from exc
+    return folder, moved, own
+
+
+def _put_back(folder: Path | None, names: list[str]) -> None:
+    """After a failed update: the files set aside go back where they were (never over a file that is there)."""
+    for name in names:
+        if folder and (folder / name).is_file() and not (ROOT / name).exists():
+            (ROOT / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(folder / name, ROOT / name)
+
+
+def _merge_failed(exc: RuntimeError) -> str:
+    """Why git didn't take the new code, in words that fit: only a real conflict is about the same lines."""
+    reason = str(exc)
+    if "CONFLICT" in reason or "Automatic merge failed" in reason:
+        return ("Your own commits and the new code change the same lines, so nothing was changed. "
+                "Ask Claude Code to run `git pull` in the Ghost Bot folder and settle it. " + reason[:200])
+    return "Git couldn't put the new code in, so nothing was changed. " + reason[:400]
+
+
 def _lock_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
@@ -395,8 +442,13 @@ def apply(build: str = "", app: str = "", rebuild: bool = False) -> dict:
         before = _git("rev-parse", "HEAD")
         app_lock, mobile_lock = _lock_hash(ROOT / "app/pnpm-lock.yaml"), _lock_hash(ROOT / "mobile/package-lock.json")
         stashed = info["available"] and bool(_dirty())
+        aside, moved, own = _set_aside("@{u}") if info["available"] else (None, [], [])
         if stashed:
-            _git(*_WHO, "stash", "push", "-m", f"ghost-update {time.strftime('%Y-%m-%d %H:%M')}")
+            try:
+                _git(*_WHO, "stash", "push", "-m", f"ghost-update {time.strftime('%Y-%m-%d %H:%M')}")
+            except RuntimeError:
+                _put_back(aside, moved)
+                raise
         try:
             if info["available"] and info["ahead"]:
                 _git(*_WHO, "merge", "--no-edit", "@{u}", timeout=120)  # local commits stay; upstream is merged in
@@ -404,11 +456,12 @@ def apply(build: str = "", app: str = "", rebuild: bool = False) -> dict:
                 _git("merge", "--ff-only", "@{u}", timeout=120)
         except RuntimeError as exc:
             _restore(before, stashed)
-            raise RuntimeError("Your own commits and the new code change the same lines, so nothing was changed. "
-                               "Ask Claude Code to run `git pull` in the Ghost Bot folder and settle it. " + str(exc)[:200])
+            _put_back(aside, moved)
+            raise RuntimeError(_merge_failed(exc)) from exc
         _progress("Checking the new hub code")
         if not compileall.compile_dir(str(ROOT / "hub" / "groove_hub"), quiet=1, force=True):
             _restore(before, stashed)
+            _put_back(aside, moved)
             raise RuntimeError("The new hub code doesn't start on this computer, so nothing was changed. "
                                "Tell the owner of Ghost Bot.")
         if stashed:
@@ -418,15 +471,22 @@ def apply(build: str = "", app: str = "", rebuild: bool = False) -> dict:
                 clash = _git("diff", "--name-only", "--diff-filter=U", check=False).splitlines()
                 _git("reset", "--hard", before)
                 _git("stash", "pop")  # the edits go back on the code they were made on
+                _put_back(aside, moved)
                 raise RuntimeError("Your own edits and the new code change the same files ("
                                    + ", ".join(clash[:6] or ["several files"]) + "), so nothing was changed. "
                                    "Ask Claude Code to run `git stash && git pull && git stash pop` and settle them.")
+        kept_note = ""
+        if aside and own:
+            kept_note = f"Your own {', '.join(own[:4])} had the name of a new file. Yours is kept in {aside}."
+        for name in moved:
+            if name not in own:
+                (aside / name).unlink(missing_ok=True)  # the same file came with the update
         first = pending.get("from", before)
         changed = _git("diff", "--name-only", first, "HEAD").splitlines()
         changes = [*info.get("changes", []), *pending.get("changes", [])][:10]
         iphone_rebuild = info.get("iphoneRebuild") or pending.get("iphoneRebuild")
         _save(pending={"from": first, "changes": changes, "iphoneRebuild": iphone_rebuild})
-        notes: list[str] = []
+        notes: list[str] = [kept_note] if kept_note else []
         relaunch = False
         app_changed = any(f.startswith("app/") for f in changed)
         desktop = desktop_exe() is not None and (desktop or app_changed)

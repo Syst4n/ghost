@@ -1,26 +1,19 @@
 import { useEffect, useState } from 'react'
 import { isMacDesktop, isTauri } from '../lib/hub'
+import { windowDragAt } from '../lib/windowDrag'
 
 async function win() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   return getCurrentWindow()
 }
 
-/** Height of the strip at the window's top that moves the window, the same as the −□× buttons. */
-const TOP_BAND = 46
-const NOT_DRAG = 'button, a, input, textarea, select, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], '
-  + '[role="switch"], [role="option"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"]), .no-drag, '
-  + '.transcript, .markdown, .menu, .dialog, .scrim, .menu-scrim, [class*="backdrop"], [data-tauri-drag-region="false"]'
-
 /** Owner (9 Dec 2026): "dragging the app from the top is not grabbing the app". Tauri's drag regions only answer a
  *  press on the region element itself, so a press on a title, a spacer or a page without a header did nothing.
- *  Any press in the top strip that isn't on a control now moves the window; a double press maximizes, as Windows does.
+ *  Any press in the top strip or in a `.drag` area that isn't on a control moves the window (lib/windowDrag.ts); a double press maximizes, as Windows does.
  *  Presses Tauri already took (its own regions) never reach this listener. */
-function dragFromTopBand() {
+function dragWindow() {
   const down = (e: MouseEvent) => {
-    if (e.button !== 0 || e.clientY > TOP_BAND || e.defaultPrevented) return
-    const target = e.target as Element | null
-    if (!target || target.closest(NOT_DRAG)) return
+    if (e.button !== 0 || e.defaultPrevented || !windowDragAt(e.target as Element | null, e.clientY)) return
     e.preventDefault()
     void win().then((w) => (e.detail === 2 ? w.toggleMaximize() : w.startDragging())).catch(() => {})
   }
@@ -48,7 +41,7 @@ export function WindowControls() {
     })().catch(() => {})
     return () => { disposed = true; off?.() }
   }, [])
-  useEffect(() => (desktop ? dragFromTopBand() : undefined), [desktop])
+  useEffect(() => (desktop ? dragWindow() : undefined), [desktop])
   if (!desktop) return null
   return (
     <div className="win-controls no-drag">

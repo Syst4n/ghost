@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { subscribeUploadTypes, uploadType, uploadTypesVersion } from '../lib/uploadTypes'
+import { subscribeUploadTypes, uploadSize, uploadType, uploadTypesVersion } from '../lib/uploadTypes'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DocIcon } from './DocIcon'
-import { CornerUpLeft, Download, ExternalLink, File, FileText, Film, Globe, Music, Sheet, X } from 'lucide-react'
+import { Copy, CornerUpLeft, Download, ExternalLink, File, FileText, Film, Globe, Music, Sheet, X } from 'lucide-react'
 import { downloadFile, extOf, fileKind, fileMissing, fileSubtitle, type FileKind } from '../lib/files'
 import { columnName, isTable, loadTable, type Sheet as TableSheet } from '../lib/tables'
 import { Markdown, SaveImage } from './Markdown'
@@ -11,6 +11,8 @@ import { isPageApp, isPageDoc, isPageFile, pageAppTitle, pageViewUrl } from '../
 import { pageFileTitle } from '../lib/files'
 import { PageDocView, PagePreview, usePage } from './PageDoc'
 import { computerWord } from '../lib/hub'
+import { copyFile, copyTag } from '../lib/copyFile'
+import { useGroove } from '../lib/store'
 
 /** One file in a chat, whoever sent it. `url` is ready to load (already carries the hub token). */
 export interface FileRef {
@@ -34,7 +36,7 @@ export function openFile(file: FileRef) {
 /** The same card on desktop and phone: type tile, name, one quiet line of detail. */
 export function FileCard({ file: given }: { file: FileRef }) {
   useSyncExternalStore(subscribeUploadTypes, uploadTypesVersion)
-  const file = { ...given, mime: uploadType(given.url) ?? given.mime }
+  const file = { ...given, mime: uploadType(given.url) ?? given.mime, size: given.size || uploadSize(given.url) }
   const kind = fileKind(file.name, file.mime)
   const Icon = ICON[kind]
   const [missing, setMissing] = useState(false)
@@ -53,7 +55,7 @@ export function FileCard({ file: given }: { file: FileRef }) {
     )
   }
   return (
-    <div className="file-card-row">
+    <div className="file-card-row" {...copyTag(file)}>
       <button type="button" className={`file-card kind-${kind}`} onClick={() => openFile(file)} aria-label={file.name}>
         <span className="file-card-tile doc" aria-hidden="true">
           {kind === 'image' ? <Icon size={18} strokeWidth={1.9} /> : <DocIcon name={file.name} mime={file.mime} size={32} />}
@@ -75,7 +77,7 @@ export function ImageCard({ file }: { file: FileRef }) {
   const [broken, setBroken] = useState(false)
   if (broken) return <FileCard file={file} />
   return (
-    <span className="image-save-wrap">
+    <span className="image-save-wrap" {...copyTag(file)}>
       <button type="button" className="image-card" onClick={() => openFile(file)} aria-label={`Open image: ${file.name}`}>
         <img src={file.url} alt={file.name} loading="lazy" onError={() => setBroken(true)} />
       </button>
@@ -90,12 +92,22 @@ export function openGallery(list: string[], at = 0) {
   window.dispatchEvent(new CustomEvent('groove:lightbox', { detail: list.length > 1 ? { list, at } : list[at] }))
 }
 
-/** A small Reply button beside a file or picture (PC; the iPhone swipes the card). Shows while the card is hovered. */
-function WithReply({ snippet, onReply, children }: { snippet: string; onReply?: (snippet: string) => void; children: ReactNode }) {
+/** Copy the file itself, with a word on how it went. */
+export function copyFileAndSay(file: FileRef) {
+  const { say } = useGroove.getState()
+  void copyFile(file).then(say, (e: Error) => say(e.message))
+}
+
+/** Small Copy and Reply buttons beside a file or picture (PC; the iPhone holds or swipes the card). They show while it is
+ *  hovered. `file`: what Copy takes; a row of several pictures has none, there a right-click copies one. */
+function WithReply({ snippet, onReply, file, children }: { snippet: string; onReply?: (snippet: string) => void; file?: FileRef; children: ReactNode }) {
   if (!onReply) return <>{children}</>
   return (
     <div className="file-reply-row">
       {children}
+      {file && <button type="button" className="msg-action card-reply" onClick={() => copyFileAndSay(file)} aria-label={`Copy ${file.name}`}>
+        <Copy size={14} />
+      </button>}
       <button type="button" className="msg-action card-reply" onClick={() => onReply(snippet)} aria-label="Reply to this file">
         <CornerUpLeft size={15} />
       </button>
@@ -116,14 +128,14 @@ export function FileGroup({ files, onReply }: { files: FileRef[]; onReply?: (sni
   const shown = pics.slice(0, 3)
   return (
     <>
-      {pics.length === 1 && <WithReply snippet={photoSnippet(1)} onReply={onReply}><ImageCard file={pics[0]!} /></WithReply>}
+      {pics.length === 1 && <WithReply snippet={photoSnippet(1)} onReply={onReply} file={pics[0]!}><ImageCard file={pics[0]!} /></WithReply>}
       {pics.length > 1 && (
         <WithReply snippet={photoSnippet(pics.length)} onReply={onReply}>
         <div className={`image-grid n${shown.length}`}>
           {shown.map((p, i) => {
             const more = i === shown.length - 1 ? pics.length - shown.length : 0
             return (
-              <span key={p.url} className="image-save-wrap tile">
+              <span key={p.url} className="image-save-wrap tile" {...copyTag(p)}>
                 <button type="button" className="image-tile" onClick={() => openGallery(urls, i)}
                   aria-label={more ? `Open ${p.name} and ${more} more` : `Open image: ${p.name}`}>
                   <img src={p.url} alt="" loading="lazy" />
@@ -137,7 +149,7 @@ export function FileGroup({ files, onReply }: { files: FileRef[]; onReply?: (sni
         </WithReply>
       )}
       {docs.map((f) => (
-        <WithReply key={f.url} snippet={fileSnippet(f.name)} onReply={onReply}>
+        <WithReply key={f.url} snippet={fileSnippet(f.name)} onReply={onReply} file={f}>
           {isPageFile(f.name) ? <PageCard file={f} /> : <FileCard file={f} />}
         </WithReply>
       ))}
@@ -171,7 +183,7 @@ export function PageCard({ file }: { file: FileRef }) {
   }, [])
   const title = pageFileTitle(file.name)
   return (
-    <div ref={target}>
+    <div ref={target} {...copyTag(file)}>
       {near ? (isPageDoc(file.name) ? <DocPageCard file={file} /> : <HtmlPageCard file={file} />) : (
         <div className="file-card-row">
           <button type="button" className="page-card" onClick={() => openFile(file)} aria-label={'Open page: ' + title}>

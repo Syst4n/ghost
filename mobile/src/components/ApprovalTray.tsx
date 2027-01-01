@@ -9,7 +9,8 @@ import Animated, { Easing, FadeInUp, FadeOutRight, LinearTransition, ReduceMotio
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { approvalAge, approvalBadge, approvalHeadline, approvalReason, type PendingApproval } from '@shared/lib/approvals'
+import { approvalAge, approvalBadge, approvalHeadline, approvalReason, coversLine, widerChoices, type PendingApproval } from '@shared/lib/approvals'
+import { permissionLabel } from '@shared/lib/tasks'
 import { useApprovals } from '../lib/approvals'
 import { openChatFromLink } from '../lib/openFromLink'
 import { useGroove } from '../lib/store'
@@ -106,8 +107,8 @@ function ApprovalCard({ item, floating = false }: { item: PendingApproval; float
   const [open, setOpen] = useState(false)
   const name = bot?.name ?? item.profile
   const danger = item.kind === 'buy' || item.kind === 'delete'
-  const answer = (choice: 'once' | 'deny') => {
-    haptic(choice === 'once' ? 'success' : 'selection')
+  const answer = (choice: 'once' | 'session' | 'always' | 'deny') => {
+    haptic(choice === 'deny' ? 'selection' : 'success')
     void decide(item.id, choice)
   }
   if (item.checkout) return <PayCard item={item} checkout={item.checkout} name={name} />
@@ -143,9 +144,21 @@ function ApprovalCard({ item, floating = false }: { item: PendingApproval; float
         </Pressable>
         <Pressable disabled={!!busy} onPress={() => answer('once')} style={({ pressed }) => [s.btn, s.approve, (pressed || busy) && s.dim]}>
           <Icon name="checkmark" size={13} color={colors.onPrimary} />
-          <Text style={[s.btnText, { color: colors.onPrimary }]}>{busy === 'once' ? 'Approving…' : 'Approve'}</Text>
+          <Text style={[s.btnText, { color: colors.onPrimary }]}>{busy === 'once' ? 'Allowing…' : 'Allow once'}</Text>
         </Pressable>
       </View>
+      {!!item.covers && (
+        <>
+          <View style={s.actions}>
+            {widerChoices(item.covers).map((c) => (
+              <Pressable key={c} disabled={!!busy} onPress={() => answer(c)} style={({ pressed }) => [s.btn, s.deny, (pressed || busy) && s.dim]}>
+                <Text style={[s.btnText, { color: colors.text, fontSize: 15 }]}>{busy === c ? 'Allowing…' : permissionLabel(c)}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={s.covers}>{coversLine(item.covers)}</Text>
+        </>
+      )}
     </View>
   )
 }
@@ -174,6 +187,7 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   deny: { backgroundColor: colors.control },
   approve: { backgroundColor: colors.text },
   dim: { opacity: 0.6 },
+  covers: { marginTop: 8, fontFamily: font.text, fontSize: 12, lineHeight: 16, color: colors.text3 },
   btnText: { fontFamily: font.semibold, fontSize: 16 },
   more: { alignSelf: 'flex-end', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden', fontFamily: font.text, fontSize: 12, color: colors.text2, backgroundColor: colors.glass },
 }))

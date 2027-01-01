@@ -1,9 +1,9 @@
 import { placeSignIns } from '../lib/secure'
-import { Activity as ReactActivity, createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity as ReactActivity, createContext, Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerUpLeft, FileText, Forward, History, MailOpen, MessageSquare, MoreHorizontal, Search, SmilePlus, SquarePen, Trash2, TriangleAlert, WifiOff, X } from 'lucide-react'
-import { hub, computerWord, isTauri, isWindowsDesktop } from '../lib/hub'
+import { hub, computerWord, isWindowsDesktop } from '../lib/hub'
 import { HOME_SINCE, loadChat, loadOlderHistory, useGroove, type LiveWorkflowRun } from '../lib/store'
 import { profileOf, threadKey, threadOf, useThreads } from '../lib/threads'
 import { placeThreads } from '../lib/threadRows'
@@ -17,17 +17,18 @@ import { openContextMenu, wantsSystemMenu } from '../lib/contextMenu'
 import { homeBot, homeGreeting, visitRows } from '../lib/home'
 import { DRAFT_SEND, foldRelays, isDeleted, workflowLiveItems, groupSteps, isSilent, messageKey, plain, splitBubbles, splitChoices, splitDraft, type Draft } from '../lib/chat'
 import { withoutCiteTokens } from '../lib/citations'
-import { baseName, filesInText, shortPaths, withoutFileLines } from '../lib/files'
+import { baseName, fileKind, filesInText, shortPaths, withoutFileLines } from '../lib/files'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { usePhoneBackDismiss } from '../lib/phoneBack'
 import { copyMessage, copyText, nativeMenu } from '../lib/nativeActions'
 import { useMessageSwipe } from '../lib/messageSwipe'
 import { Dialog } from './NewBotDialog'
 import { openFindInChat } from './SearchPalette'
-import { AHEAD_SCREENS, initialHidden, onRevealWholeChat, revealWholeChat, rowsForScreens } from '../lib/chatWindow'
+import { AHEAD_SCREENS, initialHidden, onRevealWholeChat, revealWholeChat, rowsForScreens, windowsStart } from '../lib/chatWindow'
 import { cardSnippet, foundItems, splitCards, type RichCard } from '../lib/cards'
 import { ProductCarousel, RichCards } from './RichCards'
-import { FileGroup, photoSnippet } from './FileCard'
+import { copyFileAndSay, FileGroup, photoSnippet, type FileRef } from './FileCard'
+import { fileUnder } from '../lib/copyFile'
 import { Avatar, accentVars } from './Avatar'
 import { SecureAsks, SignInCardView, useSignIns } from './SecureAsk'
 import { ChatApprovals } from './ApprovalTray'
@@ -105,6 +106,11 @@ function Reactions({ list, onToggle }: { list: Reaction[]; onToggle: (emoji: str
     </div>
   )
 }
+
+const copyChoices = (file: FileRef | null, text: string, copyText: () => void) => [
+  ...(file ? [{ id: 'copy-file', label: fileKind(file.name, file.mime) === 'image' ? 'Copy picture' : 'Copy file', icon: Copy, run: () => copyFileAndSay(file) }] : []),
+  ...(!file || text.trim() ? [{ id: 'copy', label: 'Copy message', icon: Copy, run: copyText }] : []),
+]
 
 /** Hover actions beside a message. Your own messages have no reaction button. */
 function Actions({ mine, onReply, onReact, onForward, onDelete, text }: { mine: boolean; onReply: () => void; onReact: (emoji: string) => void; onForward: () => void; onDelete: () => void; text: string }) {
@@ -374,7 +380,7 @@ export const Bubble = memo(function Bubble({ item, bot, animate, chatKey }: {
     }
     // The quoted message may be older than what is on screen: show the whole chat, then look again.
     if (!retried) {
-      revealWholeChat(profile)
+      revealWholeChat(chat)
       requestAnimationFrame(() => requestAnimationFrame(() => jump(text, true)))
     }
   }
@@ -386,7 +392,8 @@ export const Bubble = memo(function Bubble({ item, bot, animate, chatKey }: {
       onContextMenu={phone ? gestures.onContextMenu : (e) => !(e.target as Element).closest('a') && !wantsSystemMenu(e.target) && openContextMenu(e, [
         // The Mac and PC right-click menu, like OpenBot's (KHA-74); selected text keeps the system's Copy menu.
         { id: 'reply', label: 'Reply', icon: CornerUpLeft, run: onReply },
-        { id: 'copy', label: 'Copy message', icon: Copy, run: () => handleAction('copy') },
+        // On a file, Copy takes that file (Owner, 31 Dec 2026: it copied the message before it).
+        ...copyChoices(fileUnder(e.target), item.text, () => handleAction('copy')),
         { id: 'forward', label: 'Forward', icon: Forward, run: () => setForward(true) },
         { id: 'react', label: 'React', icon: SmilePlus, submenu: QUICK.map((emoji) => ({ id: emoji, label: emoji, run: () => onReact(emoji) })) },
         ...(mine ? [] : [{ id: 'unread', label: 'Mark as unread', icon: MailOpen, run: () => handleAction('unread') }]),
@@ -654,7 +661,7 @@ function Scrubber({ scroller }: { scroller: React.RefObject<HTMLDivElement | nul
 }
 
 /** Rows drawn in the first frame of a chat that just opened (a screen or two); the rest follow a frame later. */
-const windowsApp = isTauri() && isWindowsDesktop()
+const windowsApp = isWindowsDesktop()
 const useTranscriptResize = windowsApp ? useLayoutEffect : useEffect
 const QUICK_ROWS = windowsApp ? 8 : 14
 
@@ -740,7 +747,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   const latestPages = useMemo(() => {
     const map = new Map<string, string>()
     for (const it of grouped) {
-      if (it.kind !== 'assistant' || it.streaming || !it.text) continue
+      if (it.kind !== 'assistant' || it.streaming || !/\.page\./i.test(it.text)) continue
       for (const p of filesInText(splitCards(it.text).body)) if (isPagePath(p)) map.set(p.toLowerCase(), it.id)
     }
     return map
@@ -786,7 +793,7 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   // A chat that finished loading, or that slides into view on a phone, opens at the newest message
   // unless the reader has scrolled up.
   const loaded = Boolean(chat?.loaded)
-  const shown = useGroove((s) => s.mobileView === 'chat' && s.active === bot.profile)
+  const shown = useGroove((s) => !windowsApp && s.mobileView === 'chat' && s.active === bot.profile)
   const behindPage = useGroove((s) => windowsApp && s.page !== 'chat' && s.page !== 'settings' && s.page !== 'connectors')
   const wasBehind = useRef(behindPage)
   useLayoutEffect(() => {
@@ -804,7 +811,12 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
   // yet, null: everything is drawn).
   const [fromId, setFromId] = useState<string | null | undefined>(undefined)
   const fromAt = fromId ? grouped.findIndex((it) => it.id === fromId) : -1
-  const start = Math.min(fromId === undefined || (fromId && fromAt < 0) ? initialHidden(grouped.length, firstNew) : fromId === null ? 0 : fromAt, grouped.length)
+  const initial = windowsApp ? windowsStart(grouped.length) : initialHidden(grouped.length, firstNew)
+  // The leading time separator can disappear when a previous page joins this turn.
+  // Anchor to the next row, keeping its separator while it still heads the page.
+  const hasTime = grouped[0]?.kind === 'meta' && grouped[0].variant === 'time'
+  const pageHead = grouped[hasTime ? 1 : 0]?.id
+  const start = fromId === null || (fromAt === 1 && hasTime) ? 0 : fromAt < 0 ? initial : fromAt
   const hidden = fromId === undefined ? null : start
   const setHidden = useCallback((n: number) => setFromId(n <= 0 ? null : grouped[n]?.id ?? null), [grouped])
   // A chat opens with only its newest few rows, so switching bots paints at once; the rest of its first screens go
@@ -837,35 +849,42 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
     if (hidden === null && loaded && grouped.length) setHidden(start)
   }, [hidden, loaded, grouped.length, start, setHidden])
   useEffect(() => onRevealWholeChat((profile) => {
-    if (profile !== bot.profile) return
+    if (profile !== chatKey) return
     // A search result or a quoted message from before this visit: Home shows the old messages first.
     if (since !== null) useGroove.getState().set({ homeHistory: true })
     setFromId(null)
     void loadOlderHistory(profile, true)
-  }), [bot.profile, since])
+  }), [chatKey, since])
   // The first row on screen (no wrapper per row: the transcript's CSS styles rows as direct children).
   const holdFirstRow = () => {
-    const first = inner.current && [...inner.current.children].find((child) => !child.classList.contains('hello') && !child.classList.contains('older-loader'))
+    const first = inner.current?.querySelector(':scope > [data-item]') ??
+      inner.current?.querySelector(':scope > :not(.hello, .older-loader)')
     if (first) anchor.current = { el: first, top: first.getBoundingClientRect().top }
   }
   const loadOlder = useCallback(() => {
     const el = scroller.current
     const body = inner.current
     if (!el || !body || anchor.current || hidden === null || !el.clientHeight || quick) return
+    if (windowsApp && el.closest('[inert]')) return
     // Only while the reader is up in the chat: on a phone the chat slides in at the top before it moves to the
     // newest message, and that drew (and fetched) the whole chat on every open.
-    if (stick.current) return
+    // Short rows can leave no scrollbar. Fill that viewport in bounded batches.
+    if (stick.current && (!windowsApp || !start || el.scrollHeight > el.clientHeight + 1)) return
     if (el.scrollTop > AHEAD_SCREENS * el.clientHeight) return
     if (!start) {
       // Everything loaded is drawn: ask the PC for the page before it.
       if (!olderOnPC || fetchingOlder) return
+      // A null start renders every row a page brings in. Pin the current head so the
+      // new page uses the same bounded batches as rows already in memory.
+      if (windowsApp && pageHead) setFromId(pageHead)
       holdFirstRow()
       void loadOlderHistory(chatKey)
       return
     }
     holdFirstRow()
-    setHidden(Math.max(0, start - rowsForScreens(rendered.length, body.scrollHeight, el.clientHeight)))
-  }, [start, hidden, rendered.length, setHidden, olderOnPC, fetchingOlder, chatKey, quick])
+    const count = rowsForScreens(rendered.length, body.scrollHeight, el.clientHeight)
+    setHidden(Math.max(0, start - (windowsApp ? Math.min(count, 32) : count)))
+  }, [start, hidden, rendered.length, setHidden, olderOnPC, fetchingOlder, chatKey, quick, pageHead])
   // The rest of the first screens went in above: stay at the newest message in the same frame (no flash of the
   // older rows before the scroll catches up).
   useLayoutEffect(() => { if (!windowsApp && !quick && stick.current) toBottom() }, [quick, toBottom])
@@ -880,8 +899,39 @@ function Transcript({ bot, chatKey = bot.profile }: { bot: Bot; chatKey?: string
       const moved = held.el.getBoundingClientRect().top - held.top
       if (Math.abs(moved) > 0.5) el.scrollTop += moved
     }
+    // Yield between batches. A run of collapsed rows must not recurse through layout effects.
+    if (windowsApp) {
+      const frame = requestAnimationFrame(loadOlder)
+      return () => cancelAnimationFrame(frame)
+    }
     loadOlder()
   }, [start, loaded, loadOlder, grouped[0]?.id, fetchingOlder])
+  // After reading old messages or a search hit and returning to the end, release the
+  // extra DOM. Keep the loaded data and never move a reader who is still up the page.
+  useEffect(() => {
+    if (!windowsApp || away || fetchingOlder || rendered.length <= 64) return
+    const timer = window.setTimeout(() => {
+      const el = scroller.current
+      if (el && el.clientHeight && el.scrollHeight > el.clientHeight + 1 && stick.current && !anchor.current &&
+          el.scrollHeight - el.scrollTop - el.clientHeight <= 2) setHidden(windowsStart(grouped.length))
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [away, fetchingOlder, rendered.length, grouped.length, setHidden])
+  // Windows app: once every drawn row has been laid out, the browser knows its height and may skip the rows that are off
+  // screen (desktop.css, data-measured). Rows added since are laid out in full first: with a guessed height the chat
+  // opened above its newest message and jumped on the first scroll. A kept chat that comes back stays measured.
+  const rowsKey = `${rendered.length}:${rendered[0]?.id ?? ''}`
+  const measured = useRef('')
+  useLayoutEffect(() => {
+    const el = inner.current
+    if (!windowsApp || !el || measured.current === rowsKey) return
+    delete el.dataset.measured
+    if (quick) return
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => { measured.current = rowsKey; el.dataset.measured = '' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [rowsKey, quick])
   // How many rows the transcript had at the last render: a row at or past it is a new message.
   const seenLength = useRef(0)
   useEffect(() => { seenLength.current = grouped.length })
@@ -1018,7 +1068,7 @@ const KEPT_CHATS = 4
 const KeptTranscript = windowsApp ? memo(Transcript) : Transcript
 
 /**
- * The open chat's transcript, plus the last few chats you had open, kept drawn but hidden (React's Activity), so
+ * The open chat's transcript, plus the last few chats you had open, kept drawn but hidden, so
  * switching back and forth between bots shows them at once instead of drawing them again. Slots keep their place
  * (a page card's frame would reload if moved); a new chat takes the slot used longest ago. Phones keep one.
  */
@@ -1050,6 +1100,13 @@ function ChatStack({ bot, chatKey, opening }: { bot: Bot; chatKey: string; openi
         const shown = key === chatKey
         const owner = shown ? bot : bots.find((b) => b.profile === profileOf(key))
         if (!owner) return null
+        // Activity tears down all layout effects and resets the scroll anchor on every reveal.
+        // Keep Windows slots laid out at the same size, with only the current one interactive.
+        if (windowsApp && !phone) return (
+          <div className="chat-slot" key={key} inert={!shown} aria-hidden={!shown}>
+            {shown && opening ? <div className="chat-loading"><span className="spinner" /></div> : <KeptTranscript bot={owner} chatKey={key} />}
+          </div>
+        )
         return (
           <ReactActivity key={key} mode={shown ? 'visible' : 'hidden'}>
             {shown && opening ? <div className="chat-loading"><span className="spinner" /></div> : <KeptTranscript bot={owner} chatKey={key} />}
@@ -1060,8 +1117,12 @@ function ChatStack({ bot, chatKey, opening }: { bot: Bot; chatKey: string; openi
   )
 }
 
+/** Windows app: the list marks the picked bot at once and its chat follows as soon as it is drawn; picking bots quickly
+ *  one after another skips the chats in between (Owner, 29 Dec 2026: switching lagged). */
+const useOpenBot: (profile: string) => string = windowsApp ? useDeferredValue : (profile) => profile
+
 export function ChatView({ covered = false }: { covered?: boolean }) {
-  const active = useGroove((s) => s.active)
+  const active = useOpenBot(useGroove((s) => s.active))
   const bot = useGroove((s) => s.bots.find((b) => b.profile === active))
   // The open tab: one of the bot's task threads, or its own chat.
   const tab = useGroove((s) => s.chatTab[active])

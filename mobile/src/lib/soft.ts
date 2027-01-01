@@ -10,8 +10,12 @@ const motion = ReduceMotion.System
  *  which looked like a jump on Owner's phone (24 Dec 2026). */
 export const softCurve = Easing.bezier(0.32, 0.72, 0, 1)
 
-/** For withTiming. */
-export const softTiming = (duration = 380) => ({ duration, easing: softCurve, reduceMotion: motion })
+/** For withTiming. Marked as a worklet: a swipe that ends calls it on the screen's own thread, and a plain function there closes the app
+ *  (the model menu, Owner, 1 Jan 2027). */
+export function softTiming(duration = 380) {
+  'worklet'
+  return { duration, easing: softCurve, reduceMotion: motion }
+}
 /** For withSpring: no bounce; `velocity` carries a swipe on. */
 export function softSpring(velocity = 0, duration = 480) {
   'worklet'

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
 import { Alert, LayoutAnimation, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Image } from 'expo-image'
+import { keepRead, keptRead, read } from '../lib/settingsReads'
 import { hub } from '../lib/hub'
 import { SkeletonRows } from '../components/Skeleton'
 import { haptic } from '../lib/haptics'
@@ -38,8 +39,9 @@ export default function Vault() {
   const colors = useColors()
   const s = useStyles()
   const bots = useGroove((s) => s.bots)
-  const [view, setViewRaw] = useState<VaultView | null>(null)
-  const setView = (v: VaultView) => setViewRaw({ ...v, items: v?.items ?? [], unreachable: v?.unreachable ?? [], bots: v?.bots ?? [] })
+  const whole = (v: VaultView): VaultView => ({ ...v, items: v?.items ?? [], unreachable: v?.unreachable ?? [], bots: v?.bots ?? [] })
+  const [view, setViewRaw] = useState<VaultView | null>(() => { const v = keptRead<VaultView>('/api/vault'); return v ? whole(v) : null })
+  const setView = (v: VaultView) => setViewRaw(keepRead('/api/vault', whole(v)))
   const [error, setError] = useState('')
   const [adding, setAdding] = useState<VaultKind | null>(null)
   const [initial, setInitial] = useState<Record<string, string> | undefined>(undefined)
@@ -49,7 +51,7 @@ export default function Vault() {
   const params = useLocalSearchParams<{ add?: string; origin?: string }>()
   const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
   useEffect(() => {
-    hub.rest<VaultView>('/api/vault').then(setView).catch((e) => setError((e as Error).message))
+    read<VaultView>('/api/vault').then(setView).catch((e) => setError((e as Error).message))
   }, [])
   // Opened from the save-login card: jump straight to a new login with the site filled in.
   useEffect(() => {

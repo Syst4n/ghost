@@ -69,7 +69,7 @@ def settings(profile: str) -> dict:
 
 
 def save_settings(profile: str, patch: dict) -> dict:
-    allowed = {"actions": guard.MODES, "editBots": guard.EDIT_MODES, "planning": PLANNING_MODES, "browser": BROWSER_MODES,
+    allowed = {"computer": APPROVAL_MODES, "actions": guard.MODES, "editBots": guard.EDIT_MODES, "planning": PLANNING_MODES, "browser": BROWSER_MODES,
                "setup": guard.SETUP_MODES}
     if any(k not in allowed or v not in allowed[k] for k, v in patch.items()):
         raise ValueError("Invalid ability setting.")
@@ -121,6 +121,13 @@ def _in_home(profile: str, fn):
 def _raw_config() -> dict:
     from hermes_cli.config import read_user_config_raw
     return read_user_config_raw() or {}
+
+
+def save_reasoning(profile: str, value: str) -> None:
+    """Use the in-process Hermes writer instead of booting the CLI for one field."""
+    def change(cfg):
+        cfg.setdefault("agent", {})["reasoning_effort"] = value
+    _edit_config(profile, change)
 
 
 def _edit_config(profile: str, change) -> None:
@@ -664,6 +671,7 @@ def set_approvals(profile: str, mode: str) -> dict:
         section["mode"] = mode
         cfg["approvals"] = section
     _edit_config(profile, change)
+    save_settings(profile, {"computer": mode})  # the guard has to know when Hermes stops asking
     guard.audit(profile, "settings", "changed by user", f"computer control approvals: {mode}")
     return approval_state(profile)
 

@@ -249,14 +249,8 @@ textarea.field {
   background: var(--surface-2);
 }
 
-.drag {
-  -webkit-app-region: drag;
-  app-region: drag;
-}
-.no-drag {
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
-}
+/* .drag and .no-drag say where a press moves the window; lib/windowDrag.ts reads them. Don't give them an app-region:
+   WebView2 makes native windows of it, and the Windows app then freezes. */
 
 /* switch */
 .switch {

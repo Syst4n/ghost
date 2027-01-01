@@ -65,6 +65,7 @@ function RoutineLine({ r }: { r: RoutineRow }) {
   const bot = useGroove((st) => st.bots.find((b) => b.profile === r.profile))
   const run = useRoutines((st) => st.run)
   const toggle = useRoutines((st) => st.toggle)
+  const dismiss = useRoutines((st) => st.dismiss)
   const name = bot?.name ?? r.profile
   const note = noteOf(r, name)
   const bad = needsLook(r)
@@ -90,7 +91,14 @@ function RoutineLine({ r }: { r: RoutineRow }) {
           )}
         <Switch value={r.enabled} onValueChange={(on) => { haptic('selection'); void toggle(r, on) }} accessibilityLabel={`${r.name} on or off`} />
       </View>
-      {bad && <Text style={[s.sub, { color: tone }]}>{note.text}</Text>}
+      {bad && (
+        <View style={s.failed}>
+          <Text style={[s.sub, { color: tone, flex: 1 }]}>{note.text}</Text>
+          <Pressable hitSlop={10} style={({ pressed }) => [s.clear, pressed && { opacity: 0.5 }]} onPress={() => { haptic('selection'); void dismiss(r) }} accessibilityRole="button" accessibilityLabel={`Clear the error of ${r.name}`}>
+            <Icon name="xmark" size={12} color={colors.text2} />
+          </Pressable>
+        </View>
+      )}
       {bad && (
         <PressScale style={s.run} onPress={start} accessibilityRole="button" accessibilityLabel={`Run ${r.name} now`}>
           <Icon name="play.fill" size={14} color={colors.onPrimary} />
@@ -117,6 +125,8 @@ const useStyles = themedStyles((colors) => StyleSheet.create({
   name: { color: colors.text, fontFamily: font.medium, fontSize: 16.5 },
   sub: { color: colors.text3, fontFamily: font.text, fontSize: 13.5, lineHeight: 18 },
   play: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
+  failed: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  clear: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.control, alignItems: 'center', justifyContent: 'center' },
   run: { height: 44, borderRadius: 22, backgroundColor: colors.text, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   runText: { color: colors.onPrimary, fontFamily: font.semibold, fontSize: 16, fontWeight: '600' },
 }))

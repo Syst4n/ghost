@@ -10,7 +10,12 @@ Row positions only grow at the end of a Bot Chat, so `before` (a position in the
 from __future__ import annotations
 
 import time
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from typing import Any, Awaitable, Callable
+
+from .transcript import visible_messages
 
 # How long a chat's full row list is kept for older pages.
 KEEP_S = 20 * 60
@@ -65,3 +70,32 @@ async def older(profile: str, params: dict, fetch: Callable[[str], Awaitable[lis
     before = max(0, min(before, len(rows)))
     start = turn_start(rows, before - keep) if before > keep else 0
     return {"messages": rows[start:before], "older": start}
+
+
+def preview(home: Path) -> list[dict]:
+    """First paint while Hermes opens Bot Chat. Never return tool payloads, reasoning or system rows."""
+    try:
+        with closing(sqlite3.connect((home / "state.db").resolve().as_uri() + "?mode=ro",
+                                     uri=True, timeout=.08)) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute("""
+                SELECT role, timestamp, display_kind,
+                       CASE WHEN length(content) BETWEEN 1 AND 12000 THEN content END AS content
+                FROM messages
+                WHERE session_id = (SELECT id FROM sessions WHERE title='Bot Chat' ORDER BY started_at DESC LIMIT 1)
+                  AND (role='user' OR (role='assistant' AND COALESCE(display_kind,'')=''
+                       AND COALESCE(tool_calls,'') IN ('','[]','null')))
+                ORDER BY id DESC LIMIT 48""").fetchall()
+            # A hidden relay can have a plain assistant reply. Include only turns beginning
+            # with an ordinary user message, even when the page cuts a turn in half.
+            visible = []
+            owner = False
+            for row in reversed(rows):
+                content = row["content"]
+                if row["role"] == "user":
+                    owner = not row["display_kind"] and isinstance(content, str) and not content.startswith("Message from ")
+                if owner and isinstance(content, str) and content.strip() and content.strip().upper() != "[SILENT]":
+                    visible.append({"role": row["role"], "content": content, "timestamp": row["timestamp"]})
+            return visible_messages(visible)[-6:]
+    except (sqlite3.Error, OSError):
+        return []

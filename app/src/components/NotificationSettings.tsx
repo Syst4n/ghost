@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BellRing, Smartphone, Trash2 } from 'lucide-react'
 import { hub, isTauri, computerWord } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 import { currentSubscription, disablePush, enablePush, pushSupport } from '../lib/notifications'
 import { Avatar } from './Avatar'
 import { ntfyStatusText, type LastNtfy } from '../lib/ntfyStatus'
@@ -38,12 +39,12 @@ const SUPPORT_TEXT: Record<string, string> = {
 /** On the PC: the link that installs Ghost Bot on the iPhone as a Home Screen app with lock-screen push.
  *  Works with a free Apple account (no App Store, no APNs): iOS Web Push over the Tailscale HTTPS address. */
 function PhoneSetup() {
-  const [links, setLinks] = useState<{ https: string | null; lan: string | null }>()
+  const [links, setLinks] = useState(() => keptRead<{ https: string | null; lan: string | null }>('/api/pair/links'))
   const [error, setError] = useState('')
   const say = useGroove((s) => s.say)
   useEffect(() => {
     if (hub.demo) return
-    hub.rest<{ https: string | null; lan: string | null }>('/api/pair/links').then(setLinks, (e: Error) => setError(e.message))
+    read<{ https: string | null; lan: string | null }>('/api/pair/links').then(setLinks, (e: Error) => setError(e.message))
   }, [])
   if (hub.demo || (!links && !error)) return null
   const link = links?.https
@@ -69,7 +70,7 @@ export function NotificationSettings() {
   const setMuted = useGroove((s) => s.setMuted)
   const active = useGroove((s) => s.active)
   const say = useGroove((s) => s.say)
-  const [info, setInfo] = useState<NotifyInfo>()
+  const [info, setInfo] = useState(() => keptRead<NotifyInfo>('/api/notify'))
   const [subscribed, setSubscribed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const support = pushSupport()
@@ -77,7 +78,7 @@ export function NotificationSettings() {
 
   const load = useCallback(async () => {
     if (hub.demo) return
-    setInfo(await hub.rest<NotifyInfo>('/api/notify'))
+    setInfo(await read<NotifyInfo>('/api/notify'))
     setSubscribed((await currentSubscription())?.endpoint ?? null)
   }, [])
   useEffect(() => { void load().catch(() => {}) }, [load])

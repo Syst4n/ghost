@@ -1,6 +1,6 @@
 /** The message box: grows with the text, sends with a light tap, turns into Stop while the bot works. */
-import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native'
+import { memo, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance } from 'react-native'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
@@ -8,14 +8,20 @@ import Animated, { LinearTransition, ReduceMotion } from 'react-native-reanimate
 import { softCurve, softPop, softShrink } from '../lib/soft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
+import Svg, { Path } from 'react-native-svg'
+import { composerContour, composerEdge } from '../lib/composerEdge'
+import { BoxWatch } from './BoxWatch'
 import { useCardTyping } from './SecureAsk'
-import type { Attachment, Bot, ModelPolicy, ModelRef } from '@shared/types'
+import type { Attachment, Bot, ModelPolicy, ModelRef, ModelTier } from '@shared/types'
 import { fileQuote, isLongText, mimeOf, pastedTextName, shortPaths } from '@shared/lib/files'
 import * as Clipboard from 'expo-clipboard'
 import { canPasteFiles, clipboardHasFile, onPastedFiles, pastedFiles } from '../../modules/ghost-paste'
 import { File, Paths } from 'expo-file-system'
 import { useGroove } from '../lib/store'
 import { haptic } from '../lib/haptics'
+import { TRACING, trace } from '../lib/chatTrace'
+import { SELF_TEST, hands } from '../lib/selfTest'
+import { FIELD_LINE, FIELD_MAX, FIELD_PAD, emptyFieldHeight } from '../lib/fieldHeight'
 import { accentFor, composerFill, font, size as sizes, useColors, themedStyles } from '../theme'
 import { Glass } from './Glass'
 import { HoldHint } from './HoldHint'
@@ -152,8 +158,23 @@ async function chooseFiles(): Promise<Pick[]> {
   return res.assets.map((a) => ({ uri: a.uri, name: a.name, mime: a.mimeType ?? 'application/octet-stream' }))
 }
 
+const ComposerBase = memo(function ComposerBase({ lift, depth, radius }: { lift: number; depth: number; radius: number }) {
+  const colors = useColors()
+  const { width } = useWindowDimensions()
+  const { height, path } = composerContour(width, sizes.edge, radius, depth)
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: -lift, height }}>
+      <Svg width="100%" height={height} viewBox={['0', '0', width, height].join(' ')} preserveAspectRatio="none">
+        <Path d={path} fill={colors.bg} />
+      </Svg>
+    </View>
+  )
+})
+
 /** Unsent text per chat, so leaving a chat doesn't lose it (KHA-159). Kept until the app closes. */
 const drafts = new Map<string, string>()
+/** Something typed in that chat and not sent yet. */
+export const hasDraft = (key: string) => drafts.has(key)
 
 /** `lift`: room under the composer for the dock on Home; the keyboard still meets the composer itself. */
 export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, paused = false }: { bot: Bot; chatKey?: string; onHeight: (h: number) => void; lift?: number; home?: boolean; paused?: boolean }) {
@@ -162,11 +183,19 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const colors = useColors()
   const s = useStyles()
   const insets = useSafeAreaInsets()
+  const edge = composerEdge(insets.bottom, lift)
   const cardTyping = useCardTyping((c) => c.on)
   const [text, setText] = useState(() => drafts.get(key) ?? '')
   useEffect(() => { if (text) drafts.set(key, text); else drafts.delete(key) }, [key, text])
   const [files, setFiles] = useState<Pending[]>([])
   const [recording, setRecording] = useState(false)
+  // The self-test types here (lib/selfTest); in a normal build this does nothing.
+  useEffect(() => {
+    if (!SELF_TEST) return
+    const type = (to: string, words: string) => { if (to === key) setText(words) }
+    hands.type = type
+    return () => { if (hands.type === type) hands.type = null }
+  }, [key])
   // Held mic: what letting go will do, shown above the box.
   const [holdHint, setHoldHint] = useState<'send' | 'cancel' | null>(null)
   // Placed by the box's measured height: a percentage put it behind the box (9 Dec 2026).
@@ -298,7 +327,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const hasDraft = text.trim().length > 0 || files.length > 0
   const showSend = hasDraft || showStop
 
-  // The model menu (Owner, 8 Dec 2026): recent models, then each signed-in source, then the full Model page.
+  // The model panel (Owner, 8 Dec 2026 and 1 Jan 2027): the thinking slider, recent models, each signed-in source, the full Model page.
   // A pick shows at once; the button spins until the PC has saved it.
   const providers = useGroove((s) => s.models)
   const setModels = useGroove((s) => s.setModels)
@@ -306,28 +335,36 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const [, redrawRecent] = useState(0)
   useEffect(() => onRecentModels(() => redrawRecent((n) => n + 1)), [])
   useEffect(() => { if (!useGroove.getState().models.length) void useGroove.getState().loadModels().catch(() => {}) }, [])
-  const currentRef: ModelRef = { provider: bot.model?.provider, model: bot.model?.model }
-  const isCurrent = (provider: string, model: string) => currentRef.provider === provider && currentRef.model === model
-  const choice = (provider: string, model: string): ModelChoice => ({ provider, model, label: shortModel(model), current: isCurrent(provider, model) })
-  const recentChoices: ModelChoice[] = [
-    ...(currentRef.provider && currentRef.model ? [choice(currentRef.provider, currentRef.model)] : []),
-    ...recentModels().filter((r) => !isCurrent(r.provider, r.model)).map((r) => choice(r.provider, r.model)),
-  ].slice(0, 6)
-  const groups: ModelGroup[] = providers.filter((p) => p.authenticated && p.models.length)
-    .map((p) => ({ title: p.name, items: p.models.slice(0, MENU_MODELS).map((m) => choice(p.slug, m)) }))
-  const pickModel = async (c: ModelChoice) => {
+  const choices = (tier?: ModelTier): { recent: ModelChoice[]; groups: ModelGroup[] } => {
+    const now: ModelRef = (tier && bot.models?.[tier]) || { provider: bot.model?.provider, model: bot.model?.model }
+    const isCurrent = (provider: string, model: string) => now.provider === provider && now.model === model
+    const choice = (provider: string, model: string): ModelChoice => ({ provider, model, label: shortModel(model), current: isCurrent(provider, model) })
+    return {
+      recent: [
+        ...(now.provider && now.model ? [choice(now.provider, now.model)] : []),
+        ...recentModels().filter((r) => !isCurrent(r.provider, r.model)).map((r) => choice(r.provider, r.model)),
+      ],
+      groups: providers.filter((p) => p.authenticated && p.models.length)
+        .map((p) => ({ title: p.name.replace('(this PC)', '(on your PC)'), items: p.models.slice(0, MENU_MODELS).map((m) => choice(p.slug, m)) })),
+    }
+  }
+  const pickModel = async (c: ModelChoice, tier?: ModelTier) => {
     const ref: ModelRef = { provider: c.provider, model: c.model }
     const policy: ModelPolicy = bot.models?.mode ? bot.models : { mode: 'single' }
     const next: ModelPolicy = policy.mode === 'single'
-      ? { mode: 'single', fast: ref, deep: ref }
-      : policy.mode === 'deep' ? { ...policy, deep: ref } : { ...policy, fast: ref }
+      ? { ...policy, mode: 'single', fast: ref, deep: policy.deep ?? ref }
+      : { ...policy, [tier ?? 'fast']: ref }
+    if (await saveModels(next)) rememberModel(ref)
+  }
+  const saveModels = async (next: ModelPolicy): Promise<boolean> => {
     setSwitching(true)
     try {
       await setModels(bot.profile, next)
-      rememberModel(ref)
       haptic('success')
+      return true
     } catch (e) {
       Alert.alert('Model not changed', (e as Error).message)
+      return false
     } finally {
       setSwitching(false)
     }
@@ -361,6 +398,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   // With files attached the box grows like Grok's: the files sit inside it at the top, the text gets its own line,
   // and +, mic and send move to a row underneath.
   const tall = files.length > 0
+  const fieldRadius = reply || tall ? 28 : sizes.field / 2
   const plus = !recording && (
     <View style={tall ? null : s.plus}>
       <GlassMenu plain icon="plus" label="Attach" size={sizes.inner} items={[
@@ -373,21 +411,45 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   )
   // The field stays mounted while recording (only tucked away), so the keyboard stays up if it was open: taking it
   // out closed the keyboard on every tap of the mic (Owner, 8 Dec 2026).
+  const prediction = useGroove(s => s.chats[key]?.nextMessage)
+  const hint = !busy && !recording && !text && !reply && !files.length ? prediction : undefined
+  // Test builds: what stands in the box, to find what makes it a line taller at times.
+  useEffect(() => trace('field', text.length, undefined, undefined, text ? 'text' : hint ? 'suggestion' : busy ? 'busy' : 'empty'), [!!text, !!hint, busy]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { fontScale } = useWindowDimensions()
+  const oneLine = emptyFieldHeight(text, fontScale)
+  // Words the app puts in (dictation, a mention, the suggestion) are measured before iOS has them, at times as the empty
+  // field: two lines stood in a box of one (self-test on the iPhone, 30 Dec 2026). A hair's change measures once more.
+  const typed = useRef('')
+  const [again, measureAgain] = useState(0)
+  useEffect(() => {
+    if (!text) typed.current = ''
+    if (!text || text === typed.current) return
+    const t = setTimeout(() => measureAgain((n) => n + 1), 60)
+    return () => clearTimeout(t)
+  }, [text])
   const field = (
+    <View style={recording ? s.inputAway : { flex: 1, justifyContent: 'center' }}>
     <TextInput
       ref={input}
-      style={[s.input, tall && s.inputTall, recording && s.inputAway]}
+      style={[s.input, tall && s.inputTall, oneLine !== undefined ? { height: oneLine, maxHeight: oneLine } : { maxHeight: FIELD_MAX + (again % 2) * 0.1 }, recording && s.inputAway]}
       value={text}
-      onChangeText={changeText}
+      onChangeText={next => { typed.current = hint && next === ' ' ? '' : next; changeText(hint && next === ' ' ? hint : next) }}
       onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
+      // Under the suggested message it stays, unseen: without it the field was a line taller, and the chat moved up
+      // each time a suggestion came or went (measured on Owner's iPhone, 30 Dec 2026).
       placeholder={`Ask ${bot.name}`}
-      placeholderTextColor={colors.text4}
+      placeholderTextColor={hint ? 'transparent' : colors.text4}
       multiline
       keyboardAppearance={colors.scheme}
       selectionColor={accent.accent}
       submitBehavior="newline"
       {...(Platform.OS === 'web' ? { numberOfLines: 1 } : {})}
     />
+    {hint && <View pointerEvents="none" style={{ position: 'absolute', left: 2, right: 0, flexDirection: 'row', alignItems: 'center' }}>
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text4, fontSize: 17 }}>{hint}</Text>
+      <Text style={{ color: colors.text4, marginLeft: 6, fontSize: 12 }}>Space to use</Text>
+    </View>}
+    </View>
   )
   const micButton = (!uploading || recording) && (Recorder
     ? <Recorder accent={accent.accent} onActive={setRecording} startSignal={micSignal} paused={paused} onHint={setHoldHint}
@@ -403,16 +465,16 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
   const mic = micButton && (
     <Animated.View key="mic" layout={recording ? undefined : GLIDE} style={recording ? s.micRecording : null}>{micButton}</Animated.View>
   )
-  // Quick model switch: a menu of models (Owner, 8 Dec 2026); its last item opens the bot's full Model page.
+  // Quick model switch; the panel's last row opens the bot's full Model page.
   const modelButton = !recording && (
     <Animated.View key="model" entering={GROW_IN} exiting={GROW_OUT} layout={GLIDE}>
-      <ModelMenu tall={tall} name={shortModel(bot.model?.model)} switching={switching} recent={recentChoices} groups={groups}
-        onPick={(c) => void pickModel(c)} onMore={() => router.push({ pathname: '/bot-model', params: { profile: bot.profile } })} />
+      <ModelMenu tall={tall} name={shortModel(bot.model?.model)} switching={switching} bot={bot} choices={choices}
+        onPick={(c, tier) => void pickModel(c, tier)} onPolicy={(next) => void saveModels(next)} onMore={() => router.push({ pathname: '/bot-model', params: { profile: bot.profile } })} />
     </Animated.View>
   )
   const sendButton = !recording && showSend && (
     <Animated.View key="send" entering={GROW_IN} exiting={GROW_OUT} layout={GLIDE}>
-      <Pressable onPress={submit} disabled={!ready && !showStop} hitSlop={10} accessibilityLabel={showStop ? 'Stop' : 'Send'}
+      <Pressable onPressIn={() => trace('press', undefined, undefined, undefined, showStop ? 'stop' : 'send')} onPress={submit} disabled={!ready && !showStop} hitSlop={10} accessibilityLabel={showStop ? 'Stop' : 'Send'}
         style={({ pressed }) => [s.send, { backgroundColor: live ? composerFill(accent.accent) : colors.subtle }, pressed && s.pressed]}>
         <Icon name={showStop ? 'stop.fill' : 'arrow.up'} size={showStop ? 12 : 17} color={live ? colors.onMedia : colors.text4} />
       </Pressable>
@@ -421,8 +483,10 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
 
   return (
     <KeyboardStickyView enabled={!cardTyping} offset={{ closed: 0, opened: insets.bottom - 8 + lift }} style={[s.dock, lift ? { bottom: lift } : null]}>
+      {TRACING && <BoxWatch />}
+      <ComposerBase lift={lift} depth={edge.backdrop.height} radius={fieldRadius} />
       {Recorder && <HoldHint hint={holdHint} center={dockHeight - box.mid} half={box.half} />}
-      <View style={[s.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]} onLayout={(e) => { onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
+      <View style={[s.wrap, { paddingBottom: edge.paddingBottom }]} onLayout={(e) => { trace('box', e.nativeEvent.layout.height); onHeight(e.nativeEvent.layout.height); setDockHeight(e.nativeEvent.layout.height) }}>
         {mention && mentionItems.length > 0 && (
           <View style={s.mentionMenu}>
             <ScrollView keyboardShouldPersistTaps="always" showsVerticalScrollIndicator contentContainerStyle={{ paddingVertical: 4 }}>
@@ -438,7 +502,7 @@ export function Composer({ bot, chatKey, onHeight, lift = 0, home = false, pause
             </ScrollView>
           </View>
         )}
-        <Glass style={[s.field, (reply || tall) && s.fieldReply]} interactive
+        <Glass style={[s.field, { borderRadius: fieldRadius }, (reply || tall) && s.fieldReply]} interactive
           onLayout={(e: LayoutChangeEvent) => { const { y, height } = e.nativeEvent.layout; setBox((b) => (b.mid === y + height / 2 ? b : { mid: y + height / 2, half: height / 2 })) }}>
           {/* The message you're answering: one line in a rounded outline inside the box, with an X (Grok style). */}
           {reply && (
@@ -509,8 +573,8 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   mentionName: { flex: 1, color: colors.text, fontSize: 16, fontFamily: font.semibold, fontWeight: '600' },
   mentionNote: { color: colors.success ?? colors.text3, fontSize: 12 },
   mentionType: { color: colors.text4, fontSize: 12 },
-  field: { borderRadius: sizes.field / 2, paddingHorizontal: (sizes.field - sizes.inner) / 2, paddingVertical: (sizes.field - sizes.inner) / 2, minHeight: sizes.field },
-  fieldReply: { borderRadius: 28, paddingTop: 12 },
+  field: { paddingHorizontal: (sizes.field - sizes.inner) / 2, paddingVertical: (sizes.field - sizes.inner) / 2, minHeight: sizes.field },
+  fieldReply: { paddingTop: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-end' },
   recRow: { alignItems: 'center' },
   plus: { marginRight: 8 },
@@ -530,7 +594,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   micRecording: { flex: 1, flexDirection: 'row' },
   inputTall: { minHeight: 30 },
   inputAway: { position: 'absolute', width: 1, height: 1, opacity: 0, left: 0, top: 0 },
-  input: { flex: 1, color: colors.text, fontFamily: font.text, fontSize: 17, lineHeight: 22, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as object) : null), maxHeight: 132, minHeight: sizes.inner, paddingTop: 7, paddingBottom: 7 },
+  input: { flex: 1, color: colors.text, fontFamily: font.text, fontSize: 17, lineHeight: FIELD_LINE, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as object) : null), maxHeight: FIELD_MAX, minHeight: sizes.inner, paddingTop: FIELD_PAD, paddingBottom: FIELD_PAD },
   pressed: { transform: [{ scale: 0.94 }] },
   send: { width: sizes.inner, height: sizes.inner, borderRadius: sizes.inner / 2, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
 }))

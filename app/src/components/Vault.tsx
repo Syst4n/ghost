@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, CreditCard, KeyRound, Lock, Plus, Search, Trash2, User, X } from 'lucide-react'
 import { hub } from '../lib/hub'
 import { useGroove } from '../lib/store'
+import { keptRead, read } from '../lib/settingsReads'
 import { usePhoneLayout } from '../lib/phoneLayout'
 import { Dialog } from './NewBotDialog'
 import { SiteIcon } from './Cards'
@@ -30,7 +31,7 @@ function originUrl(origin: string): URL | null {
 export function VaultSettings() {
   const bots = useGroove((s) => s.bots)
   const say = useGroove((s) => s.say)
-  const [view, setView] = useState<VaultView | null>(null)
+  const [view, setView] = useState<VaultView | null>(() => keptRead<VaultView>('/api/vault') ?? null)
   const [error, setError] = useState('')
   const [adding, setAdding] = useState<VaultKind | null>(null)
   const [newOpen, setNewOpen] = useState(false)
@@ -39,7 +40,7 @@ export function VaultSettings() {
   const [open, setOpen] = useState<string>('')  // the expanded item's key
   const [busyKey, setBusyKey] = useState('')
   const nameOf = (p: string) => bots.find((b) => b.profile === p)?.name ?? (p === 'default' ? 'Assistant' : p)
-  const load = () => hub.rest<VaultView>('/api/vault').then((v) => { setView(v); setError('') }).catch((e) => setError((e as Error).message))
+  const load = () => read<VaultView>('/api/vault').then((v) => { setView(v); setError('') }).catch((e) => setError((e as Error).message))
   useEffect(() => { void load() }, [])
 
   const counts = useMemo(() => {

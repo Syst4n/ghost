@@ -17,6 +17,7 @@ import { SettingsModal, SettingsPage, SkillsPage } from './components/Pages'
 import { ConnectorsPage } from './components/ConnectorsPage'
 import { TasksPage } from './components/TasksPage'
 import { SearchPalette } from './components/SearchPalette'
+import { Lightbox } from './components/Lightbox'
 import { PageViewer } from './components/FileCard'
 import { hub, isTauri, isWindowsDesktop, computerWord } from './lib/hub'
 import { WindowControls } from './components/WindowControls'
@@ -69,81 +70,6 @@ function PairScreen({ rejected }: { rejected: boolean }) {
         <a href="?demo">Open demo</a>
       </form>
     </main>
-  )
-}
-
-function Lightbox() {
-  const [view, setView] = useState<{ list: string[]; at: number } | null>(null)
-  const close = () => setView(null)
-  usePhoneBackDismiss(Boolean(view), close)
-  const step = (d: number) => setView((v) => (v && v.list.length > 1 ? { ...v, at: (v.at + d + v.list.length) % v.list.length } : v))
-  useEffect(() => {
-    const on = (e: Event) => {
-      const d = (e as CustomEvent<string | { list: string[]; at: number }>).detail
-      setView(typeof d === 'string' ? { list: [d], at: 0 } : d)
-    }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close()
-      else if (e.key === 'ArrowRight') step(1)
-      else if (e.key === 'ArrowLeft') step(-1)
-    }
-    window.addEventListener('groove:lightbox', on)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('groove:lightbox', on)
-      window.removeEventListener('keydown', key)
-    }
-  }, [])
-  const many = (view?.list.length ?? 0) > 1
-  // Several pictures: swipe sideways (touch, pen or a mouse drag) or scroll sideways on a trackpad to move between
-  // them, as well as the arrows and the arrow keys (Owner, 20 Dec 2026). A swipe doesn't count as the click that closes.
-  const drag = useRef<{ x: number; y: number } | null>(null)
-  const swiped = useRef(false)
-  const wheel = useRef({ sum: 0, until: 0 })
-  const swipe = many ? {
-    onPointerDown: (e: ReactPointerEvent) => { drag.current = { x: e.clientX, y: e.clientY }; swiped.current = false },
-    onPointerUp: (e: ReactPointerEvent) => {
-      const from = drag.current
-      drag.current = null
-      if (!from) return
-      const dx = e.clientX - from.x
-      const dy = e.clientY - from.y
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) { swiped.current = true; step(dx < 0 ? 1 : -1) }
-    },
-    onPointerCancel: () => { drag.current = null },
-    onWheel: (e: ReactWheelEvent) => {
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
-      const w = wheel.current
-      const now = performance.now()
-      if (now < w.until) return // one trackpad swipe keeps sending scroll after it moved a picture
-      w.sum += e.deltaX
-      if (Math.abs(w.sum) > 60) { step(w.sum > 0 ? 1 : -1); w.sum = 0; w.until = now + 450 }
-    },
-  } : {}
-  const clickGuard = (e: ReactMouseEvent, own: boolean) => {
-    if (swiped.current) { swiped.current = false; e.stopPropagation(); return true }
-    if (own) e.stopPropagation()
-    return false
-  }
-  return (
-    <AnimatePresence>
-      {view && (
-        <motion.div className={many ? 'lightbox many' : 'lightbox'} {...swipe} onClick={(e) => { if (!clickGuard(e, false)) close() }}
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-          <motion.img key={view.list[view.at]} src={view.list[view.at]} alt="" draggable={false} onClick={(e) => clickGuard(e, many)}
-            initial={{ scale: 0.96, opacity: 0.6 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96 }} transition={{ type: 'spring', stiffness: 260, damping: 28 }} />
-          {many && <>
-            <button className="lightbox-nav prev" aria-label="Previous picture" onClick={(e) => { e.stopPropagation(); step(-1) }}><ChevronLeft size={22} /></button>
-            <button className="lightbox-nav next" aria-label="Next picture" onClick={(e) => { e.stopPropagation(); step(1) }}><ChevronRight size={22} /></button>
-            <span className="lightbox-count">{view.at + 1} / {view.list.length}</span>
-          </>}
-          <button className="lightbox-dl" aria-label="Download picture"
-            onClick={(e) => { e.stopPropagation(); const u = view.list[view.at]!; downloadFile({ url: u, name: nameFromUrl(u) }) }}>
-            <Download size={18} />
-          </button>
-        </motion.div>
-      )}
-    </AnimatePresence>
   )
 }
 
@@ -456,7 +382,7 @@ export function App() {
         root.classList.remove('keyboard-open')
       }
       // After the size settles, keep the newest message in view above the composer.
-      const transcript = document.querySelector<HTMLElement>('.app.view-chat .transcript')
+      const transcript = document.querySelector<HTMLElement>('.app.view-chat .transcript:not([inert] *)')
       if (transcript && root.classList.contains('keyboard-open') && transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 240) {
         transcript.scrollTop = transcript.scrollHeight
       }
